@@ -1,0 +1,38 @@
+services:
+  - type: web
+    name: trade-signal-lab-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /health
+    autoDeploy: false
+    envVars:
+      - key: TSL_DEPLOYMENT_PLATFORM
+        value: render
+      - key: TSL_JOURNAL_PERSISTENT
+        value: false
+      - key: TSL_REQUIRE_AUTH
+        value: true
+      - key: TSL_API_TOKEN
+        generateValue: true
+      - key: APP_CONFIG_TOKEN
+        generateValue: true
+      - key: TSL_MAX_REQUEST_BYTES
+        value: 16777216
+      - key: TSL_RATE_LIMIT_PER_MINUTE
+        value: 120
+      # --- Live trading flags. Demo only by default; real stays locked. ---
+      - key: LIVE_TRADING_DEMO_ENABLED
+        value: true
+      - key: LIVE_TRADING_REAL_ENABLED
+        value: false
+      - key: LIVE_AUTO_REAL_ENABLED
+        value: false
+      - key: LIVE_TRADING_MAX_VOLUME
+        value: 0.01
+      - key: LIVE_AUTO_MAX_DAILY_LOSS_PCT
+        value: 2
+      - key: LIVE_AUTO_POLL_SECONDS
+        value: 30
