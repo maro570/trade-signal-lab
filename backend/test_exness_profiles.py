@@ -1,0 +1,243 @@
+import base64
+import json
+import pytest
+import os
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives import serialization
+
+@pytest.fixture(autouse=True)
+def clean_profile_env():
+    previous = os.environ.get("EXN_PROFILES_ENCRYPTED")
+    os.environ.pop("EXN_PROFILES_ENCRYPTED", None)
+    yield
+    if previous is None:
+        os.environ.pop("EXN_PROFILES_ENCRYPTED", None)
+    else:
+        os.environ["EXN_PROFILES_ENCRYPTED"] = previous
+
+
+def private_key_hex():
+    key = Ed25519PrivateKey.generate()
+    seed = key.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
+    public = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    return (seed + public).hex()
+
+
+def test_demo_and_real_profiles_are_encrypted_and_independent(monkeypatch, tmp_path):
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "x" * 40)
+    monkeypatch.delenv("EXN_PROFILES_ENCRYPTED", raising=False)
+    monkeypatch.setenv("TSL_EXNESS_PROFILES_ENV_PATH", str(tmp_path / ".env"))
+    from exness_profiles import save_profile, get_profile, profile_status
+    save_profile("demo", "exnsk-demo-key", private_key_hex(), "123456", "https://api.exness.com")
+    demo = get_profile("demo")
+    save_profile("real", "exnsk-real-key", private_key_hex(), "987654", "https://api.exness-api.com")
+    assert get_profile("demo")["account_id"] == "123456"
+    assert get_profile("real")["account_id"] == "987654"
+    raw = (tmp_path / ".env").read_text()
+    assert "exnsk-demo-key" not in raw and "exnsk-real-key" not in raw
+    assert "123456" not in raw and "987654" not in raw
+    assert profile_status() == {
+        "demo": {"configured": True, "account_id_suffix": "3456"},
+        "real": {"configured": True, "account_id_suffix": "7654"},
+    }
+
+
+def test_profile_requires_valid_mode_and_encryption_token(monkeypatch):
+    monkeypatch.delenv("EXN_PROFILES_ENCRYPTED", raising=False)
+    from exness_profiles import save_profile
+    with pytest.raises(ValueError, match="demo or real"):
+        save_profile("paper", "key", "private", "1", "https://api.exness.com")
+    monkeypatch.delenv("APP_CONFIG_TOKEN", raising=False)
+    with pytest.raises(ValueError, match="APP_CONFIG_TOKEN"):
+        save_profile("demo", "key", "private", "1", "https://api.exness.com")
+
+
+def test_client_loads_selected_profile(monkeypatch, tmp_path):
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "y" * 40)
+    monkeypatch.delenv("EXN_PROFILES_ENCRYPTED", raising=False)
+    monkeypatch.setenv("TSL_EXNESS_PROFILES_ENV_PATH", str(tmp_path / ".env"))
+    from exness_profiles import save_profile
+    from exness_api import ExnessReadOnlyClient
+    save_profile("demo", "exnsk-demo-key", private_key_hex(), "111111", "https://api.exness.com")
+    save_profile("real", "exnsk-real-key", private_key_hex(), "222222", "https://api.exness-api.com")
+    demo = ExnessReadOnlyClient.from_profile("demo")
+    real = ExnessReadOnlyClient.from_profile("real")
+    assert (demo.api_key, demo.account_id) == ("exnsk-demo-key", "111111")
+    assert (real.api_key, real.account_id) == ("exnsk-real-key", "222222")
+    with pytest.raises(Exception, match="demo or real"):
+        ExnessReadOnlyClient.from_profile("paper")
+
+
+def test_profile_configure_endpoint_saves_separate_modes(monkeypatch, tmp_path):
+    import main
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "z" * 40)
+    monkeypatch.delenv("EXN_PROFILES_ENCRYPTED", raising=False)
+    monkeypatch.setenv("TSL_EXNESS_PROFILES_ENV_PATH", str(tmp_path / ".env"))
+    key = private_key_hex()
+    client = TestClient(main.app)
+    for mode, account in (("demo", "111111"), ("real", "222222")):
+        response = client.post(f"/exness/accounts/{mode}/configure", headers={"X-Admin-Token": "z" * 40}, json={
+            "api_key": f"exnsk-{mode}-key", "private_key": key,
+            "account_id": account, "gateway": "https://api.exness.com"})
+        assert response.status_code == 200, response.text
+        assert response.json()["credentials_returned"] is False
+    status = client.get("/exness/accounts/status").json()["profiles"]
+    assert status["demo"]["configured"] and status["real"]["configured"]
+    assert status["demo"]["account_id_suffix"] == "1111"
+    assert status["real"]["account_id_suffix"] == "2222"
+
+
+def test_profile_connection_checks_configured_account_identity(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+    class FakeClient:
+        account_id = "123456"
+        @classmethod
+        def from_profile(cls, mode): return cls()
+        def discover_access_point(self): return "https://ap-123.exness.com"
+        def read_account(self): return {"account_id": "123456", "account_name": "Standard", "settings": {"currency": "USD", "leverage": "1:100"}}
+    monkeypatch.setattr(main.ExnessReadOnlyClient, "from_profile", FakeClient.from_profile)
+    response = TestClient(main.app).post("/exness/accounts/demo/test-connection")
+    assert response.status_code == 200, response.text
+    assert response.json()["account_id_suffix"] == "3456"
+    assert response.json()["execution"] == "read_only_test_no_orders_sent"
+
+
+def test_profile_connection_rejects_account_identity_mismatch(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+    class FakeClient:
+        account_id = "123456"
+        @classmethod
+        def from_profile(cls, mode): return cls()
+        def discover_access_point(self): return "https://ap-123.exness.com"
+        def read_account(self): return {"account_id": "999999", "settings": {}}
+    monkeypatch.setattr(main.ExnessReadOnlyClient, "from_profile", FakeClient.from_profile)
+    response = TestClient(main.app).post("/exness/accounts/real/test-connection")
+    assert response.status_code == 502
+    assert "identity" in response.json()["detail"].lower()
+
+
+def test_profile_preflight_is_account_scoped_and_read_only(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+    class FakeClient:
+        account_id = "123456"
+        @classmethod
+        def from_profile(cls, mode): return cls()
+        def read_account(self): return {"settings": {"trade_mode": "enabled", "account_status": "active"}}
+        def read_instrument_conditions(self, instrument): return {"trade_mode": "enabled", "volume_min": "0.01"}
+        def read_snapshot(self): return {"positions": []}
+        def read_limits(self): return {"limits": {}}
+    monkeypatch.setattr(main.ExnessReadOnlyClient, "from_profile", FakeClient.from_profile)
+    response = TestClient(main.app).get("/exness/accounts/demo/preflight?instrument=EURUSD")
+    assert response.status_code == 200
+    assert response.json()["account_mode"] == "demo"
+    assert response.json()["execution"] == "read_only_preflight_no_orders_sent"
+
+
+def test_live_profile_route_stays_disabled_even_when_legacy_live_flag_is_enabled(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("LIVE_TRADING_ENABLED", "true")
+    monkeypatch.delenv("LIVE_TRADING_REAL_ENABLED", raising=False)
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "q" * 40)
+    response = TestClient(main.app).post("/exness/live/open-position?account_mode=real",
+        headers={"X-Live-Trade-Confirm": "q" * 40}, json={
+            "instrument": "EURUSD", "side": "buy", "volume": "0.01",
+            "stop_loss_price": "1.00000", "take_profit_price": "1.01000",
+            "idempotency_key": "real-profile-test-001"})
+    assert response.status_code == 423
+    assert "real" in response.json()["detail"].lower()
+
+
+def test_live_status_exposes_independent_demo_and_real_gates(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("LIVE_TRADING_ENABLED", "true")
+    monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
+    monkeypatch.delenv("LIVE_TRADING_REAL_ENABLED", raising=False)
+    result = TestClient(main.app).get("/exness/live/status").json()
+    assert result["account_execution"] == {"demo": True, "real": False}
+    assert result["automatic_execution"] is False
+
+
+def test_transaction_stream_uses_selected_encrypted_profile_and_subscribes(monkeypatch):
+    import json
+    import websockets
+    import main
+    from fastapi.testclient import TestClient
+
+    captured = {}
+    journal_updates = []
+
+    class FakeClient:
+        account_id = "987654"
+        access_point = None
+        @classmethod
+        def from_profile(cls, mode):
+            captured["mode"] = mode
+            return cls()
+        def discover_access_point(self):
+            return "https://ap-987.exness.com"
+        def signed_websocket_headers(self, path):
+            captured["signed_path"] = path
+            return {"EXN-API-KEY": "redacted-test"}
+
+    class FakeUpstream:
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def send(self, payload):
+            captured["subscription"] = json.loads(payload)
+        def __aiter__(self):
+            async def gen():
+                yield json.dumps({"event_type": "trading_state_snapshot", "payload": {"positions": []}})
+                yield json.dumps({"event_type": "transaction_event", "client_request_id": "demo-order-01",
+                                  "operation_id": "777", "status": "success"})
+            return gen()
+
+    monkeypatch.setattr(main.ExnessReadOnlyClient, "from_profile", FakeClient.from_profile)
+    monkeypatch.setattr(main, "update_request", lambda key, status, operation_id=None, detail=None:
+                        journal_updates.append((key, status, operation_id, detail)))
+    monkeypatch.setattr(websockets, "connect", lambda *args, **kwargs: FakeUpstream())
+    with TestClient(main.app).websocket_connect("/exness/api/stream/events?account_mode=demo") as ws:
+        event = json.loads(ws.receive_text())
+        final_event = json.loads(ws.receive_text())
+    assert captured["mode"] == "demo"
+    assert captured["signed_path"] == "/v1/server-events/accounts/987654/ws/events"
+    assert captured["subscription"]["subscribe"]["event"] == "transactions"
+    assert event["event_type"] == "trading_state_snapshot"
+    assert final_event["event_type"] == "transaction_event"
+    assert journal_updates == [("demo:demo-order-01", "confirmed", "777", "success")]
+
+
+def test_transaction_stream_rejects_unknown_profile():
+    import main
+    import pytest
+    from fastapi.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+    with pytest.raises(WebSocketDisconnect):
+        with TestClient(main.app).websocket_connect("/exness/api/stream/events?account_mode=paper"):
+            pass
+
+
+def test_transaction_event_reconciles_only_final_correlated_status(monkeypatch):
+    import main
+    updates = []
+    monkeypatch.setattr(main, "update_request", lambda key, status, operation_id=None, detail=None:
+                        updates.append((key, status, operation_id, detail)))
+    assert main._reconcile_exness_transaction_event("demo", {
+        "event_type": "transaction_event", "client_request_id": "same-key",
+        "operation_id": "123", "status": "success"}) is True
+    assert updates == [("demo:same-key", "confirmed", "123", "success")]
+    assert main._reconcile_exness_transaction_event("real", {
+        "event_type": "transaction_event", "client_request_id": "same-key",
+        "operation_id": "124", "status": "rejected"}) is True
+    assert updates[-1][0:3] == ("real:same-key", "rejected", "124")
+    assert main._reconcile_exness_transaction_event("demo", {
+        "event_type": "trading_state_snapshot", "payload": {}}) is False
+    assert main._reconcile_exness_transaction_event("demo", {
+        "event_type": "transaction_event", "status": "success"}) is False

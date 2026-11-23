@@ -1,0 +1,85 @@
+"""Encrypted Demo/Real Exness credential profiles. Secrets never leave the backend."""
+from __future__ import annotations
+import base64, hashlib, json, os, tempfile
+from pathlib import Path
+from cryptography.fernet import Fernet, InvalidToken
+
+VALID_MODES = {"demo", "real"}
+ENV_NAME = "EXN_PROFILES_ENCRYPTED"
+
+def _fernet() -> Fernet:
+    token = os.getenv("APP_CONFIG_TOKEN", "").strip()
+    if len(token) < 32:
+        raise ValueError("APP_CONFIG_TOKEN is not configured")
+    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(token.encode()).digest()))
+
+def _env_path() -> Path:
+    return Path(os.getenv("TSL_EXNESS_PROFILES_ENV_PATH", str(Path(__file__).with_name(".env"))))
+
+def _read_profiles() -> dict:
+    # Read the atomic env file first so multiple backend workers observe profile rotations.
+    encrypted = ""
+    try:
+        for line in _env_path().read_text(encoding="utf-8").splitlines():
+            if line.startswith(ENV_NAME + "="):
+                encrypted = line.split("=", 1)[1].strip()
+                break
+    except OSError:
+        pass
+    encrypted = encrypted or os.getenv(ENV_NAME, "").strip()
+    if not encrypted:
+        return {}
+    try:
+        value = json.loads(_fernet().decrypt(encrypted.encode("ascii")))
+    except (InvalidToken, ValueError, json.JSONDecodeError):
+        raise ValueError("Saved Exness account profiles cannot be decrypted") from None
+    if not isinstance(value, dict):
+        raise ValueError("Saved Exness profiles have an invalid format")
+    return value
+
+def save_profile(mode: str, api_key: str, private_key: str, account_id: str, gateway: str) -> None:
+    if mode not in VALID_MODES:
+        raise ValueError("account_mode must be demo or real")
+    _fernet()  # Fail clearly before attempting to decrypt any existing profile.
+    profiles = _read_profiles()
+    profiles[mode] = {"api_key": api_key, "private_key": private_key,
+                      "account_id": account_id, "gateway": gateway}
+    encrypted = _fernet().encrypt(json.dumps(profiles, separators=(",", ":")).encode()).decode("ascii")
+    env_path = _env_path()
+    env_path.parent.mkdir(parents=True, exist_ok=True)
+    lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
+    output, replaced = [], False
+    for line in lines:
+        name = line.split("=", 1)[0] if "=" in line else ""
+        if name == ENV_NAME:
+            if not replaced:
+                output.append(f"{ENV_NAME}={encrypted}"); replaced = True
+        else:
+            output.append(line)
+    if not replaced:
+        output.append(f"{ENV_NAME}={encrypted}")
+    fd, temp = tempfile.mkstemp(prefix=".env.profiles.", dir=str(env_path.parent), text=True)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write("\n".join(output).rstrip() + "\n"); stream.flush(); os.fsync(stream.fileno())
+        os.chmod(temp, 0o600); os.replace(temp, env_path); os.chmod(env_path, 0o600)
+    finally:
+        if os.path.exists(temp): os.unlink(temp)
+    os.environ[ENV_NAME] = encrypted
+
+def get_profile(mode: str) -> dict:
+    if mode not in VALID_MODES:
+        raise ValueError("account_mode must be demo or real")
+    profile = _read_profiles().get(mode)
+    if not isinstance(profile, dict):
+        raise ValueError(f"Exness {mode} profile is not configured")
+    return profile
+
+def profile_status() -> dict:
+    try:
+        profiles = _read_profiles()
+    except ValueError:
+        return {mode: {"configured": False, "error": "decrypt_failed"} for mode in sorted(VALID_MODES)}
+    return {mode: {"configured": isinstance(profiles.get(mode), dict),
+                    "account_id_suffix": str(profiles.get(mode, {}).get("account_id", ""))[-4:] if isinstance(profiles.get(mode), dict) else None}
+            for mode in ("demo", "real")}

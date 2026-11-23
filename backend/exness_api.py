@@ -1,0 +1,246 @@
+"""Read-only Exness Trader API client (Ed25519 signed GET requests only)."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import re
+import time
+from typing import Any
+from urllib.parse import urlsplit, urlencode
+
+import httpx
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+
+class ExnessConfigError(ValueError):
+    pass
+
+
+class ExnessAPIError(RuntimeError):
+    pass
+
+
+def _b64url(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def _base_url(value: str, label: str) -> str:
+    parsed = urlsplit(value.strip())
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
+            or parsed.path not in ("", "/") or parsed.query or parsed.fragment):
+        raise ExnessConfigError(f"{label} must be an HTTPS base URL without credentials, path, query or fragment")
+    return f"https://{parsed.netloc}"
+
+
+def _load_private_key(value: str) -> Ed25519PrivateKey:
+    value = value.strip()
+    if value.startswith("-----BEGIN PRIVATE KEY-----"):
+        key = serialization.load_pem_private_key(value.encode(), password=None)
+        if not isinstance(key, Ed25519PrivateKey):
+            raise ExnessConfigError("EXN_PRIVATE_KEY must be an Ed25519 PKCS#8 key")
+        return key
+    if not re.fullmatch(r"[0-9a-fA-F]{128}", value):
+        raise ExnessConfigError("EXN_PRIVATE_KEY must be 128 hex characters or unencrypted Ed25519 PKCS#8 PEM")
+    raw = bytes.fromhex(value)
+    key = Ed25519PrivateKey.from_private_bytes(raw[:32])
+    public = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    if public != raw[32:]:
+        raise ExnessConfigError("EXN_PRIVATE_KEY public half does not match its seed")
+    return key
+
+
+def signed_get_headers(api_key: str, private_key: Ed25519PrivateKey, path_with_query: str,
+                       timestamp_ms: int | None = None) -> dict[str, str]:
+    timestamp = timestamp_ms if timestamp_ms is not None else int(time.time() * 1000)
+    payload = json.dumps({
+        "api_key": api_key,
+        "idempotency_key": "",
+        "timestamp": timestamp,
+        "sign_version": 1,
+        "method": "GET",
+        "path": path_with_query,
+        "body_hash": _b64url(hashlib.sha256(b"").digest()),
+    }, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return {
+        "EXN-API-KEY": api_key,
+        "EXN-IDEMPOTENCY-KEY": "",
+        "EXN-TIMESTAMP": str(timestamp),
+        "EXN-SIGN-VERSION": "1",
+        "EXN-DATA": _b64url(payload),
+        "EXN-SIGN": _b64url(private_key.sign(payload)),
+    }
+
+
+class ExnessReadOnlyClient:
+    """Only exposes GET operations. No order, modify, or cancel methods exist."""
+
+    def __init__(self, api_key: str, private_key_text: str, account_id: str,
+                 discovery_base_url: str, timeout: float = 15.0):
+        if not api_key.strip():
+            raise ExnessConfigError("EXN_API_KEY is required")
+        if not re.fullmatch(r"[1-9][0-9]*", account_id) or int(account_id) > 2**64 - 1:
+            raise ExnessConfigError("EXN_ACCOUNT_ID must be a positive uint64 decimal string")
+        self.api_key = api_key.strip()
+        self.account_id = account_id
+        self.private_key = _load_private_key(private_key_text)
+        self.gateway = _base_url(discovery_base_url, "EXN_DISCOVERY_BASE_URL")
+        self.timeout = timeout
+        self.access_point: str | None = None
+
+    @classmethod
+    def from_profile(cls, account_mode: str) -> "ExnessReadOnlyClient":
+        """Load one encrypted account-scoped profile (demo or real)."""
+        from exness_profiles import get_profile
+        try:
+            profile = get_profile(account_mode)
+            return cls(profile["api_key"], profile["private_key"], profile["account_id"], profile["gateway"])
+        except (KeyError, ValueError) as exc:
+            raise ExnessConfigError(str(exc)) from None
+
+    @classmethod
+    def from_env(cls) -> "ExnessReadOnlyClient":
+        encrypted = os.getenv("EXN_CREDENTIALS_ENCRYPTED", "").strip()
+        if encrypted:
+            try:
+                from cryptography.fernet import Fernet, InvalidToken
+                master = os.getenv("APP_CONFIG_TOKEN", "").strip()
+                if len(master) < 32:
+                    raise ExnessConfigError("APP_CONFIG_TOKEN is required to decrypt saved Exness credentials")
+                material = hashlib.sha256(master.encode("utf-8")).digest()
+                fernet_key = base64.urlsafe_b64encode(material)
+                payload = json.loads(Fernet(fernet_key).decrypt(encrypted.encode("ascii")))
+                return cls(payload["api_key"], payload["private_key"], payload["account_id"], payload["gateway"])
+            except ExnessConfigError:
+                raise
+            except Exception:
+                raise ExnessConfigError("Saved Exness credentials could not be decrypted; verify APP_CONFIG_TOKEN") from None
+        # Legacy environment-based setup remains supported for existing deployments.
+        names = ("EXN_API_KEY", "EXN_ACCOUNT_ID", "EXN_DISCOVERY_BASE_URL")
+        missing = [name for name in names if not os.getenv(name, "").strip()]
+        private_text = os.getenv("EXN_PRIVATE_KEY", "").strip()
+        private_b64 = os.getenv("EXN_PRIVATE_KEY_B64", "").strip()
+        if not private_text and not private_b64: missing.append("EXN_PRIVATE_KEY")
+        if missing: raise ExnessConfigError("Missing backend environment settings: " + ", ".join(missing))
+        if not private_text:
+            try: private_text = base64.b64decode(private_b64, validate=True).decode("utf-8")
+            except Exception: raise ExnessConfigError("Stored Exness private key encoding is invalid") from None
+        return cls(os.environ["EXN_API_KEY"], private_text, os.environ["EXN_ACCOUNT_ID"],
+                   os.environ["EXN_DISCOVERY_BASE_URL"])
+
+    def _get_json(self, host: str, path: str) -> dict[str, Any]:
+        headers = signed_get_headers(self.api_key, self.private_key, path)
+        try:
+            with httpx.Client(timeout=self.timeout, follow_redirects=False) as client:
+                response = client.get(host + path, headers=headers)
+        except httpx.HTTPError as exc:
+            raise ExnessAPIError(f"Exness network request failed: {type(exc).__name__}") from None
+        if response.is_redirect:
+            raise ExnessAPIError("Exness returned a redirect; signed credentials were not forwarded")
+        if response.status_code != 200:
+            # Avoid reflecting response bodies that might contain sensitive diagnostic data.
+            raise ExnessAPIError(f"Exness request failed with HTTP {response.status_code}")
+        try:
+            data = response.json()
+        except ValueError:
+            raise ExnessAPIError("Exness returned a non-JSON response") from None
+        if not isinstance(data, dict):
+            raise ExnessAPIError("Exness returned an unexpected response shape")
+        return data
+
+    def discover_access_point(self) -> str:
+        path = f"/v1/trading/access-point?account_id={self.account_id}"
+        result = self._get_json(self.gateway, path)
+        value = result.get("access_point")
+        if not isinstance(value, str):
+            raise ExnessAPIError("Access Point discovery response did not include access_point")
+        access_point = _base_url(value, "Exness access_point")
+        host = urlsplit(access_point).hostname or ""
+        if not (host == "exness.com" or host.endswith(".exness.com")
+                or host == "exness-api.com" or host.endswith(".exness-api.com")):
+            raise ExnessAPIError("Exness returned an Access Point outside approved Exness domains")
+        self.access_point = access_point
+        return access_point
+
+    def read_account(self) -> dict[str, Any]:
+        access_point = self.access_point or self.discover_access_point()
+        return self._get_json(access_point, f"/v1/configuration/accounts/{self.account_id}/account")
+
+    def read_instrument_conditions(self, instrument: str) -> dict[str, Any]:
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,11}", instrument):
+            raise ExnessConfigError("Invalid Exness instrument symbol")
+        from urllib.parse import quote
+        access_point = self.access_point or self.discover_access_point()
+        path = f"/v1/configuration/accounts/{self.account_id}/instruments/{quote(instrument, safe='')}/conditions"
+        return self._get_json(access_point, path)
+
+    def read_snapshot(self) -> dict[str, Any]:
+        access_point = self.access_point or self.discover_access_point()
+        return self._get_json(access_point, f"/v1/trading/accounts/{self.account_id}/snapshot")
+
+    def read_limits(self) -> dict[str, Any]:
+        access_point = self.access_point or self.discover_access_point()
+        return self._get_json(access_point, f"/v1/configuration/accounts/{self.account_id}/limits")
+
+    def read_operation_status(self, operation_id: str) -> dict[str, Any]:
+        if not re.fullmatch(r"[0-9]{1,20}", str(operation_id)):
+            raise ExnessConfigError("operation_id must be a numeric identifier")
+        access_point = self.access_point or self.discover_access_point()
+        return self._get_json(access_point, f"/v1/trading/accounts/{self.account_id}/operations/{operation_id}")
+
+    def read_instruments(self) -> dict[str, Any]:
+        access_point = self.access_point or self.discover_access_point()
+        return self._get_json(access_point, f"/v1/configuration/accounts/{self.account_id}/instruments")
+
+    def read_candles(self, instrument: str, timeframe: str, start: str,
+                     count: int = 300, price_type: str = "bid") -> dict[str, Any]:
+        """Fetch bounded historical OHLC candles; GET-only and account scoped."""
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,11}", instrument):
+            raise ExnessConfigError("Invalid Exness instrument symbol")
+        allowed_timeframes = {"S1", "S5", "S15", "M1", "M3", "M5", "M10", "M15", "M30", "H1", "H2", "H4", "D1", "W1", "MN"}
+        if timeframe not in allowed_timeframes:
+            raise ExnessConfigError("Unsupported Exness candle timeframe")
+        if price_type not in {"bid", "ask", "both"}:
+            raise ExnessConfigError("price_type must be bid, ask or both")
+        if not isinstance(count, int) or count == 0 or abs(count) > 1000:
+            raise ExnessConfigError("count must be a non-zero integer between -1000 and 1000")
+        if not isinstance(start, str) or len(start) < 10 or len(start) > 40:
+            raise ExnessConfigError("start must be an ISO-8601 date-time")
+        query = urlencode({"instrument": instrument, "timeframe": timeframe,
+                           "price_type": price_type, "from": start, "count": count})
+        path = f"/v1/market-data/accounts/{self.account_id}/candles?{query}"
+        access_point = self.access_point or self.discover_access_point()
+        result = self._get_json(access_point, path)
+        candles = result.get("candles")
+        if not isinstance(candles, list):
+            raise ExnessAPIError("Exness candle response did not include a candles array")
+        return result
+
+    def signed_websocket_headers(self, path: str) -> dict[str, str]:
+        """Sign the WebSocket GET handshake using its exact path and query."""
+        return signed_get_headers(self.api_key, self.private_key, path)
+
+
+def configuration_status() -> dict[str, Any]:
+    required = ("EXN_API_KEY", "EXN_ACCOUNT_ID", "EXN_DISCOVERY_BASE_URL")
+    legacy_configured = bool(os.getenv("EXN_CREDENTIALS_ENCRYPTED", "").strip()) or (
+        all(os.getenv(name, "").strip() for name in required) and bool(
+            os.getenv("EXN_PRIVATE_KEY", "").strip() or os.getenv("EXN_PRIVATE_KEY_B64", "").strip()))
+    try:
+        from exness_profiles import profile_status
+        profiles = profile_status()
+        profile_configured = any(item.get("configured") for item in profiles.values())
+    except Exception:
+        profiles = {"demo": {"configured": False}, "real": {"configured": False}}
+        profile_configured = False
+    configured = legacy_configured or profile_configured
+    return {
+        "broker": "Exness", "api": "Trader API", "configured": configured,
+        "account_profiles": profiles,
+        "missing_settings": ([] if configured else ["at least one encrypted Exness account profile or legacy EXN_* settings"]),
+        "scope_expected": "Trading Read-only for data access; one Trading Full key per trading account is required for order execution",
+        "execution": "disabled", "connection_verified": False,
+        "note": "Configuration presence is not proof of authentication. Test each Demo/Real profile independently before use.",
+    }

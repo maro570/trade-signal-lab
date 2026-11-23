@@ -1,0 +1,3 @@
+# Toto 2.0 requires Python 3.12+ and PyTorch 2.5+.
+toto-models>=1.0.0
+torch>=2.5

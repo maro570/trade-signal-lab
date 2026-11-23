@@ -1,0 +1,154 @@
+"""Optional AI review adapters. LLM output is advisory only and never changes a signal.
+No credentials or candle history are logged or returned.
+"""
+from __future__ import annotations
+import asyncio, json, os
+from typing import Any
+import httpx
+
+PROVIDERS = {
+    "openai": {"env": "OPENAI_API_KEY", "default_model": "gpt-6.2-astra", "endpoint": "https://api.openai.com/v1/responses"},
+    "gemini": {"env": "GEMINI_API_KEY", "default_model": "gemini-3.8-flash", "endpoint": "https://generativelanguage.googleapis.com/v1beta/models"},
+    "anthropic": {"env": "ANTHROPIC_API_KEY", "default_model": "claude-sonnet-4-6", "endpoint": "https://api.anthropic.com/v1/messages"},
+    "openai_compatible": {"env": "AI_COMPAT_API_KEY", "default_model": "llama-3.3-70b-versatile", "endpoint": ""},
+}
+
+SYSTEM = (
+    "You are a cautious market-risk reviewer, not a trading executor. Analyze only the supplied "
+    "technical snapshot. Do not claim certainty, do not invent news or prices, and do not promise profit. "
+    "Return ONLY JSON with keys bias (bullish|bearish|neutral), risk_level (low|medium|high), "
+    "red_flags (array of strings), missing_data (array of strings), summary (short string). "
+    "Never recommend increasing stake, martingale, or bypassing platform rules. Your opinion cannot "
+    "override the deterministic engine; if uncertain use neutral/high."
+)
+
+
+def provider_status() -> dict[str, Any]:
+    result={}
+    for name,cfg in PROVIDERS.items():
+        result[name]={"configured": bool(os.getenv(cfg["env"], "").strip()),
+                      "model": os.getenv(name.upper()+"_MODEL", cfg["default_model"]),
+                      "execution":"advisory_only"}
+        if name=="openai_compatible":
+            result[name]["base_url_configured"]=bool(os.getenv("AI_COMPAT_BASE_URL", "").strip())
+    return result
+
+
+def _extract_openai(payload: dict) -> str:
+    if isinstance(payload.get("output_text"), str):
+        return payload["output_text"]
+    chunks=[]
+    for item in payload.get("output", []):
+        for part in item.get("content", []):
+            if part.get("type") == "output_text": chunks.append(part.get("text", ""))
+    return "\n".join(chunks)
+
+
+def _extract_gemini(payload: dict) -> str:
+    """Extract text from Gemini Interactions responses, with legacy generateContent fallback."""
+    if isinstance(payload.get("output_text"), str):
+        return payload["output_text"]
+    chunks = []
+    for step in payload.get("steps", []):
+        if not isinstance(step, dict) or step.get("type") != "model_output":
+            continue
+        for part in step.get("content", []):
+            if isinstance(part, dict) and part.get("type") == "text" and isinstance(part.get("text"), str):
+                chunks.append(part["text"])
+        if chunks:
+            break
+    if chunks:
+        return "\n".join(chunks)
+    # Backward-compatible parser for legacy generateContent responses.
+    for candidate in payload.get("candidates", []):
+        content = candidate.get("content", {}) if isinstance(candidate, dict) else {}
+        for part in content.get("parts", []):
+            if isinstance(part, dict) and isinstance(part.get("text"), str):
+                chunks.append(part["text"])
+        if chunks:
+            break
+    return "\n".join(chunks)
+
+
+def _extract_anthropic(payload: dict) -> str:
+    return "\n".join(x.get("text", "") for x in payload.get("content", []) if x.get("type") == "text")
+
+
+def _validate_review(text: str) -> dict[str, Any]:
+    try:
+        data=json.loads(text.strip().removeprefix("```json").removesuffix("```").strip())
+    except Exception as exc:
+        raise ValueError("AI provider did not return valid JSON") from exc
+    if not isinstance(data, dict): raise ValueError("AI review must be a JSON object")
+    if data.get("bias") not in {"bullish", "bearish", "neutral"}: raise ValueError("invalid AI bias")
+    if data.get("risk_level") not in {"low", "medium", "high"}: raise ValueError("invalid AI risk level")
+    for key in ("red_flags", "missing_data"):
+        if not isinstance(data.get(key), list) or any(not isinstance(x, str) for x in data[key]):
+            raise ValueError(f"invalid {key}")
+        data[key]=[x[:240] for x in data[key][:10]]
+    data["summary"] = str(data.get("summary", ""))[:600]
+    return data
+
+
+async def review_with_provider(name: str, snapshot: dict[str, Any]) -> dict[str, Any]:
+    if name not in PROVIDERS: raise ValueError("unsupported AI provider")
+    cfg=PROVIDERS[name]; key=os.getenv(cfg["env"], "").strip()
+    if not key: return {"provider":name,"configured":False,"status":"skipped_no_api_key"}
+    model=os.getenv(name.upper()+"_MODEL", cfg["default_model"])
+    if name=="openai_compatible":
+        base=os.getenv("AI_COMPAT_BASE_URL", "").strip().rstrip("/")
+        if not base.startswith("https://") and not base.startswith("http://127.0.0.1") and not base.startswith("http://localhost"):
+            return {"provider":name,"configured":True,"status":"invalid_base_url"}
+        endpoint=base+"/chat/completions"
+    elif name=="gemini":
+        endpoint="https://generativelanguage.googleapis.com/v1beta/interactions"
+    else:
+        endpoint=cfg["endpoint"]
+    user="Review this sanitized technical snapshot. It is not a request to execute or place a trade:\n"+json.dumps(snapshot, ensure_ascii=False, allow_nan=False)
+    headers={"Content-Type":"application/json"}
+    if name=="openai":
+        headers["Authorization"]="Bearer "+key
+        body={"model":model,"instructions":SYSTEM,"input":user,"max_output_tokens":500}
+    elif name=="gemini":
+        headers["x-goog-api-key"]=key
+        schema={"type":"object","properties":{
+            "bias":{"type":"string","enum":["bullish","bearish","neutral"]},
+            "risk_level":{"type":"string","enum":["low","medium","high"]},
+            "red_flags":{"type":"array","items":{"type":"string"}},
+            "missing_data":{"type":"array","items":{"type":"string"}},
+            "summary":{"type":"string"}},
+            "required":["bias","risk_level","red_flags","missing_data","summary"]}
+        body={"model":model,"system_instruction":SYSTEM,"input":user,
+              "response_format":{"type":"text","mime_type":"application/json","schema":schema}}
+    elif name=="anthropic":
+        headers.update({"x-api-key":key,"anthropic-version":"2023-06-01"})
+        body={"model":model,"max_tokens":500,"system":SYSTEM,"messages":[{"role":"user","content":user}]}
+    else:
+        headers["Authorization"]="Bearer "+key
+        body={"model":model,"temperature":0,"max_tokens":500,"messages":[{"role":"system","content":SYSTEM},{"role":"user","content":user}]}
+    async with httpx.AsyncClient(timeout=httpx.Timeout(25.0, connect=8.0)) as client:
+        response = None
+        for attempt in range(3):
+            try:
+                response = await client.post(endpoint, headers=headers, json=body)
+            except httpx.TransportError:
+                if attempt == 2:
+                    raise
+                await asyncio.sleep(0.5 * (2 ** attempt))
+                continue
+            if response.status_code not in {408, 429, 500, 502, 503, 504} or attempt == 2:
+                break
+            retry_after = getattr(response, "headers", {}).get("Retry-After", "")
+            try:
+                delay = min(max(float(retry_after), 0.0), 4.0) if retry_after else 0.5 * (2 ** attempt)
+            except (TypeError, ValueError):
+                delay = 0.5 * (2 ** attempt)
+            await asyncio.sleep(delay)
+    if response is None:
+        raise httpx.ConnectError("AI provider did not return a response")
+    if response.status_code>=400:
+        return {"provider":name,"configured":True,"status":"provider_error","http_status":response.status_code,
+                "message":"Check provider model, API key, billing and quota. Response body is intentionally not exposed."}
+    payload=response.json()
+    output=(_extract_openai(payload) if name=="openai" else _extract_gemini(payload) if name=="gemini" else _extract_anthropic(payload) if name=="anthropic" else str((payload.get("choices") or [{}])[0].get("message",{}).get("content", "")))
+    return {"provider":name,"configured":True,"status":"ok","model":model,"review":_validate_review(output)}

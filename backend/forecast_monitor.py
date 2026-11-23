@@ -1,0 +1,208 @@
+"""Persistent paper-only forecast outcome journal and accuracy monitor.
+
+SQLite is used locally by default. This module never reads market data, creates
+signals, places orders, or promotes models. Callers must provide the observed
+actual close when it becomes available.
+"""
+from __future__ import annotations
+
+import os
+import sqlite3
+import time
+from pathlib import Path
+from typing import Any
+
+DEFAULT_DB = Path(__file__).parent / "data" / "forecast_monitor.sqlite3"
+
+
+def _db_path() -> Path:
+    raw = os.getenv("TSL_RESEARCH_DB", "").strip()
+    return Path(raw).expanduser() if raw else DEFAULT_DB
+
+
+def _connect() -> sqlite3.Connection:
+    path = _db_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path), timeout=10)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=10000")
+    return conn
+
+
+def initialize_store() -> None:
+    with _connect() as conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS forecast_observations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            created_at INTEGER NOT NULL,
+            symbol TEXT NOT NULL,
+            timeframe TEXT NOT NULL,
+            model TEXT NOT NULL,
+            horizon_candles INTEGER NOT NULL CHECK(horizon_candles BETWEEN 1 AND 12),
+            origin_close REAL NOT NULL CHECK(origin_close > 0),
+            forecast_close REAL NOT NULL CHECK(forecast_close > 0),
+            target_timestamp INTEGER,
+            actual_close REAL CHECK(actual_close IS NULL OR actual_close > 0),
+            resolved_at INTEGER
+        )""")
+        # Additive migration: preserve existing v1.16+ observations in place.
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(forecast_observations)")}
+        if "market_regime" not in columns:
+            conn.execute("ALTER TABLE forecast_observations ADD COLUMN market_regime TEXT NOT NULL DEFAULT 'unknown'")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_forecast_lookup ON forecast_observations(symbol, timeframe, model, created_at)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_forecast_pending ON forecast_observations(actual_close, target_timestamp)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_forecast_regime ON forecast_observations(market_regime, resolved_at)")
+
+
+def record_forecast(*, symbol: str, timeframe: str, model: str,
+                    horizon_candles: int, origin_close: float,
+                    forecast_close: float, target_timestamp: int | None = None,
+                    market_regime: str = "unknown") -> dict[str, Any]:
+    initialize_store()
+    with _connect() as conn:
+        cur = conn.execute("""INSERT INTO forecast_observations
+            (created_at,symbol,timeframe,model,horizon_candles,origin_close,forecast_close,target_timestamp,market_regime)
+            VALUES(?,?,?,?,?,?,?,?,?)""",
+            (int(time.time()), symbol.strip().upper(), timeframe, model.strip().lower(),
+             horizon_candles, origin_close, forecast_close, target_timestamp,
+             (market_regime or "unknown").strip().lower()[:32]))
+        row = conn.execute("SELECT * FROM forecast_observations WHERE id=?", (cur.lastrowid,)).fetchone()
+        return dict(row)
+
+
+def resolve_forecast(forecast_id: int, actual_close: float) -> dict[str, Any]:
+    initialize_store()
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM forecast_observations WHERE id=?", (forecast_id,)).fetchone()
+        if row is None:
+            raise KeyError("Forecast observation not found")
+        if row["actual_close"] is not None:
+            raise ValueError("Forecast observation already has an actual close")
+        conn.execute("UPDATE forecast_observations SET actual_close=?, resolved_at=? WHERE id=? AND actual_close IS NULL",
+                     (actual_close, int(time.time()), forecast_id))
+        updated = conn.execute("SELECT * FROM forecast_observations WHERE id=?", (forecast_id,)).fetchone()
+        return dict(updated)
+
+
+def _metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    if not rows:
+        return {"samples": 0, "mae": None, "smape_pct": None,
+                "directional_accuracy_pct": None}
+    errors = [abs(r["forecast_close"] - r["actual_close"]) for r in rows]
+    smape = [200 * e / (abs(r["forecast_close"]) + abs(r["actual_close"]))
+             for e, r in zip(errors, rows)
+             if abs(r["forecast_close"]) + abs(r["actual_close"]) > 1e-15]
+    correct = [((r["forecast_close"] >= r["origin_close"]) ==
+                (r["actual_close"] >= r["origin_close"])) for r in rows]
+    return {"samples": len(rows), "mae": round(sum(errors) / len(errors), 10),
+            "smape_pct": round(sum(smape) / len(smape), 6) if smape else 0.0,
+            "directional_accuracy_pct": round(100 * sum(correct) / len(correct), 4)}
+
+
+def _model_diagnostics(rows: list[dict[str, Any]], *, minimum_samples: int,
+                       recent_window: int) -> dict[str, Any]:
+    """Conservative leaderboard and drift checks; never promotes a model."""
+    by_model: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        by_model.setdefault(str(row["model"]), []).append(row)
+
+    leaderboard = []
+    health = []
+    for model_name, model_rows in by_model.items():
+        metrics = _metrics(model_rows)
+        eligible = metrics["samples"] >= minimum_samples
+        leaderboard.append({"model": model_name, "eligible": eligible,
+                            "metrics": metrics,
+                            "reason": None if eligible else "insufficient_samples"})
+        ordered = sorted(model_rows, key=lambda r: (r.get("resolved_at") or r.get("created_at") or 0, r.get("id") or 0))
+        if len(ordered) < recent_window * 2:
+            health.append({"model": model_name, "status": "insufficient_history",
+                           "required_samples": recent_window * 2,
+                           "available_samples": len(ordered), "recent": None, "previous": None})
+            continue
+        previous = _metrics(ordered[-2 * recent_window:-recent_window])
+        recent = _metrics(ordered[-recent_window:])
+        mae_prev, mae_now = previous["mae"], recent["mae"]
+        direction_prev = previous["directional_accuracy_pct"]
+        direction_now = recent["directional_accuracy_pct"]
+        mae_ratio = (mae_now / mae_prev) if mae_prev and mae_prev > 1e-12 else None
+        direction_delta = direction_now - direction_prev
+        degraded = ((mae_ratio is not None and mae_ratio >= 1.25 and direction_delta <= -5.0)
+                    or (direction_delta <= -10.0))
+        watch = not degraded and ((mae_ratio is not None and mae_ratio >= 1.25)
+                                  or direction_delta <= -5.0)
+        health.append({"model": model_name,
+                       "status": "degraded" if degraded else "watch" if watch else "no_clear_deterioration",
+                       "window_samples": recent_window, "recent": recent,
+                       "previous": previous,
+                       "mae_ratio_recent_vs_previous": round(mae_ratio, 4) if mae_ratio is not None else None,
+                       "directional_accuracy_change_pp": round(direction_delta, 4),
+                       "note": "Research alert only; does not disable, promote, or switch models."})
+
+    eligible = [item for item in leaderboard if item["eligible"]]
+    eligible.sort(key=lambda item: (item["metrics"]["smape_pct"],
+                                    -item["metrics"]["directional_accuracy_pct"],
+                                    item["model"]))
+    for rank, item in enumerate(eligible, 1):
+        item["rank"] = rank
+    for item in leaderboard:
+        item.setdefault("rank", None)
+    leaderboard.sort(key=lambda item: (not item["eligible"],
+                                       item["rank"] if item["rank"] is not None else 10**9,
+                                       item["model"]))
+    return {"minimum_samples_for_ranking": minimum_samples,
+            "ranking_metric": "sMAPE ascending; directional accuracy used as tie-breaker",
+            "leaderboard": leaderboard, "model_health": health,
+            "ranking_scope_warning": "Compare only within the same symbol, timeframe, horizon, and data source. This report does not normalize away differences in forecast setup."}
+
+
+def performance_report(*, symbol: str | None = None, timeframe: str | None = None,
+                       model: str | None = None, market_regime: str | None = None,
+                       horizon_candles: int | None = None, limit: int = 500, minimum_samples: int = 30,
+                       recent_window: int = 20) -> dict[str, Any]:
+    """Accuracy report, conservative model ranking, drift checks and UTC buckets."""
+    initialize_store()
+    clauses, params = ["actual_close IS NOT NULL"], []
+    for field, value in (("symbol", symbol), ("timeframe", timeframe),
+                         ("model", model), ("market_regime", market_regime),
+                         ("horizon_candles", horizon_candles)):
+        if value is not None:
+            clauses.append(f"{field}=?")
+            params.append(value if field == "horizon_candles" else value.strip().upper() if field == "symbol" else value.strip().lower() if field in ("model", "market_regime") else value.strip())
+    params.append(limit)
+    where = " AND ".join(clauses)
+    with _connect() as conn:
+        rows = conn.execute(f"SELECT * FROM forecast_observations WHERE {where} ORDER BY resolved_at DESC LIMIT ?", params).fetchall()
+        pending_clauses = [c for c in clauses if c != "actual_close IS NOT NULL"]
+        pending_params = params[:-1]
+        pending_sql = " AND ".join(["actual_close IS NULL", *pending_clauses])
+        pending = conn.execute(f"SELECT COUNT(*) FROM forecast_observations WHERE {pending_sql}", pending_params).fetchone()[0]
+    completed = [dict(r) for r in rows]
+
+    def grouped(key_fn):
+        buckets: dict[str, list[dict[str, Any]]] = {}
+        for row in completed:
+            key = key_fn(row)
+            buckets.setdefault(key, []).append(row)
+        return [{"group": key, "metrics": _metrics(bucket)}
+                for key, bucket in sorted(buckets.items(), key=lambda item: item[0], reverse=True)]
+
+    return {
+        "filters": {"symbol": symbol, "timeframe": timeframe, "model": model,
+                    "market_regime": market_regime, "horizon_candles": horizon_candles},
+        "metrics": _metrics(completed),
+        "breakdowns": {
+            "by_symbol": grouped(lambda r: r["symbol"]),
+            "by_timeframe": grouped(lambda r: r["timeframe"]),
+            "by_model": grouped(lambda r: r["model"]),
+            "by_horizon_candles": grouped(lambda r: str(r["horizon_candles"])),
+            "by_market_regime": grouped(lambda r: r.get("market_regime") or "unknown"),
+            "daily_utc": grouped(lambda r: time.strftime("%Y-%m-%d", time.gmtime(r["resolved_at"] or r["created_at"]))),
+            "weekly_utc": grouped(lambda r: time.strftime("%G-W%V", time.gmtime(r["resolved_at"] or r["created_at"]))),
+        },
+        "model_diagnostics": _model_diagnostics(completed, minimum_samples=minimum_samples,
+                                                recent_window=recent_window),
+        "pending_observations": pending, "records": completed,
+        "execution": "paper_only",
+        "warning": "Metrics describe only recorded observations and are not proof of future performance or profitability. Daily/weekly buckets use UTC and may be statistically weak when sample counts are small."
+    }

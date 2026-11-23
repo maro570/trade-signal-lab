@@ -1,0 +1,308 @@
+import base64
+import json
+
+import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from exness_api import (
+    ExnessConfigError,
+    ExnessReadOnlyClient,
+    _load_private_key,
+    signed_get_headers,
+)
+
+
+def b64d(value):
+    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
+
+def test_signed_get_headers_match_documented_shape_and_verify():
+    # RFC 8032 test key; synthetic test vector only, never a live credential.
+    private_hex = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+    key = _load_private_key(private_hex)
+    path = "/v1/trading/access-point?account_id=123456"
+    headers = signed_get_headers("exnsk-synthetic-example", key, path, 1773656070123)
+    payload = b64d(headers["EXN-DATA"])
+    signature = b64d(headers["EXN-SIGN"])
+    key.public_key().verify(signature, payload)
+    data = json.loads(payload)
+    assert data["path"] == path
+    assert data["method"] == "GET"
+    assert data["idempotency_key"] == ""
+    assert headers["EXN-IDEMPOTENCY-KEY"] == ""
+    assert data["body_hash"] == "47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU"
+
+
+def test_generated_key_hex_validates_public_half():
+    key = Ed25519PrivateKey.generate()
+    from cryptography.hazmat.primitives import serialization
+    seed = key.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
+    pub = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    loaded = _load_private_key((seed + pub).hex())
+    assert loaded.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw) == pub
+
+
+def test_rejects_mismatched_private_key_public_half():
+    with pytest.raises(ExnessConfigError):
+        _load_private_key("00" * 64)
+
+
+def test_client_requires_valid_uint64_account_id():
+    key = Ed25519PrivateKey.generate()
+    from cryptography.hazmat.primitives import serialization
+    seed = key.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
+    pub = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    key_hex = (seed + pub).hex()
+    with pytest.raises(ExnessConfigError):
+        ExnessReadOnlyClient("key", key_hex, "0", "https://api.exness.com")
+    with pytest.raises(ExnessConfigError):
+        ExnessReadOnlyClient("key", key_hex, str(2**64), "https://api.exness.com")
+
+
+def test_rejects_non_https_gateway():
+    key = Ed25519PrivateKey.generate()
+    from cryptography.hazmat.primitives import serialization
+    seed = key.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
+    pub = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    with pytest.raises(ExnessConfigError):
+        ExnessReadOnlyClient("key", (seed + pub).hex(), "123", "http://api.exness.com")
+
+
+def test_api_status_never_claims_connection_without_credentials(monkeypatch):
+    from exness_api import configuration_status
+    for name in ("EXN_API_KEY", "EXN_PRIVATE_KEY", "EXN_ACCOUNT_ID", "EXN_DISCOVERY_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    status = configuration_status()
+    assert status["configured"] is False
+    assert status["connection_verified"] is False
+    assert status["execution"] == "disabled"
+
+
+def test_read_only_client_has_no_order_mutation_methods():
+    assert not hasattr(ExnessReadOnlyClient, "place_order")
+    assert not hasattr(ExnessReadOnlyClient, "modify_order")
+    assert not hasattr(ExnessReadOnlyClient, "cancel_order")
+
+
+def test_exness_test_connection_route_is_read_only(monkeypatch):
+    import main
+
+    class FakeClient:
+        def __init__(self):
+            pass
+
+        @classmethod
+        def from_env(cls):
+            return cls()
+
+        def discover_access_point(self):
+            return "https://ap-test.exness.com"
+
+        def read_account(self):
+            return {"balance": "500.00", "currency": "USD"}
+
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeClient)
+    from fastapi.testclient import TestClient
+    response = TestClient(main.app).post("/exness/api/test-connection")
+    assert response.status_code == 200
+    result = response.json()
+    assert result["connection_verified"] is True
+    assert result["account_read_succeeded"] is True
+    assert result["execution"] == "disabled"
+
+
+def _test_client():
+    key = Ed25519PrivateKey.generate()
+    from cryptography.hazmat.primitives import serialization
+    seed = key.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
+    pub = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    return ExnessReadOnlyClient("synthetic-key", (seed + pub).hex(), "123456", "https://api.exness.com")
+
+
+def test_read_candles_builds_signed_exact_query(monkeypatch):
+    client = _test_client()
+    client.access_point = "https://ap-test.exness.com"
+    captured = {}
+    def fake_get(host, path):
+        captured["host"], captured["path"] = host, path
+        return {"candles": [{"time": "2026-01-01T00:00:00Z", "open": 1, "high": 2, "low": 0.5, "close": 1.5, "volume": 10}]}
+    monkeypatch.setattr(client, "_get_json", fake_get)
+    result = client.read_candles("EURUSD", "M5", "2026-01-01T00:00:00Z", 100, "bid")
+    assert result["candles"][0]["close"] == 1.5
+    assert captured["host"] == "https://ap-test.exness.com"
+    assert captured["path"].startswith("/v1/market-data/accounts/123456/candles?")
+    assert "instrument=EURUSD" in captured["path"]
+    assert "timeframe=M5" in captured["path"]
+
+
+def test_read_candles_rejects_invalid_parameters():
+    client = _test_client()
+    with pytest.raises(ExnessConfigError):
+        client.read_candles("EURUSD/EVIL", "M5", "2026-01-01T00:00:00Z")
+    with pytest.raises(ExnessConfigError):
+        client.read_candles("EURUSD", "BAD", "2026-01-01T00:00:00Z")
+    with pytest.raises(ExnessConfigError):
+        client.read_candles("EURUSD", "M5", "2026-01-01T00:00:00Z", 0)
+
+
+def test_websocket_handshake_uses_signed_get_path():
+    client = _test_client()
+    path = f"/v1/server-events/accounts/{client.account_id}/ws/ticks"
+    headers = client.signed_websocket_headers(path)
+    payload = json.loads(b64d(headers["EXN-DATA"]))
+    assert payload["method"] == "GET"
+    assert payload["path"] == path
+    assert headers["EXN-IDEMPOTENCY-KEY"] == ""
+
+
+def test_exness_api_analyze_feeds_historical_candles_into_engine(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+
+    captured = {}
+    class FakeClient:
+        @classmethod
+        def from_env(cls):
+            return cls()
+        def read_candles(self, instrument, timeframe, start, count, price_type):
+            captured.update(instrument=instrument, timeframe=timeframe, count=count, price_type=price_type)
+            base = 1.10
+            candles = []
+            for i in range(100):
+                close = base + i * 0.0001
+                candles.append({"time": f"2026-01-01T00:{i:02d}:00Z" if i < 60 else f"2026-01-01T01:{i-60:02d}:00Z",
+                                "open": close - 0.00005, "high": close + 0.0001,
+                                "low": close - 0.0001, "close": close, "volume": 10})
+            return {"candles": candles}
+
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeClient)
+    response = TestClient(main.app).get("/exness/api/analyze", params={
+        "instrument": "EURUSD", "timeframe": "5m", "start": "2026-01-01T00:00:00Z",
+        "count": 100, "price_type": "bid"})
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert captured == {"instrument": "EURUSD", "timeframe": "M5", "count": 100, "price_type": "bid"}
+    assert data["symbol"] == "EURUSD"
+    assert data["candles_received"] == 100
+    assert data["data_source"] == "Exness Trader API historical candles"
+    assert data["is_live_data"] is False
+    assert data["data_is_historical"] is True
+    assert data["execution"] == "disabled"
+
+
+def test_exness_api_analyze_rejects_unsupported_timeframe_and_short_history():
+    import main
+    from fastapi.testclient import TestClient
+    client = TestClient(main.app)
+    base = {"instrument": "EURUSD", "start": "2026-01-01T00:00:00Z"}
+    assert client.get("/exness/api/analyze", params={**base, "timeframe": "2m"}).status_code == 422
+    assert client.get("/exness/api/analyze", params={**base, "timeframe": "1m", "count": 20}).status_code == 422
+
+
+def test_exness_credentials_configure_requires_admin_token(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "a" * 40)
+    monkeypatch.setattr(main, "_persist_exness_credentials", lambda *args: None)
+    payload = {"api_key": "exnsk-synthetic-key", "private_key": "bad", "account_id": "123456",
+               "gateway": "https://api.exness.com"}
+    client = TestClient(main.app)
+    assert client.post("/exness/api/configure", json=payload,
+                       headers={"X-Admin-Token": "wrong"}).status_code == 403
+
+
+def test_exness_credentials_configure_validates_key_without_echoing_secret(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives import serialization
+    key = Ed25519PrivateKey.generate()
+    seed = key.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw,
+                             serialization.NoEncryption())
+    pub = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    private_hex = (seed + pub).hex()
+    captured = {}
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "b" * 40)
+    monkeypatch.setattr(main, "_persist_exness_credentials", lambda *args: captured.update(values=args))
+    payload = {"api_key": "exnsk-synthetic-key", "private_key": private_hex, "account_id": "123456",
+               "gateway": "https://api.exness.com"}
+    response = TestClient(main.app).post("/exness/api/configure", json=payload,
+                                         headers={"X-Admin-Token": "b" * 40})
+    assert response.status_code == 200, response.text
+    assert response.json()["credentials_returned"] is False
+    assert private_hex not in response.text
+    assert captured["values"] == ("exnsk-synthetic-key", private_hex, "123456", "https://api.exness.com")
+
+
+def test_exness_client_loads_base64_private_key_from_environment(monkeypatch):
+    import base64
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives import serialization
+    key = Ed25519PrivateKey.generate()
+    seed = key.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw,
+                             serialization.NoEncryption())
+    pub = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    private_hex = (seed + pub).hex()
+    monkeypatch.setenv("EXN_API_KEY", "synthetic-key")
+    monkeypatch.setenv("EXN_PRIVATE_KEY_B64", base64.b64encode(private_hex.encode()).decode())
+    monkeypatch.delenv("EXN_PRIVATE_KEY", raising=False)
+    monkeypatch.setenv("EXN_ACCOUNT_ID", "123456")
+    monkeypatch.setenv("EXN_DISCOVERY_BASE_URL", "https://api.exness.com")
+    client = ExnessReadOnlyClient.from_env()
+    assert client.account_id == "123456"
+
+
+def test_encrypted_exness_credentials_are_decrypted_from_backend_environment(monkeypatch):
+    import base64, hashlib
+    from cryptography.fernet import Fernet
+    from exness_api import ExnessReadOnlyClient
+    master = "c" * 48
+    key = Ed25519PrivateKey.generate()
+    from cryptography.hazmat.primitives import serialization
+    seed = key.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw,
+                             serialization.NoEncryption())
+    pub = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    private_hex = (seed + pub).hex()
+    clear = json.dumps({"api_key": "encrypted-test-key", "private_key": private_hex,
+                        "account_id": "123456", "gateway": "https://api.exness.com"}).encode()
+    fkey = base64.urlsafe_b64encode(hashlib.sha256(master.encode()).digest())
+    encrypted = Fernet(fkey).encrypt(clear).decode()
+    monkeypatch.setenv("APP_CONFIG_TOKEN", master)
+    monkeypatch.setenv("EXN_CREDENTIALS_ENCRYPTED", encrypted)
+    for name in ("EXN_API_KEY", "EXN_PRIVATE_KEY", "EXN_PRIVATE_KEY_B64", "EXN_ACCOUNT_ID", "EXN_DISCOVERY_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    client = ExnessReadOnlyClient.from_env()
+    assert client.api_key == "encrypted-test-key"
+    assert client.account_id == "123456"
+
+
+def test_exness_auto_paper_endpoint_rejects_out_of_range_score(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+    client = TestClient(main.app)
+    response = client.get("/exness/paper/auto-step", params={"instrument": "EURUSD", "min_score": 49})
+    assert response.status_code == 422
+    assert "between 50 and 100" in response.json()["detail"]
+
+
+def test_extended_read_endpoints_use_exact_account_paths(monkeypatch):
+    client = _test_client()
+    client.access_point = "https://ap-test.exness.com"
+    paths = []
+    monkeypatch.setattr(client, "_get_json", lambda host, path: paths.append(path) or {"ok": True})
+    assert client.read_instrument_conditions("EURUSD") == {"ok": True}
+    assert client.read_snapshot() == {"ok": True}
+    assert client.read_limits() == {"ok": True}
+    assert client.read_operation_status("123456") == {"ok": True}
+    assert paths == [
+        "/v1/configuration/accounts/123456/instruments/EURUSD/conditions",
+        "/v1/trading/accounts/123456/snapshot",
+        "/v1/configuration/accounts/123456/limits",
+        "/v1/trading/accounts/123456/operations/123456",
+    ]
+
+
+def test_operation_status_rejects_non_numeric_id():
+    client = _test_client()
+    with pytest.raises(ExnessConfigError):
+        client.read_operation_status("12/evil")

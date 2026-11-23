@@ -1,0 +1,163 @@
+import base64, json
+import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from exness_live import signed_mutation_headers
+
+
+def _decode(s):
+    return base64.urlsafe_b64decode(s + '=' * (-len(s) % 4))
+
+
+def test_signed_post_headers_bind_exact_body_and_idempotency():
+    key = Ed25519PrivateKey.generate()
+    body = b'{"instrument":"EURUSD","side":"buy","volume":"0.01"}'
+    headers = signed_mutation_headers('exnsk-test', key, 'POST', '/v1/trading/accounts/123/positions', body, 'test-order-001', 1770000000000)
+    payload = _decode(headers['EXN-DATA'])
+    key.public_key().verify(_decode(headers['EXN-SIGN']), payload)
+    data = json.loads(payload)
+    import hashlib
+    from exness_live import _b64url
+    assert data['method'] == 'POST'
+    assert data['path'] == '/v1/trading/accounts/123/positions'
+    assert data['idempotency_key'] == headers['EXN-IDEMPOTENCY-KEY'] == 'test-order-001'
+    assert data['body_hash'] == _b64url(hashlib.sha256(body).digest())
+
+
+def test_mutation_rejects_bad_idempotency_key():
+    with pytest.raises(ValueError):
+        signed_mutation_headers('k', Ed25519PrivateKey.generate(), 'POST', '/x', b'{}', 'bad key', 1)
+
+
+def test_live_route_is_disabled_by_default(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+    monkeypatch.delenv('LIVE_TRADING_ENABLED', raising=False)
+    response = TestClient(main.app).post('/exness/live/open-position', json={
+        'instrument':'EURUSD','side':'buy','volume':'0.01',
+        'stop_loss_price':'1.0000','take_profit_price':'1.0100',
+        'idempotency_key':'manual-test-001'})
+    assert response.status_code == 423
+    assert 'disabled' in response.json()['detail'].lower()
+
+
+def test_live_status_reports_disabled(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv('LIVE_TRADING_ENABLED', 'false')
+    data = TestClient(main.app).get('/exness/live/status').json()
+    assert data['live_trading_enabled'] is False
+    assert data['automatic_execution'] is False
+
+
+def test_instrument_volume_and_price_rules_are_checked():
+    from decimal import Decimal
+    from exness_live import validate_instrument_volume, validate_price_precision
+    conditions = {"volume_min": "0.01", "volume_max": "2.00", "volume_step": "0.01", "point_digits": 5}
+    validate_instrument_volume("0.01", conditions)
+    validate_price_precision("SL", "1.23456", conditions)
+    with pytest.raises(ValueError, match="volume_step"):
+        validate_instrument_volume("0.015", conditions, hard_cap=Decimal("1"))
+    with pytest.raises(ValueError, match="0.01 hard safety cap"):
+        validate_instrument_volume("0.02", conditions, hard_cap=Decimal("0.01"))
+    with pytest.raises(ValueError, match="precision"):
+        validate_price_precision("SL", "1.234567", conditions)
+
+
+def test_live_close_is_signed_delete_with_exact_path_and_query(monkeypatch):
+    from exness_live import ExnessLiveClient
+    from exness_api import _load_private_key
+    key = Ed25519PrivateKey.generate()
+    from cryptography.hazmat.primitives import serialization
+    seed = key.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
+    pub = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    client = ExnessLiveClient("synthetic-key", (seed + pub).hex(), "123456", "https://api.exness.com")
+    client.access_point = "https://ap-test.exness.com"
+    captured = {}
+    monkeypatch.setattr(client, "_mutate_json", lambda method, path, body, idem: captured.update(method=method, path=path, body=body, idem=idem) or {"operation_id": "12345", "status": "accepted"})
+    result = client.close_position("98765", "close-test-001", "0.01")
+    assert result["status"] == "accepted"
+    assert captured == {"method": "DELETE", "path": "/v1/trading/accounts/123456/positions/98765?volume=0.01", "body": b"", "idem": "close-test-001"}
+
+
+def test_live_close_route_is_disabled_by_default(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+    monkeypatch.delenv("LIVE_TRADING_ENABLED", raising=False)
+    response = TestClient(main.app).delete("/exness/live/positions/12345", headers={"X-Idempotency-Key": "close-test-001"})
+    assert response.status_code == 423
+
+
+def test_live_preflight_is_read_only_and_returns_instrument_rules(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+    class FakeReadClient:
+        @classmethod
+        def from_env(cls): return cls()
+        def read_account(self): return {"balance": "500.00", "currency": "USD"}
+        def read_instrument_conditions(self, instrument):
+            return {"instrument": instrument, "trade_mode": "enabled", "volume_min": "0.01",
+                    "volume_max": "200", "volume_step": "0.01", "point_digits": 5}
+        def read_snapshot(self): return {"positions": [], "account_state": {"equity": "500.00"}}
+        def read_limits(self): return {"rest": {"limit": 10}}
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
+    response = TestClient(main.app).get("/exness/live/preflight", params={"instrument": "EURUSD"})
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["execution"] == "read_only_preflight_no_orders_sent"
+    assert data["instrument_conditions"]["volume_step"] == "0.01"
+    assert data["open_positions_count"] == 0
+
+
+def test_live_operation_status_reconciles_local_journal(monkeypatch, tmp_path):
+    import main
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "live.sqlite3"))
+    from live_execution_store import reserve_request
+    reserve_request("operation-test-001", {"instrument": "EURUSD", "side": "buy", "volume": "0.01"}, 3)
+    class FakeReadClient:
+        @classmethod
+        def from_env(cls): return cls()
+        def read_operation_status(self, operation_id):
+            return {"operation_id": operation_id, "client_request_id": "operation-test-001", "status": "confirmed"}
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
+    response = TestClient(main.app).get("/exness/live/operations/12345")
+    assert response.status_code == 200
+    assert response.json()["final_execution_confirmed"] is True
+    from live_execution_store import recent_requests
+    assert recent_requests()[0]["status"] == "confirmed"
+
+
+def test_open_route_blocks_account_close_only_before_reserving_or_sending(monkeypatch, tmp_path):
+    import main
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("LIVE_TRADING_ENABLED", "true")
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "z" * 40)
+    monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "live.sqlite3"))
+    class FakeLiveClient:
+        @classmethod
+        def from_env(cls): return cls()
+        def read_account(self): return {"settings": {"trade_mode": "enabled", "account_status": "close_only"}}
+        def open_position(self, *args): raise AssertionError("must not send")
+    monkeypatch.setattr(main, "ExnessLiveClient", FakeLiveClient)
+    response = TestClient(main.app).post("/exness/live/open-position", headers={"X-Live-Trade-Confirm": "z" * 40}, json={
+        "instrument": "EURUSD", "side": "buy", "volume": "0.01", "stop_loss_price": "1.00000",
+        "take_profit_price": "1.01000", "idempotency_key": "blocked-test-001"})
+    assert response.status_code == 422
+    assert "account is not active" in response.json()["detail"]
+
+
+def test_preflight_flags_stock_and_index_instruments_as_unsupported(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+    class FakeReadClient:
+        @classmethod
+        def from_env(cls): return cls()
+        def read_account(self): return {"settings": {"trade_mode": "enabled", "account_status": "active"}}
+        def read_instrument_conditions(self, instrument):
+            return {"instrument": instrument, "category": "Indices", "trade_mode": "enabled"}
+        def read_snapshot(self): return {"positions": [], "account_state": {}}
+        def read_limits(self): return {"limits": {}}
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
+    response = TestClient(main.app).get("/exness/live/preflight", params={"instrument": "US30"})
+    assert response.status_code == 200
+    assert "instrument_category_not_supported_by_trader_api" in response.json()["readiness_blockers"]
