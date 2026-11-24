@@ -8,6 +8,12 @@ concurrency:
 
 on:
   workflow_dispatch:
+    inputs:
+      build_apk:
+        description: Build Android APK (leave false for backend-only tests)
+        required: false
+        default: false
+        type: boolean
   push:
     paths:
       - 'android/**'
@@ -45,7 +51,7 @@ jobs:
             exit 1
           fi
   android-apk:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.build_apk == true
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
