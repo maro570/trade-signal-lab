@@ -457,6 +457,65 @@ object TradeApiClient {
         return normalized
     }
 
+
+    /** Runs one Exness paper-only analysis step through the backend. */
+    fun runExnessPaperStep(
+        baseUrl: String,
+        instrument: String,
+        timeframe: String,
+        minScore: Int = 90,
+        maxTrades: Int = 5,
+        sessionStartedAt: Long? = null,
+        sessionDurationMinutes: Int = 240,
+        lossAction: String = "stop_session",
+        accountMode: String = "demo"
+    ): JSONObject {
+        require(instrument.matches(Regex("[A-Za-z0-9._-]{1,11}"))) {
+            "رمز أداة Exness غير صالح."
+        }
+        require(timeframe in setOf("1m", "5m", "15m", "1h")) {
+            "الفريم غير مدعوم."
+        }
+        require(accountMode in setOf("demo", "real")) {
+            "اختر حساب Exness Demo أو Real."
+        }
+        require(minScore in 50..100) {
+            "درجة الحد الأدنى يجب أن تكون بين 50 و100."
+        }
+        require(maxTrades in 1..100) {
+            "عدد الصفقات يجب أن يكون بين 1 و100."
+        }
+        require(sessionDurationMinutes in 1..1440) {
+            "مدة الجلسة يجب أن تكون بين 1 و1440 دقيقة."
+        }
+        require(lossAction in setOf("stop_session", "pause_one_candle", "half_stake")) {
+            "إجراء الخسارة غير مدعوم."
+        }
+
+        val params = linkedMapOf(
+            "instrument" to instrument.trim(),
+            "timeframe" to timeframe,
+            "mode" to "forex",
+            "count" to "300",
+            "min_score" to minScore.toString(),
+            "max_trades_per_session" to maxTrades.toString(),
+            "session_duration_minutes" to sessionDurationMinutes.toString(),
+            "loss_action" to lossAction,
+            "account_mode" to accountMode
+        )
+
+        if (sessionStartedAt != null && sessionStartedAt > 0L) {
+            params["session_started_at"] = sessionStartedAt.toString()
+        }
+
+        val query = params.entries.joinToString("&") { (key, value) ->
+            URLEncoder.encode(key, StandardCharsets.UTF_8.toString()) + "=" +
+                URLEncoder.encode(value, StandardCharsets.UTF_8.toString())
+        }
+
+        return getJson(baseUrl, "/exness/paper/auto-step?$query")
+    }
+
     fun aiProviderStatus(baseUrl: String): JSONObject = getJson(baseUrl, "/ai/providers")
 
     fun configureAIProvider(baseUrl: String, provider: String, apiKey: String, adminToken: String, model: String): JSONObject {
