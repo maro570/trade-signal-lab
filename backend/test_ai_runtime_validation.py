@@ -1,5 +1,5 @@
 from fastapi.testclient import TestClient
-from main import app
+from main import app, AutoLiveStartRequest, AutoLiveStartRequest, AutoLiveStartRequest
 from ai_runtime_validation import run_ai_runtime_validation
 
 
@@ -28,10 +28,14 @@ def test_runtime_validation_endpoint_is_available():
 
 def test_openapi_and_version_are_updated():
     schema = app.openapi()
-    assert schema["info"]["version"] == "1.34.7"
+    assert schema["info"]["version"] == "1.34.14"
     assert "/exness/api/status" in schema["paths"]
     assert "/exness/api/configure" in schema["paths"]
     assert "/exness/api/test-connection" in schema["paths"]
     assert "/exness/api/analyze" in schema["paths"]
     assert "/research/ai-runtime-validation" in schema["paths"]
     assert "/vision/reconstruct-candles" in schema["paths"]
+
+
+def test_auto_live_start_defaults_to_demo_account():
+    assert AutoLiveStartRequest().account_mode == "demo"

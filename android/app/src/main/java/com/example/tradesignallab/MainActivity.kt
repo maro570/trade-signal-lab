@@ -85,16 +85,17 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
-                    primary = Color(0xFF31D6A2),
+                    primary = Color(0xFF38DDAA),
                     onPrimary = Color(0xFF06251D),
-                    secondary = Color(0xFF8AA8FF),
-                    background = Color(0xFF07111F),
-                    surface = Color(0xFF111F30),
-                    surfaceVariant = Color(0xFF1B2B3E),
-                    onBackground = Color(0xFFEAF2FA),
-                    onSurface = Color(0xFFEAF2FA),
-                    onSurfaceVariant = Color(0xFFC4D2E0),
-                    error = Color(0xFFFF647C)
+                    secondary = Color(0xFFA9BEFF),
+                    background = Color(0xFF06101E),
+                    surface = Color(0xFF101E30),
+                    surfaceVariant = Color(0xFF1B2B40),
+                    onBackground = Color(0xFFF3F7FC),
+                    onSurface = Color(0xFFF3F7FC),
+                    onSurfaceVariant = Color(0xFFD2DFEC),
+                    error = Color(0xFFFF6B81),
+                    outline = Color(0xFF71869C)
                 )
             ) { TradeDashboard() }
         }
@@ -213,15 +214,15 @@ private fun TradeDashboard() {
     var startStopMessage by remember { mutableStateOf("جاهز. اضغط تشغيل لتهيئة محرك التداول.") }
     var showAccountSettings by remember { mutableStateOf(false) }
     var showLiveTradingSettings by remember { mutableStateOf(false) }
+    var showLiveActivationConfirm by remember { mutableStateOf(false) }
     var liveAccountMode by remember { mutableStateOf("demo") }
-    var liveConfirmToken by remember { mutableStateOf(SecureTokenStore.readTradeConfirmation(context)) }
+    var liveConfirmToken by remember { mutableStateOf(SecureTokenStore.readAppConfigToken(context).ifBlank { SecureTokenStore.readTradeConfirmation(context) }) }
     var activeScreen by remember { mutableStateOf("home") }
     var liveInstrument by remember { mutableStateOf("EURUSD") }
     var liveTimeframe by remember { mutableStateOf("5m") }
     var scanAllAssets by remember { mutableStateOf(prefs.getBoolean("live_scan_all_assets", true)) }
     var liveMinScore by remember { mutableStateOf("90") }
     var liveVolume by remember { mutableStateOf("0.01") }
-    var liveConfirmChecked by remember { mutableStateOf(false) }
     var autoExecuteWithoutApproval by remember { mutableStateOf(prefs.getBoolean("live_auto_without_approval", false)) }
     var liveStatusText by remember { mutableStateOf("لم يتم فحص حالة التداول الحقيقي بعد.") }
     var liveBusy by remember { mutableStateOf(false) }
@@ -749,11 +750,11 @@ private fun TradeDashboard() {
                     OutlinedTextField(value = liveMinScore, onValueChange = { liveMinScore = it.filter(Char::isDigit).take(3) }, label = { Text("الحد الأدنى لقوة الإشارة (50–100)") }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     OutlinedTextField(value = liveVolume, onValueChange = { liveVolume = it.filter { ch -> ch.isDigit() || ch == '.' }.take(8) }, label = { Text("قيمة الصفقة المستهدفة بعملة الحساب (لا تتجاوزها قيمة التنفيذ)") }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     Text("حدود الحماية المطبقة على الخادم: صفقة مفتوحة واحدة، 3 أوامر يوميًا كحد أقصى، سقف حجم 0.01 لوت، وقف خسارة وهدف ربح إلزاميان، وإيقاف عند تجاوز خسارة اليوم المضبوطة بالخادم. إيقاف التشغيل يمنع الصفقات الجديدة ولا يغلق الصفقات المفتوحة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Checkbox(checked = liveConfirmChecked, onCheckedChange = { liveConfirmChecked = it })
-                        Text(if (liveAccountMode == "real") "أؤكد أن الحساب حقيقي وأوافق على تفعيل إرسال أوامر مالية فعلية." else "أؤكد تشغيل المحرك على حساب Demo التجريبي فقط.", style = MaterialTheme.typography.bodySmall)
-                    }
-                    OutlinedTextField(value = liveConfirmToken, onValueChange = { liveConfirmToken = it }, label = { Text("APP_CONFIG_TOKEN لتأكيد التفعيل") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    Text(
+                        "يستخدم التطبيق رمز إعداد الخادم المحفوظ. احفظ إعدادات الخادم أولًا إذا لم يكن الرمز محفوظًا.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Text(liveStatusText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }
             },
@@ -769,7 +770,19 @@ private fun TradeDashboard() {
                             liveBusy = false
                         }
                     }) { Text("إيقاف التداول") }
-                    Button(enabled = !liveBusy && !liveArmed && liveConfirmToken.length >= 32 && (scanAllAssets || (liveInstrument.isNotBlank() && liveTimeframe in setOf("1m", "5m", "15m", "1h"))) && liveConfirmChecked, onClick = {
+                    Button(enabled = !liveBusy && !liveArmed && liveConfirmToken.length >= 32 && (scanAllAssets || (liveInstrument.isNotBlank() && liveTimeframe in setOf("1m", "5m", "15m", "1h"))), onClick = {
+                        if (liveAccountMode == "real") {
+                            showLiveActivationConfirm = true
+                        } else {
+
+                        if (liveAccountMode == "real") {
+                            showLiveActivationConfirm = true
+                        } else {
+
+                        if (liveAccountMode == "real") {
+                            showLiveActivationConfirm = true
+                        } else {
+
                         liveBusy = true
                         liveStatusText = "جارٍ فحص جاهزية الحساب قبل التفعيل…"
                         scope.launch {
@@ -808,10 +821,78 @@ private fun TradeDashboard() {
                             }.onFailure { liveStatusText = "لم يتم التفعيل: ${it.message ?: "راجع إعدادات الخادم"}. لم نرسل أمر صفقة من شاشة الإعداد." }
                             liveBusy = false
                         }
+
+                        }
+
+                        }
+
+                        }
                     }) { Text(if (liveAccountMode == "demo") "تشغيل محرك Demo" else "تفعيل محرك Real") }
                 }
             },
             dismissButton = { TextButton(onClick = { showLiveTradingSettings = false }, enabled = !liveBusy) { Text("إغلاق") } }
+        )
+    }
+
+    if (showLiveActivationConfirm) {
+        AlertDialog(
+            onDismissRequest = { if (!liveBusy) showLiveActivationConfirm = false },
+            title = { Text("تأكيد تفعيل حساب Exness Real") },
+            text = {
+                Text(
+                    "أنت على وشك تفعيل محرك الحساب الحقيقي. لن يعمل إلا إذا سمح الخادم بذلك عبر قفلي LIVE_TRADING_REAL_ENABLED وLIVE_AUTO_REAL_ENABLED. لا يتم فتح صفقة بمجرد ظهور هذه النافذة. ستظل موافقة كل صفقة مطلوبة افتراضيًا."
+                )
+            },
+            confirmButton = {
+                Button(enabled = !liveBusy, onClick = {
+                    showLiveActivationConfirm = false
+
+                        liveBusy = true
+                        liveStatusText = "جارٍ فحص جاهزية الحساب قبل التفعيل…"
+                        scope.launch {
+                            TradeApiClient.setApiToken(backendApiToken)
+                            val serverInitiallyReady = withContext(Dispatchers.IO) {
+                                runCatching { TradeApiClient.checkServerHealth(baseUrl) }.isSuccess
+                            }
+                            if (!serverInitiallyReady) {
+                                liveStatusText = "الخادم لا يستجيب؛ جارٍ فتح عنوان Blitz لإيقاظه ثم انتظار الجاهزية…"
+                                runCatching { TradeApiClient.openBlitzWakePage(context, baseUrl) }
+                            }
+                            val result = withContext(Dispatchers.IO) { runCatching {
+                                if (!serverInitiallyReady) TradeApiClient.waitForServerHealth(baseUrl, 120_000L)
+                                else TradeApiClient.checkServerHealth(baseUrl)
+                                val score = liveMinScore.toIntOrNull()?.coerceIn(50, 100) ?: error("أدخل حد إشارة بين 50 و100")
+                                val vol = liveVolume.toBigDecimalOrNull() ?: error("أدخل قيمة صفقة صحيحة")
+                                require(vol > java.math.BigDecimal.ZERO) { "قيمة الصفقة يجب أن تكون أكبر من صفر" }
+                                if (!scanAllAssets) {
+                                    val preflight = TradeApiClient.exnessLivePreflight(baseUrl, liveInstrument, liveAccountMode)
+                                    if (!preflight.optBoolean("connection_read_verified", false)) error("لم ينجح فحص الحساب للقراءة فقط")
+                                    val blockers = preflight.optJSONArray("readiness_blockers")
+                                    if (blockers != null && blockers.length() > 0) error("الحساب غير جاهز: ${blockers.toString()}")
+                                }
+                                // In all-assets mode the backend validates the selected account's first available instrument.
+                                TradeApiClient.autoLiveStart(baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe, score, liveVolume, scanAllAssets = scanAllAssets, requireTradeApproval = !autoExecuteWithoutApproval)
+                            } }
+                            result.onSuccess { status ->
+                                liveArmed = status.optBoolean("armed", false)
+                                liveStatusText = if (liveArmed) "تم تفعيل محرك ${if (liveAccountMode == "demo") "Demo" else "Real"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص اليدوي مفعّل"}. ${if (autoExecuteWithoutApproval) "التنفيذ الآلي دون تأكيد لكل صفقة مفعّل." else "سيطلب موافقتك قبل كل صفقة."}" else "لم يؤكد الخادم تفعيل المحرك."
+                                if (liveArmed) {
+                                    SecureTokenStore.saveTradeConfirmation(context, liveConfirmToken)
+                                    prefs.edit().putBoolean("live_auto_monitor_enabled", true).putBoolean("live_scan_all_assets", scanAllAssets).apply()
+                                    TradeOpportunityService.start(context)
+                                    postLiveTradingNotification(context, "تم تفعيل محرك ${if (liveAccountMode == "demo") "Demo" else "Real"}", if (autoExecuteWithoutApproval) "التنفيذ الآلي مفعّل وفق حدود الحماية." else "سيطلب التطبيق موافقتك قبل كل صفقة.")
+                                }
+                            }.onFailure { liveStatusText = "لم يتم التفعيل: ${it.message ?: "راجع إعدادات الخادم"}. لم نرسل أمر صفقة من شاشة الإعداد." }
+                            liveBusy = false
+                        }
+
+                }) { Text("أؤكد تفعيل Real") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLiveActivationConfirm = false }, enabled = !liveBusy) {
+                    Text("إلغاء")
+                }
+            }
         )
     }
 

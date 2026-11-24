@@ -32,7 +32,7 @@ from exness_profiles import save_profile as save_exness_profile, profile_status 
 import auto_live
 from auto_paper import run_step as run_auto_paper_step, status as auto_paper_status
 
-app = FastAPI(title="Trade Signal Lab API", version="1.34.13")
+app = FastAPI(title="Trade Signal Lab API", version="1.34.14")
 install_security(app)
 
 
@@ -1260,7 +1260,7 @@ def exness_paper_auto_step(instrument: str, timeframe: str = "5m", mode: str = "
 # lock (fail-closed), 3-failure halt, and a kill switch.
 # ---------------------------------------------------------------------------
 class AutoLiveStartRequest(BaseModel):
-    account_mode: str = "real"
+    account_mode: str = "demo"
     instrument: str = Field(default="EURUSD", min_length=1, max_length=11, pattern=r"^[A-Za-z0-9._-]+$")
     timeframe: str = "5m"
     min_score: int = Field(default=90, ge=50, le=100)
@@ -1833,7 +1833,7 @@ async def exness_api_transaction_events(websocket: WebSocket, account_mode: str 
 
 @app.get("/engine/info")
 def engine_info():
-    return {"version":"1.33.1","timeframes":["1m","5m","15m","1h"],
+    return {"version":"1.34.14","timeframes":["1m","5m","15m","1h"],
       "modes":["forex"],"risk_profile":"low",
             "strategies":["EMA trend","MACD momentum","RSI filter","Bollinger mean context","Stochastic filter","Pin Bar","Engulfing","Breakout/Retest context","Liquidity sweep heuristic","ADX regime filter","Supertrend","Ichimoku context","CCI momentum","Williams %R filter","Aroon trend","Donchian breakout","Keltner breakout","DeMarker pressure","Bulls/Bears Power","ROC momentum","Awesome Oscillator"],
       "indicator_calculation_endpoint":"indicator_values is included in POST /analyze responses",
