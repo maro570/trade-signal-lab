@@ -36,8 +36,18 @@ jobs:
       - name: Install backend and test dependencies
         run: |
           python -m pip install -r backend/requirements.txt
-          python -m pip install -r backend/requirements-ml.txt -r backend/requirements-vision.txt pandas pytest
+          python -m pip install -r backend/requirements-ml.txt -r backend/requirements-vision.txt pandas pytest optuna
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Run offline engine inventory audit
+        working-directory: backend
+        run: python engine_audit.py
+      - name: Upload engine audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: trade-signal-lab-engine-audit
+          path: backend/engine-audit-report.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Compile backend
         run: python -m compileall -q backend
       - name: Run backend regression suite
@@ -51,7 +61,7 @@ jobs:
             exit 1
           fi
   android-apk:
-    if: github.event_name == 'workflow_dispatch' && inputs.build_apk == true
+    if: github.event_name == 'workflow_dispatch' && inputs.build_apk == true && inputs.build_apk == true
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
