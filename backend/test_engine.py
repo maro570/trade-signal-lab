@@ -706,7 +706,7 @@ def test_monitor_auto_ai_review_vetoes_candidate_when_review_is_neutral(monkeypa
 def test_engine_info_reports_current_release_and_modes():
     from main import engine_info
     info = engine_info()
-    assert info["version"] == "1.34.14"
+    assert info["version"] == "1.34.18"
     assert info["timeframes"] == ["1m", "5m", "15m", "1h"]
     assert info["modes"] == ["forex"]
 
