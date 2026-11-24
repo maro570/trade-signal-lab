@@ -43,19 +43,39 @@ def _checkpoint_files(cache: Path) -> list[str]:
         return []
     return found
 
+LOCAL_MODEL_DIRS = {
+    "chronos2": ("chronos-2",),
+    "granite_ttm": ("granite-ttm-r2",),
+    "kronos": ("kronos-mini", "kronos-tokenizer"),
+    "timesfm": ("timesfm-2.5",),
+    "tirex": ("tirex",),
+    "moirai": ("moirai-2.0-r-small",),
+    "sundial": ("sundial-base-128m",),
+    "toto": ("toto-2.0-22m",),
+}
+
 def _row(key: str, spec: dict[str, Any]) -> dict[str, Any]:
-    installed={p:_package_state(p) for p in spec["packages"]}
+    installed = {p: _package_state(p) for p in spec["packages"]}
     cache_root = _cache_root()
     cache_folders = (spec["cache_folder"],) + tuple(spec.get("additional_cache_folders", ()))
     weight_files = []
     for folder in cache_folders:
-        weight_files.extend(_checkpoint_files(cache_root/folder))
-    return {"id":key,"name":spec["name"],"model_id":spec["model_id"],"packages":installed,
-        "packages_ready":all(installed.values()),"weights_cache_hint":bool(weight_files),
-        "checkpoint_files_present":bool(weight_files),"checkpoint_file_count":len(weight_files),
-        "weights_verified":False,"minimum_candles":spec["minimum_candles"],
-        "device":os.getenv("TSL_FOUNDATION_DEVICE","cpu"),"requirements_file":spec["requirements_file"],
-        "inference_tested_here":False,"execution":"paper_only"}
+        weight_files.extend(_checkpoint_files(cache_root / folder))
+
+    data_root = Path(os.getenv("TSL_DATA_DIR", "/app/data")).expanduser()
+    local_folders = LOCAL_MODEL_DIRS.get(key, ())
+    for folder in local_folders:
+        weight_files.extend(_checkpoint_files(data_root / "models" / folder))
+
+    locations = sorted({str(Path(item).parent) for item in weight_files})
+    return {"id": key, "name": spec["name"], "model_id": spec["model_id"], "packages": installed,
+        "packages_ready": all(installed.values()), "weights_cache_hint": bool(weight_files),
+        "checkpoint_files_present": bool(weight_files), "checkpoint_file_count": len(weight_files),
+        "checkpoint_locations": locations[:12], "weights_verified": False,
+        "minimum_candles": spec["minimum_candles"],
+        "device": os.getenv("TSL_FOUNDATION_DEVICE", "cpu"),
+        "requirements_file": spec["requirements_file"],
+        "inference_tested_here": False, "execution": "paper_only"}
 
 def _read_int(path: Path) -> int | None:
     try:

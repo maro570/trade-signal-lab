@@ -7,6 +7,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 ENV TSL_DATA_DIR=/app/data \
+    HF_HOME=/app/data/hf-cache \
+    HF_HUB_CACHE=/app/data/hf-cache/hub \
+    HUGGINGFACE_HUB_CACHE=/app/data/hf-cache/hub \
+    TSL_FOUNDATION_DEVICE=cpu \
     TSL_JOURNAL_DB_PATH=/app/data/paper_journal.sqlite3 \
     TSL_AUTO_LIVE_DB_PATH=/app/data/auto_live.sqlite3 \
     TSL_AUTO_PAPER_DB_PATH=/app/data/auto_paper.sqlite3 \
