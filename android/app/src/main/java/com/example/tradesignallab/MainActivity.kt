@@ -215,7 +215,7 @@ private fun TradeDashboard() {
     var showAccountSettings by remember { mutableStateOf(false) }
     var showLiveTradingSettings by remember { mutableStateOf(false) }
     var showLiveActivationConfirm by remember { mutableStateOf(false) }
-    var liveAccountMode by remember { mutableStateOf("demo") }
+    var liveAccountMode by remember { mutableStateOf(prefs.getString("live_account_mode", "demo") ?: "demo") }
     var liveConfirmToken by remember { mutableStateOf(SecureTokenStore.readAppConfigToken(context).ifBlank { SecureTokenStore.readTradeConfirmation(context) }) }
     var activeScreen by remember { mutableStateOf("home") }
     var liveInstrument by remember { mutableStateOf("EURUSD") }
@@ -223,7 +223,7 @@ private fun TradeDashboard() {
     var scanAllAssets by remember { mutableStateOf(prefs.getBoolean("live_scan_all_assets", true)) }
     var liveMinScore by remember { mutableStateOf("90") }
     var liveVolume by remember { mutableStateOf("0.01") }
-    var autoExecuteWithoutApproval by remember { mutableStateOf(prefs.getBoolean("live_auto_without_approval", false)) }
+    var realAutoExecuteWithoutApproval by remember { mutableStateOf(prefs.getBoolean("real_auto_execute_without_approval", false)) }
     var liveStatusText by remember { mutableStateOf("لم يتم فحص حالة التداول الحقيقي بعد.") }
     var liveBusy by remember { mutableStateOf(false) }
     var liveArmed by remember { mutableStateOf(false) }
@@ -246,8 +246,10 @@ private fun TradeDashboard() {
                     demoAccountSummary = demo?.let { "${it.optString("account_name", "Exness Demo")} • الرصيد ${it.optString("balance")} ${it.optString("currency")} • حقوق الملكية ${it.optString("equity")}" } ?: "الحساب التجريبي غير محفوظ أو تعذر جلب الرصيد."
                     live?.let {
                         liveArmed = it.optBoolean("armed", false)
-                        autoExecuteWithoutApproval = !it.optBoolean("require_trade_approval", true)
-                        prefs.edit().putBoolean("live_auto_without_approval", autoExecuteWithoutApproval).apply()
+                        if (it.optString("account_mode", "demo") == "real") {
+                            realAutoExecuteWithoutApproval = !it.optBoolean("require_trade_approval", true)
+                            prefs.edit().putBoolean("real_auto_execute_without_approval", realAutoExecuteWithoutApproval).apply()
+                        }
                     }
                 }
             }
@@ -356,8 +358,10 @@ private fun TradeDashboard() {
                     val orders = status.optInt("orders_sent", 0)
                     val previous = prefs.getInt("last_live_orders_sent", -1)
                     liveArmed = armed
-                    autoExecuteWithoutApproval = !status.optBoolean("require_trade_approval", true)
-                    prefs.edit().putBoolean("live_auto_without_approval", autoExecuteWithoutApproval).apply()
+                    if (status.optString("account_mode", "demo") == "real") {
+                        realAutoExecuteWithoutApproval = !status.optBoolean("require_trade_approval", true)
+                        prefs.edit().putBoolean("real_auto_execute_without_approval", realAutoExecuteWithoutApproval).apply()
+                    }
                     if (previous >= 0 && orders > previous) {
                         postLiveTradingNotification(context, "تم قبول طلب تداول من Exness", "الحساب: ${if (status.optString("account_mode") == "real") "حقيقي" else "Demo"} • ${status.optString("instrument")} • راجع حالة التنفيذ النهائية في Exness.")
                     }
@@ -611,7 +615,7 @@ private fun TradeDashboard() {
                     Divider()
                     Text("بيانات Exness API", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     OutlinedTextField(value = exnessApiKeyInput, onValueChange = { exnessApiKeyInput = it }, label = { Text("API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = exnessPrivateKeyInput, onValueChange = { exnessPrivateKeyInput = it }, label = { Text("Private Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = exnessPrivateKeyInput, onValueChange = { exnessPrivateKeyInput = it }, label = { Text("Private Key (الصق المفتاح كاملًا)") }, minLines = 3, maxLines = 6, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = exnessAccountIdInput, onValueChange = { exnessAccountIdInput = it }, label = { Text("Account ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = exnessGatewayInput, onValueChange = { exnessGatewayInput = it }, label = { Text("Exness Gateway") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = appConfigToken, onValueChange = { appConfigToken = it; SecureTokenStore.saveAppConfigToken(context, it) }, label = { Text("APP_CONFIG_TOKEN (مختلف عن Bearer Token)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
@@ -699,38 +703,42 @@ private fun TradeDashboard() {
                         Column(Modifier.fillMaxWidth().padding(12.dp)) {
                             Text("حساب التنفيذ", fontWeight = FontWeight.Bold, color = Color(0xFF35E6A7))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(selected = liveAccountMode == "demo", onClick = { liveAccountMode = "demo" }, enabled = !liveArmed, label = { Text("Exness Demo") })
-                                FilterChip(selected = liveAccountMode == "real", onClick = { liveAccountMode = "real" }, enabled = !liveArmed, label = { Text("Exness Real") })
+                                FilterChip(selected = liveAccountMode == "demo", onClick = { liveAccountMode = "demo"; prefs.edit().putString("live_account_mode", "demo").apply() }, enabled = !liveArmed, label = { Text("Exness Demo") })
+                                FilterChip(selected = liveAccountMode == "real", onClick = { liveAccountMode = "real"; prefs.edit().putString("live_account_mode", "real").apply() }, enabled = !liveArmed, label = { Text("Exness Real") })
                             }
                             Text(if (liveAccountMode == "demo") "تنفيذ على حساب Exness التجريبي المحفوظ؛ يتطلب سماح LIVE_TRADING_DEMO_ENABLED على الخادم." else "تنفيذ بأموال حقيقية. يظل محظورًا حتى تفعيل قفلي LIVE_TRADING_REAL_ENABLED وLIVE_AUTO_REAL_ENABLED والتأكيد الأولي.", style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("التنفيذ الآلي دون تأكيد لكل صفقة", fontWeight = FontWeight.SemiBold)
-                            Text(if (autoExecuteWithoutApproval) "مفعّل: ينفذ الفرص المؤهلة تلقائيًا دون طلب موافقة لكل صفقة." else "مغلق: يطلب موافقتك قبل تنفيذ كل صفقة.", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Switch(checked = autoExecuteWithoutApproval, onCheckedChange = { enabled ->
-                            val previous = autoExecuteWithoutApproval
-                            autoExecuteWithoutApproval = enabled
-                            prefs.edit().putBoolean("live_auto_without_approval", enabled).apply()
-                            if (liveArmed) {
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) { runCatching {
-                                        TradeApiClient.setApiToken(backendApiToken)
-                                        TradeApiClient.autoLiveSetApprovalMode(baseUrl, liveConfirmToken,
-                                            requireTradeApproval = !enabled)
-                                    } }
-                                    result.onFailure {
-                                        autoExecuteWithoutApproval = previous
-                                        prefs.edit().putBoolean("live_auto_without_approval", previous).apply()
-                                        liveStatusText = "تعذر تحديث إعداد تأكيد الصفقات على الخادم: ${it.message ?: "خطأ اتصال"}"
-                                    }.onSuccess {
-                                        liveStatusText = if (enabled) "سيتم تنفيذ الفرص الجديدة تلقائيًا دون طلب تأكيد لكل صفقة." else "سيطلب المحرك موافقتك قبل كل صفقة جديدة."
+                    if (liveAccountMode == "real") {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("تنفيذ صفقات Real دون تأكيد", fontWeight = FontWeight.SemiBold)
+                                Text(if (realAutoExecuteWithoutApproval) "مفعّل: ينفذ الفرص المؤهلة تلقائيًا بعد تفعيل الجلسة." else "مغلق: ينتظر موافقتك قبل كل صفقة حقيقية.", style = MaterialTheme.typography.bodySmall)
+                            }
+                            Switch(checked = realAutoExecuteWithoutApproval, onCheckedChange = { enabled ->
+                                val previous = realAutoExecuteWithoutApproval
+                                realAutoExecuteWithoutApproval = enabled
+                                prefs.edit().putBoolean("real_auto_execute_without_approval", enabled).apply()
+                                if (liveArmed && liveAccountMode == "real") {
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) { runCatching {
+                                            TradeApiClient.setApiToken(backendApiToken)
+                                            TradeApiClient.autoLiveSetApprovalMode(baseUrl, liveConfirmToken,
+                                                requireTradeApproval = !enabled)
+                                        } }
+                                        result.onFailure {
+                                            realAutoExecuteWithoutApproval = previous
+                                            prefs.edit().putBoolean("real_auto_execute_without_approval", previous).apply()
+                                            liveStatusText = "تعذر تحديث إعداد تأكيد صفقات Real: ${it.message ?: "خطأ اتصال"}"
+                                        }.onSuccess {
+                                            liveStatusText = if (enabled) "تم اختيار التنفيذ التلقائي لصفقات Real الجديدة." else "سيطلب المحرك موافقتك قبل كل صفقة Real جديدة."
+                                        }
                                     }
                                 }
-                            }
-                        })
+                            })
+                        }
+                    } else {
+                        Text("حساب Demo: تنفيذ تلقائي دون طلب تأكيد لكل صفقة. يمكنك التبديل إلى Real لاختيار طريقة الموافقة الخاصة به.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     }
                     Surface(shape = MaterialTheme.shapes.large, color = Color(0xFF082A2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF12C995))) {
                         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -773,14 +781,6 @@ private fun TradeDashboard() {
                             showLiveActivationConfirm = true
                         } else {
 
-                        if (liveAccountMode == "real") {
-                            showLiveActivationConfirm = true
-                        } else {
-
-                        if (liveAccountMode == "real") {
-                            showLiveActivationConfirm = true
-                        } else {
-
                         liveBusy = true
                         liveStatusText = "جارٍ فحص جاهزية الحساب قبل التفعيل…"
                         scope.launch {
@@ -805,25 +805,20 @@ private fun TradeDashboard() {
                                     if (blockers != null && blockers.length() > 0) error("الحساب غير جاهز: ${blockers.toString()}")
                                 }
                                 // In all-assets mode the backend validates the selected account's first available instrument.
-                                TradeApiClient.autoLiveStart(baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe, score, liveVolume, scanAllAssets = scanAllAssets, requireTradeApproval = !autoExecuteWithoutApproval)
+                                TradeApiClient.autoLiveStart(baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe, score, liveVolume, scanAllAssets = scanAllAssets, requireTradeApproval = if (liveAccountMode == "real") !realAutoExecuteWithoutApproval else false)
                             } }
                             result.onSuccess { status ->
                                 liveArmed = status.optBoolean("armed", false)
-                                liveStatusText = if (liveArmed) "تم تفعيل محرك ${if (liveAccountMode == "demo") "Demo" else "Real"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص اليدوي مفعّل"}. ${if (autoExecuteWithoutApproval) "التنفيذ الآلي دون تأكيد لكل صفقة مفعّل." else "سيطلب موافقتك قبل كل صفقة."}" else "لم يؤكد الخادم تفعيل المحرك."
+                                liveStatusText = if (liveArmed) "تم تفعيل محرك ${if (liveAccountMode == "demo") "Demo" else "Real"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص اليدوي مفعّل"}. ${if (liveAccountMode == "demo" || realAutoExecuteWithoutApproval) "التنفيذ التلقائي مفعّل." else "سيطلب موافقتك قبل كل صفقة حقيقية."}" else "لم يؤكد الخادم تفعيل المحرك."
                                 if (liveArmed) {
                                     SecureTokenStore.saveTradeConfirmation(context, liveConfirmToken)
                                     prefs.edit().putBoolean("live_auto_monitor_enabled", true).putBoolean("live_scan_all_assets", scanAllAssets).apply()
                                     TradeOpportunityService.start(context)
-                                    postLiveTradingNotification(context, "تم تفعيل محرك ${if (liveAccountMode == "demo") "Demo" else "Real"}", if (autoExecuteWithoutApproval) "التنفيذ الآلي مفعّل وفق حدود الحماية." else "سيطلب التطبيق موافقتك قبل كل صفقة.")
+                                    postLiveTradingNotification(context, "تم تفعيل محرك ${if (liveAccountMode == "demo") "Demo" else "Real"}", if (liveAccountMode == "demo" || realAutoExecuteWithoutApproval) "التنفيذ التلقائي مفعّل وفق حدود الحماية." else "سيطلب التطبيق موافقتك قبل كل صفقة حقيقية.")
                                 }
                             }.onFailure { liveStatusText = "لم يتم التفعيل: ${it.message ?: "راجع إعدادات الخادم"}. لم نرسل أمر صفقة من شاشة الإعداد." }
                             liveBusy = false
                         }
-
-                        }
-
-                        }
-
                         }
                     }) { Text(if (liveAccountMode == "demo") "تشغيل محرك Demo" else "تفعيل محرك Real") }
                 }
@@ -838,7 +833,7 @@ private fun TradeDashboard() {
             title = { Text("تأكيد تفعيل حساب Exness Real") },
             text = {
                 Text(
-                    "أنت على وشك تفعيل محرك الحساب الحقيقي. لن يعمل إلا إذا سمح الخادم بذلك عبر قفلي LIVE_TRADING_REAL_ENABLED وLIVE_AUTO_REAL_ENABLED. لا يتم فتح صفقة بمجرد ظهور هذه النافذة. ستظل موافقة كل صفقة مطلوبة افتراضيًا."
+                    "أنت على وشك تفعيل محرك الحساب الحقيقي. لن يعمل إلا إذا سمح الخادم بذلك عبر قفلي LIVE_TRADING_REAL_ENABLED وLIVE_AUTO_REAL_ENABLED. لا يتم فتح صفقة بمجرد ظهور هذه النافذة. طريقة التنفيذ المختارة: ${if (realAutoExecuteWithoutApproval) "تلقائي دون تأكيد لكل صفقة" else "انتظار موافقتك قبل كل صفقة"}. يمكنك تغييرها لاحقًا من إعدادات المحرك."
                 )
             },
             confirmButton = {
@@ -869,16 +864,16 @@ private fun TradeDashboard() {
                                     if (blockers != null && blockers.length() > 0) error("الحساب غير جاهز: ${blockers.toString()}")
                                 }
                                 // In all-assets mode the backend validates the selected account's first available instrument.
-                                TradeApiClient.autoLiveStart(baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe, score, liveVolume, scanAllAssets = scanAllAssets, requireTradeApproval = !autoExecuteWithoutApproval)
+                                TradeApiClient.autoLiveStart(baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe, score, liveVolume, scanAllAssets = scanAllAssets, requireTradeApproval = if (liveAccountMode == "real") !realAutoExecuteWithoutApproval else false)
                             } }
                             result.onSuccess { status ->
                                 liveArmed = status.optBoolean("armed", false)
-                                liveStatusText = if (liveArmed) "تم تفعيل محرك ${if (liveAccountMode == "demo") "Demo" else "Real"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص اليدوي مفعّل"}. ${if (autoExecuteWithoutApproval) "التنفيذ الآلي دون تأكيد لكل صفقة مفعّل." else "سيطلب موافقتك قبل كل صفقة."}" else "لم يؤكد الخادم تفعيل المحرك."
+                                liveStatusText = if (liveArmed) "تم تفعيل محرك ${if (liveAccountMode == "demo") "Demo" else "Real"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص اليدوي مفعّل"}. ${if (liveAccountMode == "demo" || realAutoExecuteWithoutApproval) "التنفيذ التلقائي مفعّل." else "سيطلب موافقتك قبل كل صفقة حقيقية."}" else "لم يؤكد الخادم تفعيل المحرك."
                                 if (liveArmed) {
                                     SecureTokenStore.saveTradeConfirmation(context, liveConfirmToken)
                                     prefs.edit().putBoolean("live_auto_monitor_enabled", true).putBoolean("live_scan_all_assets", scanAllAssets).apply()
                                     TradeOpportunityService.start(context)
-                                    postLiveTradingNotification(context, "تم تفعيل محرك ${if (liveAccountMode == "demo") "Demo" else "Real"}", if (autoExecuteWithoutApproval) "التنفيذ الآلي مفعّل وفق حدود الحماية." else "سيطلب التطبيق موافقتك قبل كل صفقة.")
+                                    postLiveTradingNotification(context, "تم تفعيل محرك ${if (liveAccountMode == "demo") "Demo" else "Real"}", if (liveAccountMode == "demo" || realAutoExecuteWithoutApproval) "التنفيذ التلقائي مفعّل وفق حدود الحماية." else "سيطلب التطبيق موافقتك قبل كل صفقة حقيقية.")
                                 }
                             }.onFailure { liveStatusText = "لم يتم التفعيل: ${it.message ?: "راجع إعدادات الخادم"}. لم نرسل أمر صفقة من شاشة الإعداد." }
                             liveBusy = false
