@@ -22,8 +22,11 @@ jobs:
           python-version: '3.12'
           cache: 'pip'
           cache-dependency-path: backend/requirements.txt
-      - name: Install backend dependencies
-        run: python -m pip install -r backend/requirements.txt pytest
+      - name: Install backend and test dependencies
+        run: |
+          python -m pip install -r backend/requirements.txt
+          python -m pip install -r backend/requirements-ml.txt -r backend/requirements-vision.txt pandas pytest
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Compile backend
         run: python -m compileall -q backend
       - name: Run backend regression suite
