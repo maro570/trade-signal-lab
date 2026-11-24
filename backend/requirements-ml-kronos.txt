@@ -1,3 +1,10 @@
-# Clone https://github.com/shiyu-coder/Kronos and set KRONOS_REPO_PATH to that checkout.
-# Then install the official repository requirements.txt in the isolated model environment.
-# Its model.py is imported dynamically; no PyPI package named "kronos" is assumed.
+# Kronos-mini server-only deployment notes.
+# Clone the official source repository during the server build/deployment:
+#   https://github.com/shiyu-coder/Kronos
+# Set KRONOS_REPO_PATH to that server-side checkout (it must contain model.py).
+# Install the official repository requirements into the server ML environment.
+# Pre-fetch these exact Hugging Face checkpoints on the server:
+#   NeoQuasar/Kronos-mini
+#   NeoQuasar/Kronos-Tokenizer-2k
+# Do not install or download Kronos on Android/Termux.
+# Inference validation uses cached weights only and does not create orders.

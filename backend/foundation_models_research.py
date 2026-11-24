@@ -11,7 +11,7 @@ import threading
 from typing import Any
 
 MODEL_SPECS = {
-    "kronos": {"name":"Kronos-small (financial K-line)","model_id":"NeoQuasar/Kronos-small","tokenizer_id":"NeoQuasar/Kronos-Tokenizer-base","package":"model","minimum_candles":64,"context":512,"license":"MIT"},
+    "kronos": {"name":"Kronos-mini (financial K-line)","model_id":"NeoQuasar/Kronos-mini","tokenizer_id":"NeoQuasar/Kronos-Tokenizer-2k","package":"model","minimum_candles":64,"context":2048,"license":"MIT"},
     "timesfm": {"name":"Google TimesFM 2.5","model_id":"google/timesfm-2.5-200m-pytorch","package":"timesfm","minimum_candles":64,"context":1024,"license":"Apache-2.0 for 2.5 weights"},
     "tirex": {"name":"NX-AI TiRex","model_id":"NX-AI/TiRex","package":"tirex","minimum_candles":64,"context":512,"license":"NX-AI Community License"},
     "moirai": {"name":"Salesforce Moirai 2.0-R-small","model_id":"Salesforce/moirai-2.0-R-small","package":"uni2ts","minimum_candles":64,"context":1680,"license":"CC-BY-NC-4.0 weights; non-commercial use only"},
@@ -41,15 +41,26 @@ def _load(model_id: str):
         try:
             torch, device = _torch_device()
             if model_id == "kronos":
-                repo_path = os.getenv("KRONOS_REPO_PATH", "").strip()
-                if repo_path and repo_path not in sys.path:
+                repo_path = os.path.realpath(os.path.expanduser(
+                    os.getenv("KRONOS_REPO_PATH", "").strip()
+                ))
+                if not repo_path or not os.path.isfile(os.path.join(repo_path, "model.py")):
+                    raise RuntimeError(
+                        "KRONOS_REPO_PATH must point to the official Kronos checkout containing model.py"
+                    )
+                if repo_path not in sys.path:
                     sys.path.insert(0, repo_path)
                 from model import Kronos, KronosTokenizer, KronosPredictor
-                tok = KronosTokenizer.from_pretrained(MODEL_SPECS[model_id]["tokenizer_id"])
-                net = Kronos.from_pretrained(MODEL_SPECS[model_id]["model_id"])
+                spec = MODEL_SPECS[model_id]
+                tok = KronosTokenizer.from_pretrained(spec["tokenizer_id"])
+                net = Kronos.from_pretrained(spec["model_id"])
                 if hasattr(net, "to"):
                     net.to(device)
-                predictor = KronosPredictor(net, tok, device=device, max_context=512)
+                if hasattr(net, "eval"):
+                    net.eval()
+                predictor = KronosPredictor(
+                    net, tok, device=device, max_context=spec["context"]
+                )
                 loaded = (predictor, torch, device)
             elif model_id == "timesfm":
                 import timesfm

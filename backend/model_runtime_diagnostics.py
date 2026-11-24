@@ -2,14 +2,14 @@
 No imports of heavyweight packages, network calls, downloads, or inference occur.
 """
 from __future__ import annotations
-import importlib.util, os, platform
+import importlib.util, os, platform, shutil
 from pathlib import Path
 from typing import Any
 
 MODELS = {
     "chronos2": {"name":"Amazon Chronos-2","model_id":"amazon/chronos-2","packages":("chronos","torch","pandas"),"requirements_file":"requirements-ml-chronos2.txt","minimum_candles":64,"cache_folder":"models--amazon--chronos-2"},
     "granite_ttm": {"name":"IBM Granite TTM-r2","model_id":"ibm-granite/granite-timeseries-ttm-r2","packages":("tsfm_public","torch"),"requirements_file":"requirements-ml-ttm.txt","minimum_candles":512,"cache_folder":"models--ibm-granite--granite-timeseries-ttm-r2"},
-    "kronos": {"name":"Kronos-small","model_id":"NeoQuasar/Kronos-small","packages":("kronos_repo","torch","pandas"),"requirements_file":"requirements-ml-kronos.txt","minimum_candles":64,"cache_folder":"models--NeoQuasar--Kronos-small","additional_cache_folders":("models--NeoQuasar--Kronos-Tokenizer-base",)},
+    "kronos": {"name":"Kronos-mini (financial K-line)","model_id":"NeoQuasar/Kronos-mini","packages":("kronos_repo","torch","pandas"),"requirements_file":"requirements-ml-kronos.txt","minimum_candles":64,"cache_folder":"models--NeoQuasar--Kronos-mini","additional_cache_folders":("models--NeoQuasar--Kronos-Tokenizer-2k",)},
     "timesfm": {"name":"Google TimesFM 2.5","model_id":"google/timesfm-2.5-200m-pytorch","packages":("timesfm","torch"),"requirements_file":"requirements-ml-timesfm.txt","minimum_candles":64,"cache_folder":"models--google--timesfm-2.5-200m-pytorch"},
     "tirex": {"name":"NX-AI TiRex","model_id":"NX-AI/TiRex","packages":("tirex","torch"),"requirements_file":"requirements-ml-tirex.txt","minimum_candles":64,"cache_folder":"models--NX-AI--TiRex"},
     "moirai": {"name":"Salesforce Moirai 2.0-R-small","model_id":"Salesforce/moirai-2.0-R-small","packages":("uni2ts","torch","gluonts"),"requirements_file":"requirements-ml-moirai.txt","minimum_candles":64,"cache_folder":"models--Salesforce--moirai-2.0-R-small"},
@@ -57,10 +57,98 @@ def _row(key: str, spec: dict[str, Any]) -> dict[str, Any]:
         "device":os.getenv("TSL_FOUNDATION_DEVICE","cpu"),"requirements_file":spec["requirements_file"],
         "inference_tested_here":False,"execution":"paper_only"}
 
+def _read_int(path: Path) -> int | None:
+    try:
+        raw = path.read_text(encoding="utf-8").strip()
+        if raw == "max":
+            return None
+        value = int(raw)
+        return value if value >= 0 else None
+    except (OSError, ValueError):
+        return None
+
+
+def _runtime_resources() -> dict[str, Any]:
+    """Container-aware resource inspection; standard library only."""
+    meminfo = {}
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            key, _, rest = line.partition(":")
+            parts = rest.strip().split()
+            if parts and parts[0].isdigit():
+                meminfo[key] = int(parts[0]) * (
+                    1024 if len(parts) > 1 and parts[1] == "kB" else 1
+                )
+    except OSError:
+        pass
+
+    memory_limit = _read_int(Path("/sys/fs/cgroup/memory.max"))
+    memory_current = _read_int(Path("/sys/fs/cgroup/memory.current"))
+
+    if memory_limit is None:
+        memory_limit = _read_int(
+            Path("/sys/fs/cgroup/memory/memory.limit_in_bytes")
+        )
+        memory_current = _read_int(
+            Path("/sys/fs/cgroup/memory/memory.usage_in_bytes")
+        )
+
+    cpu_quota = None
+    try:
+        quota, period = Path("/sys/fs/cgroup/cpu.max").read_text().split()[:2]
+        if quota != "max" and int(period) > 0:
+            cpu_quota = round(int(quota) / int(period), 3)
+    except (OSError, ValueError, IndexError):
+        try:
+            quota = int(Path(
+                "/sys/fs/cgroup/cpu/cpu.cfs_quota_us"
+            ).read_text())
+            period = int(Path(
+                "/sys/fs/cgroup/cpu/cpu.cfs_period_us"
+            ).read_text())
+            if quota > 0 and period > 0:
+                cpu_quota = round(quota / period, 3)
+        except (OSError, ValueError):
+            pass
+
+    try:
+        disk = shutil.disk_usage(Path(__file__).resolve().parent)
+        disk_info = {
+            "total_bytes": disk.total,
+            "used_bytes": disk.used,
+            "free_bytes": disk.free
+        }
+    except OSError:
+        disk_info = {
+            "total_bytes": None,
+            "used_bytes": None,
+            "free_bytes": None
+        }
+
+    return {
+        "cpu_logical_count": os.cpu_count(),
+        "cpu_quota_cores": cpu_quota,
+        "memory_total_bytes": meminfo.get("MemTotal"),
+        "memory_available_bytes": meminfo.get("MemAvailable"),
+        "container_memory_limit_bytes": memory_limit,
+        "container_memory_current_bytes": memory_current,
+        "disk": disk_info,
+        "source": "container_proc_cgroup_and_disk_usage",
+        "note": "Container limits are preferred over host totals when available."
+    }
+
+
 def model_runtime_status() -> dict[str, Any]:
-    return {"runtime":{"python":platform.python_version(),"platform":platform.platform()},
-        "models":[_row(k,v) for k,v in MODELS.items()],
-        "policy":"Offline preflight only: no package installation, network request, model download, or inference. Checkpoint cache hints are not verification.","execution":"paper_only"}
+    return {
+        "runtime": {
+            "python": platform.python_version(),
+            "platform": platform.platform()
+        },
+        "resources": _runtime_resources(),
+        "models": [_row(k, v) for k, v in MODELS.items()],
+        "policy": "Offline preflight only: no package installation, network request, model download, or inference. Checkpoint cache hints are not verification.",
+        "execution": "paper_only"
+    }
 
 def model_preflight(model_id: str, candle_count: int, timeframe: str) -> dict[str, Any]:
     if model_id not in MODELS: raise ValueError(f"model_id must be one of: {', '.join(MODELS)}")

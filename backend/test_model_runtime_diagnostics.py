@@ -87,7 +87,7 @@ def test_preflight_detects_checkpoint_file_but_does_not_claim_verified_weights(t
 
 def test_foundation_specs_keep_kronos_tokenizer_as_required_cache():
     from model_runtime_diagnostics import MODELS, _row
-    assert "models--NeoQuasar--Kronos-Tokenizer-base" in MODELS["kronos"]["additional_cache_folders"]
+    assert "models--NeoQuasar--Kronos-Tokenizer-2k" in MODELS["kronos"]["additional_cache_folders"]
 
 def test_forecast_value_validation_rejects_non_positive_prices():
     from foundation_models_research import _finite

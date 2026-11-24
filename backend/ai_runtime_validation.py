@@ -62,6 +62,9 @@ def run_ai_runtime_validation() -> dict[str, Any]:
             elif row["id"] == "granite_ttm":
                 runner = "ttm_research"
                 minimum = 512
+            elif row["id"] == "kronos":
+                runner = "foundation_models_research"
+                minimum = 64
             else:
                 continue
             if not row["packages_ready"]:
@@ -76,9 +79,17 @@ def run_ai_runtime_validation() -> dict[str, Any]:
                                 "inference_executed": False})
                 continue
             try:
-                module = __import__(runner, fromlist=["run_chronos2_forecast" if row["id"] == "chronos2" else "run_ttm_forecast"])
-                fn = module.run_chronos2_forecast if row["id"] == "chronos2" else module.run_ttm_forecast
-                report = fn(candles[-max(minimum, 64):], "1m", 3)
+                if row["id"] == "kronos":
+                    module = __import__(runner, fromlist=["run_foundation_forecast"])
+                    report = module.run_foundation_forecast(
+                        "kronos", candles[-minimum:], "1m", 3
+                    )
+                else:
+                    module = __import__(runner, fromlist=[
+                        "run_chronos2_forecast" if row["id"] == "chronos2" else "run_ttm_forecast"
+                    ])
+                    fn = module.run_chronos2_forecast if row["id"] == "chronos2" else module.run_ttm_forecast
+                    report = fn(candles[-max(minimum, 64):], "1m", 3)
                 forecasts = report.get("forecast") or []
                 if len(forecasts) != 3:
                     raise RuntimeError("Expected exactly three forecast steps")
