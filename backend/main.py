@@ -1,4 +1,5 @@
 import os
+import logging
 import asyncio
 import time
 import json
@@ -1725,12 +1726,30 @@ async def _auto_live_start_loop():
     global _auto_live_task
     poll = max(10, int(os.getenv("LIVE_AUTO_POLL_SECONDS", "30")))
     async def loop():
+        failure_count = 0
+        retry_delay = 10
         while True:
-            await asyncio.sleep(poll)
+            await asyncio.sleep(poll if failure_count == 0 else retry_delay)
             try:
                 await asyncio.to_thread(_auto_live_cycle)
-            except Exception:
-                pass
+                # A completed cycle means the worker recovered.
+                failure_count = 0
+                retry_delay = 10
+            except Exception as exc:
+                failure_count += 1
+                retry_delay = min(10 * (2 ** min(failure_count - 1, 5)), 300)
+                logging.exception(
+                    "Automatic Exness engine cycle failed; retrying in %s seconds",
+                    retry_delay
+                )
+                try:
+                    auto_live.set_state(
+                        last_decision="ERROR",
+                        last_reason=f"automatic_retry_{failure_count}:{type(exc).__name__}",
+                        last_run_at=datetime.now(timezone.utc).isoformat(),
+                    )
+                except Exception:
+                    logging.exception("Could not publish automatic engine recovery status")
     _auto_live_task = asyncio.create_task(loop())
 
 

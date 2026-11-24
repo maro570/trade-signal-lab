@@ -222,11 +222,12 @@ private fun TradeDashboard() {
     var liveTimeframe by remember { mutableStateOf("5m") }
     var scanAllAssets by remember { mutableStateOf(prefs.getBoolean("live_scan_all_assets", true)) }
     var liveMinScore by remember { mutableStateOf("90") }
-    var liveVolume by remember { mutableStateOf("0.01") }
+    var liveVolume by remember { mutableStateOf(prefs.getString("live_position_value", "100.00") ?: "100.00") }
+    var liveAccountCurrency by remember { mutableStateOf(prefs.getString("live_account_currency", "—") ?: "—") }
     var realAutoExecuteWithoutApproval by remember { mutableStateOf(prefs.getBoolean("real_auto_execute_without_approval", false)) }
     var liveStatusText by remember { mutableStateOf("لم يتم فحص حالة التداول الحقيقي بعد.") }
     var liveJournalItems by remember { mutableStateOf(listOf<JSONObject>()) }
-    var liveJournalMessage by remember { mutableStateOf("اضغط تحديث لجلب سجل العمليات من الخادم.") }
+    var liveJournalMessage by remember { mutableStateOf("يتم تحديث سجل الصفقات تلقائياً.") }
     var liveBusy by remember { mutableStateOf(false) }
     var liveArmed by remember { mutableStateOf(false) }
     var accountSaveBusy by remember { mutableStateOf(false) }
@@ -313,6 +314,10 @@ private fun TradeDashboard() {
                 withContext(Dispatchers.Main) {
                     realAccountSummary = real?.let { "${it.optString("account_name", "Exness Real")} • الرصيد ${it.optString("balance")} ${it.optString("currency")} • حقوق الملكية ${it.optString("equity")} • الهامش المستخدم ${it.optString("used_margin")}" } ?: "الحساب الحقيقي غير محفوظ أو تعذر جلب الرصيد."
                     demoAccountSummary = demo?.let { "${it.optString("account_name", "Exness Demo")} • الرصيد ${it.optString("balance")} ${it.optString("currency")} • حقوق الملكية ${it.optString("equity")}" } ?: "الحساب التجريبي غير محفوظ أو تعذر جلب الرصيد."
+                    liveAccountCurrency = if (liveAccountMode == "real")
+                        real?.optString("currency", "—") ?: "—"
+                    else demo?.optString("currency", "—") ?: "—"
+                    prefs.edit().putString("live_account_currency", liveAccountCurrency).apply()
                     live?.let {
                         liveArmed = it.optBoolean("armed", false)
                         if (it.optString("account_mode", "demo") == "real") {
@@ -415,28 +420,99 @@ private fun TradeDashboard() {
         }
     }
 
-    // Poll the server-side live engine while the app is open and notify only when its accepted-order counter changes.
-    LaunchedEffect(baseUrl, backendApiToken) {
+    // Automatic refresh: engine and journal every 30s, balances every 60s.
+    LaunchedEffect(serverConnected, baseUrl, backendApiToken) {
+        var pollCount = 0
         while (true) {
-            if (baseUrl.isNotBlank() && backendApiToken.isNotBlank()) {
-                val status = withContext(Dispatchers.IO) {
-                    runCatching { TradeApiClient.setApiToken(backendApiToken); TradeApiClient.autoLiveStatus(baseUrl) }.getOrNull()
+            if (serverConnected && baseUrl.isNotBlank() && backendApiToken.isNotBlank()) {
+                val cycle = withContext(Dispatchers.IO) {
+                    TradeApiClient.setApiToken(backendApiToken)
+
+                    val status = runCatching {
+                        TradeApiClient.autoLiveStatus(baseUrl)
+                    }.getOrNull()
+
+                    val journal = runCatching {
+                        TradeApiClient.exnessLiveJournal(baseUrl, 100)
+                    }
+
+                    val accounts = if (pollCount % 2 == 0) {
+                        Pair(
+                            runCatching {
+                                TradeApiClient.exnessAccountSnapshot(baseUrl, "real")
+                            }.getOrNull(),
+                            runCatching {
+                                TradeApiClient.exnessAccountSnapshot(baseUrl, "demo")
+                            }.getOrNull()
+                        )
+                    } else null
+
+                    Triple(status, journal, accounts)
                 }
+
+                val status = cycle.first
                 if (status != null) {
-                    val armed = status.optBoolean("armed", false)
                     val orders = status.optInt("orders_sent", 0)
                     val previous = prefs.getInt("last_live_orders_sent", -1)
-                    liveArmed = armed
-                    if (status.optString("account_mode", "demo") == "real") {
-                        realAutoExecuteWithoutApproval = !status.optBoolean("require_trade_approval", true)
-                        prefs.edit().putBoolean("real_auto_execute_without_approval", realAutoExecuteWithoutApproval).apply()
+                    val mode = status.optString("account_mode", "demo")
+
+                    liveArmed = status.optBoolean("armed", false)
+                    liveAccountMode = mode
+
+                    if (mode == "real") {
+                        realAutoExecuteWithoutApproval =
+                            !status.optBoolean("require_trade_approval", true)
+                        prefs.edit().putBoolean(
+                            "real_auto_execute_without_approval",
+                            realAutoExecuteWithoutApproval
+                        ).apply()
                     }
+
                     if (previous >= 0 && orders > previous) {
-                        postLiveTradingNotification(context, "تم قبول طلب تداول من Exness", "الحساب: ${if (status.optString("account_mode") == "real") "حقيقي" else "Demo"} • ${status.optString("instrument")} • راجع حالة التنفيذ النهائية في Exness.")
+                        postLiveTradingNotification(
+                            context,
+                            "تم قبول طلب تداول من Exness",
+                            "الحساب: ${if (mode == "real") "حقيقي" else "Demo"} • ${status.optString("instrument")} • راجع حالة التنفيذ النهائية في Exness."
+                        )
                     }
                     prefs.edit().putInt("last_live_orders_sent", orders).apply()
+                } else {
+                    liveStatusText = "تعذر تحديث حالة المحرك. ستتم إعادة المحاولة تلقائياً."
+                }
+
+                cycle.second.onSuccess { response ->
+                    val requests = response.optJSONArray("requests") ?: JSONArray()
+                    val loaded = mutableListOf<JSONObject>()
+                    for (i in 0 until requests.length()) {
+                        requests.optJSONObject(i)?.let { loaded.add(it) }
+                    }
+                    liveJournalItems = loaded
+                    liveJournalMessage = if (loaded.isEmpty()) {
+                        "لا توجد عمليات مسجلة حتى الآن."
+                    } else {
+                        "آخر تحديث تلقائي: ${loaded.size} عملية."
+                    }
+                }.onFailure {
+                    liveJournalMessage =
+                        "تعذر تحديث السجل؛ ستتم إعادة المحاولة تلقائياً."
+                }
+
+                cycle.third?.let { accounts ->
+                    realAccountSummary = accounts.first?.let {
+                        "${it.optString("account_name", "Exness Real")} • الرصيد ${it.optString("balance")} ${it.optString("currency")} • حقوق الملكية ${it.optString("equity")} • الهامش المستخدم ${it.optString("used_margin")}"
+                    } ?: "تعذر تحديث رصيد الحساب الحقيقي."
+
+                    demoAccountSummary = accounts.second?.let {
+                    liveAccountCurrency = if (liveAccountMode == "real")
+                        accounts.first?.optString("currency", liveAccountCurrency) ?: liveAccountCurrency
+                    else accounts.second?.optString("currency", liveAccountCurrency) ?: liveAccountCurrency
+                    prefs.edit().putString("live_account_currency", liveAccountCurrency).apply()
+                        "${it.optString("account_name", "Exness Demo")} • الرصيد ${it.optString("balance")} ${it.optString("currency")} • حقوق الملكية ${it.optString("equity")}"
+                    } ?: "تعذر تحديث رصيد الحساب التجريبي."
                 }
             }
+
+            pollCount++
             delay(30_000L)
         }
     }
@@ -592,8 +668,8 @@ private fun TradeDashboard() {
                             } else if (liveAccountMode == "demo") {
                                 startDemoEngineFromHome()
                             } else {
-                                showLiveTradingSettings = true
-                                startStopMessage = "أكمل تأكيد الحساب الحقيقي قبل التفعيل."
+                                showLiveActivationConfirm = true
+                                startStopMessage = "راجع تأكيد تفعيل حساب Real قبل التشغيل."
                                 if (!serverConnected) serverProbeTrigger++
                             }
                         },
@@ -606,6 +682,22 @@ private fun TradeDashboard() {
                     ) {
                         Text(if (liveArmed) "إيقاف البرنامج" else "تشغيل البرنامج", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     }
+                    OutlinedTextField(
+                        value = liveVolume,
+                        onValueChange = { value ->
+                            liveVolume = value.filter { it.isDigit() || it == '.' }.take(12)
+                            prefs.edit().putString("live_position_value", liveVolume).apply()
+                        },
+                        label = { Text("قيمة كل صفقة (${liveAccountCurrency})") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                    )
+                    Text(
+                        "هذه القيمة هي إجمالي قيمة المركز لكل صفقة، وليست الهامش المستخدم. يرفض الخادم التنفيذ إذا لم تسمح شروط Exness بتحقيق القيمة المطلوبة دون تجاوز حدود الحماية.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Text(startStopMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -651,43 +743,10 @@ private fun TradeDashboard() {
                             Text("سجل صفقات Demo وReal", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Text(if (liveArmed) "محرك التداول مفعّل على الخادم" else "محرك التداول متوقف", color = if (liveArmed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(liveStatusText, style = MaterialTheme.typography.bodyMedium)
-                            Button(
-                                onClick = {
-                                    scope.launch {
-                                        liveJournalMessage = "جارٍ تحميل سجل العمليات..."
-                                        val result = withContext(Dispatchers.IO) {
-                                            runCatching {
-                                                TradeApiClient.setApiToken(backendApiToken)
-                                                TradeApiClient.exnessLiveJournal(baseUrl, 100)
-                                            }
-                                        }
-                                        result.onSuccess { response ->
-                                            val requests = response.optJSONArray("requests") ?: JSONArray()
-                                            val loaded = mutableListOf<JSONObject>()
-                                            for (i in 0 until requests.length()) {
-                                                requests.optJSONObject(i)?.let { loaded.add(it) }
-                                            }
-                                            liveJournalItems = loaded
-                                            liveJournalMessage = if (loaded.isEmpty()) {
-                                                "لا توجد عمليات مسجلة في الخادم حتى الآن."
-                                            } else {
-                                                "تم تحميل ${loaded.size} عملية من سجل الخادم."
-                                            }
-                                        }.onFailure {
-                                            liveJournalMessage = "تعذر تحميل السجل: ${it.message ?: "خطأ اتصال"}"
-                                        }
-                                    }
-                                },
-                                enabled = !liveBusy,
-                                modifier = Modifier.fillMaxWidth()
-                            ) { Text("تحديث سجل الصفقات") }
-                            Button(onClick = { showLiveTradingSettings = true }, modifier = Modifier.fillMaxWidth()) {
-                                Text("إدارة التداول")
-                            }
                             Text(liveJournalMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             HorizontalDivider()
                             if (liveJournalItems.isEmpty()) {
-                                Text("لا توجد عمليات معروضة. حدّث السجل بعد اتصال الخادم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("لا توجد عمليات معروضة حالياً. يتم تحديث السجل تلقائياً عند اتصال الخادم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else {
                                 liveJournalItems.forEach { item ->
                                     val key = item.optString("idempotency_key")
@@ -771,7 +830,6 @@ private fun TradeDashboard() {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("الإعدادات", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Button(onClick = { showAccountSettings = true }, modifier = Modifier.fillMaxWidth()) { Text("الخادم وحسابات Exness وواجهات AI") }
-                            Button(onClick = { showLiveTradingSettings = true }, modifier = Modifier.fillMaxWidth()) { Text("إعدادات محرك التداول") }
                             Button(onClick = { activeScreen = "notifications" }, modifier = Modifier.fillMaxWidth()) { Text("إعدادات الإشعارات") }
                             Text("احفظ رابط الخادم وBearer Token وبيانات Exness ومفاتيح AI من شاشة الحسابات. لا تضع المفاتيح في رسائل أو ملفات عامة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
