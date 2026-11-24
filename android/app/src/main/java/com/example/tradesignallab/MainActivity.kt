@@ -86,16 +86,32 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(
                 colorScheme = darkColorScheme(
                     primary = Color(0xFF38DDAA),
-                    onPrimary = Color.White,
+                    onPrimary = Color(0xFF00281E),
+                    primaryContainer = Color(0xFF0B4D3E),
+                    onPrimaryContainer = Color(0xFFBFF5E3),
                     secondary = Color(0xFFA9BEFF),
+                    onSecondary = Color(0xFF0B1B4D),
+                    secondaryContainer = Color(0xFF22406B),
+                    onSecondaryContainer = Color(0xFFE4EDFF),
+                    tertiary = Color(0xFFFFD27A),
+                    onTertiary = Color(0xFF3B2A00),
                     background = Color(0xFF06101E),
-                    surface = Color(0xFF101E30),
-                    surfaceVariant = Color(0xFF1B2B40),
                     onBackground = Color(0xFFF3F7FC),
+                    surface = Color(0xFF101E30),
                     onSurface = Color(0xFFF3F7FC),
+                    surfaceVariant = Color(0xFF1B2B40),
                     onSurfaceVariant = Color(0xFFD2DFEC),
+                    surfaceContainerLowest = Color(0xFF050D17),
+                    surfaceContainerLow = Color(0xFF0B1B2B),
+                    surfaceContainer = Color(0xFF0F2033),
+                    surfaceContainerHigh = Color(0xFF142840),
+                    surfaceContainerHighest = Color(0xFF1B3350),
                     error = Color(0xFFFF6B81),
-                    outline = Color(0xFF71869C)
+                    onError = Color(0xFF3D0010),
+                    errorContainer = Color(0xFF5C1A29),
+                    onErrorContainer = Color(0xFFFFD9DF),
+                    outline = Color(0xFF8CA3BA),
+                    outlineVariant = Color(0xFF34506C)
                 )
             ) { TradeDashboard() }
         }
@@ -565,6 +581,8 @@ private fun TradeDashboard() {
 
     Scaffold(
         containerColor = Color(0xFF050D17),
+        // Without an explicit content color, Compose falls back to Color.Black for any Text that has no color.
+        contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             Surface(color = Color(0xFF061321), tonalElevation = 6.dp, shadowElevation = 8.dp) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 18.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {

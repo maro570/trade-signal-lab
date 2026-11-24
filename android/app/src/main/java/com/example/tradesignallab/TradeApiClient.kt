@@ -62,12 +62,15 @@ object TradeApiClient {
     }
 
     private val http = OkHttpClient.Builder()
+        .retryOnConnectionFailure(true)
+        .connectionPool(okhttp3.ConnectionPool(4, 5, TimeUnit.MINUTES))
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(75, TimeUnit.SECONDS)
         .callTimeout(90, TimeUnit.SECONDS)
         .build()
     // A short, independent timeout keeps the dashboard responsive while a free host wakes up.
-    private val healthHttp = OkHttpClient.Builder()
+    // newBuilder() shares the connection pool and dispatcher with the main client (fewer sockets, faster reuse).
+    private val healthHttp = http.newBuilder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(5, TimeUnit.SECONDS)
         .callTimeout(8, TimeUnit.SECONDS)

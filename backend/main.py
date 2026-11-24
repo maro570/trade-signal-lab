@@ -34,6 +34,9 @@ import auto_live
 from auto_paper import run_step as run_auto_paper_step, status as auto_paper_status
 
 app = FastAPI(title="Trade Signal Lab API", version="1.34.14")
+# Compress larger JSON responses (candles, journals, reports) to cut mobile data use and latency.
+from starlette.middleware.gzip import GZipMiddleware
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 install_security(app)
 
 

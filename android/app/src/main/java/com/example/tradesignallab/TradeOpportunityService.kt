@@ -12,6 +12,7 @@ import org.json.JSONArray
 class TradeOpportunityService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var lastCandidateId = ""
+    @Volatile private var serverHealthy = true
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
@@ -24,9 +25,12 @@ class TradeOpportunityService : Service() {
             .setContentText("مراقبة فرص التداول وإرسال إشعارات الموافقة")
             .setOngoing(true).setOnlyAlertOnce(true).build())
         scope.launch {
+            var failures = 0
             while (isActive) {
                 runCatching { pollOpportunity() }
-                delay(15_000L)
+                // Back off (15s → 30s → 60s → 120s) while the server is unreachable to save battery and data.
+                failures = if (serverHealthy) 0 else minOf(failures + 1, 3)
+                delay(15_000L shl failures)
             }
         }
     }
@@ -41,18 +45,21 @@ class TradeOpportunityService : Service() {
         val connectionPrefs = getSharedPreferences("trade_signal_settings", MODE_PRIVATE)
         try {
             TradeApiClient.checkServerHealth(base)
+            serverHealthy = true
             val hadState = connectionPrefs.contains("last_server_connected")
             val wasConnected = connectionPrefs.getBoolean("last_server_connected", false)
             connectionPrefs.edit().putBoolean("last_server_connected", true)
                 .putBoolean("blitz_wake_notification_shown", false).apply()
             if (!hadState || !wasConnected) postConnectionNotification(this, true)
         } catch (e: BlitzServerAsleepException) {
+            serverHealthy = false
             val wasConnected = connectionPrefs.getBoolean("last_server_connected", false)
             if (wasConnected) postConnectionNotification(this, false)
             connectionPrefs.edit().putBoolean("last_server_connected", false).apply()
             postServerWakeRequiredNotification(this, base)
             return
         } catch (_: Exception) {
+            serverHealthy = false
             val wasConnected = connectionPrefs.getBoolean("last_server_connected", false)
             if (wasConnected) postConnectionNotification(this, false)
             connectionPrefs.edit().putBoolean("last_server_connected", false).apply()
