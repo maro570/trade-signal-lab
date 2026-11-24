@@ -52,25 +52,8 @@ class ScreenCaptureService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopCapture()
-            stopSelf()
-            return START_NOT_STICKY
-        }
-        if (projection != null) return START_STICKY
-        startForegroundCompat()
-        val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
-        val resultData = if (Build.VERSION.SDK_INT >= 33) {
-            intent?.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            intent?.getParcelableExtra(EXTRA_RESULT_DATA)
-        }
-        if (resultData == null || resultCode == 0) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
-        startProjection(resultCode, resultData)
+        // Server-first mode: MediaProjection and on-device OCR are disabled.
+        stopSelf(startId)
         return START_NOT_STICKY
     }
 

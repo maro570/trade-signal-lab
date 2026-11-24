@@ -52,7 +52,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+
+        // TSL_DISABLE_LOCAL_CAPTURE_ON_BOOT_13419
+        getSharedPreferences(ScreenCaptureService.PREFS, MODE_PRIVATE).edit().putBoolean(ScreenCaptureService.KEY_MONITORING, false).apply()
+        stopService(Intent(this, ScreenCaptureService::class.java))
+notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             getSharedPreferences(ScreenCaptureService.PREFS, MODE_PRIVATE).edit()
                 .putBoolean(ScreenCaptureService.KEY_NOTIFICATIONS_ALLOWED, granted).apply()
             launchScreenCaptureConsent()
@@ -123,23 +127,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Local screen capture/OCR is intentionally disabled.
     fun requestScreenCapture() {
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-            return
-        }
-        launchScreenCaptureConsent()
+        // Market data and analysis are handled by the backend.
     }
 
     private fun launchScreenCaptureConsent() {
-        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        captureLauncher.launch(manager.createScreenCaptureIntent())
+        // Server-first mode: screen capture and local OCR are disabled.
+        // Market data and analysis are handled by the backend.
     }
 
     fun stopScreenCapture() {
         getSharedPreferences(ScreenCaptureService.PREFS, MODE_PRIVATE).edit()
             .putBoolean(ScreenCaptureService.KEY_MONITORING, false).apply()
-        startService(Intent(this, ScreenCaptureService::class.java).setAction(ScreenCaptureService.ACTION_STOP))
+        stopService(Intent(this, ScreenCaptureService::class.java))
     }
 }
 
@@ -1280,9 +1281,8 @@ private fun TradeDashboard() {
                 Button(onClick = {
                     sendOcrConfirm = false
                     runIo {
-                        val response = TradeApiClient.sendOcrObservation(baseUrl, ocrText)
-                        ocrServerResult = "تم استلام الملاحظة. مرشحات الأصول: ${response.optJSONArray("symbol_candidates")?.joinStrings()} • جاهز للتحليل: ${response.optBoolean("analysis_ready")}. يلزم إدخال OHLC يدويًا أو مصدر بيانات موثوق."
-                        "تم إرسال نص OCR بعد موافقتك."
+                        ocrServerResult = "تم تعطيل إرسال OCR المحلي. بيانات السوق والتحليل مصدرهما الخادم."
+                        "لم يتم إرسال أي نص OCR."
                     }
                 }) { Text("إرسال بموافقتي") }
             },

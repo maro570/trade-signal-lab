@@ -33,11 +33,25 @@ from exness_profiles import save_profile as save_exness_profile, profile_status 
 import auto_live
 from auto_paper import run_step as run_auto_paper_step, status as auto_paper_status
 
-app = FastAPI(title="Trade Signal Lab API", version="1.34.18")
+app = FastAPI(title="Trade Signal Lab API", version="1.34.19")
 # Compress larger JSON responses (candles, journals, reports) to cut mobile data use and latency.
 from starlette.middleware.gzip import GZipMiddleware
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 install_security(app)
+
+# TSL_FAIL_CLOSED_PROCESS_BOOT_13419
+# A restarted process must never resume an old armed state or stale candidate.
+# Existing broker positions are NOT closed by this reset.
+auto_live.set_state(
+    armed="0",
+    require_trade_approval="1",
+    pending_candidate="",
+    pending_expires_at="0",
+    pending_candidate_id="",
+    halted_reason="server_restarted",
+    last_decision="HALTED",
+    last_reason="server_restarted",
+)
 
 
 def _request_uses_https(request: Request) -> bool:
@@ -1546,13 +1560,14 @@ def _auto_live_cycle() -> dict:
             "regime": report.get("regime", "unknown"),
         }
         auto_live.set_state(last_candle_ts=last_ts, last_scan_key=scan_key or st.get("last_scan_key", ""))
-        if st.get("require_trade_approval", "1") == "1":
+        # Real-account orders ALWAYS require an explicit per-trade approval.
+        # This is enforced server-side even if an old client sends approval=false.
+        if mode == "real" or st.get("require_trade_approval", "1") == "1":
             auto_live.set_state(pending_candidate=json.dumps(candidate), pending_expires_at=candidate["expires_at"],
                                 pending_candidate_id=candidate_id)
             return done("AWAITING_APPROVAL", f"{side} {instrument} {timeframe}; user approval required", last_ts) | {"candidate": candidate}
 
-        # User disabled per-trade confirmation in app settings. The initial arming
-        # confirmation and every server-side risk gate remain mandatory.
+        # Demo-only automatic execution may follow the user's explicit setting.
         try:
             result = exness_live_open_position(order_request, mode, os.getenv("APP_CONFIG_TOKEN", "").strip())
         except HTTPException as exc:
@@ -1627,7 +1642,7 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
                         timeframe=req.timeframe, min_score=req.min_score, position_value=req.position_value,
                         ai_provider=req.ai_provider, failures=0, halted_reason="", last_candle_ts=0, day="", day_equity="",
                         scan_all="1" if req.scan_all_assets else "0", scan_cursor=0, scan_total=scan_total, last_scan_key="",
-                        require_trade_approval="1" if req.require_trade_approval else "0",
+                        require_trade_approval="1" if (req.account_mode == "real" or req.require_trade_approval) else "0",
                         pending_candidate="", pending_expires_at="0", pending_candidate_id="")
     return exness_live_auto_status()
 
@@ -1649,10 +1664,11 @@ def exness_live_auto_approval_mode(req: AutoLiveApprovalModeRequest,
         raise HTTPException(403, "Explicit settings confirmation is required")
     st = auto_live.get_state()
     if st.get("armed") != "1":
-        raise HTTPException(423, "Start the Real auto-trading engine before changing its live confirmation policy")
-    # Do not execute an already staged opportunity when switching to auto mode.
-    auto_live.set_state(require_trade_approval="1" if req.require_trade_approval else "0",
-                        pending_candidate="", pending_expires_at="0", pending_candidate_id="")
+        raise HTTPException(423, "Start the auto-trading engine before changing its confirmation policy")
+    # Real mode cannot disable per-trade approval. Keep any pending candidate intact.
+    if st.get("account_mode") == "real" and not req.require_trade_approval:
+        raise HTTPException(423, "Real account requires explicit approval for every trade")
+    auto_live.set_state(require_trade_approval="1" if req.require_trade_approval else "0")
     return {"updated": True, "require_trade_approval": req.require_trade_approval,
             "next_opportunity_policy": "approval_required" if req.require_trade_approval else "automatic_execution",
             "pending_candidate_cleared": True}
@@ -1765,6 +1781,17 @@ _auto_live_task = None
 @app.on_event("startup")
 async def _auto_live_start_loop():
     global _auto_live_task
+    # Fail closed after every server restart: disarm new entries and discard
+    # stale approval prompts. Existing broker positions are NOT closed here.
+    auto_live.set_state(
+        armed="0",
+        halted_reason="server_restarted_disarmed",
+        pending_candidate="",
+        pending_expires_at="0",
+        pending_candidate_id="",
+        last_decision="DISARMED",
+        last_reason="Server restarted; explicit user start is required",
+    )
     poll = max(10, int(os.getenv("LIVE_AUTO_POLL_SECONDS", "30")))
     async def loop():
         failure_count = 0
@@ -1893,7 +1920,7 @@ async def exness_api_transaction_events(websocket: WebSocket, account_mode: str 
 
 @app.get("/engine/info")
 def engine_info():
-    return {"version":"1.34.18","timeframes":["1m","5m","15m","1h"],
+    return {"version":"1.34.19","timeframes":["1m","5m","15m","1h"],
       "modes":["forex"],"risk_profile":"low",
             "strategies":["EMA trend","MACD momentum","RSI filter","Bollinger mean context","Stochastic filter","Pin Bar","Engulfing","Breakout/Retest context","Liquidity sweep heuristic","ADX regime filter","Supertrend","Ichimoku context","CCI momentum","Williams %R filter","Aroon trend","Donchian breakout","Keltner breakout","DeMarker pressure","Bulls/Bears Power","ROC momentum","Awesome Oscillator"],
       "indicator_calculation_endpoint":"indicator_values is included in POST /analyze responses",

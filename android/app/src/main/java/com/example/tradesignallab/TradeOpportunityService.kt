@@ -146,7 +146,14 @@ class TradeOpportunityService : Service() {
         val tp = c.optDouble("take_profit", 0.0)
         val upside = if (entry > 0.0) kotlin.math.abs(tp - entry) / entry * 100.0 else 0.0
         val downside = if (entry > 0.0) kotlin.math.abs(entry - sl) / entry * 100.0 else 0.0
-        val body = "$side • ${c.optString("timeframe")} • قوة ${c.optInt("score")}/100 • حجم ${c.optString("volume")} • عائد سعري محتمل ${"%.2f".format(upside)}% مقابل مخاطرة ${"%.2f".format(downside)}% • دخول ${c.optString("entry")} • وقف ${c.optString("stop_loss")} • هدف ${c.optString("take_profit")}"
+        val winProbability = c.optDouble("win_probability", Double.NaN)
+        val sampleCount = c.optInt("win_probability_sample_count", 0)
+        val probabilityText =
+            if (c.optBoolean("win_probability_calibrated", false) &&
+                winProbability.isFinite() && winProbability in 0.0..100.0 && sampleCount > 0
+            ) "${"%.1f".format(winProbability)}% (عينة $sampleCount)"
+            else "غير متاحة"
+        val body = "$side • ${c.optString("timeframe")} • قوة الإشارة ${c.optInt("score")}/100 • احتمال النجاح: $probabilityText • حجم ${c.optString("volume")} • عائد سعري محتمل ${"%.2f".format(upside)}% مقابل مخاطرة ${"%.2f".format(downside)}% • دخول ${c.optString("entry")} • وقف ${c.optString("stop_loss")} • هدف ${c.optString("take_profit")}"
         val yes = PendingIntent.getBroadcast(this, id.hashCode(), Intent(this, TradeOpportunityActionReceiver::class.java)
             .setAction(ACTION_APPROVE).putExtra(EXTRA_CANDIDATE_ID, id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val no = PendingIntent.getBroadcast(this, id.hashCode() xor 0x55aa, Intent(this, TradeOpportunityActionReceiver::class.java)
