@@ -55,5 +55,5 @@ def test_robustness_rejects_duplicate_or_out_of_range_horizons():
 def test_engine_info_advertises_current_version_and_endpoint():
     client = TestClient(app)
     info = client.get("/engine/info").json()
-    assert info["version"] == "1.33.1"
+    assert info["version"] == "1.34.14"
     assert "POST /research/signal-robustness" in info["research_endpoints"]
