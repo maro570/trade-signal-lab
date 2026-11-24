@@ -32,8 +32,24 @@ from exness_profiles import save_profile as save_exness_profile, profile_status 
 import auto_live
 from auto_paper import run_step as run_auto_paper_step, status as auto_paper_status
 
-app = FastAPI(title="Trade Signal Lab API", version="1.34.7")
+app = FastAPI(title="Trade Signal Lab API", version="1.34.13")
 install_security(app)
+
+
+def _request_uses_https(request: Request) -> bool:
+    """Honor forwarded HTTPS only when explicitly enabled for the proxy."""
+    if request.url.scheme.lower() == "https":
+        return True
+    trusted = os.getenv(
+        "TSL_TRUST_PROXY_HEADERS", "false"
+    ).strip().lower() in {"1", "true", "yes", "on"}
+    if not trusted:
+        return False
+    forwarded = request.headers.get(
+        "x-forwarded-proto", ""
+    ).split(",", 1)[0].strip().lower()
+    return forwarded == "https"
+
 
 INTERVALS = {"1m": "1min", "5m": "5min", "15m": "15min", "1h": "1h"}
 MONITOR_AI_CACHE: Dict[str, tuple[float, dict]] = {}
@@ -641,7 +657,7 @@ async def exness_api_configure(request: Request, x_admin_token: str = Header(def
         raise HTTPException(503, "In-app Exness setup is disabled. Configure APP_CONFIG_TOKEN on the backend.")
     if not hmac.compare_digest(x_admin_token, expected):
         raise HTTPException(403, "Invalid app configuration token")
-    if request.url.scheme != "https" and (request.client.host if request.client else "") not in {"127.0.0.1", "::1", "testclient"}:
+    if not _request_uses_https(request) and (request.client.host if request.client else "") not in {"127.0.0.1", "::1", "testclient"}:
         raise HTTPException(400, "Exness credentials may only be submitted over HTTPS")
     try:
         data = await request.json()
@@ -699,7 +715,7 @@ async def exness_account_profile_configure(account_mode: str, request: Request,
         raise HTTPException(503, detail="APP_CONFIG_TOKEN is not configured on the backend")
     if not hmac.compare_digest(x_admin_token, expected):
         raise HTTPException(403, detail="Invalid app configuration token")
-    if request.url.scheme != "https" and (request.client.host if request.client else "") not in {"127.0.0.1", "::1", "testclient"}:
+    if not _request_uses_https(request) and (request.client.host if request.client else "") not in {"127.0.0.1", "::1", "testclient"}:
         raise HTTPException(400, detail="Exness credentials may only be submitted over HTTPS")
     try:
         data = await request.json()

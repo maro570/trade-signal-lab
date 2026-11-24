@@ -93,7 +93,7 @@ class MainActivity : ComponentActivity() {
                     surfaceVariant = Color(0xFF1B2B3E),
                     onBackground = Color(0xFFEAF2FA),
                     onSurface = Color(0xFFEAF2FA),
-                    onSurfaceVariant = Color(0xFF9FB0C2),
+                    onSurfaceVariant = Color(0xFFC4D2E0),
                     error = Color(0xFFFF647C)
                 )
             ) { TradeDashboard() }
@@ -156,7 +156,7 @@ private fun TradeDashboard() {
     var anthropicModel by remember { mutableStateOf("claude-sonnet-4-6") }
     var geminiModel by remember { mutableStateOf("gemini-3.8-flash") }
     var openAiModel by remember { mutableStateOf("gpt-6.2-astra") }
-    var appConfigToken by remember { mutableStateOf("") }
+    var appConfigToken by remember { mutableStateOf(SecureTokenStore.readAppConfigToken(context)) }
     var aiConnectionText by remember { mutableStateOf("أدخل رمز إعداد الخادم ومفتاح المزود لحفظه على الخادم بأمان.") }
     var mlResearchText by remember { mutableStateOf("نموذج ML المحلي اختياري ويتطلب 320 شمعة وتثبيت requirements-ml.txt على الخادم.") }
     var chronosForecastText by remember { mutableStateOf("Chronos-2 اختياري ويتطلب تثبيت requirements-ml-chronos2.txt وتنزيل أوزان النموذج عند أول طلب.") }
@@ -602,7 +602,7 @@ private fun TradeDashboard() {
             title = { Text("الحسابات والاتصال") },
             text = {
                 Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("اختر نوع حساب Exness وأدخل بيانات API في الحقول المخصصة. لا تشارك هذه البيانات مع أي شخص.", style = MaterialTheme.typography.bodySmall)
+                    Text("رمز Bearer يصادق التطبيق مع الخادم، أما APP_CONFIG_TOKEN فيسمح بحفظ مفاتيح Exness. يجب أن يكونا مختلفين. مفاتيح Exness تحفظ مشفرة على الخادم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = exnessAccountMode == "demo", onClick = { exnessAccountMode = "demo" }, label = { Text("Demo") })
                         FilterChip(selected = exnessAccountMode == "real", onClick = { exnessAccountMode = "real" }, label = { Text("حقيقي") })
@@ -615,7 +615,7 @@ private fun TradeDashboard() {
                     OutlinedTextField(value = exnessPrivateKeyInput, onValueChange = { exnessPrivateKeyInput = it }, label = { Text("Private Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = exnessAccountIdInput, onValueChange = { exnessAccountIdInput = it }, label = { Text("Account ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = exnessGatewayInput, onValueChange = { exnessGatewayInput = it }, label = { Text("Exness Gateway") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = appConfigToken, onValueChange = { appConfigToken = it }, label = { Text("APP_CONFIG_TOKEN لإعداد الخادم") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = appConfigToken, onValueChange = { appConfigToken = it; SecureTokenStore.saveAppConfigToken(context, it) }, label = { Text("APP_CONFIG_TOKEN (مختلف عن Bearer Token)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     Divider()
                     Text("مفاتيح خدمات الذكاء الاصطناعي (تُحفظ على الخادم)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     OutlinedTextField(value = openAiApiKey, onValueChange = { openAiApiKey = it }, label = { Text("OpenAI API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
@@ -673,7 +673,6 @@ private fun TradeDashboard() {
                         result.onSuccess { connectionResult ->
                             exnessApiKeyInput = ""
                             exnessPrivateKeyInput = ""
-                            appConfigToken = ""
                             accountSaveStatus = if (connectionResult.isSuccess) {
                                 "تم حفظ ملف ${if (exnessAccountMode == "demo") "Demo" else "الحساب الحقيقي"} ونجح اختبار الاتصال للقراءة فقط."
                             } else {

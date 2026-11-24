@@ -35,6 +35,14 @@ object SecureTokenStore {
         preferences(context.applicationContext).edit().putString("backend_api_token", token.trim()).apply()
     }
 
+    fun readAppConfigToken(context: Context): String = runCatching {
+        preferences(context.applicationContext).getString("app_config_token", "").orEmpty()
+    }.getOrDefault("")
+
+    fun saveAppConfigToken(context: Context, token: String) {
+        preferences(context.applicationContext).edit().putString("app_config_token", token.trim()).apply()
+    }
+
     fun readTradeConfirmation(context: Context): String = runCatching {
         preferences(context.applicationContext).getString("trade_confirmation_token", "").orEmpty()
     }.getOrDefault("")
