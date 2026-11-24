@@ -86,7 +86,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(
                 colorScheme = darkColorScheme(
                     primary = Color(0xFF38DDAA),
-                    onPrimary = Color(0xFF06251D),
+                    onPrimary = Color.White,
                     secondary = Color(0xFFA9BEFF),
                     background = Color(0xFF06101E),
                     surface = Color(0xFF101E30),
@@ -225,6 +225,8 @@ private fun TradeDashboard() {
     var liveVolume by remember { mutableStateOf("0.01") }
     var realAutoExecuteWithoutApproval by remember { mutableStateOf(prefs.getBoolean("real_auto_execute_without_approval", false)) }
     var liveStatusText by remember { mutableStateOf("لم يتم فحص حالة التداول الحقيقي بعد.") }
+    var liveJournalItems by remember { mutableStateOf(listOf<JSONObject>()) }
+    var liveJournalMessage by remember { mutableStateOf("اضغط تحديث لجلب سجل العمليات من الخادم.") }
     var liveBusy by remember { mutableStateOf(false) }
     var liveArmed by remember { mutableStateOf(false) }
     var accountSaveBusy by remember { mutableStateOf(false) }
@@ -540,6 +542,34 @@ private fun TradeDashboard() {
                         color = if (liveArmed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                     Text(if (liveArmed) "تحليل السوق وتنفيذ صفقات الحساب المختار ومراقبتها" else "اضغط لتهيئة وتشغيل محرك التداول الآلي", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        FilterChip(
+                            selected = liveAccountMode == "demo",
+                            onClick = {
+                                liveAccountMode = "demo"
+                                prefs.edit().putString("live_account_mode", "demo").apply()
+                                startStopMessage = "تم اختيار حساب Exness Demo."
+                            },
+                            enabled = !liveArmed && !liveBusy,
+                            label = { Text("Demo") },
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilterChip(
+                            selected = liveAccountMode == "real",
+                            onClick = {
+                                liveAccountMode = "real"
+                                prefs.edit().putString("live_account_mode", "real").apply()
+                                startStopMessage = "تم اختيار حساب Exness Real. سيُطلب تأكيد التفعيل قبل التداول."
+                            },
+                            enabled = !liveArmed && !liveBusy,
+                            label = { Text("Real") },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                     Button(
                         enabled = !liveBusy,
                         onClick = {
@@ -618,11 +648,99 @@ private fun TradeDashboard() {
                 "trades" -> {
                     Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("الصفقات النشطة والسجل", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text(if (liveArmed) "محرك التداول مفعّل على الخادم" else "لا يوجد محرك تداول حي مفعّل", color = if (liveArmed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("سجل صفقات Demo وReal", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text(if (liveArmed) "محرك التداول مفعّل على الخادم" else "محرك التداول متوقف", color = if (liveArmed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(liveStatusText, style = MaterialTheme.typography.bodyMedium)
-                            Text("لإدارة محرك Demo أو Real أو إيقافه، افتح إعدادات المحرك من هنا.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Button(onClick = { showLiveTradingSettings = true }, modifier = Modifier.fillMaxWidth()) { Text("إدارة التداول") }
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        liveJournalMessage = "جارٍ تحميل سجل العمليات..."
+                                        val result = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                TradeApiClient.setApiToken(backendApiToken)
+                                                TradeApiClient.exnessLiveJournal(baseUrl, 100)
+                                            }
+                                        }
+                                        result.onSuccess { response ->
+                                            val requests = response.optJSONArray("requests") ?: JSONArray()
+                                            val loaded = mutableListOf<JSONObject>()
+                                            for (i in 0 until requests.length()) {
+                                                requests.optJSONObject(i)?.let { loaded.add(it) }
+                                            }
+                                            liveJournalItems = loaded
+                                            liveJournalMessage = if (loaded.isEmpty()) {
+                                                "لا توجد عمليات مسجلة في الخادم حتى الآن."
+                                            } else {
+                                                "تم تحميل ${loaded.size} عملية من سجل الخادم."
+                                            }
+                                        }.onFailure {
+                                            liveJournalMessage = "تعذر تحميل السجل: ${it.message ?: "خطأ اتصال"}"
+                                        }
+                                    }
+                                },
+                                enabled = !liveBusy,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("تحديث سجل الصفقات") }
+                            Button(onClick = { showLiveTradingSettings = true }, modifier = Modifier.fillMaxWidth()) {
+                                Text("إدارة التداول")
+                            }
+                            Text(liveJournalMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            HorizontalDivider()
+                            if (liveJournalItems.isEmpty()) {
+                                Text("لا توجد عمليات معروضة. حدّث السجل بعد اتصال الخادم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                liveJournalItems.forEach { item ->
+                                    val key = item.optString("idempotency_key")
+                                    val account = if (key.startsWith("real:")) "Real" else if (key.startsWith("demo:")) "Demo" else "غير محدد"
+                                    val status = item.optString("status", "unknown").lowercase()
+                                    val statusArabic = when (status) {
+                                        "confirmed" -> "تم تأكيد التنفيذ"
+                                        "closed" -> "أُغلقت العملية"
+                                        "rejected" -> "مرفوضة"
+                                        "failed" -> "فشلت"
+                                        "pending" -> "قيد الانتظار"
+                                        "accepted" -> "قُبل الطلب"
+                                        "reserved" -> "محجوزة"
+                                        "unknown" -> "الحالة غير معروفة"
+                                        else -> status
+                                    }
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            "${item.optString("instrument", "—")} • ${item.optString("side", "—").uppercase()}",
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            "الحساب: $account  |  الحالة: $statusArabic",
+                                            color = when (status) {
+                                                "confirmed", "closed" -> MaterialTheme.colorScheme.primary
+                                                "failed", "rejected" -> MaterialTheme.colorScheme.error
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                        Text(
+                                            "الحجم: ${item.optString("volume", "—")}  •  رقم العملية: ${item.optString("operation_id", "—")}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            item.optString("detail", ""),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    HorizontalDivider()
+                                }
+                            }
+                            Text(
+                                "السجل يعرض حالات الطلبات التي يرجعها الخادم، ولا يمثل وحده أرباحًا أو خسائر مؤكدة.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }

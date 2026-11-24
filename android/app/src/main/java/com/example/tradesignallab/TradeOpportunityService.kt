@@ -7,6 +7,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.*
 import org.json.JSONObject
+import org.json.JSONArray
 
 class TradeOpportunityService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -57,6 +58,7 @@ class TradeOpportunityService : Service() {
             connectionPrefs.edit().putBoolean("last_server_connected", false).apply()
             return
         }
+        runCatching { pollJournal(base, connectionPrefs) }
         val pending = TradeApiClient.autoLivePending(base)
         if (!pending.optBoolean("pending", false)) return
         val c = pending.optJSONObject("candidate") ?: return
@@ -64,6 +66,68 @@ class TradeOpportunityService : Service() {
         if (id.isBlank() || id == lastCandidateId) return
         lastCandidateId = id
         showOpportunity(c)
+    }
+
+    private fun pollJournal(base: String, prefs: android.content.SharedPreferences) {
+        val response = TradeApiClient.exnessLiveJournal(base, 100)
+        val requests = response.optJSONArray("requests") ?: JSONArray()
+        val baselineReady = prefs.getBoolean("journal_baseline_initialized", false)
+        val editor = prefs.edit()
+
+        for (i in 0 until requests.length()) {
+            val item = requests.optJSONObject(i) ?: continue
+            val key = item.optString("idempotency_key")
+                .ifBlank { item.optString("operation_id") }
+                .ifBlank { item.optString("instrument") + ":" + item.optString("created_at") }
+            if (key.isBlank()) continue
+
+            val status = item.optString("status", "unknown").lowercase()
+            val prefKey = "journal_status_" + key.hashCode()
+            val previous = prefs.getString(prefKey, null)
+
+            if (baselineReady && previous != null && previous != status) {
+                showJournalStatusNotification(item, status, key)
+            } else if (baselineReady && previous == null) {
+                // A newly appearing journal record is announced once.
+                showJournalStatusNotification(item, status, key)
+            }
+            editor.putString(prefKey, status)
+        }
+        editor.putBoolean("journal_baseline_initialized", true).apply()
+    }
+
+    private fun showJournalStatusNotification(item: JSONObject, status: String, key: String) {
+        val instrument = item.optString("instrument", "أداة غير محددة")
+        val side = item.optString("side", "").uppercase()
+        val idempotencyKey = item.optString("idempotency_key")
+        val account = if (idempotencyKey.startsWith("real:")) "Real" else if (idempotencyKey.startsWith("demo:")) "Demo" else "Exness"
+        val label = when (status) {
+            "confirmed" -> "تم تأكيد تنفيذ الطلب"
+            "closed" -> "تم إغلاق العملية"
+            "rejected" -> "تم رفض الطلب"
+            "failed" -> "فشل تنفيذ الطلب"
+            "pending" -> "العملية قيد الانتظار"
+            "accepted" -> "تم قبول الطلب"
+            "reserved" -> "تم تسجيل طلب العملية"
+            else -> "تغيرت حالة العملية إلى $status"
+        }
+        val open = PendingIntent.getActivity(
+            this, 8803,
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, CHANNEL_JOURNAL)
+            .setSmallIcon(android.R.drawable.stat_notify_more)
+            .setContentTitle("$label • $account")
+            .setContentText("$instrument $side")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$label\nالحساب: $account\nالأداة: $instrument\nالاتجاه: $side\nتحقق من الحالة النهائية داخل Exness عند الحاجة."))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+        getSystemService(NotificationManager::class.java)
+            .notify(("journal:" + key + ":" + status).hashCode(), notification)
     }
 
     private fun showOpportunity(c: JSONObject) {
@@ -99,6 +163,10 @@ class TradeOpportunityService : Service() {
                 description = "تأكيد أو رفض فرص التداول الحقيقية"
                 enableVibration(true)
             })
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_JOURNAL, "تحديثات سجل الصفقات", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "إشعارات تغيّر حالة عمليات Demo وReal"
+                enableVibration(true)
+            })
         }
     }
 
@@ -110,6 +178,7 @@ class TradeOpportunityService : Service() {
     companion object {
         const val CHANNEL_SERVICE = "tsl_background_service"
         const val CHANNEL_OPPORTUNITY = "tsl_trade_opportunities"
+        const val CHANNEL_JOURNAL = "tsl_trade_journal"
         const val ACTION_APPROVE = "com.example.tradesignallab.APPROVE_TRADE"
         const val ACTION_REJECT = "com.example.tradesignallab.REJECT_TRADE"
         const val EXTRA_CANDIDATE_ID = "candidate_id"
