@@ -7,7 +7,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 COPY requirements.txt ./requirements.txt
 COPY requirements-vision.txt ./requirements-vision.txt
-RUN pip install --no-cache-dir -r requirements.txt -r requirements-vision.txt
+# Split large dependency layers to avoid registry upload limits.
+RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir "numpy>=1.26,<3"
+RUN pip install --no-cache-dir --no-deps "opencv-python-headless>=4.10,<5"
 COPY . .
 
 EXPOSE 8000

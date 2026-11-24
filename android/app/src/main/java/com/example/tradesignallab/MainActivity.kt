@@ -232,6 +232,73 @@ private fun TradeDashboard() {
     var realAccountSummary by remember { mutableStateOf("لم يتم تحميل رصيد الحساب الحقيقي بعد.") }
     var demoAccountSummary by remember { mutableStateOf("لم يتم تحميل رصيد الحساب التجريبي بعد.") }
 
+    // Start Demo directly from the home screen.
+    // Real trading still requires explicit confirmation.
+    fun startDemoEngineFromHome() {
+        if (liveBusy || liveArmed) return
+        if (backendApiToken.isBlank() || liveConfirmToken.length < 32) {
+            showLiveTradingSettings = true
+            startStopMessage = "أكمل Bearer Token ورمز تأكيد التداول في الإعدادات أولاً."
+            return
+        }
+        liveAccountMode = "demo"
+        prefs.edit().putString("live_account_mode", "demo").apply()
+        liveBusy = true
+        startStopMessage = "جارٍ فحص الخادم وحساب Exness Demo..."
+
+        scope.launch {
+            TradeApiClient.setApiToken(backendApiToken)
+            val initiallyReady = withContext(Dispatchers.IO) {
+                runCatching { TradeApiClient.checkServerHealth(baseUrl) }.isSuccess
+            }
+            if (!initiallyReady) {
+                startStopMessage = "جارٍ إيقاظ خادم Blitz..."
+                runCatching { TradeApiClient.openBlitzWakePage(context, baseUrl) }
+            }
+
+            val result = withContext(Dispatchers.IO) { runCatching {
+                if (!initiallyReady)
+                    TradeApiClient.waitForServerHealth(baseUrl, 120_000L)
+                else TradeApiClient.checkServerHealth(baseUrl)
+
+                val score = liveMinScore.toIntOrNull()?.coerceIn(50, 100)
+                    ?: error("أدخل حد إشارة بين 50 و100")
+                val volume = liveVolume.toBigDecimalOrNull()
+                    ?: error("أدخل قيمة صفقة صحيحة")
+                require(volume > java.math.BigDecimal.ZERO)
+
+                TradeApiClient.autoLiveStart(
+                    baseUrl, liveConfirmToken, "demo",
+                    liveInstrument, liveTimeframe, score, liveVolume,
+                    scanAllAssets = scanAllAssets,
+                    requireTradeApproval = false
+                )
+            } }
+
+            result.onSuccess { status ->
+                liveArmed = status.optBoolean("armed", false)
+                if (liveArmed) {
+                    SecureTokenStore.saveTradeConfirmation(context, liveConfirmToken)
+                    prefs.edit()
+                        .putBoolean("live_auto_monitor_enabled", true)
+                        .putBoolean("live_scan_all_assets", scanAllAssets).apply()
+                    TradeOpportunityService.start(context)
+                    startStopMessage = "تم تشغيل محرك Demo وبدء مراقبة فرص السوق."
+                    liveStatusText = "محرك Exness Demo يعمل."
+                    postLiveTradingNotification(
+                        context, "تم تشغيل Exness Demo",
+                        "بدأت مراقبة فرص التداول التجريبية."
+                    )
+                } else {
+                    startStopMessage = "الخادم لم يؤكد تشغيل المحرك."
+                }
+            }.onFailure { error ->
+                startStopMessage = "تعذر التشغيل: ${error.message ?: "خطأ اتصال"}"
+            }
+            liveBusy = false
+        }
+    }
+
     LaunchedEffect(Unit) { activity?.requestTradeEventNotifications() }
 
     LaunchedEffect(serverConnected, baseUrl, backendApiToken) {
@@ -474,6 +541,7 @@ private fun TradeDashboard() {
                     Text(if (liveArmed) "تحليل السوق وتنفيذ صفقات الحساب المختار ومراقبتها" else "اضغط لتهيئة وتشغيل محرك التداول الآلي", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(14.dp))
                     Button(
+                        enabled = !liveBusy,
                         onClick = {
                             if (liveArmed) {
                                 liveBusy = true
@@ -491,9 +559,11 @@ private fun TradeDashboard() {
                                     }.onFailure { startStopMessage = "تعذر تأكيد الإيقاف من الخادم: ${it.message ?: "خطأ اتصال"}" }
                                     liveBusy = false
                                 }
+                            } else if (liveAccountMode == "demo") {
+                                startDemoEngineFromHome()
                             } else {
                                 showLiveTradingSettings = true
-                                startStopMessage = if (serverConnected) "راجع إعدادات المحرك وأكد التفعيل الأولي." else "الخادم غير متصل بعد؛ يمكنك المتابعة إلى إعدادات التشغيل، وسيحاول التطبيق إيقاظ Blitz والتحقق من الجاهزية قبل تشغيل المحرك."
+                                startStopMessage = "أكمل تأكيد الحساب الحقيقي قبل التفعيل."
                                 if (!serverConnected) serverProbeTrigger++
                             }
                         },
