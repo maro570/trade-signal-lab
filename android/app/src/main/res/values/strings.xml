@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="app_name">Trade Signal Lab</string>
     <string name="accessibility_service_description">خدمة التقاط الشاشة الاختيارية تعمل فقط بعد موافقة المستخدم، ولا تقرأ كلمات المرور أو تنفذ نقرات.</string>
 </resources>

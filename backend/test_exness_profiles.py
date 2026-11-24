@@ -160,7 +160,7 @@ def test_live_status_exposes_independent_demo_and_real_gates(monkeypatch):
     monkeypatch.delenv("LIVE_TRADING_REAL_ENABLED", raising=False)
     result = TestClient(main.app).get("/exness/live/status").json()
     assert result["account_execution"] == {"demo": True, "real": False}
-    assert result["automatic_execution"] is False
+    assert result["automatic_execution"] is True
 
 
 def test_transaction_stream_uses_selected_encrypted_profile_and_subscribes(monkeypatch):
@@ -241,3 +241,28 @@ def test_transaction_event_reconciles_only_final_correlated_status(monkeypatch):
         "event_type": "trading_state_snapshot", "payload": {}}) is False
     assert main._reconcile_exness_transaction_event("demo", {
         "event_type": "transaction_event", "status": "success"}) is False
+
+
+def test_account_snapshot_endpoint_returns_only_safe_account_summary(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+
+    class FakeSnapshotClient:
+        account_id = "123456789"
+        @classmethod
+        def from_profile(cls, mode):
+            assert mode == "real"
+            return cls()
+        def read_account(self):
+            return {"account_name": "Pro", "settings": {"currency": "USD", "leverage": "1:1000"}}
+        def read_snapshot(self):
+            return {"account_state": {"balance": "1500.00", "equity": "1490.00", "used_margin": "25.00", "free_margin": "1465.00"}}
+
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeSnapshotClient)
+    response = TestClient(main.app).get("/exness/accounts/real/snapshot")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["balance"] == "1500.00"
+    assert payload["equity"] == "1490.00"
+    assert payload["account_id_suffix"] == "6789"
+    assert "api_key" not in payload and "private_key" not in payload

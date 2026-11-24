@@ -71,3 +71,13 @@ Release v1.33.1: Demo/Real transaction WebSocket streams are now profile-aware; 
 
 ## v1.33.3 CI build
 See `START_HERE_v1.33.3_AR.md`. GitHub Actions runs backend regression tests before building a debug APK and publishes an APK checksum. The workflow must be run in a GitHub repository; no APK is included in this source archive.
+
+
+## v1.34.6 — background approval flow
+
+The Android app now starts a foreground monitoring service after the user arms auto-live. The service polls the authenticated backend for pending trade candidates and posts an interactive notification with Approve/Reject actions. The backend auto-live cycle is approval-gated: it creates a 120-second candidate and does not submit an order. Approval must match the candidate ID and pass expiry, market-data, open-position, volume, and price-precision checks. The confirmation token is stored using Android EncryptedSharedPreferences.
+
+Important: this build does not yet implement automatic scanning/ranking across every Exness instrument and timeframe; it still uses the selected instrument/timeframe. Android 15 places time limits on dataSync foreground services, and force-stop disables background execution until the app is launched again.
+
+### v1.34.7 all-assets scanner
+The optional Exness scanner reads the configured account's available instrument universe and rotates through it in bounded batches. For each instrument in a batch it compares the supported closed-candle timeframes (1m, 5m, 15m, 1h), then retains the strongest accepted signal in that batch. The scanner does not imply a simultaneous tick-by-tick comparison of every market: the batch size and polling interval trade off coverage time against Exness API rate limits. Set `LIVE_AUTO_SCAN_BATCH_SIZE` (1–8, default 4) and `LIVE_AUTO_POLL_SECONDS` (minimum 10 seconds, default 30) conservatively. Pending opportunities pause further scanning until accepted, rejected, or expired. Stocks and indices are excluded from execution because the current Exness order path does not support those categories. All orders still require an explicit, unexpired user approval and are revalidated before submission.

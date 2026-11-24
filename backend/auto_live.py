@@ -9,9 +9,11 @@ from typing import Any
 
 INTERVALS = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600}
 DEFAULTS = {"armed": "0", "account_mode": "demo", "instrument": "EURUSD", "timeframe": "5m",
-            "min_score": "90", "volume": "0.01", "last_candle_ts": "0", "failures": "0",
+            "min_score": "90", "position_value": "100.00", "last_candle_ts": "0", "failures": "0",
             "halted_reason": "", "last_decision": "", "last_reason": "", "last_run_at": "",
-            "day": "", "day_equity": "", "orders_sent": "0", "ai_provider": ""}
+            "day": "", "day_equity": "", "orders_sent": "0", "ai_provider": "",
+            "pending_candidate": "", "pending_expires_at": "0", "pending_candidate_id": "",
+            "require_trade_approval": "1", "scan_all": "0", "scan_cursor": "0", "scan_total": "0", "last_scan_key": ""}
 
 
 def _db() -> sqlite3.Connection:
@@ -80,6 +82,46 @@ def compute_levels(direction: str, candles: list[dict[str, float]], digits: int)
         raise ValueError("invalid_levels")
     return {"entry": fmt(entry), "stop_loss": sl, "take_profit": tp}
 
+
+
+def volume_for_notional(position_value: str, entry_price: str | float, conditions: dict[str, Any],
+                        account_currency: str, hard_cap: str = "0.01") -> tuple[str, str]:
+    """Convert requested account-currency notional into a valid lot size.
+
+    Fail closed unless quote currency equals account currency and contract_size is
+    provided by Exness. Rounds DOWN to the broker volume step so exposure never
+    exceeds the requested notional. Returns (lots, calculated_notional).
+    """
+    from decimal import Decimal, InvalidOperation, ROUND_FLOOR
+    try:
+        amount = Decimal(str(position_value))
+        price = Decimal(str(entry_price))
+        contract = Decimal(str(conditions["contract_size"]))
+        minimum = Decimal(str(conditions["volume_min"]))
+        maximum = Decimal(str(conditions["volume_max"]))
+        step = Decimal(str(conditions["volume_step"]))
+        cap = Decimal(str(hard_cap))
+    except (KeyError, InvalidOperation, TypeError, ValueError):
+        raise ValueError("notional_conversion_metadata_unavailable") from None
+    quote = str(conditions.get("quote_currency", "")).upper()
+    currency = str(account_currency or "").upper()
+    vals = (amount, price, contract, minimum, maximum, step, cap)
+    if not all(v.is_finite() and v > 0 for v in vals):
+        raise ValueError("notional_conversion_values_invalid")
+    if not quote or quote != currency:
+        raise ValueError("notional_currency_conversion_not_supported_for_this_instrument")
+    target_volume = amount / (contract * price)
+    if target_volume < minimum:
+        raise ValueError("requested_position_value_below_instrument_minimum")
+    allowed_max = min(maximum, cap)
+    if target_volume > allowed_max:
+        raise ValueError("requested_position_value_exceeds_configured_volume_safety_cap")
+    steps = ((target_volume - minimum) / step).to_integral_value(rounding=ROUND_FLOOR)
+    lots = minimum + steps * step
+    notional = lots * contract * price
+    if lots < minimum or lots > allowed_max or notional > amount:
+        raise ValueError("notional_volume_rounding_would_exceed_requested_value")
+    return (format(lots.normalize(), "f"), format(notional.quantize(Decimal("0.01")), "f"))
 
 def signal_blockers(analysis: dict[str, Any], min_score: int) -> list[str]:
     out = []

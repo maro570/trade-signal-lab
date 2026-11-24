@@ -1,0 +1,153 @@
+package com.example.tradesignallab
+
+import android.app.*
+import android.content.*
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.*
+import org.json.JSONObject
+
+class TradeOpportunityService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var lastCandidateId = ""
+    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannels()
+        startForeground(8801, NotificationCompat.Builder(this, CHANNEL_SERVICE)
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentTitle("Trade Signal Lab يعمل بالخلفية")
+            .setContentText("مراقبة فرص التداول وإرسال إشعارات الموافقة")
+            .setOngoing(true).setOnlyAlertOnce(true).build())
+        scope.launch {
+            while (isActive) {
+                runCatching { pollOpportunity() }
+                delay(15_000L)
+            }
+        }
+    }
+
+    private fun pollOpportunity() {
+        val prefs = getSharedPreferences("trade_signal_settings", MODE_PRIVATE)
+        val base = prefs.getString("backend_url", "").orEmpty()
+        val api = SecureTokenStore.readApiToken(this)
+        if (base.isBlank() || api.isBlank()) return
+        TradeApiClient.setApiToken(api)
+        // Background polling is also fail-closed: never query/approve opportunities while the API is asleep.
+        val connectionPrefs = getSharedPreferences("trade_signal_settings", MODE_PRIVATE)
+        try {
+            TradeApiClient.checkServerHealth(base)
+            val hadState = connectionPrefs.contains("last_server_connected")
+            val wasConnected = connectionPrefs.getBoolean("last_server_connected", false)
+            connectionPrefs.edit().putBoolean("last_server_connected", true)
+                .putBoolean("blitz_wake_notification_shown", false).apply()
+            if (!hadState || !wasConnected) postConnectionNotification(this, true)
+        } catch (e: BlitzServerAsleepException) {
+            val wasConnected = connectionPrefs.getBoolean("last_server_connected", false)
+            if (wasConnected) postConnectionNotification(this, false)
+            connectionPrefs.edit().putBoolean("last_server_connected", false).apply()
+            postServerWakeRequiredNotification(this, base)
+            return
+        } catch (_: Exception) {
+            val wasConnected = connectionPrefs.getBoolean("last_server_connected", false)
+            if (wasConnected) postConnectionNotification(this, false)
+            connectionPrefs.edit().putBoolean("last_server_connected", false).apply()
+            return
+        }
+        val pending = TradeApiClient.autoLivePending(base)
+        if (!pending.optBoolean("pending", false)) return
+        val c = pending.optJSONObject("candidate") ?: return
+        val id = c.optString("candidate_id")
+        if (id.isBlank() || id == lastCandidateId) return
+        lastCandidateId = id
+        showOpportunity(c)
+    }
+
+    private fun showOpportunity(c: JSONObject) {
+        val id = c.optString("candidate_id")
+        val side = c.optString("side").uppercase()
+        val title = "فرصة تداول قوية • ${c.optString("instrument")}"
+        val entry = c.optDouble("entry", 0.0)
+        val sl = c.optDouble("stop_loss", 0.0)
+        val tp = c.optDouble("take_profit", 0.0)
+        val upside = if (entry > 0.0) kotlin.math.abs(tp - entry) / entry * 100.0 else 0.0
+        val downside = if (entry > 0.0) kotlin.math.abs(entry - sl) / entry * 100.0 else 0.0
+        val body = "$side • ${c.optString("timeframe")} • قوة ${c.optInt("score")}/100 • حجم ${c.optString("volume")} • عائد سعري محتمل ${"%.2f".format(upside)}% مقابل مخاطرة ${"%.2f".format(downside)}% • دخول ${c.optString("entry")} • وقف ${c.optString("stop_loss")} • هدف ${c.optString("take_profit")}"
+        val yes = PendingIntent.getBroadcast(this, id.hashCode(), Intent(this, TradeOpportunityActionReceiver::class.java)
+            .setAction(ACTION_APPROVE).putExtra(EXTRA_CANDIDATE_ID, id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val no = PendingIntent.getBroadcast(this, id.hashCode() xor 0x55aa, Intent(this, TradeOpportunityActionReceiver::class.java)
+            .setAction(ACTION_REJECT).putExtra(EXTRA_CANDIDATE_ID, id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(this, 8802, Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val n = NotificationCompat.Builder(this, CHANNEL_OPPORTUNITY)
+            .setSmallIcon(android.R.drawable.stat_notify_more).setContentTitle(title).setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$body\nانتهاء الفرصة: بعد 120 ثانية تقريبًا. أعد فحص السعر قبل التنفيذ."))
+            .setContentIntent(open).setAutoCancel(false).setPriority(NotificationCompat.PRIORITY_MAX)
+            .addAction(android.R.drawable.checkbox_on_background, "نعم • دخول", yes)
+            .addAction(android.R.drawable.ic_delete, "لا • تجاهل", no).build()
+        getSystemService(NotificationManager::class.java).notify(id.hashCode(), n)
+    }
+
+    private fun createChannels() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_SERVICE, "مراقبة التداول بالخلفية", NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_OPPORTUNITY, "فرص التداول والموافقة", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "تأكيد أو رفض فرص التداول الحقيقية"
+                enableVibration(true)
+            })
+        }
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    companion object {
+        const val CHANNEL_SERVICE = "tsl_background_service"
+        const val CHANNEL_OPPORTUNITY = "tsl_trade_opportunities"
+        const val ACTION_APPROVE = "com.example.tradesignallab.APPROVE_TRADE"
+        const val ACTION_REJECT = "com.example.tradesignallab.REJECT_TRADE"
+        const val EXTRA_CANDIDATE_ID = "candidate_id"
+        fun start(context: Context) {
+            val i = Intent(context, TradeOpportunityService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(i) else context.startService(i)
+        }
+        fun stop(context: Context) { context.stopService(Intent(context, TradeOpportunityService::class.java)) }
+    }
+}
+
+class TradeOpportunityActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val pendingResult = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                val id = intent.getStringExtra(TradeOpportunityService.EXTRA_CANDIDATE_ID).orEmpty()
+                val prefs = context.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE)
+                val base = prefs.getString("backend_url", "").orEmpty()
+                TradeApiClient.setApiToken(SecureTokenStore.readApiToken(context))
+                if (base.isNotBlank()) TradeApiClient.checkServerHealth(base)
+                val manager = context.getSystemService(NotificationManager::class.java)
+                when (intent.action) {
+                    TradeOpportunityService.ACTION_APPROVE -> {
+                        val confirmation = SecureTokenStore.readTradeConfirmation(context)
+                        if (base.isBlank() || confirmation.length < 32) throw IllegalStateException("بيانات الموافقة غير متاحة؛ افتح التطبيق")
+                        val result = TradeApiClient.autoLiveApprove(base, confirmation, id)
+                        manager.cancel(id.hashCode())
+                        postLiveTradingNotification(context, "تم إرسال طلب الصفقة بعد موافقتك", "${result.optString("decision")} • تحقق من حالة التنفيذ النهائية في Exness")
+                    }
+                    TradeOpportunityService.ACTION_REJECT -> {
+                        if (base.isNotBlank()) TradeApiClient.autoLiveReject(base, id)
+                        manager.cancel(id.hashCode())
+                    }
+                }
+            } catch (e: Exception) {
+                postLiveTradingNotification(context, "تعذر تنفيذ قرار الصفقة", e.message ?: "افتح التطبيق للتحقق")
+            } finally { pendingResult.finish() }
+        }
+    }
+}

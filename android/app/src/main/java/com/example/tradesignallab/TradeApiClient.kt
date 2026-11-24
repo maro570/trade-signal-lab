@@ -1,6 +1,8 @@
 package com.example.tradesignallab
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
@@ -32,7 +34,17 @@ object SecureTokenStore {
     fun saveApiToken(context: Context, token: String) {
         preferences(context.applicationContext).edit().putString("backend_api_token", token.trim()).apply()
     }
+
+    fun readTradeConfirmation(context: Context): String = runCatching {
+        preferences(context.applicationContext).getString("trade_confirmation_token", "").orEmpty()
+    }.getOrDefault("")
+
+    fun saveTradeConfirmation(context: Context, token: String) {
+        preferences(context.applicationContext).edit().putString("trade_confirmation_token", token.trim()).apply()
+    }
 }
+
+class BlitzServerAsleepException(message: String) : IllegalStateException(message)
 
 object TradeApiClient {
     @Volatile private var apiToken: String = ""
@@ -58,12 +70,35 @@ object TradeApiClient {
         val startedAt = System.nanoTime()
         val req = Request.Builder().url(normalizedBase(baseUrl) + "/health").get().build()
         healthHttp.newCall(req).execute().use { response ->
-            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}")
             val body = response.body?.string().orEmpty()
+            val blitzGate = response.header("x-blitz-gate").orEmpty()
             val status = runCatching { JSONObject(body).optString("status") }.getOrDefault("")
-            if (status != "ok") throw IllegalStateException("استجابة الصحة غير جاهزة")
+            if (blitzGate.equals("asleep", ignoreCase = true) || status.equals("asleep", ignoreCase = true)) {
+                throw BlitzServerAsleepException("خادم Blitz.cloud نائم. يجب فتح صفحة الخادم في المتصفح لإيقاظه؛ الطلبات البرمجية لا تستطيع إيقاظه على الخطة الحالية.")
+            }
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(240)}")
+            if (status != "ok") throw IllegalStateException("استجابة الصحة غير جاهزة: ${status.ifBlank { "unknown" }}")
         }
         return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
+    }
+
+    /** Opens the Blitz app address in a real browser navigation. On the free plan,
+     * programmatic API/uptime requests do not wake a sleeping app; a browser visit does. */
+    fun openBlitzWakePage(context: Context, baseUrl: String) {
+        val wakeUrl = normalizedBase(baseUrl) + "/health"
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(wakeUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+    }
+
+    /** Polls readiness after the browser-triggered wake; never treats the wake request itself as success. */
+    fun waitForServerHealth(baseUrl: String, timeoutMs: Long = 120_000L): Long {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        var lastError: Throwable? = null
+        while (System.nanoTime() < deadline) {
+            try { return checkServerHealth(baseUrl) } catch (t: Throwable) { lastError = t }
+            Thread.sleep(3_000L)
+        }
+        throw IllegalStateException("لم يصبح خادم Blitz جاهزًا خلال دقيقتين. آخر خطأ: ${lastError?.message ?: "لا توجد استجابة"}")
     }
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
@@ -89,7 +124,13 @@ object TradeApiClient {
         return builder
     }
 
+    /** Fail closed: no market analysis, status mutation, or trade command is sent unless /health is ready. */
+    private fun requireServerReady(baseUrl: String) {
+        checkServerHealth(baseUrl)
+    }
+
     fun getJson(baseUrl: String, path: String): JSONObject {
+        requireServerReady(baseUrl)
         val req = request(baseUrl, path).get().build()
         http.newCall(req).execute().use { response ->
             val body = response.body?.string().orEmpty()
@@ -99,6 +140,7 @@ object TradeApiClient {
     }
 
     fun getBytes(baseUrl: String, path: String): ByteArray {
+        requireServerReady(baseUrl)
         val req = request(baseUrl, path).get().build()
         http.newCall(req).execute().use { response ->
             if (!response.isSuccessful) {
@@ -110,6 +152,7 @@ object TradeApiClient {
     }
 
     fun postJson(baseUrl: String, path: String, payload: JSONObject): JSONObject {
+        requireServerReady(baseUrl)
         val req = request(baseUrl, path)
             .post(payload.toString().toRequestBody(jsonType)).build()
         http.newCall(req).execute().use { response ->
@@ -266,7 +309,7 @@ object TradeApiClient {
 
     fun configureExnessAccountProfile(baseUrl: String, adminToken: String, accountMode: String,
                                       apiKey: String, privateKey: String, accountId: String, gateway: String): JSONObject {
-        require(accountMode in setOf("demo", "real")) { "اختر Demo أو Real." }
+        require(accountMode in setOf("demo", "real")) { "اختر حساب Exness Demo أو Real." }
         require(adminToken.isNotBlank() && apiKey.isNotBlank() && privateKey.isNotBlank() &&
             accountId.isNotBlank() && gateway.isNotBlank()) { "أكمل بيانات الحساب ورمز إدارة الخادم." }
         val payload = JSONObject().put("api_key", apiKey.trim())
@@ -286,13 +329,44 @@ object TradeApiClient {
 
     fun autoLiveStatus(baseUrl: String): JSONObject = getJson(baseUrl, "/exness/live/auto/status")
 
+    fun autoLivePending(baseUrl: String): JSONObject = getJson(baseUrl, "/exness/live/auto/pending")
+
+    fun autoLiveApprove(baseUrl: String, confirmToken: String, candidateId: String): JSONObject {
+        val payload = JSONObject().put("candidate_id", candidateId)
+        val req = request(baseUrl, "/exness/live/auto/approve")
+            .header("X-Live-Trade-Confirm", confirmToken.trim())
+            .post(payload.toString().toRequestBody(jsonType)).build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(400)}")
+            return JSONObject(body)
+        }
+    }
+
+    fun autoLiveReject(baseUrl: String, candidateId: String): JSONObject =
+        postJson(baseUrl, "/exness/live/auto/reject", JSONObject().put("candidate_id", candidateId))
+
     fun autoLiveStart(baseUrl: String, confirmToken: String, accountMode: String, instrument: String,
-                      timeframe: String, minScore: Int, volume: String = "0.01", aiProvider: String = ""): JSONObject {
+                      timeframe: String, minScore: Int, positionValue: String = "100.00", aiProvider: String = "",
+                      scanAllAssets: Boolean = false, requireTradeApproval: Boolean = true): JSONObject {
         require(confirmToken.isNotBlank()) { "أدخل APP_CONFIG_TOKEN لتأكيد التشغيل." }
-        require(accountMode in setOf("demo", "real")) { "اختر Demo أو Real." }
+        require(accountMode in setOf("demo", "real")) { "اختر حساب Exness Demo أو Real." }
         val payload = JSONObject().put("account_mode", accountMode).put("instrument", instrument.trim())
-            .put("timeframe", timeframe).put("min_score", minScore).put("volume", volume).put("ai_provider", aiProvider)
+            .put("timeframe", timeframe).put("min_score", minScore).put("position_value", positionValue).put("ai_provider", aiProvider)
+            .put("scan_all_assets", scanAllAssets).put("require_trade_approval", requireTradeApproval)
         val req = request(baseUrl, "/exness/live/auto/start")
+            .header("X-Live-Trade-Confirm", confirmToken.trim())
+            .post(payload.toString().toRequestBody(jsonType)).build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(400)}")
+            return JSONObject(body)
+        }
+    }
+
+    fun autoLiveSetApprovalMode(baseUrl: String, confirmToken: String, requireTradeApproval: Boolean): JSONObject {
+        val payload = JSONObject().put("require_trade_approval", requireTradeApproval)
+        val req = request(baseUrl, "/exness/live/auto/approval-mode")
             .header("X-Live-Trade-Confirm", confirmToken.trim())
             .post(payload.toString().toRequestBody(jsonType)).build()
         http.newCall(req).execute().use { response ->
@@ -315,6 +389,11 @@ object TradeApiClient {
         require(instrument.matches(Regex("[A-Za-z0-9._-]{1,11}"))) { "رمز أداة Exness غير صالح." }
         val encoded = URLEncoder.encode(instrument, StandardCharsets.UTF_8.toString())
         return getJson(baseUrl, "/exness/accounts/$accountMode/preflight?instrument=$encoded")
+    }
+
+    fun exnessAccountSnapshot(baseUrl: String, accountMode: String): JSONObject {
+        require(accountMode in setOf("demo", "real"))
+        return getJson(baseUrl, "/exness/accounts/$accountMode/snapshot")
     }
 
     fun exnessApiStatus(baseUrl: String): JSONObject = getJson(baseUrl, "/exness/api/status")
@@ -349,27 +428,6 @@ object TradeApiClient {
         }
         return getJson(baseUrl, "/exness/api/analyze?$params")
     }
-
-    fun runExnessPaperStep(baseUrl: String, instrument: String, appTimeframe: String,
-                           minScore: Int = 90, maxTrades: Int = 5, sessionStartedAt: Long,
-                           sessionDurationMinutes: Int = 240, lossAction: String = "stop_session",
-                           accountMode: String? = null): JSONObject {
-        require(instrument.isNotBlank()) { "أدخل رمز الأصل كما يظهر في Exness." }
-        val start = recentExnessStart(appTimeframe)
-        val params = listOf(
-            "instrument" to instrument.trim(), "timeframe" to appTimeframe,
-            "start" to start, "count" to "300", "mode" to "forex",
-            "min_score" to minScore.toString(), "max_trades_per_session" to maxTrades.toString(),
-            "session_started_at" to sessionStartedAt.toString(),
-            "session_duration_minutes" to sessionDurationMinutes.toString(), "loss_action" to lossAction
-        ).plus(if (accountMode != null) listOf("account_mode" to accountMode) else emptyList()).joinToString("&") { (key, value) ->
-            URLEncoder.encode(key, StandardCharsets.UTF_8.toString()) + "=" +
-                URLEncoder.encode(value, StandardCharsets.UTF_8.toString())
-        }
-        return getJson(baseUrl, "/exness/paper/auto-step?$params")
-    }
-
-    fun exnessPaperStatus(baseUrl: String): JSONObject = getJson(baseUrl, "/exness/paper/status")
 
     fun fetchExnessCandles(baseUrl: String, instrument: String, appTimeframe: String, accountMode: String? = null): JSONArray {
         val tf = when (appTimeframe) {

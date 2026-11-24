@@ -32,11 +32,12 @@ from exness_profiles import save_profile as save_exness_profile, profile_status 
 import auto_live
 from auto_paper import run_step as run_auto_paper_step, status as auto_paper_status
 
-app = FastAPI(title="Trade Signal Lab API", version="1.33.1")
+app = FastAPI(title="Trade Signal Lab API", version="1.34.7")
 install_security(app)
 
 INTERVALS = {"1m": "1min", "5m": "5min", "15m": "15min", "1h": "1h"}
 MONITOR_AI_CACHE: Dict[str, tuple[float, dict]] = {}
+_AUTO_SCAN_UNIVERSE_CACHE: Dict[str, tuple[float, list[str]]] = {}
 
 
 ENGINE_INDICATOR_SUPPORT = {
@@ -732,6 +733,33 @@ async def exness_account_profile_configure(account_mode: str, request: Request,
             "storage": "encrypted backend environment profile", "execution": "unchanged"}
 
 
+@app.get("/exness/accounts/{account_mode}/snapshot")
+def exness_account_profile_snapshot(account_mode: str):
+    """Read-only account summary for the mobile account picker/dashboard."""
+    if account_mode not in {"demo", "real"}:
+        raise HTTPException(422, detail="account_mode must be demo or real")
+    try:
+        client = ExnessReadOnlyClient.from_profile(account_mode)
+        account = client.read_account()
+        snapshot = client.read_snapshot()
+        settings = account.get("settings", {}) if isinstance(account.get("settings"), dict) else {}
+        state = snapshot.get("account_state", {}) if isinstance(snapshot.get("account_state"), dict) else {}
+        required = ("balance", "equity", "used_margin")
+        if any(state.get(key) is None for key in required):
+            raise ValueError("Exness account snapshot is missing balance/equity/margin fields")
+        return {"broker": "Exness", "account_mode": account_mode,
+                "account_name": account.get("account_name", "Exness"),
+                "account_id_suffix": client.account_id[-4:],
+                "currency": settings.get("currency"), "leverage": settings.get("leverage"),
+                "balance": state.get("balance"), "equity": state.get("equity"),
+                "used_margin": state.get("used_margin"), "free_margin": state.get("free_margin"),
+                "connection_verified": True, "read_only": True}
+    except ExnessConfigError as exc:
+        raise HTTPException(503, detail=str(exc)) from None
+    except (ExnessAPIError, ValueError, TypeError) as exc:
+        raise HTTPException(502, detail=str(exc)) from None
+
+
 @app.post("/exness/accounts/{account_mode}/test-connection")
 def exness_account_profile_test(account_mode: str):
     if account_mode not in {"demo", "real"}:
@@ -854,30 +882,34 @@ def exness_live_status():
     real_enabled = os.getenv("LIVE_TRADING_REAL_ENABLED", "false").strip().lower() == "true"
     profiles = exness_profile_status()
     configured = {mode: bool(profiles.get(mode, {}).get("configured")) for mode in ("demo", "real")}
+    auto_real_enabled = real_enabled and os.getenv("LIVE_AUTO_REAL_ENABLED", "false").strip().lower() == "true"
     return {"broker": "Exness", "live_trading_enabled": enabled,
             "account_execution": {"demo": demo_enabled, "real": real_enabled},
             "account_profiles_configured": configured,
             "credentials_configured": any(configured.values()) or configuration_status().get("configured", False),
-            "execution": "live_manual_only" if (enabled or demo_enabled or real_enabled) else "disabled",
-            "automatic_execution": False,
-            "required_api_scope": "Trading Full per account profile",
+            "execution": ("demo_and_real_separate_profiles" if (demo_enabled and auto_real_enabled) else
+                          "demo_enabled_real_locked" if demo_enabled else
+                          "real_enabled_demo_locked" if auto_real_enabled else "disabled"),
+            "automatic_execution": bool(demo_enabled or auto_real_enabled),
+            "required_api_scope": "Trading Full for the selected Exness profile; Demo and Real credentials remain separate",
             "live_controls": {"max_volume_hard_cap": "0.01", "max_open_positions_default": 1,
                               "max_daily_requests_default": 3, "stop_loss_required": True,
                               "take_profit_required": True, "duplicate_request_blocking": True},
-            "known_gaps": ["automatic strategy-to-order execution remains disabled",
-                           "Android does not consume transaction events and reconnect/snapshot recovery is not automated",
-                           "realized daily PnL lock is not connected to finalized deal history"],
-            "safety_note": "No order is sent by this status endpoint. Demo and Real credentials are isolated profiles."}
+            "known_gaps": ["realized daily PnL lock is currently based on equity snapshots; finalized deal reconciliation remains separate",
+                           "Android background delivery depends on OS notification and battery policies"],
+            "safety_note": "No order is sent by this status endpoint. Demo and Real execution are independently gated; Real additionally requires LIVE_AUTO_REAL_ENABLED."}
 
 
 @app.post("/exness/live/open-position")
 def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optional[str] = None,
                               x_live_trade_confirm: str = Header(default="", alias="X-Live-Trade-Confirm")):
     """Explicit manual order path. It is disabled unless separately armed on the backend."""
-    if account_mode not in {None, "demo", "real"}:
-        raise HTTPException(422, detail="account_mode must be demo or real")
+    if account_mode is None:
+        raise HTTPException(423, detail="Legacy execution is disabled; select a saved Exness Demo or Real account profile")
+    if account_mode not in {"demo", "real"}:
+        raise HTTPException(422, detail="Select a saved Exness Demo or Real account profile")
     live_flag = ("LIVE_TRADING_DEMO_ENABLED" if account_mode == "demo" else
-                 "LIVE_TRADING_REAL_ENABLED" if account_mode == "real" else "LIVE_TRADING_ENABLED")
+                 "LIVE_TRADING_REAL_ENABLED")
     if os.getenv(live_flag, "false").strip().lower() != "true":
         raise HTTPException(423, detail=f"Live trading for {account_mode or 'legacy'} profile is disabled on the backend. No order was sent.")
     confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
@@ -1212,12 +1244,14 @@ def exness_paper_auto_step(instrument: str, timeframe: str = "5m", mode: str = "
 # lock (fail-closed), 3-failure halt, and a kill switch.
 # ---------------------------------------------------------------------------
 class AutoLiveStartRequest(BaseModel):
-    account_mode: str = "demo"
+    account_mode: str = "real"
     instrument: str = Field(default="EURUSD", min_length=1, max_length=11, pattern=r"^[A-Za-z0-9._-]+$")
     timeframe: str = "5m"
     min_score: int = Field(default=90, ge=50, le=100)
-    volume: str = Field(default="0.01", min_length=1, max_length=24)
+    position_value: str = Field(default="100.00", min_length=1, max_length=24)
     ai_provider: str = ""  # optional veto layer: openai|gemini|anthropic|openai_compatible, empty = off
+    scan_all_assets: bool = False
+    require_trade_approval: bool = True
 
 
 def _auto_live_flags(account_mode: str) -> Optional[str]:
@@ -1255,12 +1289,82 @@ def _auto_live_candles(client, instrument: str, timeframe: str, count: int = 300
     return out
 
 
+def _auto_scan_universe(client, account_mode: str) -> list[str]:
+    """Return the complete valid instrument list exposed by the selected Exness account."""
+    cached = _AUTO_SCAN_UNIVERSE_CACHE.get(account_mode)
+    if cached and time.time() - cached[0] < 300:
+        return cached[1]
+    payload = client.read_instruments()
+    raw = payload.get("instruments", [])
+    found: list[str] = []
+    def visit(value):
+        if isinstance(value, str):
+            if re.fullmatch(r"[A-Za-z0-9._-]{1,11}", value): found.append(value.upper())
+        elif isinstance(value, dict):
+            for key in ("instrument", "name", "symbol", "code"):
+                item = value.get(key)
+                if isinstance(item, str) and re.fullmatch(r"[A-Za-z0-9._-]{1,11}", item):
+                    found.append(item.upper()); break
+            else:
+                for item in value.values():
+                    if isinstance(item, (dict, list)): visit(item)
+        elif isinstance(value, list):
+            for item in value: visit(item)
+    visit(raw)
+    universe = sorted(set(found))
+    if not universe:
+        raise ValueError("Exness returned no supported instrument symbols for this account")
+    _AUTO_SCAN_UNIVERSE_CACHE[account_mode] = (time.time(), universe)
+    return universe
+
+
+def _auto_scan_best_for_instrument(client, instrument: str, min_score: int):
+    """Compare supported timeframes for one executable instrument; return its strongest closed-bar signal."""
+    try:
+        conditions = client.read_instrument_conditions(instrument)
+        category = str(conditions.get("category", "")).strip().lower()
+        if conditions.get("trade_mode") != "enabled" or "stock" in category or category in {"index", "indices"}:
+            return None
+    except (ExnessConfigError, ExnessAPIError, ValueError, KeyError, TypeError):
+        return None
+    choices = []
+    for timeframe in ("1m", "5m", "15m", "1h"):
+        try:
+            candles = _auto_live_candles(client, instrument, timeframe)
+            interval = auto_live.INTERVALS[timeframe]
+            age = int(time.time()) - int(candles[-1].timestamp)
+            if age < interval or age > interval * 2:
+                continue
+            report = analyze(AnalyzeRequest(symbol=instrument, timeframe=timeframe, mode="forex", candles=candles),
+                             source="Exness Trader API historical candles", live=False).model_dump()
+            if auto_live.signal_blockers(report, min_score):
+                continue
+            # Prefer higher engine score; on ties prefer slower frames to reduce noise.
+            rank = int(report.get("score", 0)) * 10 + {"1m": 0, "5m": 1, "15m": 2, "1h": 3}[timeframe]
+            choices.append((rank, timeframe, candles, report))
+        except (ExnessConfigError, ExnessAPIError, ValueError, KeyError, TypeError):
+            continue
+    if not choices:
+        return None
+    _, timeframe, candles, report = max(choices, key=lambda row: row[0])
+    return timeframe, candles, report
+
+
 def _auto_live_cycle() -> dict:
     """One evaluation pass. Safe to call repeatedly; acts at most once per closed candle."""
     st = auto_live.get_state()
     if st["armed"] != "1":
         return {"decision": "IDLE"}
     mode, instrument, timeframe = st["account_mode"], st["instrument"], st["timeframe"]
+    # Keep an existing opportunity available until it is accepted, rejected, or expires.
+    if st.get("pending_candidate"):
+        try:
+            pending = json.loads(st["pending_candidate"])
+            if int(time.time()) <= int(pending.get("expires_at", 0)):
+                return {"decision": "AWAITING_APPROVAL", "candidate": pending}
+            auto_live.set_state(pending_candidate="", pending_expires_at="0", pending_candidate_id="")
+        except (TypeError, ValueError):
+            auto_live.set_state(pending_candidate="", pending_expires_at="0", pending_candidate_id="")
     now = datetime.now(timezone.utc).isoformat()
 
     def done(decision: str, reason: str, candle_ts: Optional[int] = None):
@@ -1269,18 +1373,46 @@ def _auto_live_cycle() -> dict:
         auto_live.set_state(**fields)
         return {"decision": decision, "reason": reason}
 
+    if mode not in {"demo", "real"}:
+        auto_live.halt("invalid_account_mode")
+        return {"decision": "HALTED", "reason": "invalid_account_mode"}
     blocked = _auto_live_flags(mode)
     if blocked:
         auto_live.halt(blocked); return {"decision": "HALTED", "reason": blocked}
     try:
         client = ExnessReadOnlyClient.from_profile(mode)
-        candles = _auto_live_candles(client, instrument, timeframe)
+        precomputed_report = None
+        scan_key = ""
+        if st.get("scan_all") == "1":
+            universe = _auto_scan_universe(client, mode)
+            cursor = int(st.get("scan_cursor", "0")) % len(universe)
+            batch_size = max(1, min(8, int(os.getenv("LIVE_AUTO_SCAN_BATCH_SIZE", "4"))))
+            batch = [universe[(cursor + offset) % len(universe)] for offset in range(min(batch_size, len(universe)))]
+            auto_live.set_state(scan_cursor=(cursor + len(batch)) % len(universe))
+            ranked = []
+            for candidate_instrument in batch:
+                selected = _auto_scan_best_for_instrument(client, candidate_instrument, int(st["min_score"]))
+                if selected is None:
+                    continue
+                candidate_tf, candidate_candles, candidate_report = selected
+                rank = int(candidate_report.get("score", 0)) * 10 + {"1m": 0, "5m": 1, "15m": 2, "1h": 3}[candidate_tf]
+                ranked.append((rank, candidate_instrument, candidate_tf, candidate_candles, candidate_report))
+            if not ranked:
+                return done("SCANNING", f"No eligible closed-bar signal in this batch; scanned {len(batch)} of {len(universe)} Exness instruments")
+            _, selected_instrument, timeframe, candles, precomputed_report = max(ranked, key=lambda row: row[0])
+            instrument = selected_instrument
+            scan_key = f"{mode}:{instrument}:{timeframe}:{int(candles[-1].timestamp)}"
+            if scan_key == st.get("last_scan_key", ""):
+                return done("DUPLICATE_SKIPPED", "This instrument/timeframe candle was already evaluated")
+            auto_live.set_state(instrument=instrument, timeframe=timeframe)
+        else:
+            candles = _auto_live_candles(client, instrument, timeframe)
         last_ts = int(candles[-1].timestamp)
         interval = auto_live.INTERVALS[timeframe]
         age = int(time.time()) - last_ts
         if age < interval: return done("WAIT", "latest_candle_not_confirmed_closed")
         if age > interval * 2: return done("STOP", "stale_market_data")
-        if last_ts <= int(st["last_candle_ts"]): return {"decision": "DUPLICATE_SKIPPED"}
+        if st.get("scan_all") != "1" and last_ts <= int(st["last_candle_ts"]): return {"decision": "DUPLICATE_SKIPPED"}
         snapshot = client.read_snapshot()
         try:
             equity = float((snapshot.get("account_state") or {}).get("equity"))
@@ -1297,7 +1429,7 @@ def _auto_live_cycle() -> dict:
         positions = snapshot.get("positions", [])
         if not isinstance(positions, list): return done("BLOCKED", "snapshot_positions_unavailable", last_ts)
         if positions: return done("BLOCKED", "open_position_exists", last_ts)
-        report = analyze(AnalyzeRequest(symbol=instrument, timeframe=timeframe, mode="forex", candles=candles),
+        report = precomputed_report or analyze(AnalyzeRequest(symbol=instrument, timeframe=timeframe, mode="forex", candles=candles),
                          source="Exness Trader API historical candles", live=False).model_dump()
         reasons = auto_live.signal_blockers(report, int(st["min_score"]))
         if reasons: return done("BLOCKED", ",".join(reasons), last_ts)
@@ -1317,26 +1449,63 @@ def _auto_live_cycle() -> dict:
             if _ai_review_blocks_direction(str(report.get("direction", "")).upper(), ai.get("review", {})):
                 return done("BLOCKED", "ai_review_veto:" + str(ai["review"].get("summary", ""))[:120], last_ts)
         conditions = client.read_instrument_conditions(instrument)
+        category = str(conditions.get("category", "")).strip().lower()
+        if conditions.get("trade_mode") != "enabled":
+            return done("BLOCKED", "instrument_not_enabled_for_trading", last_ts)
+        if "stock" in category or category in {"index", "indices"}:
+            return done("BLOCKED", "instrument_category_not_supported_for_order_execution", last_ts)
         raw_candles = [{"open": c.open, "high": c.high, "low": c.low, "close": c.close} for c in candles]
         try:
             levels = auto_live.compute_levels(str(report["direction"]).upper(), raw_candles, conditions.get("point_digits"))
         except ValueError as exc:
             return done("BLOCKED", str(exc), last_ts)
         side = "buy" if str(report["direction"]).upper() == "BUY" else "sell"
-        key = re.sub(r"[^A-Za-z0-9._~-]", "-", f"auto-{mode}-{instrument}-{timeframe}-{last_ts}-{side}")
-        req = ExnessLiveOrderRequest(instrument=instrument, side=side, volume=st["volume"],
-                                     stop_loss_price=levels["stop_loss"], take_profit_price=levels["take_profit"],
-                                     idempotency_key=key)
-        auto_live.set_state(last_candle_ts=last_ts)  # claim the candle before sending: never double-send
         try:
-            exness_live_open_position(req, mode, os.getenv("APP_CONFIG_TOKEN", "").strip())
+            account_info = client.read_account()
+            account_settings = account_info.get("settings", {}) if isinstance(account_info.get("settings"), dict) else {}
+            lots, actual_notional = auto_live.volume_for_notional(
+                st.get("position_value", "100.00"), levels["entry"], conditions,
+                str(account_settings.get("currency", "")))
+        except (ValueError, KeyError, TypeError) as exc:
+            return done("BLOCKED", str(exc)[:180], last_ts)
+        key = re.sub(r"[^A-Za-z0-9._~-]", "-", f"auto-{mode}-{instrument}-{timeframe}-{last_ts}-{side}")
+        order_request = ExnessLiveOrderRequest(instrument=instrument, side=side, volume=lots,
+                                               stop_loss_price=levels["stop_loss"],
+                                               take_profit_price=levels["take_profit"],
+                                               idempotency_key=key)
+        # Stage an approval candidate, or execute immediately only when the user
+        # has explicitly disabled per-trade approval in app settings.
+        candidate_id = f"{mode}-{instrument}-{timeframe}-{last_ts}-{side}"
+        candidate = {
+            "candidate_id": candidate_id, "account_mode": mode, "instrument": instrument,
+            "timeframe": timeframe, "side": side, "direction": str(report["direction"]).upper(),
+            "score": int(report.get("score", 0)), "entry": levels["entry"],
+            "stop_loss": levels["stop_loss"], "take_profit": levels["take_profit"],
+            "volume": lots, "position_value": st.get("position_value", "100.00"),
+            "calculated_notional": actual_notional, "candle_timestamp": last_ts,
+            "created_at": int(time.time()), "expires_at": int(time.time()) + 120,
+            "idempotency_key": key, "analysis_quality": report.get("quality", "unknown"),
+            "regime": report.get("regime", "unknown"),
+        }
+        auto_live.set_state(last_candle_ts=last_ts, last_scan_key=scan_key or st.get("last_scan_key", ""))
+        if st.get("require_trade_approval", "1") == "1":
+            auto_live.set_state(pending_candidate=json.dumps(candidate), pending_expires_at=candidate["expires_at"],
+                                pending_candidate_id=candidate_id)
+            return done("AWAITING_APPROVAL", f"{side} {instrument} {timeframe}; user approval required", last_ts) | {"candidate": candidate}
+
+        # User disabled per-trade confirmation in app settings. The initial arming
+        # confirmation and every server-side risk gate remain mandatory.
+        try:
+            result = exness_live_open_position(order_request, mode, os.getenv("APP_CONFIG_TOKEN", "").strip())
         except HTTPException as exc:
             failures = int(st["failures"]) + 1
             auto_live.set_state(failures=failures)
-            if failures >= 3: auto_live.halt(f"3_consecutive_order_failures: {exc.detail}")
-            return done("ORDER_FAILED", str(exc.detail))
-        auto_live.set_state(failures=0, orders_sent=int(st["orders_sent"]) + 1)
-        return done("ORDER_SENT", f"{side} {instrument} sl={levels['stop_loss']} tp={levels['take_profit']}", last_ts)
+            if failures >= 3:
+                auto_live.halt(f"3_consecutive_order_failures: {exc.detail}")
+            return done("ORDER_FAILED", str(exc.detail), last_ts)
+        auto_live.set_state(failures=0, orders_sent=int(st["orders_sent"]) + 1,
+                            pending_candidate="", pending_expires_at="0", pending_candidate_id="")
+        return done("ORDER_SENT", f"{side} {instrument} {timeframe}; auto-approved by user setting", last_ts) | {"broker": result}
     except (ExnessConfigError, ExnessAPIError, ValueError, KeyError, TypeError) as exc:
         return done("ERROR", f"{type(exc).__name__}: {exc}")
 
@@ -1345,12 +1514,17 @@ def _auto_live_cycle() -> dict:
 def exness_live_auto_status():
     st = auto_live.get_state()
     return {"armed": st["armed"] == "1", "account_mode": st["account_mode"], "instrument": st["instrument"],
-            "timeframe": st["timeframe"], "min_score": int(st["min_score"]), "volume": st["volume"],
-            "ai_provider": st["ai_provider"], "last_decision": st["last_decision"], "last_reason": st["last_reason"], "last_run_at": st["last_run_at"],
+            "timeframe": st["timeframe"], "scan_all_assets": st.get("scan_all", "0") == "1",
+            "scan_cursor": int(st.get("scan_cursor", "0")), "scan_total": int(st.get("scan_total", "0")),
+            "min_score": int(st["min_score"]), "position_value": st.get("position_value", "100.00"),
+            "ai_provider": st["ai_provider"], "require_trade_approval": st.get("require_trade_approval", "1") == "1",
+            "last_decision": st["last_decision"], "last_reason": st["last_reason"], "last_run_at": st["last_run_at"],
             "orders_sent": int(st["orders_sent"]), "consecutive_failures": int(st["failures"]),
             "halted_reason": st["halted_reason"],
+            "pending_candidate": (json.loads(st["pending_candidate"]) if st.get("pending_candidate") else None),
             "limits": {"max_volume": "0.01", "max_open_positions": 1, "max_daily_orders": 3,
                        "max_daily_equity_loss_pct": float(os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"))},
+            "demo_auto_allowed": _auto_live_flags("demo") is None,
             "real_auto_allowed": _auto_live_flags("real") is None,
             "note": "Positions are protected by exchange-side SL/TP. Stopping auto-trading does not close open positions."}
 
@@ -1358,7 +1532,8 @@ def exness_live_auto_status():
 @app.post("/exness/live/auto/start")
 def exness_live_auto_start(req: AutoLiveStartRequest,
                            x_live_trade_confirm: str = Header(default="", alias="X-Live-Trade-Confirm")):
-    if req.account_mode not in {"demo", "real"}: raise HTTPException(422, "account_mode must be demo or real")
+    if req.account_mode not in {"demo", "real"}:
+        raise HTTPException(422, "Select the saved Exness Demo or Real account profile")
     if req.timeframe not in auto_live.INTERVALS: raise HTTPException(422, "Supported timeframes: 1m, 5m, 15m, 1h")
     confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
     if len(confirmation) < 32 or not hmac.compare_digest(x_live_trade_confirm, confirmation):
@@ -1368,9 +1543,18 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
     try:
         if not exness_profile_status().get(req.account_mode, {}).get("configured"):
             raise HTTPException(422, f"{req.account_mode} Exness profile is not configured")
-        from exness_live import validate_instrument_volume
-        validate_instrument_volume(req.volume, ExnessReadOnlyClient.from_profile(req.account_mode)
-                                   .read_instrument_conditions(req.instrument))
+        from decimal import Decimal, InvalidOperation
+        try:
+            requested_value = Decimal(req.position_value)
+        except InvalidOperation:
+            raise HTTPException(422, "position_value must be a positive account-currency amount") from None
+        if not requested_value.is_finite() or requested_value <= 0:
+            raise HTTPException(422, "position_value must be a positive account-currency amount")
+        profile_client = ExnessReadOnlyClient.from_profile(req.account_mode)
+        scan_total = 0
+        if req.scan_all_assets:
+            universe = _auto_scan_universe(profile_client, req.account_mode)
+            scan_total = len(universe)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
     except (ExnessConfigError, ExnessAPIError) as exc:
@@ -1382,9 +1566,126 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
         if not os.getenv(_AI_PROVIDERS[req.ai_provider]["env"], "").strip():
             raise HTTPException(422, f"{req.ai_provider} API key is not configured on the backend; AI review not started")
     auto_live.set_state(armed="1", account_mode=req.account_mode, instrument=req.instrument.upper(),
-                        timeframe=req.timeframe, min_score=req.min_score, volume=req.volume,
-                        ai_provider=req.ai_provider, failures=0, halted_reason="", last_candle_ts=0, day="", day_equity="")
+                        timeframe=req.timeframe, min_score=req.min_score, position_value=req.position_value,
+                        ai_provider=req.ai_provider, failures=0, halted_reason="", last_candle_ts=0, day="", day_equity="",
+                        scan_all="1" if req.scan_all_assets else "0", scan_cursor=0, scan_total=scan_total, last_scan_key="",
+                        require_trade_approval="1" if req.require_trade_approval else "0",
+                        pending_candidate="", pending_expires_at="0", pending_candidate_id="")
     return exness_live_auto_status()
+
+
+class AutoLiveCandidateDecision(BaseModel):
+    candidate_id: str = Field(min_length=8, max_length=160)
+
+
+class AutoLiveApprovalModeRequest(BaseModel):
+    require_trade_approval: bool
+
+
+@app.post("/exness/live/auto/approval-mode")
+def exness_live_auto_approval_mode(req: AutoLiveApprovalModeRequest,
+                                  x_live_trade_confirm: str = Header(default="", alias="X-Live-Trade-Confirm")):
+    """Change per-trade confirmation policy without starting or placing an order."""
+    confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
+    if len(confirmation) < 32 or not hmac.compare_digest(x_live_trade_confirm, confirmation):
+        raise HTTPException(403, "Explicit settings confirmation is required")
+    st = auto_live.get_state()
+    if st.get("armed") != "1":
+        raise HTTPException(423, "Start the Real auto-trading engine before changing its live confirmation policy")
+    # Do not execute an already staged opportunity when switching to auto mode.
+    auto_live.set_state(require_trade_approval="1" if req.require_trade_approval else "0",
+                        pending_candidate="", pending_expires_at="0", pending_candidate_id="")
+    return {"updated": True, "require_trade_approval": req.require_trade_approval,
+            "next_opportunity_policy": "approval_required" if req.require_trade_approval else "automatic_execution",
+            "pending_candidate_cleared": True}
+
+
+@app.get("/exness/live/auto/pending")
+def exness_live_auto_pending():
+    """Return the current unexpired trade candidate, if any; never sends an order."""
+    st = auto_live.get_state()
+    if not st.get("pending_candidate"):
+        return {"pending": False}
+    try:
+        candidate = json.loads(st["pending_candidate"])
+    except (TypeError, ValueError):
+        auto_live.set_state(pending_candidate="", pending_expires_at="0", pending_candidate_id="")
+        return {"pending": False}
+    if int(time.time()) > int(candidate.get("expires_at", 0)):
+        auto_live.set_state(pending_candidate="", pending_expires_at="0", pending_candidate_id="")
+        return {"pending": False, "expired": True}
+    return {"pending": True, "candidate": candidate}
+
+
+@app.post("/exness/live/auto/approve")
+def exness_live_auto_approve(req: AutoLiveCandidateDecision,
+                             x_live_trade_confirm: str = Header(default="", alias="X-Live-Trade-Confirm")):
+    """Execute only the exact, unexpired candidate explicitly approved by the user."""
+    st = auto_live.get_state()
+    confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
+    if len(confirmation) < 32 or not hmac.compare_digest(x_live_trade_confirm, confirmation):
+        raise HTTPException(403, "Explicit trade approval is required")
+    if st.get("armed") != "1":
+        raise HTTPException(423, "Auto-trading is stopped; no order was sent")
+    try:
+        candidate = json.loads(st.get("pending_candidate", ""))
+    except (TypeError, ValueError):
+        raise HTTPException(404, "No pending candidate") from None
+    if candidate.get("candidate_id") != req.candidate_id:
+        raise HTTPException(409, "Candidate changed; refresh the opportunity")
+    if int(time.time()) > int(candidate.get("expires_at", 0)):
+        auto_live.set_state(pending_candidate="", pending_expires_at="0", pending_candidate_id="")
+        raise HTTPException(410, "Opportunity expired; no order was sent")
+    mode = candidate.get("account_mode")
+    blocked = _auto_live_flags(mode)
+    if blocked:
+        raise HTTPException(423, f"Trading blocked: {blocked}")
+    # Confirm that the candle is still the latest closed candle before executing.
+    try:
+        client = ExnessReadOnlyClient.from_profile(mode)
+        candles = _auto_live_candles(client, candidate["instrument"], candidate["timeframe"])
+        latest = candles[-1]
+        age = int(time.time()) - int(latest.timestamp)
+        if age < auto_live.INTERVALS[candidate["timeframe"]] or age > auto_live.INTERVALS[candidate["timeframe"]] * 2:
+            raise HTTPException(409, "Market data is no longer fresh; no order was sent")
+        snapshot = client.read_snapshot()
+        if snapshot.get("positions"):
+            raise HTTPException(409, "An open position already exists; no order was sent")
+        conditions = client.read_instrument_conditions(candidate["instrument"])
+        from exness_live import validate_instrument_volume, validate_price_precision
+        validate_instrument_volume(candidate["volume"], conditions)
+        validate_price_precision("stop_loss_price", candidate["stop_loss"], conditions)
+        validate_price_precision("take_profit_price", candidate["take_profit"], conditions)
+    except HTTPException:
+        raise
+    except (ExnessConfigError, ExnessAPIError, ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(502, f"Pre-trade recheck failed; no order was sent: {exc}") from None
+    order = ExnessLiveOrderRequest(
+        instrument=candidate["instrument"], side=candidate["side"], volume=candidate["volume"],
+        stop_loss_price=candidate["stop_loss"], take_profit_price=candidate["take_profit"],
+        idempotency_key=candidate["idempotency_key"])
+    try:
+        result = exness_live_open_position(order, mode, confirmation)
+    except HTTPException:
+        raise
+    auto_live.set_state(pending_candidate="", pending_expires_at="0", pending_candidate_id="",
+                        orders_sent=int(st["orders_sent"]) + 1, failures=0,
+                        last_decision="ORDER_SENT", last_reason=f"user_approved:{candidate['candidate_id']}")
+    return {"decision": "ORDER_SENT", "candidate_id": req.candidate_id, "broker": result}
+
+
+@app.post("/exness/live/auto/reject")
+def exness_live_auto_reject(req: AutoLiveCandidateDecision):
+    st = auto_live.get_state()
+    try:
+        candidate = json.loads(st.get("pending_candidate", ""))
+    except (TypeError, ValueError):
+        return {"decision": "NO_PENDING_CANDIDATE"}
+    if candidate.get("candidate_id") != req.candidate_id:
+        raise HTTPException(409, "Candidate changed")
+    auto_live.set_state(pending_candidate="", pending_expires_at="0", pending_candidate_id="",
+                        last_decision="USER_REJECTED", last_reason="user_rejected_candidate")
+    return {"decision": "REJECTED", "candidate_id": req.candidate_id}
 
 
 @app.post("/exness/live/auto/stop")
