@@ -1,20 +1,13 @@
 package com.example.tradesignallab
 
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.util.Base64
-import java.io.ByteArrayOutputStream
 import android.content.ContentValues
 import android.provider.MediaStore
 import java.io.File
@@ -46,40 +39,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
-    private lateinit var captureLauncher: ActivityResultLauncher<Intent>
     private lateinit var notificationPermissionLauncher: ActivityResultLauncher<String>
     private lateinit var eventsNotificationPermissionLauncher: ActivityResultLauncher<String>
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // TSL_DISABLE_LOCAL_CAPTURE_ON_BOOT_13419
-        getSharedPreferences(ScreenCaptureService.PREFS, MODE_PRIVATE).edit().putBoolean(ScreenCaptureService.KEY_MONITORING, false).apply()
-        stopService(Intent(this, ScreenCaptureService::class.java))
-notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            getSharedPreferences(ScreenCaptureService.PREFS, MODE_PRIVATE).edit()
-                .putBoolean(ScreenCaptureService.KEY_NOTIFICATIONS_ALLOWED, granted).apply()
-            launchScreenCaptureConsent()
-        }
-        eventsNotificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
-        captureLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            val data = result.data
-            if (result.resultCode == RESULT_OK && data != null) {
-                getSharedPreferences(ScreenCaptureService.PREFS, MODE_PRIVATE).edit()
-                    .putBoolean(ScreenCaptureService.KEY_MONITORING, true).apply()
-                val service = Intent(this, ScreenCaptureService::class.java).apply {
-                    action = ScreenCaptureService.ACTION_START
-                    putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
-                    putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(service) else startService(service)
-            } else {
-                getSharedPreferences(ScreenCaptureService.PREFS, MODE_PRIVATE).edit()
-                    .putBoolean(ScreenCaptureService.KEY_MONITORING, false).apply()
-                sendBroadcast(Intent(ScreenCaptureService.ACTION_STATUS).setPackage(packageName)
-                    .putExtra(ScreenCaptureService.EXTRA_STATUS, "لم يتم منح إذن مشاركة الشاشة؛ المراقبة متوقفة."))
-            }
-        }
+        notificationPermissionLauncher =
+            registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+        eventsNotificationPermissionLauncher =
+            registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
         // Fail-safe: every fresh app launch starts stopped; the user must press Start.
         if (getSharedPreferences("trade_signal_settings", MODE_PRIVATE).getBoolean("live_auto_monitor_enabled", false)) {
             TradeOpportunityService.start(this)
@@ -128,20 +97,8 @@ notificationPermissionLauncher = registerForActivityResult(ActivityResultContrac
     }
 
     // Local screen capture/OCR is intentionally disabled.
-    fun requestScreenCapture() {
-        // Market data and analysis are handled by the backend.
-    }
 
-    private fun launchScreenCaptureConsent() {
-        // Server-first mode: screen capture and local OCR are disabled.
-        // Market data and analysis are handled by the backend.
-    }
 
-    fun stopScreenCapture() {
-        getSharedPreferences(ScreenCaptureService.PREFS, MODE_PRIVATE).edit()
-            .putBoolean(ScreenCaptureService.KEY_MONITORING, false).apply()
-        stopService(Intent(this, ScreenCaptureService::class.java))
-    }
 }
 
 @Composable
@@ -150,14 +107,14 @@ private fun TradeDashboard() {
     val activity = context as? MainActivity
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE) }
-    val monitorPrefs = remember { context.getSharedPreferences(ScreenCaptureService.PREFS, Context.MODE_PRIVATE) }
+    val monitorPrefs = remember { context.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE) }
     var baseUrl by remember { mutableStateOf(prefs.getString("backend_url", "https://bakar.prod.page") ?: "https://bakar.prod.page") }
     var backendApiToken by remember { mutableStateOf(SecureTokenStore.readApiToken(context)) }
-    var symbol by remember { mutableStateOf(monitorPrefs.getString(ScreenCaptureService.KEY_MONITOR_SYMBOL, "EURUSD") ?: "EURUSD") }
-    var timeframe by remember { mutableStateOf(monitorPrefs.getString(ScreenCaptureService.KEY_MONITOR_TIMEFRAME, "1m") ?: "1m") }
+    var symbol by remember { mutableStateOf(monitorPrefs.getString("selected_symbol", "EURUSD") ?: "EURUSD") }
+    var timeframe by remember { mutableStateOf(monitorPrefs.getString("selected_timeframe", "1m") ?: "1m") }
     var mode by remember { mutableStateOf("forex") }
     var marketClass by remember { mutableStateOf("unverified") }
-    var autoAiReview by remember { mutableStateOf(monitorPrefs.getBoolean(ScreenCaptureService.KEY_AUTO_AI_REVIEW, false)) }
+    var autoAiReview by remember { mutableStateOf(monitorPrefs.getBoolean("auto_ai_review", false)) }
     var candlesJson by remember { mutableStateOf("[]") }
     var backendStatus by remember { mutableStateOf("لم يتم الاتصال بالمحرك بعد") }
     var serverStatusTitle by remember { mutableStateOf("لم يتم فحص الخادم") }
@@ -191,26 +148,7 @@ private fun TradeDashboard() {
     var autoLiveStatusText by remember { mutableStateOf("التداول التلقائي الحي متوقف.") }
     var autoLiveRealAck by remember { mutableStateOf(false) }
     var autoLiveAiProvider by remember { mutableStateOf(prefs.getString("auto_live_ai_provider", "") ?: "") }
-    var ocrText by remember { mutableStateOf(context.getSharedPreferences(ScreenCaptureService.PREFS, Context.MODE_PRIVATE).getString(ScreenCaptureService.KEY_LAST_OCR, "") ?: "") }
-    var captureStatus by remember { mutableStateOf("مشاركة الشاشة متوقفة") }
-    var monitoringEnabled by remember { mutableStateOf(monitorPrefs.getBoolean(ScreenCaptureService.KEY_MONITORING, false)) }
     var busy by remember { mutableStateOf(false) }
-    var sendOcrConfirm by remember { mutableStateOf(false) }
-    var ocrServerResult by remember { mutableStateOf("") }
-    var visionTopPrice by remember { mutableStateOf("") }
-    var visionBottomPrice by remember { mutableStateOf("") }
-    var visionRightTimestamp by remember { mutableStateOf("") }
-    var visionResultText by remember { mutableStateOf("لم يتم إرسال صورة مخطط إلى قارئ الشموع بعد.") }
-    var visionCandlesJson by remember { mutableStateOf("[]") }
-    var liveCandlesJson by remember { mutableStateOf(monitorPrefs.getString(ScreenCaptureService.KEY_LIVE_CANDLES_JSON, "[]") ?: "[]") }
-    var livePriceTop by remember { mutableStateOf(monitorPrefs.getString(ScreenCaptureService.KEY_LIVE_PRICE_TOP, "") ?: "") }
-    var livePriceBottom by remember { mutableStateOf(monitorPrefs.getString(ScreenCaptureService.KEY_LIVE_PRICE_BOTTOM, "") ?: "") }
-    var liveRoiX by remember { mutableStateOf(monitorPrefs.getString(ScreenCaptureService.KEY_LIVE_ROI_X, "0.08") ?: "0.08") }
-    var liveRoiY by remember { mutableStateOf(monitorPrefs.getString(ScreenCaptureService.KEY_LIVE_ROI_Y, "0.12") ?: "0.12") }
-    var liveRoiW by remember { mutableStateOf(monitorPrefs.getString(ScreenCaptureService.KEY_LIVE_ROI_W, "0.84") ?: "0.84") }
-    var liveRoiH by remember { mutableStateOf(monitorPrefs.getString(ScreenCaptureService.KEY_LIVE_ROI_H, "0.68") ?: "0.68") }
-    var liveBullColor by remember { mutableStateOf(monitorPrefs.getString(ScreenCaptureService.KEY_LIVE_BULL_COLOR, "#00C878") ?: "#00C878") }
-    var liveBearColor by remember { mutableStateOf(monitorPrefs.getString(ScreenCaptureService.KEY_LIVE_BEAR_COLOR, "#FF5050") ?: "#FF5050") }
     var recordForecastObservation by remember { mutableStateOf(false) }
     var lastAnalysis by remember { mutableStateOf<JSONObject?>(null) }
     var payoutInput by remember { mutableStateOf("0.80") }
@@ -350,35 +288,6 @@ private fun TradeDashboard() {
     }
 
 
-    DisposableEffect(context) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context?, intent: Intent?) {
-                when (intent?.action) {
-                    ScreenCaptureService.ACTION_OCR_UPDATE -> ocrText = intent.getStringExtra(ScreenCaptureService.EXTRA_OCR_TEXT).orEmpty()
-                    ScreenCaptureService.ACTION_LIVE_CANDLES_UPDATE -> {
-                        liveCandlesJson = intent.getStringExtra(ScreenCaptureService.EXTRA_LIVE_CANDLES_JSON).orEmpty().ifBlank { "[]" }
-                    }
-                    ScreenCaptureService.ACTION_STATUS -> {
-                        captureStatus = intent.getStringExtra(ScreenCaptureService.EXTRA_STATUS).orEmpty()
-                        monitoringEnabled = context.getSharedPreferences(ScreenCaptureService.PREFS, Context.MODE_PRIVATE)
-                            .getBoolean(ScreenCaptureService.KEY_MONITORING, false)
-                    }
-                }
-            }
-        }
-        val filter = IntentFilter().apply {
-            addAction(ScreenCaptureService.ACTION_OCR_UPDATE)
-            addAction(ScreenCaptureService.ACTION_LIVE_CANDLES_UPDATE)
-            addAction(ScreenCaptureService.ACTION_STATUS)
-        }
-        if (Build.VERSION.SDK_INT >= 33) {
-            context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("DEPRECATION")
-            context.registerReceiver(receiver, filter)
-        }
-        onDispose { runCatching { context.unregisterReceiver(receiver) } }
-    }
 
     // Automatically wake/check the backend on app launch and keep its status visible.
     // Render Free may need time to wake; retry every 5 seconds for 90 seconds, then back off.
@@ -582,39 +491,6 @@ private fun TradeDashboard() {
         }
     }
 
-
-    val chartImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) runIo {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                ?: error("تعذر فتح الصورة المحددة")
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outWidth > 12000 || bounds.outHeight > 12000) {
-                error("أبعاد الصورة غير مدعومة")
-            }
-            var sample = 1
-            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1800) sample *= 2
-            val options = BitmapFactory.Options().apply { inSampleSize = sample }
-            val original = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-                ?: error("صيغة الصورة غير مدعومة")
-            val bytes = ByteArrayOutputStream()
-            original.compress(Bitmap.CompressFormat.JPEG, 86, bytes)
-            original.recycle()
-            // Match the backend's decoded-image cap (8 MiB) before Base64 expansion.
-            require(bytes.size() in 1..(8 * 1024 * 1024)) {
-                "حجم الصورة بعد الضغط يتجاوز 8 ميجابايت؛ قص منطقة الشموع فقط ثم أعد المحاولة."
-            }
-            val encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
-            require(encoded.length <= 12_000_000) {
-                "الصورة المشفرة أكبر من الحد المسموح؛ قص منطقة الشموع فقط ثم أعد المحاولة."
-            }
-            val response = TradeApiClient.reconstructVision(baseUrl, encoded,
-                visionTopPrice.toDouble(), visionBottomPrice.toDouble(), timeframe,
-                visionRightTimestamp.toLong())
-            visionCandlesJson = response.optJSONArray("candles")?.toString(2) ?: "[]"
-            visionResultText = "أعاد الخادم ${response.optInt("count")} شمعة مرشحة. الثقة: ${response.optString("confidence")}\nلا توجد إشارة دخول تلقائية. راجع OHLC يدويًا قبل اعتمادها.\n${response.optJSONArray("limitations")?.toString(2).orEmpty()}"
-            "تم إرسال الصورة بعد اختيارك، وأعاد قارئ الشموع ملاحظات تحتاج مراجعة."
-        }
-    }
 
     Scaffold(
         containerColor = Color(0xFF050D17),
@@ -1272,23 +1148,6 @@ private fun TradeDashboard() {
         )
     }
 
-    if (sendOcrConfirm) {
-        AlertDialog(
-            onDismissRequest = { sendOcrConfirm = false },
-            title = { Text("إرسال نص OCR إلى الخادم؟") },
-            text = { Text("سيتم إرسال النص الذي تعرّف عليه OCR إلى عنوان Backend المحدد. قد يحتوي النص على معلومات ظاهرة أخرى؛ لا ترسله إذا كان يتضمن بيانات خاصة.") },
-            confirmButton = {
-                Button(onClick = {
-                    sendOcrConfirm = false
-                    runIo {
-                        ocrServerResult = "تم تعطيل إرسال OCR المحلي. بيانات السوق والتحليل مصدرهما الخادم."
-                        "لم يتم إرسال أي نص OCR."
-                    }
-                }) { Text("إرسال بموافقتي") }
-            },
-            dismissButton = { TextButton(onClick = { sendOcrConfirm = false }) { Text("إلغاء") } }
-        )
-    }
 }
 
 
