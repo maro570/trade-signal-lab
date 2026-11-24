@@ -436,7 +436,6 @@ private fun TradeDashboard() {
                     TextButton(onClick = { showAccountSettings = true }) { Text("الإعدادات") }
                     TextButton(onClick = {
                         showLiveTradingSettings = true
-                        liveConfirmChecked = false
                         scope.launch {
                             liveBusy = true
                             liveStatusText = "جارٍ فحص حالة التداول على الخادم…"
@@ -489,7 +488,6 @@ private fun TradeDashboard() {
                                     liveBusy = false
                                 }
                             } else {
-                                liveConfirmChecked = false
                                 showLiveTradingSettings = true
                                 startStopMessage = if (serverConnected) "راجع إعدادات المحرك وأكد التفعيل الأولي." else "الخادم غير متصل بعد؛ يمكنك المتابعة إلى إعدادات التشغيل، وسيحاول التطبيق إيقاظ Blitz والتحقق من الجاهزية قبل تشغيل المحرك."
                                 if (!serverConnected) serverProbeTrigger++
