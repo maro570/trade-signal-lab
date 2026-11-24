@@ -128,19 +128,42 @@ def test_auto_live_cycle_demo_is_blocked_when_demo_gate_is_off(tmp_path, monkeyp
     assert result["decision"] == "HALTED"
     assert "LIVE_TRADING_DEMO_ENABLED" in result["reason"]
 
-def test_approval_mode_can_be_changed_while_armed_without_order(tmp_path, monkeypatch):
+def test_real_account_cannot_disable_per_trade_approval_while_armed(
+    tmp_path, monkeypatch
+):
     from fastapi.testclient import TestClient
     import main
-    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "approval-mode.db"))
+
+    monkeypatch.setenv(
+        "TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "approval-mode.db")
+    )
     monkeypatch.setenv("APP_CONFIG_TOKEN", "a" * 40)
-    al.set_state(armed="1", account_mode="real", require_trade_approval="1",
-                 pending_candidate='{"candidate_id":"real-EURUSD-5m-123-buy"}',
-                 pending_candidate_id="real-EURUSD-5m-123-buy")
-    response = TestClient(main.app).post("/exness/live/auto/approval-mode",
+
+    pending = (
+        '{"candidate_id":"real-EURUSD-5m-123-buy",'
+        '"account_mode":"real"}'
+    )
+    al.set_state(
+        armed="1",
+        account_mode="real",
+        require_trade_approval="1",
+        pending_candidate=pending,
+        pending_candidate_id="real-EURUSD-5m-123-buy",
+        orders_sent="0",
+    )
+
+    response = TestClient(main.app).post(
+        "/exness/live/auto/approval-mode",
         headers={"X-Live-Trade-Confirm": "a" * 40},
-        json={"require_trade_approval": False})
-    assert response.status_code == 200
-    assert response.json()["require_trade_approval"] is False
+        json={"require_trade_approval": False},
+    )
+
+    assert response.status_code == 423
+    assert "Real account requires explicit approval" in response.json()["detail"]
+
     state = al.get_state()
-    assert state["require_trade_approval"] == "0"
-    assert state["pending_candidate"] == ""
+    assert state["armed"] == "1"
+    assert state["account_mode"] == "real"
+    assert state["require_trade_approval"] == "1"
+    assert state["pending_candidate"] == pending
+    assert state["orders_sent"] == "0"
