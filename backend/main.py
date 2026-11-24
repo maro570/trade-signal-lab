@@ -835,6 +835,44 @@ def exness_account_profile_preflight(account_mode: str, instrument: str):
         raise HTTPException(status_code=502, detail=str(exc)) from None
 
 
+
+@app.get("/exness/accounts/{account_mode}/deals")
+def exness_account_deals(account_mode: str, from_time: Optional[str] = None,
+                         to_time: Optional[str] = None, cursor: Optional[str] = None,
+                         limit: int = 100, deal_type: Optional[str] = None,
+                         instrument: Optional[str] = None):
+    """Read historical deals for exactly one saved Exness profile. No orders are sent."""
+    if account_mode not in {"demo", "real"}:
+        raise HTTPException(status_code=422, detail="account_mode must be demo or real")
+    try:
+        client = ExnessReadOnlyClient.from_profile(account_mode)
+
+        # Verify that the selected encrypted profile still belongs to this account.
+        account = client.read_account()
+        if str(account.get("account_id", "")) != client.account_id:
+            raise ValueError("Exness account identity did not match the selected profile")
+
+        data = client.read_deals(
+            from_time=from_time, to_time=to_time, cursor=cursor,
+            limit=limit, deal_type=deal_type, instrument=instrument
+        )
+        return {
+            "broker": "Exness",
+            "account_mode": account_mode,
+            "items": data["items"],
+            "next_cursor": data.get("next_cursor"),
+            "has_more": bool(data.get("has_more", False)),
+            "range": data.get("range"),
+            "execution": "read_only_history_no_orders_sent",
+        }
+    except ExnessConfigError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except ExnessAPIError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+
+
 @app.post("/exness/api/test-connection")
 def exness_api_test_connection():
     """Perform only signed GET discovery and account-read requests."""

@@ -243,7 +243,9 @@ private fun TradeDashboard() {
     var realAutoExecuteWithoutApproval by remember { mutableStateOf(prefs.getBoolean("real_auto_execute_without_approval", false)) }
     var liveStatusText by remember { mutableStateOf("لم يتم فحص حالة التداول الحقيقي بعد.") }
     var liveJournalItems by remember { mutableStateOf(listOf<JSONObject>()) }
-    var liveJournalMessage by remember { mutableStateOf("يتم تحديث سجل الصفقات تلقائياً.") }
+    var liveJournalMessage by remember { mutableStateOf("يتم تحديث سجل طلبات التنفيذ تلقائياً.") }
+    var brokerDealItems by remember { mutableStateOf(listOf<JSONObject>()) }
+    var brokerDealsMessage by remember { mutableStateOf("سجل Exness التاريخي لم يتم تحميله بعد.") }
     var liveBusy by remember { mutableStateOf(false) }
     var liveArmed by remember { mutableStateOf(false) }
     var accountSaveBusy by remember { mutableStateOf(false) }
@@ -533,6 +535,40 @@ private fun TradeDashboard() {
         }
     }
 
+
+    // Historical broker deals are fetched separately for the currently selected
+    // account profile. This is not the execution-request journal.
+    LaunchedEffect(serverConnected, baseUrl, backendApiToken, liveAccountMode) {
+        while (true) {
+            if (serverConnected && baseUrl.isNotBlank() && backendApiToken.isNotBlank()) {
+                val mode = if (liveAccountMode == "real") "real" else "demo"
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        TradeApiClient.setApiToken(backendApiToken)
+                        val from = java.time.Instant.now().minusSeconds(30L * 24L * 60L * 60L).toString()
+                        TradeApiClient.exnessDeals(baseUrl, mode, from, 100)
+                    }
+                }
+                result.onSuccess { response ->
+                    val items = response.optJSONArray("items") ?: JSONArray()
+                    val loaded = mutableListOf<JSONObject>()
+                    for (i in 0 until items.length()) {
+                        items.optJSONObject(i)?.let { loaded.add(it) }
+                    }
+                    brokerDealItems = loaded
+                    brokerDealsMessage = if (loaded.isEmpty()) {
+                        "لا توجد أحداث تاريخية في الفترة المعروضة لحساب ${mode.uppercase()}."
+                    } else {
+                        "حساب ${mode.uppercase()} • ${loaded.size} حدثًا • آخر 30 يومًا."
+                    }
+                }.onFailure { error ->
+                    brokerDealsMessage = "تعذر تحميل سجل Exness التاريخي: ${error.message ?: "خطأ اتصال"}"
+                }
+            }
+            delay(60_000L)
+        }
+    }
+
     fun runIo(block: suspend () -> String) {
         if (busy) return
         TradeApiClient.setApiToken(backendApiToken)
@@ -815,6 +851,88 @@ private fun TradeDashboard() {
                             }
                             Text(
                                 "السجل يعرض حالات الطلبات التي يرجعها الخادم، ولا يمثل وحده أرباحًا أو خسائر مؤكدة.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            HorizontalDivider()
+                            Text(
+                                "السجل التاريخي من Exness • ${liveAccountMode.uppercase()}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                brokerDealsMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (brokerDealItems.isEmpty()) {
+                                Text(
+                                    "لا توجد أحداث تاريخية محملة. تأكد من حفظ بيانات هذا الحساب ومن صلاحية القراءة التاريخية في مفتاح Exness.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                brokerDealItems.take(30).forEach { event ->
+                                    val deal = event.optJSONObject("deal") ?: JSONObject()
+                                    val instrument = deal.optString("instrument", "")
+                                    val dealType = deal.optString("type", "حدث")
+                                    val direction = deal.optString("direction", "")
+                                    val eventTime = event.optString("event_time", "—")
+                                    val profit = deal.optJSONObject("profit")
+                                    val profitText = if (profit != null) {
+                                        "${profit.optString("amount", "—")} ${profit.optString("currency", "")}".trim()
+                                    } else {
+                                        "غير متاح في رد Exness"
+                                    }
+                                    val isTradeEvent = instrument.isNotBlank()
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Text(
+                                            if (isTradeEvent) {
+                                                "$instrument • ${direction.uppercase()} • $dealType"
+                                            } else {
+                                                "حدث حساب / تسوية • $dealType"
+                                            },
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            "الوقت: $eventTime",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        if (isTradeEvent) {
+                                            Text(
+                                                "الحجم: ${deal.optString("volume", "—")} • السعر: ${deal.optString("price", "—")}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text(
+                                                "الربح كما أعاده الوسيط: $profitText • العمولة: ${deal.optString("commission", "—")}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        } else {
+                                            Text(
+                                                "لا يُصنّف هذا الحدث كصفقة تداول.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Text(
+                                            "Deal ID: ${deal.optString("deal_id", "—")} • Position ID: ${deal.optString("position_id", "—")}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    HorizontalDivider()
+                                }
+                            }
+                            Text(
+                                "هذه بيانات تاريخية من Exness للحساب المحدد فقط. لا يتم دمجها مع سجل طلبات التنفيذ، ولا يتم احتساب صافي ربح أو خسارة غير موجود في رد الوسيط.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

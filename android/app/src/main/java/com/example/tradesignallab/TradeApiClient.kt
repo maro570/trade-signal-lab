@@ -405,6 +405,29 @@ object TradeApiClient {
         return getJson(baseUrl, "/exness/accounts/$accountMode/preflight?instrument=$encoded")
     }
 
+
+    fun exnessDeals(
+        baseUrl: String,
+        accountMode: String,
+        fromTime: String,
+        limit: Int = 100,
+        cursor: String? = null
+    ): JSONObject {
+        require(accountMode in setOf("demo", "real")) { "اختر حساب Exness Demo أو Real." }
+        require(limit in 1..200) { "حد سجل الصفقات يجب أن يكون بين 1 و200." }
+        val params = mutableListOf("limit=$limit")
+        if (!cursor.isNullOrBlank()) {
+            params.add("cursor=" + URLEncoder.encode(cursor, StandardCharsets.UTF_8.toString()))
+        } else {
+            require(fromTime.isNotBlank()) { "تاريخ بداية سجل الصفقات مطلوب." }
+            params.add("from_time=" + URLEncoder.encode(fromTime, StandardCharsets.UTF_8.toString()))
+        }
+        return getJson(
+            baseUrl,
+            "/exness/accounts/$accountMode/deals?" + params.joinToString("&")
+        )
+    }
+
     fun exnessAccountSnapshot(baseUrl: String, accountMode: String): JSONObject {
         require(accountMode in setOf("demo", "real"))
         return getJson(baseUrl, "/exness/accounts/$accountMode/snapshot")

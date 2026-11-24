@@ -306,3 +306,128 @@ def test_operation_status_rejects_non_numeric_id():
     client = _test_client()
     with pytest.raises(ExnessConfigError):
         client.read_operation_status("12/evil")
+
+
+def test_read_deals_builds_account_scoped_signed_history_path(monkeypatch):
+    client = _test_client()
+    client.access_point = "https://ap-test.exness.com"
+    captured = {}
+    def fake_get(host, path):
+        captured["host"], captured["path"] = host, path
+        return {
+            "items": [{
+                "event_time": "2026-01-02T12:00:00Z",
+                "deal": {
+                    "deal_id": "123", "type": "close", "direction": "buy",
+                    "instrument": "EURUSD", "volume": "0.01",
+                    "profit": {"amount": "1.25", "currency": "USD"},
+                    "commission": "0.02"
+                }
+            }],
+            "next_cursor": "opaque-next-cursor",
+            "has_more": True
+        }
+    monkeypatch.setattr(client, "_get_json", fake_get)
+    result = client.read_deals(
+        from_time="2026-01-01T00:00:00Z",
+        to_time="2026-01-03T00:00:00Z",
+        limit=50,
+        instrument="EURUSD"
+    )
+    assert result["items"][0]["deal"]["profit"]["amount"] == "1.25"
+    assert captured["host"] == "https://ap-test.exness.com"
+    assert captured["path"].startswith("/v1/history/accounts/123456/deals?")
+    assert "from=" in captured["path"]
+    assert "to=" in captured["path"]
+    assert "limit=50" in captured["path"]
+    assert "instrument=EURUSD" in captured["path"]
+
+
+def test_read_deals_cursor_request_contains_only_cursor_and_limit(monkeypatch):
+    client = _test_client()
+    client.access_point = "https://ap-test.exness.com"
+    captured = {}
+    monkeypatch.setattr(
+        client, "_get_json",
+        lambda host, path: captured.update(host=host, path=path) or {"items": [], "has_more": False}
+    )
+    client.read_deals(cursor="opaque/cursor+value", limit=25)
+    from urllib.parse import urlsplit, parse_qs
+    query = parse_qs(urlsplit(captured["path"]).query)
+    assert set(query) == {"cursor", "limit"}
+    assert query["cursor"] == ["opaque/cursor+value"]
+    assert query["limit"] == ["25"]
+
+
+def test_read_deals_rejects_invalid_dates_and_cursor_filters():
+    client = _test_client()
+    with pytest.raises(ExnessConfigError):
+        client.read_deals(from_time="2026-01-01T00:00:00")
+    with pytest.raises(ExnessConfigError):
+        client.read_deals(from_time="2026-01-02T00:00:00Z", to_time="2026-01-01T00:00:00Z")
+    with pytest.raises(ExnessConfigError):
+        client.read_deals(cursor="opaque", from_time="2026-01-01T00:00:00Z")
+    with pytest.raises(ExnessConfigError):
+        client.read_deals(from_time="2026-01-01T00:00:00Z", limit=201)
+
+
+def test_exness_account_deals_route_is_profile_scoped_and_read_only(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+
+    class FakeClient:
+        account_id = "123456"
+
+        @classmethod
+        def from_profile(cls, mode):
+            assert mode == "demo"
+            return cls()
+
+        def read_account(self):
+            return {"account_id": "123456"}
+
+        def read_deals(self, **kwargs):
+            assert kwargs["limit"] == 30
+            assert kwargs["from_time"] == "2026-01-01T00:00:00Z"
+            return {
+                "items": [{
+                    "event_time": "2026-01-02T12:00:00Z",
+                    "deal": {"type": "close", "instrument": "EURUSD",
+                             "profit": {"amount": "2.10", "currency": "USD"}}
+                }],
+                "next_cursor": None,
+                "has_more": False
+            }
+
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeClient)
+    response = TestClient(main.app).get(
+        "/exness/accounts/demo/deals",
+        params={"from_time": "2026-01-01T00:00:00Z", "limit": 30}
+    )
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["account_mode"] == "demo"
+    assert payload["execution"] == "read_only_history_no_orders_sent"
+    assert payload["items"][0]["deal"]["profit"]["amount"] == "2.10"
+
+
+def test_exness_account_deals_rejects_profile_identity_mismatch(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+
+    class FakeClient:
+        account_id = "123456"
+
+        @classmethod
+        def from_profile(cls, mode):
+            return cls()
+
+        def read_account(self):
+            return {"account_id": "999999"}
+
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeClient)
+    response = TestClient(main.app).get(
+        "/exness/accounts/real/deals",
+        params={"from_time": "2026-01-01T00:00:00Z"}
+    )
+    assert response.status_code == 409

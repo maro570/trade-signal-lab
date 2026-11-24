@@ -78,7 +78,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: trade-signal-lab-v1.34.17-debug-apk
+          name: trade-signal-lab-v1.34.18-debug-apk
           path: |
             android/app/build/outputs/apk/debug/app-debug.apk
             android-apk-sha256.txt
