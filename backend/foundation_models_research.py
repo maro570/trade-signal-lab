@@ -14,7 +14,7 @@ MODEL_SPECS = {
     "kronos": {"name":"Kronos-small (financial K-line)","model_id":"NeoQuasar/Kronos-small","tokenizer_id":"NeoQuasar/Kronos-Tokenizer-base","package":"model","minimum_candles":64,"context":512,"license":"MIT"},
     "timesfm": {"name":"Google TimesFM 2.5","model_id":"google/timesfm-2.5-200m-pytorch","package":"timesfm","minimum_candles":64,"context":1024,"license":"Apache-2.0 for 2.5 weights"},
     "tirex": {"name":"NX-AI TiRex","model_id":"NX-AI/TiRex","package":"tirex","minimum_candles":64,"context":512,"license":"NX-AI Community License"},
-    "moirai": {"name":"Salesforce Moirai 2.0-R-small","model_id":"Salesforce/moirai-2.0-R-small","package":"uni2ts","minimum_candles":64,"context":1680,"license":"CC-BY-NC-4.0 weights; non-commercial use only"},
+    "time_moe": {"name":"Time-MoE 50M","model_id":"Maple728/TimeMoE-50M","package":"transformers","minimum_candles":64,"context":512,"license":"Apache-2.0"},
     "sundial": {"name":"THUML Sundial Base 128M","model_id":"thuml/sundial-base-128m","package":"transformers","minimum_candles":64,"context":512,"license":"Apache-2.0"},
     "toto": {"name":"Datadog Toto 2.0-22M","model_id":"Datadog/Toto-2.0-22m","package":"toto2","minimum_candles":64,"context":512,"license":"Apache-2.0"},
 }
@@ -63,10 +63,11 @@ def _load(model_id: str):
                 if hasattr(net, "to"):
                     net.to(device)
                 loaded = (net, torch, device)
-            elif model_id == "moirai":
-                from uni2ts.model.moirai2 import Moirai2Forecast, Moirai2Module
-                module = Moirai2Module.from_pretrained(MODEL_SPECS[model_id]["model_id"])
-                loaded = (module, Moirai2Forecast, torch, device)
+            elif model_id == "time_moe":
+                from transformers import AutoModelForCausalLM
+                net = AutoModelForCausalLM.from_pretrained(MODEL_SPECS[model_id]["model_id"], trust_remote_code=True, torch_dtype=torch.float32)
+                net.to(device).eval()
+                loaded = (net, torch, device)
             elif model_id == "sundial":
                 from transformers import AutoModelForCausalLM
                 net = AutoModelForCausalLM.from_pretrained(MODEL_SPECS[model_id]["model_id"], trust_remote_code=True)
@@ -140,15 +141,18 @@ def run_foundation_forecast(model_id: str, candles, timeframe: str, prediction_l
             with torch.inference_mode():
                 quantiles, mean = net.forecast(context=context, prediction_length=prediction_length)
             values = _finite(mean.detach().cpu().numpy().reshape(-1), prediction_length)
-        elif model_id == "moirai":
-            module, forecast_cls, _, device = loaded
-            context_len = min(1680, len(history))
-            model = forecast_cls(module=module, prediction_length=prediction_length, context_length=context_len,
-                target_dim=1, feat_dynamic_real_dim=0, past_feat_dynamic_real_dim=0).to(device).eval()
+        elif model_id == "time_moe":
+            net, torch, device = loaded
+            mean = sum(history) / len(history)
+            variance = sum((x-mean)**2 for x in history) / len(history)
+            scale = variance ** 0.5
+            if scale <= max(abs(mean), 1.0) * 1e-12:
+                raise ValueError("Time-MoE requires non-constant price history")
+            inputs = torch.tensor([[(x-mean)/scale for x in history]], dtype=torch.float32, device=device)
             with torch.inference_mode():
-                forecast = model.predict([history[-context_len:]])
-            # Official Moirai2 interface returns [batch, 9 quantiles, horizon].
-            values = _finite(forecast[0, 4, :].tolist(), prediction_length)
+                generated = net.generate(inputs, max_new_tokens=prediction_length)
+            normalized = generated[0, -prediction_length:].detach().float().cpu().tolist()
+            values = _finite([x*scale+mean for x in normalized], prediction_length)
         elif model_id == "sundial":
             net, torch, device = loaded
             # Sundial's released Transformers interface generates future patches from a 1-D context.
