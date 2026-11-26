@@ -1,3 +1,9 @@
+## 1.40.1 — Nine-engine preparation hardening
+
+- Added a read-only audit aligned with the exact nine model IDs, isolated environments, model storage, and Hugging Face cache paths.
+- Corrected isolated venv setup to expose the persistent base runtime site-packages through a verified `.pth` file, allowing protected Torch `2.5.1+cpu` to be shared without reinstalling it in every environment.
+- The preparation phase remains sequential and preparation-only: no inference, benchmarking, or broker orders.
+
 # Trade Signal Lab — v1.34.17
 
 ## v1.34.17 — إصلاح ألوان النص وتحسينات الكفاءة
