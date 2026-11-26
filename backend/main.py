@@ -3005,3 +3005,18 @@ def safety_evaluate_signal(req: SignalSafetyRequest):
         return evaluate_signal_safety(**req.model_dump())
     except ValueError as exc:
         raise HTTPException(422, str(exc))
+
+@app.get("/research/optimized-engine-settings")
+def optimized_engine_settings_endpoint():
+    """Return the latest versioned, paper-only historical optimizer settings for the Android client."""
+    path = Path("/app/data/tsl-ml-runtime/engine-state/optimized-settings/optimized-engine-settings.json")
+    if not path.is_file():
+        return {"status": "NOT_AVAILABLE", "version": 0, "timeframes": {},
+                "fallback": {"paper_only": True, "live_trading_enabled": False}}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["live_trading_enabled"] = False
+        return data
+    except (OSError, json.JSONDecodeError) as exc:
+        raise HTTPException(503, "Optimized engine settings are unavailable: " + str(exc))
+
