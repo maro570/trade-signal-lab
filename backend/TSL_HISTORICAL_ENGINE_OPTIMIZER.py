@@ -169,33 +169,63 @@ def read_csv(path):
     return rows
 def download():
     DATA_DIR.mkdir(parents=True,exist_ok=True)
-    start=(datetime.now(timezone.utc)-timedelta(days=365*YEARS)).date().isoformat()
-    end=datetime.now(timezone.utc).date().isoformat()
+    start_date=(datetime.now(timezone.utc)-timedelta(days=365*YEARS)).date()
+    end_date=datetime.now(timezone.utc).date()
     bid=DATA_DIR/f"{SYMBOL}-bid-m1.csv"; ask=DATA_DIR/f"{SYMBOL}-ask-m1.csv"
-    if not bid.is_file() or not ask.is_file():
-        if not shutil.which("node") or not shutil.which("npx"):
-            raise RuntimeError("Node.js and npx are required for Dukascopy download; install them on Blitz, not Termux")
-        for side,out in (("bid",bid),("ask",ask)):
-            cmd=["npx","--yes","dukascopy-node","-i",SYMBOL,"-from",start,"-to",end,"-t","m1","-f","csv","-p",side,"--cache","--retries","3","--batch-pause","2000","--directory",str(DATA_DIR)]
-            log("Downloading "+side+" M1 history from Dukascopy")
-            p=subprocess.run(cmd,cwd=str(APP),stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=7200)
-            if p.returncode: raise RuntimeError("Dukascopy "+side+" download failed: "+p.stdout[-3000:])
-            candidates=list(DATA_DIR.glob("*.csv"))
-            if not out.exists():
-                match=[x for x in candidates if side in x.name.lower() and SYMBOL in x.name.lower()]
-                if len(match)==1: shutil.copy2(match[0],out)
-                elif len(candidates)==1: shutil.copy2(candidates[0],out)
-                else: raise RuntimeError("Could not identify Dukascopy "+side+" CSV in "+str(DATA_DIR))
+    # Dukascopy's current candle endpoint may return HTTP 403 from cloud hosts.
+    # Use HistData's public bid/ask tick archive and aggregate real quotes to M1.
+    import importlib.util
+    if importlib.util.find_spec("histdata_fetcher") is None:
+        log("Installing HistData fetcher in the Blitz Python environment")
+        install=subprocess.run([sys.executable,"-m","pip","install","--no-input","histdata-fetcher"],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=900)
+        if install.returncode: raise RuntimeError("HistData fetcher installation failed: "+install.stdout[-2500:])
+    from histdata_fetcher import fetch_data
+    import pandas as pd
+    bid.write_text("timestamp,open,high,low,close\\n",encoding="utf-8")
+    ask.write_text("timestamp,open,high,low,close\\n",encoding="utf-8")
+    month=start_date.replace(day=1)
+    months_done=0
+    while month<=end_date:
+        next_month=(month.replace(day=28)+timedelta(days=4)).replace(day=1)
+        period_end=min(end_date,next_month-timedelta(days=1))
+        log("Downloading HistData bid/ask ticks: "+month.strftime("%Y-%m"))
+        result=fetch_data(SYMBOL,month.isoformat(),period_end.isoformat(),"tick",output_format=None,max_workers=2)
+        if getattr(result,"failed_periods",None):
+            raise RuntimeError("HistData period failures for "+month.strftime("%Y-%m")+": "+repr(result.failed_periods)[:1800])
+        frame=result.data
+        if frame is not None and not frame.empty:
+            required={"datetime","bid","ask"}
+            if not required.issubset(set(frame.columns)):
+                raise RuntimeError("HistData tick schema mismatch: "+repr(list(frame.columns)))
+            frame=frame.copy()
+            frame["datetime"]=pd.to_datetime(frame["datetime"],errors="coerce")
+            frame=frame.dropna(subset=["datetime","bid","ask"])
+            frame["datetime"]=frame["datetime"].dt.tz_localize("Etc/GMT+5").dt.tz_convert("UTC")
+            frame["minute"]=frame["datetime"].dt.floor("min")
+            grouped=frame.groupby("minute",sort=True).agg(
+                bo=("bid","first"),bh=("bid","max"),bl=("bid","min"),bc=("bid","last"),
+                ao=("ask","first"),ah=("ask","max"),al=("ask","min"),ac=("ask","last"))
+            with bid.open("a",encoding="utf-8",newline="") as bf, ask.open("a",encoding="utf-8",newline="") as af:
+                bw=csv.writer(bf); aw=csv.writer(af)
+                for stamp,row in grouped.iterrows():
+                    ts=int(stamp.timestamp()*1000)
+                    bw.writerow([ts,row.bo,row.bh,row.bl,row.bc])
+                    aw.writerow([ts,row.ao,row.ah,row.al,row.ac])
+            months_done+=1
+            del frame,grouped,result
+        month=next_month
+    if months_done==0: raise RuntimeError("HistData returned no usable EURUSD bid/ask tick months")
     b=read_csv(bid); a=read_csv(ask)
     bm={x[0]:x[1:] for x in b}; am={x[0]:x[1:] for x in a}
     common=sorted(set(bm)&set(am))
-    if len(common)<512+ORIGINS*20: raise RuntimeError("Insufficient aligned bid/ask M1 history: "+str(len(common)))
+    if len(common)<512+ORIGINS*20: raise RuntimeError("Insufficient aligned HistData bid/ask M1 history: "+str(len(common)))
     candles=[]
     for t in common:
         br=bm[t]; ar=am[t]
         candles.append({"t":t,"bo":br[0],"bh":br[1],"bl":br[2],"bc":br[3],"ao":ar[0],"ah":ar[1],"al":ar[2],"ac":ar[3],
                         "o":(br[0]+ar[0])/2,"h":(br[1]+ar[1])/2,"l":(br[2]+ar[2])/2,"c":(br[3]+ar[3])/2,
                         "spread":max(0.0,ar[3]-br[3])})
+    log("HistData aligned bid/ask M1 bars: "+str(len(candles))+" across "+str(months_done)+" months")
     return candles
 def aggregate(rows,mins):
     if mins==1:return rows
@@ -385,7 +415,7 @@ def main():
                     "commission_per_lot_assumption":COMMISSION_PER_LOT,"stop_loss_avg_move_multiplier":STOP_AVG_MOVE,"take_profit_avg_move_multiplier":TARGET_AVG_MOVE,"validation_directional_accuracy_pct":val_eval.get("directional_accuracy_pct"),
                     "holdout_test_directional_accuracy_pct":test_eval.get("directional_accuracy_pct"),"paper_only":True,"live_trading_enabled":False}
         stamp=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        report={"schema_version":1,"created_utc":now(),"symbol":SYMBOL.upper(),"source":"Dukascopy bid/ask M1","timeframes":results,
+        report={"schema_version":1,"created_utc":now(),"symbol":SYMBOL.upper(),"source":"HistData bid/ask ticks aggregated to M1","timeframes":results,
           "execution":"CPU sequential local checkpoints; historical paper simulation only","cost_model":{"spread_pips":SPREAD_PIPS,"slippage_pips":SLIPPAGE_PIPS,"commission_per_lot":COMMISSION_PER_LOT,"stop_loss_avg_move_multiplier":STOP_AVG_MOVE,"take_profit_avg_move_multiplier":TARGET_AVG_MOVE},
           "live_trading_enabled":False,"broker_orders_sent":False,"accepted_settings_timeframes":sorted(settings)}
         RESULTS.mkdir(parents=True,exist_ok=True)
