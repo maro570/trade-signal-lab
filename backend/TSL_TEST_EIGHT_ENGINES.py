@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Trade Signal Lab: offline, local-checkpoint inference validation for 8 engines.
+"""Trade Signal Lab: offline, local-checkpoint inference validation for 8 engines (adapter fixes).
 Run only on Blitz. Sequential child processes; no installs, downloads, broker calls,
 live trading, model-file mutation, or changes to the protected base Torch runtime.
 """
@@ -60,7 +60,7 @@ elif name == "chronos_2":
     values = numeric[cols[0]].tail(3).tolist() if cols else numeric.tail(3).to_numpy().reshape(-1).tolist()[-3:]
 elif name == "granite_ttm_r2":
     from tsfm_public.toolkit.get_model import get_model
-    model = get_model(model_path=ckpt, model_name="ttm", context_length=512, prediction_length=96, model_revision="512-96-r2", local_files_only=True).to("cpu").eval()
+    model = get_model(model_path=ckpt, model_name="ttm", context_length=512, prediction_length=96, local_files_only=True).to("cpu").eval()
     mean = sum(history)/len(history)
     scale = (sum((x-mean)**2 for x in history)/len(history))**0.5
     if scale <= 1e-12: raise RuntimeError("Synthetic input unexpectedly constant")
@@ -98,7 +98,7 @@ elif name == "tirex":
     model = TiRexZero.from_pretrained(checkpoint, backend="torch", device="cpu").eval()
     context = torch.tensor([history], dtype=torch.float32)
     with torch.inference_mode():
-        quantiles, mean = model.forecast(context=context, prediction_length=3, dynamic_padding=True)
+        quantiles, mean = model.forecast(context=context, prediction_length=3)
     values = mean.detach().float().cpu().reshape(-1)[:3].tolist()
 elif name == "sundial_base_128m":
     from transformers import AutoModelForCausalLM
