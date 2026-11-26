@@ -196,7 +196,7 @@ declare -a IDS=(
   "kronos"
   "timesfm"
   "tirex"
-  "moirai"
+  "time_moe"
   "sundial"
   "toto"
 )
@@ -207,7 +207,7 @@ declare -A REQS=(
   [kronos]=""
   [timesfm]="$BACKEND/requirements-ml-timesfm.txt"
   [tirex]="$BACKEND/requirements-ml-tirex.txt"
-  [moirai]="$BACKEND/requirements-ml-moirai.txt"
+  [time_moe]="$BACKEND/requirements-ml-time-moe.txt"
   [sundial]="$BACKEND/requirements-ml-sundial.txt"
   [toto]="$BACKEND/requirements-ml-toto.txt"
 )
@@ -218,7 +218,7 @@ declare -A ADAPTERS=(
   [kronos]="kronos"
   [timesfm]="timesfm"
   [tirex]="tirex"
-  [moirai]="moirai"
+  [time_moe]="time_moe"
   [sundial]="sundial"
   [toto]="toto"
 )
@@ -231,7 +231,7 @@ declare -A NEED=(
   [kronos]=500
   [timesfm]=1800
   [tirex]=900
-  [moirai]=1100
+  [time_moe]=650
   [sundial]=900
   [toto]=650
 )
@@ -247,11 +247,6 @@ for id in "${IDS[@]}"; do
     tirex)
       set_state "$id" "BLOCKED_LICENSE_REVIEW" "NX-AI Community License requires review"
       log "$id: skipped; license review and approval required."
-      continue
-      ;;
-    moirai)
-      set_state "$id" "BLOCKED_LICENSE_REVIEW" "CC-BY-NC-4.0 non-commercial weights"
-      log "$id: skipped; non-commercial license requires explicit clearance."
       continue
       ;;
     kronos)
