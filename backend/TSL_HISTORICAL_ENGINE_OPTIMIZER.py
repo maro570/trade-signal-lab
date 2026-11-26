@@ -141,7 +141,7 @@ def log(msg):
     line="["+now()+"] "+msg
     print(line,flush=True)
     STATE.mkdir(parents=True,exist_ok=True)
-    with LOG_FILE.open("a",encoding="utf-8") as f: f.write(line+"\\n")
+    with LOG_FILE.open("a",encoding="utf-8") as f: f.write(line+"\n")
 def disk_ok():
     free=shutil.disk_usage(DATA).free
     if free<RESERVE: raise RuntimeError("Disk safety reserve reached; refusing further work")
