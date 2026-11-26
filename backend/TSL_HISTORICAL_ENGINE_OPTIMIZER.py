@@ -382,7 +382,7 @@ def main():
                 settings[tf]={"symbol":SYMBOL.upper(),"engine_weights":{e:weights[e] for e in test_members},
                     "context_length":512,"forecast_horizon_bars":best_horizon,"minimum_move_to_avg_bar_change_ratio":best_threshold,
                     "spread_pips_assumption":SPREAD_PIPS,"slippage_pips_assumption":SLIPPAGE_PIPS,
-                    commission_per_lot_assumption":COMMISSION_PER_LOT,"stop_loss_avg_move_multiplier":STOP_AVG_MOVE,"take_profit_avg_move_multiplier":TARGET_AVG_MOVE,"validation_directional_accuracy_pct":val_eval.get("directional_accuracy_pct"),
+                    "commission_per_lot_assumption":COMMISSION_PER_LOT,"stop_loss_avg_move_multiplier":STOP_AVG_MOVE,"take_profit_avg_move_multiplier":TARGET_AVG_MOVE,"validation_directional_accuracy_pct":val_eval.get("directional_accuracy_pct"),
                     "holdout_test_directional_accuracy_pct":test_eval.get("directional_accuracy_pct"),"paper_only":True,"live_trading_enabled":False}
         stamp=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         report={"schema_version":1,"created_utc":now(),"symbol":SYMBOL.upper(),"source":"Dukascopy bid/ask M1","timeframes":results,
