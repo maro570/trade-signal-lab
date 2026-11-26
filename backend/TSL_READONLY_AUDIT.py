@@ -18,15 +18,15 @@ WEIGHT_SUFFIXES = {".safetensors", ".bin", ".pt", ".pth", ".ckpt", ".msgpack"}
 
 # Mirrors TSL_PREPARE_NINE_ENGINES.py: nine model artifacts across seven isolated envs.
 ENGINES = [
-    {"key":"chronos_bolt_tiny","env":"chronos","model":"amazon/chronos-bolt-tiny","folder":"chronos-bolt-tiny","modules":["chronos","pandas","huggingface_hub"]},
-    {"key":"chronos_2","env":"chronos","model":"amazon/chronos-2","folder":"chronos-2","modules":["chronos","pandas","huggingface_hub"]},
-    {"key":"granite_ttm_r2","env":"granite","model":"ibm-granite/granite-timeseries-ttm-r2","folder":"granite-ttm-r2","modules":["tsfm_public","transformers","huggingface_hub"]},
-    {"key":"kronos_mini","env":"kronos","model":"NeoQuasar/Kronos-mini","folder":"kronos-mini","modules":["torch","pandas","einops","huggingface_hub","safetensors"],"tokenizer":"NeoQuasar/Kronos-Tokenizer-2k","tokenizer_folder":"kronos-tokenizer"},
-    {"key":"toto_2_22m","env":"toto","model":"Datadog/Toto-2.0-22m","folder":"toto-2.0-22m","modules":["toto2","huggingface_hub"]},
-    {"key":"toto_2_4m","env":"toto","model":"Datadog/Toto-2.0-4m","folder":"toto-2.0-4m","modules":["toto2","huggingface_hub"]},
-    {"key":"tirex","env":"tirex","model":"NX-AI/TiRex","folder":"tirex","modules":["tirex","huggingface_hub"]},
-    {"key":"moirai_2_r_small","env":"moirai","model":"Salesforce/moirai-2.0-R-small","folder":"moirai-2.0-r-small","modules":["uni2ts","gluonts","huggingface_hub"]},
-    {"key":"sundial_base_128m","env":"sundial","model":"thuml/sundial-base-128m","folder":"sundial-base-128m","modules":["transformers","huggingface_hub"]},
+    {"key":"chronos_bolt_tiny","env":"chronos","model":"amazon/chronos-bolt-tiny","folder":"chronos-bolt-tiny","dists":["chronos-forecasting","pandas","huggingface-hub"]},
+    {"key":"chronos_2","env":"chronos","model":"amazon/chronos-2","folder":"chronos-2","dists":["chronos-forecasting","pandas","huggingface-hub"]},
+    {"key":"granite_ttm_r2","env":"granite","model":"ibm-granite/granite-timeseries-ttm-r2","folder":"granite-ttm-r2","dists":["granite-tsfm","transformers","huggingface-hub"]},
+    {"key":"kronos_mini","env":"kronos","model":"NeoQuasar/Kronos-mini","folder":"kronos-mini","dists":["torch","pandas","einops","huggingface-hub","safetensors"],"tokenizer":"NeoQuasar/Kronos-Tokenizer-2k","tokenizer_folder":"kronos-tokenizer"},
+    {"key":"toto_2_22m","env":"toto","model":"Datadog/Toto-2.0-22m","folder":"toto-2.0-22m","dists":["toto-models","huggingface-hub"]},
+    {"key":"toto_2_4m","env":"toto","model":"Datadog/Toto-2.0-4m","folder":"toto-2.0-4m","dists":["toto-models","huggingface-hub"]},
+    {"key":"tirex","env":"tirex","model":"NX-AI/TiRex","folder":"tirex","dists":["tirex-ts","huggingface-hub"]},
+    {"key":"moirai_2_r_small","env":"moirai","model":"Salesforce/moirai-2.0-R-small","folder":"moirai-2.0-r-small","dists":["uni2ts","gluonts","huggingface-hub"]},
+    {"key":"sundial_base_128m","env":"sundial","model":"thuml/sundial-base-128m","folder":"sundial-base-128m","dists":["transformers","huggingface-hub"]},
 ]
 
 def emit(key, value):
@@ -155,9 +155,9 @@ def main():
             installed = set()
         else:
             installed = env_distributions(env)
-            missing = [m for m in spec["modules"] if normalized(m) not in installed]
+            missing = [m for m in spec["dists"] if normalized(m) not in installed]
             emit("environment", str(env))
-            emit("required_distributions", ", ".join(spec["modules"]))
+            emit("required_distributions", ", ".join(spec["dists"]))
             emit("missing_distributions", ", ".join(missing) if missing else "none_detected")
         emit("checkpoint", weight_report(spec["folder"], spec["model"]))
         if "tokenizer" in spec:
