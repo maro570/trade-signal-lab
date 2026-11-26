@@ -347,7 +347,7 @@ def main():
             results[tf]=tf_result
             if accepted:
                 settings[tf]={"symbol":SYMBOL.upper(),"engine_weights":{e:weights[e] for e in test_members},
-                    "context_length":512,"forecast_horizon_bars":best_horizon,"minimum_forecast_move_atr":best_threshold,
+                    "context_length":512,"forecast_horizon_bars":best_horizon,"minimum_move_to_avg_bar_change_ratio":best_threshold,
                     "spread_pips_assumption":SPREAD_PIPS,"slippage_pips_assumption":SLIPPAGE_PIPS,
                     "commission_per_lot_assumption":COMMISSION_PER_LOT,"validation_directional_accuracy_pct":val_eval.get("directional_accuracy_pct"),
                     "holdout_test_directional_accuracy_pct":test_eval.get("directional_accuracy_pct"),"paper_only":True,"live_trading_enabled":False}
