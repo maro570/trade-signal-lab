@@ -511,14 +511,19 @@ def prepare_kronos_source():
     repo_url = "https://github.com/shiyu-coder/Kronos.git"
 
     legacy_repo = DATA / "kronos-source" / "Kronos-master"
-    if not repo.exists() and all(
-        (legacy_repo / item).is_file()
-        for item in ("model/kronos.py", "model/module.py", "requirements.txt")
-    ):
+    required_relative = ("model/kronos.py", "model/module.py", "requirements.txt")
+    legacy_complete = all((legacy_repo / item).is_file() for item in required_relative)
+    target_complete = all((repo / item).is_file() for item in required_relative)
+
+    # Prefer the already-downloaded, complete source even when an earlier
+    # interrupted clone left a partial target directory behind.
+    if legacy_complete and not target_complete:
         resource_gate("Kronos legacy source reuse")
         repo.parent.mkdir(parents=True, exist_ok=True)
+        if repo.exists():
+            shutil.rmtree(repo)
         shutil.copytree(legacy_repo, repo)
-        log("Reused the already-present Kronos source; no Git executable required.")
+        log("Reused the verified local Kronos source; no Git executable required.")
 
     candidates = [
         repo / "model" / "kronos.py",
