@@ -226,15 +226,19 @@ def worker_forecast(engine,spec,history,tokenizer,source):
     if obj.get("inference")!="PASS": raise RuntimeError("Engine forecast did not pass validation")
     return [float(x) for x in obj["forecast"]]
 def trade_sim(rows,origin,predicted,horizon):
-    entry=rows[origin]["ao"]
     exit_i=origin+horizon-1
     if exit_i>=len(rows): return None
-    exit_bid=rows[exit_i]["bc"]
     direction=1 if predicted>rows[origin-1]["c"] else -1
-    cost=(SPREAD_PIPS+SLIPPAGE_PIPS)*PIP
-    gross=(exit_bid-entry) if direction>0 else (entry-exit_bid)
-    net=gross-cost
-    net-=COMMISSION_PER_LOT/100000.0
+    if direction>0:
+        entry=rows[origin]["ao"]
+        exit_price=rows[exit_i]["bc"]
+        gross=exit_price-entry
+    else:
+        entry=rows[origin]["bo"]
+        exit_price=rows[exit_i]["ac"]
+        gross=entry-exit_price
+    # Bid/ask candles already include the observed spread; charge slippage on both sides.
+    net=gross-(2*SLIPPAGE_PIPS*PIP)-(COMMISSION_PER_LOT/100000.0)
     return net/PIP
 def metrics(actual,pred,origin):
     errors=[abs(p-a) for p,a in zip(pred,actual)]
