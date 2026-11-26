@@ -285,7 +285,7 @@ def main():
                         h=3
                         preds.append(forecast[2]); actual.append(candles[idx+h-1]["c"]); origins.append(candles[idx-1]["c"])
                         pnl.append(trade_sim(candles,idx,forecast[2],h))
-                        forecast_cache[split][engine][idx]=(forecast[2],candles[idx+h-1]["c"],candles[idx-1]["c"],trade_sim(candles,idx,forecast[2],h))
+                        forecast_cache[split][engine][idx]=(forecast,candles[idx-1]["c"])
                     if preds:
                         mm=metrics(actual,preds,origins)
                         valid_pnl=[x for x in pnl if x is not None]
@@ -296,7 +296,7 @@ def main():
                         per_split[split]=mm
                     elif split not in per_split: per_split[split]={"samples":0,"error":"No scored origins"}
                 engine_rows[engine]={"status":"EVALUATED" if per_split.get("validation",{}).get("samples",0)>=3 else "INSUFFICIENT_OR_FAILED","splits":per_split,
-                    "fixed_context":512,"tested_horizon_bars":3}
+                    "fixed_context":512,"tested_horizons":[1,2,3],"tested_move_thresholds":[0.0,0.05,0.10,0.20]}
                 log(tf+" "+engine+" "+engine_rows[engine]["status"])
             # Ensemble weights are fitted only on tuning split; validation gates them.
             tune_scores={}
@@ -308,29 +308,36 @@ def main():
             weights={e:w/total for e,w in tune_scores.items()} if total else {}
             val_members=[e for e in weights if engine_rows[e].get("splits",{}).get("validation",{}).get("samples",0)>=3]
             test_members=[e for e in val_members if engine_rows[e].get("splits",{}).get("test",{}).get("samples",0)>=3]
-            def score_ensemble(split,members):
+            def score_ensemble(split,members,horizon,threshold):
                 maps=forecast_cache[split]
                 usable=[e for e in members if maps.get(e)]
                 if not usable: return {"samples":0,"error":"No eligible engine forecasts"}
                 common=set.intersection(*(set(maps[e]) for e in usable))
+                common={ix for ix in common if ix+horizon<=n and len(maps[usable[0]][ix][0])>=horizon}
                 if len(common)<3: return {"samples":len(common),"error":"Fewer than three common forecast origins"}
                 pp=[]; aa=[]; oo=[]; pn=[]
                 for ix in sorted(common):
                     active=[e for e in usable if ix in maps[e]]
                     denom=sum(weights[e] for e in active)
                     if denom<=0: continue
-                    pred=sum(weights[e]*maps[e][ix][0] for e in active)/denom
-                    _,actual_value,origin_value,_=maps[active[0]][ix]
+                    pred=sum(weights[e]*maps[e][ix][0][horizon-1] for e in active)/denom
+                    origin_value=maps[active[0]][ix][1]
+                    actual_value=candles[ix+horizon-1]["c"]
                     pp.append(pred); aa.append(actual_value); oo.append(origin_value)
-                    trade=trade_sim(candles,ix,pred,3)
-                    if trade is not None: pn.append(trade)
+                    recent_move=statistics.mean(abs(candles[j]["c"]-candles[j-1]["c"]) for j in range(max(1,ix-20),ix))
+                    if recent_move>0 and abs(pred-origin_value)/recent_move>=threshold:
+                        trade=trade_sim(candles,ix,pred,horizon)
+                        if trade is not None: pn.append(trade)
                 result=metrics(aa,pp,oo)
                 wins=sum(x>0 for x in pn); losses=abs(sum(x for x in pn if x<0))
                 result.update({"net_pips":sum(pn),"win_rate_pct":100*wins/len(pn) if pn else 0.0,
                     "profit_factor":sum(x for x in pn if x>0)/losses if losses else (999.0 if wins else 0.0)})
                 return result
-            val_eval=score_ensemble("validation",val_members)
-            test_eval=score_ensemble("test",test_members)
+            tune_members=[e for e in weights if engine_rows[e].get("splits",{}).get("tuning",{}).get("samples",0)>=3]
+            candidates=[(h,t,score_ensemble("tuning",tune_members,h,t)) for h in (1,2,3) for t in (0.0,0.05,0.10,0.20)]
+            best_horizon,best_threshold,_=max(candidates,key=lambda z:(z[2].get("net_pips",-1e12),z[2].get("directional_accuracy_pct",0),-z[0])) if candidates else (3,0.0,{})
+            val_eval=score_ensemble("validation",val_members,best_horizon,best_threshold)
+            test_eval=score_ensemble("test",test_members,best_horizon,best_threshold)
             accepted=bool(val_eval.get("samples",0)>=3 and test_eval.get("samples",0)>=3 and
                 val_eval.get("directional_accuracy_pct",0)>50 and test_eval.get("directional_accuracy_pct",0)>50 and
                 val_eval.get("net_pips",0)>0 and test_eval.get("net_pips",0)>0)
@@ -340,7 +347,7 @@ def main():
             results[tf]=tf_result
             if accepted:
                 settings[tf]={"symbol":SYMBOL.upper(),"engine_weights":{e:weights[e] for e in test_members},
-                    "context_length":512,"forecast_horizon_bars":3,"minimum_directional_confidence":0.60,
+                    "context_length":512,"forecast_horizon_bars":best_horizon,"minimum_forecast_move_atr":best_threshold,
                     "spread_pips_assumption":SPREAD_PIPS,"slippage_pips_assumption":SLIPPAGE_PIPS,
                     "commission_per_lot_assumption":COMMISSION_PER_LOT,"validation_directional_accuracy_pct":val_eval.get("directional_accuracy_pct"),
                     "holdout_test_directional_accuracy_pct":test_eval.get("directional_accuracy_pct"),"paper_only":True,"live_trading_enabled":False}
