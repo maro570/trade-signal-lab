@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # ================================================================
 # TRADE SIGNAL LAB — NINE ENGINE PREPARATION
-# Version: 1.40.1
+# Version: 1.41.0
 #
 # Run ONLY on Blitz server.
 # Python 3.12 / protected torch 2.5.1+cpu
@@ -361,28 +361,20 @@ def make_constraint():
 
 
 def verify_torch(python):
-    rc, output = run(
-        [
-            python,
-            "-c",
-            "import torch; print(torch.__version__)",
-        ],
-        timeout=90,
-    )
-
+    rc, output = run([python, "-c", "import torch; print(torch.__version__); print(torch.__file__)"], timeout=90)
     if rc != 0:
         raise RuntimeError("Cannot import Torch: " + output[-2000:])
-
-    version = output.strip().splitlines()[-1]
-
+    lines = output.strip().splitlines()
+    if len(lines) < 2:
+        raise RuntimeError("Torch verification output incomplete: " + output[-1000:])
+    version = lines[-2]
+    torch_file = Path(lines[-1]).resolve()
+    protected_site = python_site_packages(BASE_PYTHON)
     if version != PROTECTED_TORCH:
-        raise RuntimeError(
-            f"Torch protection violation: expected {PROTECTED_TORCH}, "
-            f"found {version}"
-        )
-
+        raise RuntimeError("Torch protection violation: expected " + PROTECTED_TORCH + ", found " + version)
+    if not torch_file.is_relative_to(protected_site):
+        raise RuntimeError("Torch imported from unexpected location: " + str(torch_file))
     return version
-
 
 # -------------------- DEPENDENCY INSTALLATION --------------------
 
@@ -854,7 +846,7 @@ def prepare_engine(spec, env_pythons):
 def build_report():
     return {
         "application": "Trade Signal Lab",
-        "script_version": "1.40.0",
+        "script_version": "1.41.0",
         "started_utc": STARTED,
         "updated_utc": now(),
         "app_root": str(APP),
