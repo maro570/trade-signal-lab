@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # ================================================================
 # TRADE SIGNAL LAB — NINE ENGINE PREPARATION
-# Version: 1.38.0
+# Version: 1.39.0
 #
 # Run ONLY on Blitz server.
 # Python 3.12 / protected torch 2.5.1+cpu
@@ -108,12 +108,14 @@ ENGINES = [
         "folder": "kronos-mini",
         "packages": [
             "numpy",
-            "pandas",
-            "einops",
-            "transformers==4.56.0",
-            "huggingface_hub>=0.30,<2",
+            "pandas==2.2.2",
+            "einops==0.8.1",
+            "huggingface_hub==0.33.1",
+            "matplotlib==3.9.3",
+            "tqdm==4.67.1",
+            "safetensors==0.6.2",
         ],
-        "modules": ["torch", "pandas", "einops", "transformers", "huggingface_hub"],
+        "modules": ["torch", "pandas", "einops", "huggingface_hub", "safetensors"],
         "license": "MIT",
         "tokenizer": {
             "model_id": "NeoQuasar/Kronos-Tokenizer-2k",
@@ -461,8 +463,9 @@ def prepare_kronos_source():
 
     candidates = [
         repo / "model" / "__init__.py",
-        repo / "model.py",
-        repo / "model" / "model.py",
+        repo / "model" / "kronos.py",
+        repo / "model" / "module.py",
+        repo / "requirements.txt",
     ]
 
     found = [str(p) for p in candidates if p.is_file()]
@@ -500,16 +503,23 @@ def prepare_kronos_source():
 
     found = [str(p) for p in candidates if p.is_file()]
 
-    if not found:
+    required = [
+        repo / "model" / "__init__.py",
+        repo / "model" / "kronos.py",
+        repo / "model" / "module.py",
+        repo / "requirements.txt",
+    ]
+    missing = [str(x) for x in required if not x.is_file()]
+    if missing:
         raise RuntimeError(
-            "Kronos checkout exists, but expected model package/source "
-            "was not found. Repository left untouched."
+            "Official Kronos source checkout is incomplete; missing: "
+            + ", ".join(missing)
         )
 
     return {
         "repository": str(repo),
-        "source_files": found,
-        "status": "SOURCE_PRESENT",
+        "source_files": [str(x) for x in required],
+        "status": "OFFICIAL_SOURCE_AND_REQUIREMENTS_PRESENT",
     }
 
 
@@ -560,6 +570,34 @@ def inspect_checkpoint_files(destination):
     }
 
 
+def estimate_hf_repo_size(python, model_id):
+    code = (
+        "import sys,json;"
+        "from huggingface_hub import HfApi;"
+        "info=HfApi().model_info(sys.argv[1],files_metadata=True);"
+        "rows=[(x.rfilename,"
+        "(getattr(x,'size',None) if getattr(x,'size',None) is not None "
+        "else getattr(getattr(x,'lfs',None),'size',None))) "
+        "for x in info.siblings];"
+        "unknown=[name for name,size in rows if size is None];"
+        "total=sum(size for name,size in rows if isinstance(size,int));"
+        "print(json.dumps({'files':len(rows),'unknown':unknown,"
+        "'total_bytes':total}))"
+    )
+    rc, output = run([python, "-c", code, model_id], timeout=180)
+    if rc != 0:
+        raise RuntimeError(
+            f"Cannot preflight Hugging Face repository {model_id}: {output[-3000:]}"
+        )
+    data = json.loads(output.strip().splitlines()[-1])
+    if data["unknown"]:
+        raise RuntimeError(
+            f"Repository size metadata incomplete for {model_id}; "
+            f"unknown files: {data['unknown'][:12]}"
+        )
+    return data
+
+
 def download_snapshot(python, model_id, destination, label):
     destination.mkdir(parents=True, exist_ok=True)
 
@@ -580,6 +618,22 @@ def download_snapshot(python, model_id, destination, label):
             "path": str(destination),
             "weight_files": len(pre_check["weights"]),
         }
+
+    estimate = estimate_hf_repo_size(python, model_id)
+    required_bytes = int(estimate["total_bytes"] * 1.25) + DISK_RESERVE
+    available_bytes = free_disk_bytes()
+    log(
+        f"{label}: Hub preflight files={estimate['files']} "
+        f"estimated={estimate['total_bytes']} bytes "
+        f"free={available_bytes} bytes"
+    )
+    if available_bytes < required_bytes:
+        raise RuntimeError(
+            f"{label}: insufficient disk for safe download; "
+            f"estimated={estimate['total_bytes']} bytes, "
+            f"25% safety margin plus reserve required={required_bytes} bytes, "
+            f"free={available_bytes} bytes. No download started."
+        )
 
     log(f"{label}: downloading/resuming {model_id} (sequential, max_workers=1)")
 
@@ -652,7 +706,7 @@ def prepare_kronos_tokenizer(python, spec):
 
 # -------------------- MODULE PRESENCE CHECKS --------------------
 
-def module_presence(python, modules):
+def module_presence(python, modules, extra_path=None):
     code = (
         "import importlib.util,json,sys;"
         "mods=sys.argv[1:];"
@@ -662,9 +716,14 @@ def module_presence(python, modules):
         "print(json.dumps(out))"
     )
 
+    env = os.environ.copy()
+    if extra_path:
+        prior = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = str(extra_path) + (os.pathsep + prior if prior else "")
     rc, output = run(
         [python, "-c", code] + list(modules),
         timeout=90,
+        env=env,
     )
 
     if rc != 0:
@@ -726,9 +785,15 @@ def prepare_engine(spec, env_pythons):
                 spec,
             )
 
+        source_path = SOURCE_ROOT / "Kronos" if key == "kronos_mini" else None
+        module_list = list(spec["modules"])
+        if key == "kronos_mini":
+            module_list.append("model")
+
         result["modules"] = module_presence(
             python,
-            spec["modules"],
+            module_list,
+            extra_path=source_path,
         )
 
         missing = [
@@ -765,7 +830,7 @@ def prepare_engine(spec, env_pythons):
 def build_report():
     return {
         "application": "Trade Signal Lab",
-        "script_version": "1.38.0",
+        "script_version": "1.39.0",
         "started_utc": STARTED,
         "updated_utc": now(),
         "app_root": str(APP),
