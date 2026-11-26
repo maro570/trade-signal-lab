@@ -124,6 +124,7 @@ PIP=0.0001 if SYMBOL.endswith("usd") or "jpy" not in SYMBOL else 0.01
 RESERVE=550*1024*1024
 TIMEOUT=900
 LOCK=STATE/"historical-optimizer.lock"
+LOG_FILE=STATE/"historical-optimizer.log"
 DATA_DIR=ROOT/"historical-data"/SYMBOL
 RESULTS=STATE/"historical-optimizer"
 CONFIG_DIR=STATE/"optimized-settings"
