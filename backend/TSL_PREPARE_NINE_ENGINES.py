@@ -305,6 +305,16 @@ def environment_python(name):
     return environment_path(name) / "bin" / "python"
 
 
+def python_site_packages(python):
+    rc, output = run([python, "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"], timeout=60)
+    if rc != 0 or not output.strip():
+        raise RuntimeError("Cannot locate site-packages: " + output[-2000:])
+    path = Path(output.strip().splitlines()[-1]).resolve()
+    if not path.is_dir():
+        raise RuntimeError("site-packages missing: " + str(path))
+    return path
+
+
 def create_environment(name):
     py = environment_python(name)
     if py.exists():
