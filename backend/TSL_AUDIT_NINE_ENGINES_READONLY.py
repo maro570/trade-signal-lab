@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only runtime audit for TSL_PREPARE_NINE_ENGINES.py v1.40.1.
+"""Read-only runtime audit for TSL_PREPARE_NINE_ENGINES.py v1.40.3.
 
 No network, installs, downloads, ML imports, inference, broker calls, or writes.
 Run on Blitz: cd /app && python backend/TSL_AUDIT_NINE_ENGINES_READONLY.py
@@ -19,11 +19,11 @@ HUB_ROOT = HF_ROOT / "hub"
 WEIGHT_EXT = {".safetensors", ".bin", ".pt", ".pth", ".ckpt", ".msgpack"}
 PROTECTED_TORCH = "2.5.1+cpu"
 
-# Exact engine/model/environment/package mapping from preparation script v1.40.0.
+# Exact engine/model/environment/package mapping from preparation script v1.40.3.
 ENGINES = [
  {"key":"chronos_bolt_tiny","env":"chronos","model":"amazon/chronos-bolt-tiny","folder":"chronos-bolt-tiny","dists":["chronos-forecasting","pandas","huggingface-hub"]},
  {"key":"chronos_2","env":"chronos","model":"amazon/chronos-2","folder":"chronos-2","dists":["chronos-forecasting","pandas","huggingface-hub"]},
- {"key":"granite_ttm_r2","env":"granite","model":"ibm-granite/granite-timeseries-ttm-r2","folder":"granite-ttm-r2","dists":["granite-tsfm","transformers","huggingface-hub"]},
+ {"key":"granite_ttm_r2","env":"granite","model":"ibm-granite/granite-timeseries-ttm-r2","folder":"granite-ttm-r2","revision":"512-96-r2","dists":["granite-tsfm","transformers","huggingface-hub"]},
  {"key":"kronos_mini","env":"kronos","model":"NeoQuasar/Kronos-mini","folder":"kronos-mini","dists":["torch","pandas","einops","huggingface-hub","safetensors"],"tokenizer":"NeoQuasar/Kronos-Tokenizer-2k","tokenizer_folder":"kronos-tokenizer"},
  {"key":"toto_2_22m","env":"toto","model":"Datadog/Toto-2.0-22m","folder":"toto-2.0-22m","dists":["toto-models","huggingface-hub"]},
  {"key":"toto_2_4m","env":"toto","model":"Datadog/Toto-2.0-4m","folder":"toto-2.0-4m","dists":["toto-models","huggingface-hub"]},
@@ -82,7 +82,7 @@ def model_report(folder, model):
 def main():
  print("=== TSL NINE ENGINE READ-ONLY AUDIT ===")
  out("timestamp_utc",datetime.now(timezone.utc).isoformat())
- out("script_target","TSL_PREPARE_NINE_ENGINES.py v1.40.0")
+ out("script_target","TSL_PREPARE_NINE_ENGINES.py v1.40.3")
  out("python_runtime",sys.version.replace("\n"," "))
  out("platform",platform.platform())
  out("app_root_exists",APP.is_dir())
@@ -133,6 +133,7 @@ def main():
   if "torch" in spec["dists"] and dists.get("torch") != PROTECTED_TORCH:
    missing.append("torch=="+PROTECTED_TORCH+" (actual="+str(dists.get("torch","missing"))+")")
   out("environment",spec["env"])
+  if spec.get("revision"): out("model_revision",spec["revision"])
   out("missing_distributions",", ".join(missing) if missing else "none_detected")
   out("checkpoint",json.dumps(model_report(spec["folder"],spec["model"]),ensure_ascii=False))
   if "tokenizer" in spec:
@@ -143,6 +144,17 @@ def main():
   out("state_"+name, "exists" if p.exists() else "missing")
   if p.is_file() and p.suffix==".json":
    out("state_"+name+"_content",read(p,10000).replace("\n"," "))
+ report_path=state/"nine-engine-preparation.json"
+ try:
+  prep_report=json.loads(read(report_path,200000))
+  granite=prep_report.get("models",{}).get("granite_ttm_r2",{})
+  resolution=granite.get("granite_dependency_resolution",{})
+  selected=resolution.get("selected_packages",[])
+  out("granite_selected_packages",json.dumps(selected,ensure_ascii=False) if selected else "NOT_RECORDED")
+  out("granite_dependency_status",resolution.get("status","NOT_RECORDED"))
+  out("preparation_report_version",prep_report.get("script_version","UNKNOWN"))
+ except Exception as e:
+  out("granite_dependency_report_error",type(e).__name__+": "+str(e))
  print("=== END READ-ONLY AUDIT ===")
  print("NETWORK=0 INSTALLS=0 DOWNLOADS=0 MODEL_IMPORTS=0 INFERENCE=0 TRADING=0 FILE_WRITES=0")
 if __name__=="__main__": main()
