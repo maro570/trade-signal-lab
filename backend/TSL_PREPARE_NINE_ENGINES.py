@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # ================================================================
 # TRADE SIGNAL LAB — NINE ENGINE PREPARATION
-# Version: 1.39.0
+# Version: 1.40.0
 #
 # Run ONLY on Blitz server.
 # Python 3.12 / protected torch 2.5.1+cpu
@@ -156,7 +156,7 @@ ENGINES = [
             "huggingface_hub>=0.30,<2",
         ],
         "modules": ["tirex", "huggingface_hub"],
-        "license": "Check upstream model card",
+        "license": "NX-AI Community License",
     },
     {
         "key": "moirai_2_r_small",
@@ -525,7 +525,7 @@ def prepare_kronos_source():
 
 # -------------------- MODEL WEIGHT DOWNLOADS --------------------
 
-def inspect_checkpoint_files(destination):
+def inspect_checkpoint_files(destination, allow_no_config=False):
     weights = []
     for pattern in (
         "*.safetensors",
@@ -548,6 +548,10 @@ def inspect_checkpoint_files(destination):
             config_path = cand
             break
 
+    config_exists = config_path is not None or (
+        allow_no_config and (destination / "model.ckpt").is_file()
+    )
+
     missing_custom_files = []
     if config_path is not None:
         try:
@@ -565,7 +569,7 @@ def inspect_checkpoint_files(destination):
     return {
         "weights": weights,
         "incomplete": incomplete,
-        "config_exists": config_path is not None,
+        "config_exists": config_exists,
         "missing_custom_files": missing_custom_files,
     }
 
@@ -603,7 +607,10 @@ def download_snapshot(python, model_id, destination, label):
 
     resource_gate("Model download")
 
-    pre_check = inspect_checkpoint_files(destination)
+    pre_check = inspect_checkpoint_files(
+        destination,
+        allow_no_config=(model_id == "NX-AI/TiRex"),
+    )
     already_complete = (
         bool(pre_check["weights"])
         and pre_check["config_exists"]
@@ -669,7 +676,10 @@ def download_snapshot(python, model_id, destination, label):
             f"{label}: Hugging Face download failed: {output[-5000:]}"
         )
 
-    post_check = inspect_checkpoint_files(destination)
+    post_check = inspect_checkpoint_files(
+        destination,
+        allow_no_config=(model_id == "NX-AI/TiRex"),
+    )
 
     if (
         not post_check["weights"]
@@ -830,7 +840,7 @@ def prepare_engine(spec, env_pythons):
 def build_report():
     return {
         "application": "Trade Signal Lab",
-        "script_version": "1.39.0",
+        "script_version": "1.40.0",
         "started_utc": STARTED,
         "updated_utc": now(),
         "app_root": str(APP),
