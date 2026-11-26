@@ -61,7 +61,7 @@ jobs:
             exit 1
           fi
   android-apk:
-    if: github.event_name == 'workflow_dispatch' && inputs.build_apk == true && inputs.build_apk == true
+    if: github.event_name == 'workflow_dispatch' && inputs.build_apk == true
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
