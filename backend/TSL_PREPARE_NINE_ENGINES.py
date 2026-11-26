@@ -174,10 +174,14 @@ def main():
                     "import torch; print(torch.__version__)"], capture_output=True, text=True)
                 if check.returncode or check.stdout.strip() != TORCH_REQUIRED:
                     raise RuntimeError("Torch version changed or became unavailable; stopping this engine.")
-            from huggingface_hub import snapshot_download
-            # Use the base HF client only for download; model code is never imported.
-            target = snapshot_download(repo_id=model_id, cache_dir=str(HF_HOME / "hub"),
-                                      resume_download=True)
+            # Download through the isolated environment; do not assume the base venv's hub version.
+            downloader = "from huggingface_hub import snapshot_download; print(snapshot_download(repo_id=" + repr(model_id) + ", cache_dir=" + repr(str(HF_HOME / "hub")) + ", resume_download=True))"
+            downloaded = subprocess.run([str(env_py), "-c", downloader], capture_output=True, text=True,
+                                        check=True, timeout=3600,
+                                        env={**os.environ, "HF_HOME": str(HF_HOME),
+                                             "HUGGINGFACE_HUB_CACHE": str(HF_HOME / "hub"),
+                                             "HF_HUB_DISABLE_TELEMETRY": "1"})
+            target = downloaded.stdout.strip().splitlines()[-1]
             if not checkpoint_ok(target):
                 raise RuntimeError(f"Downloaded snapshot has no recognized non-empty weight file: {target}")
             states[engine] = {"status": "PREPARED", "model_id": model_id,
