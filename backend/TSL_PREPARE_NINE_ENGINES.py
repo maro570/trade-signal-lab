@@ -307,27 +307,60 @@ def environment_python(name):
 
 def create_environment(name):
     py = environment_python(name)
-    if py.exists():
-        return py
+    env_dir = environment_path(name)
 
-    log(f"Creating isolated environment: {name}")
+    if not py.exists():
+        log(f"Creating isolated environment: {name}")
+        rc, output = run(
+            [
+                BASE_PYTHON,
+                "-m",
+                "venv",
+                "--system-site-packages",
+                env_dir,
+            ],
+            timeout=300,
+        )
+        if rc != 0 or not py.exists():
+            raise RuntimeError(
+                f"Environment creation failed for {name}: {output[-3000:]}"
+            )
 
+    # A venv created by another venv does NOT automatically inherit the
+    # parent venv's site-packages. Expose the persistent base runtime through
+    # a local .pth file so protected Torch 2.5.1+cpu is visible without
+    # reinstalling or copying the large Torch wheel into every child env.
     rc, output = run(
         [
             BASE_PYTHON,
-            "-m",
-            "venv",
-            "--system-site-packages",
-            environment_path(name),
+            "-c",
+            "import sysconfig; print(sysconfig.get_paths()['purelib'])",
         ],
-        timeout=300,
+        timeout=60,
     )
+    if rc != 0:
+        raise RuntimeError("Cannot locate base site-packages: " + output[-2000:])
+    base_site = Path(output.strip().splitlines()[-1]).resolve()
+    if not base_site.is_dir():
+        raise RuntimeError(f"Base site-packages directory missing: {base_site}")
 
-    if rc != 0 or not py.exists():
+    child_sites = list((env_dir / "lib").glob("python*/site-packages"))
+    if len(child_sites) != 1 or not child_sites[0].is_dir():
         raise RuntimeError(
-            f"Environment creation failed for {name}: {output[-3000:]}"
+            f"Cannot uniquely locate child site-packages for {name}: {child_sites}"
         )
 
+    link_file = child_sites[0] / "tsl-base-runtime.pth"
+    expected = str(base_site) + "\\n"
+    if link_file.exists() and link_file.read_text(encoding="utf-8") != expected:
+        raise RuntimeError(f"Unexpected existing base-runtime link: {link_file}")
+    if not link_file.exists():
+        link_file.write_text(expected, encoding="utf-8")
+
+    if link_file.read_text(encoding="utf-8") != expected:
+        raise RuntimeError(f"Base-runtime link verification failed: {link_file}")
+
+    log(f"Environment ready with isolated packages + shared base runtime: {name}")
     return py
 
 
