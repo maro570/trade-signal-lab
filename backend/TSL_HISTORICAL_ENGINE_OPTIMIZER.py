@@ -1,0 +1,344 @@
+#!/usr/bin/env python3
+"""Historical, cost-aware optimizer for the eight prepared TSL engines.
+Run on Blitz only. Writes versioned research settings; never enables live trading.
+"""
+from __future__ import annotations
+import os,sys,json,csv,math,time,fcntl,shutil,subprocess,tempfile,statistics
+from pathlib import Path
+from datetime import datetime,timezone,timedelta
+from collections import defaultdict
+
+APP=Path("/app")
+DATA=APP/"data"
+ROOT=DATA/"tsl-ml-runtime"
+STATE=ROOT/"engine-state"
+MANIFEST=STATE/"prepared-engines.json"
+MODEL_ROOT=DATA/"models"
+SOURCE=APP/"backend"/"TSL_HISTORICAL_ENGINE_OPTIMIZER.py"
+WORKER = r'''
+import os, sys, json, math, time, resource
+import torch
+torch.set_num_threads(1)
+torch.set_num_interop_threads(1)
+if torch.__version__ != "2.5.1+cpu":
+    raise RuntimeError("Protected Torch mismatch: " + torch.__version__)
+name, ckpt = sys.argv[1], sys.argv[2]
+tokenizer = sys.argv[3] if len(sys.argv) > 3 else ""
+source = sys.argv[4] if len(sys.argv) > 4 else ""
+payload = json.load(open(sys.argv[5], encoding='utf-8'))
+history = [float(x) for x in payload['history']]
+n = len(history)
+if n < 512: raise RuntimeError('Historical context must contain at least 512 closes')
+values = []
+started = time.monotonic()
+
+if name == "chronos_bolt_tiny":
+    import pandas as pd
+    from chronos import BaseChronosPipeline
+    pipe = BaseChronosPipeline.from_pretrained(ckpt, device_map="cpu", local_files_only=True)
+    df = pd.DataFrame({"item_id":["TSL"]*n, "timestamp":pd.date_range("2025-01-01", periods=n, freq="min"), "target":history})
+    out = pipe.predict_df(df, prediction_length=3, quantile_levels=[0.1,0.5,0.9], id_column="item_id", timestamp_column="timestamp", target="target")
+    numeric = out.select_dtypes(include="number")
+    if numeric.empty or len(numeric) < 3: raise RuntimeError("Chronos-Bolt returned no complete numeric forecast")
+    cols = [c for c in numeric.columns if "0.5" in str(c) or "median" in str(c).lower()]
+    values = numeric[cols[0]].tail(3).tolist() if cols else numeric.tail(3).to_numpy().reshape(-1).tolist()[-3:]
+elif name == "chronos_2":
+    import pandas as pd
+    from chronos import Chronos2Pipeline
+    pipe = Chronos2Pipeline.from_pretrained(ckpt, device_map="cpu", local_files_only=True)
+    df = pd.DataFrame({"id":["TSL"]*n, "timestamp":pd.date_range("2025-01-01", periods=n, freq="min"), "target":history})
+    out = pipe.predict_df(df, prediction_length=3, quantile_levels=[0.1,0.5,0.9], id_column="id", timestamp_column="timestamp", target="target")
+    numeric = out.select_dtypes(include="number")
+    cols = [c for c in numeric.columns if "0.5" in str(c) or "median" in str(c).lower()]
+    values = numeric[cols[0]].tail(3).tolist() if cols else numeric.tail(3).to_numpy().reshape(-1).tolist()[-3:]
+elif name == "granite_ttm_r2":
+    from tsfm_public.toolkit.get_model import get_model
+    model = get_model(model_path=ckpt, model_name="ttm", context_length=512, prediction_length=96, local_files_only=True).to("cpu").eval()
+    mean = sum(history)/len(history)
+    scale = (sum((x-mean)**2 for x in history)/len(history))**0.5
+    if scale <= 1e-12: raise RuntimeError("Synthetic input unexpectedly constant")
+    x = torch.tensor([[(v-mean)/scale] for v in history], dtype=torch.float32).unsqueeze(0)
+    with torch.inference_mode():
+        out = model(past_values=x, past_observed_mask=torch.ones_like(x,dtype=torch.bool), return_dict=True)
+    pred = out.prediction_outputs if hasattr(out,"prediction_outputs") else out[0]
+    values = (pred.detach().float().cpu().reshape(-1)[:3]*scale+mean).tolist()
+elif name == "kronos_mini":
+    import pandas as pd
+    sys.path.insert(0, source)
+    from model import Kronos, KronosTokenizer, KronosPredictor
+    tok = KronosTokenizer.from_pretrained(tokenizer)
+    net = Kronos.from_pretrained(ckpt).to("cpu").eval()
+    predictor = KronosPredictor(net, tok, device="cpu", max_context=512)
+    close = history[-96:]
+    frame = pd.DataFrame({"open":close,"high":[x+0.0002 for x in close],"low":[x-0.0002 for x in close],"close":close,"volume":[100.0]*len(close)})
+    xt = pd.Series(pd.date_range("2025-01-01", periods=len(close), freq="min"))
+    yt = pd.Series(pd.date_range(xt.iloc[-1]+pd.Timedelta(minutes=1), periods=3, freq="min"))
+    out = predictor.predict(df=frame, x_timestamp=xt, y_timestamp=yt, pred_len=3, T=1.0, top_p=0.9, sample_count=1)
+    values = out["close"].tail(3).tolist()
+elif name in ("toto_2_22m","toto_2_4m"):
+    from toto2 import Toto2Model
+    model = Toto2Model.from_pretrained(ckpt, local_files_only=True).to("cpu").eval()
+    target = torch.tensor([history], dtype=torch.float32).unsqueeze(0)
+    mask = torch.ones_like(target, dtype=torch.bool)
+    ids = torch.zeros((1,1), dtype=torch.long)
+    with torch.inference_mode():
+        out = model.forecast({"target":target,"target_mask":mask,"series_ids":ids}, horizon=3, decode_block_size=None, has_missing_values=False)
+    values = out[4,0,0,:3].detach().float().cpu().tolist()
+elif name == "tirex":
+    from tirex.models.tirex import TiRexZero
+    checkpoint = os.path.join(ckpt, "model.ckpt")
+    if not os.path.isfile(checkpoint): raise FileNotFoundError("TiRex model.ckpt missing in local checkpoint directory")
+    model = TiRexZero.from_pretrained(checkpoint, backend="torch", device="cpu").eval()
+    context = torch.tensor([history], dtype=torch.float32)
+    with torch.inference_mode():
+        quantiles, mean = model.forecast(context=context, prediction_length=3)
+    values = mean.detach().float().cpu().reshape(-1)[:3].tolist()
+elif name == "sundial_base_128m":
+    from transformers import AutoModelForCausalLM
+    model = AutoModelForCausalLM.from_pretrained(ckpt, trust_remote_code=True, local_files_only=True).to("cpu").eval()
+    mean = sum(history)/len(history)
+    scale = (sum((x-mean)**2 for x in history)/len(history))**0.5
+    x = torch.tensor([[(v-mean)/scale for v in history]], dtype=torch.float32)
+    with torch.inference_mode():
+        out = model.generate(x, max_new_tokens=3, num_samples=4)
+    sample = out[0]
+    future = sample[..., -3:] if sample.ndim > 1 else sample[-3:].unsqueeze(0)
+    values = (future.float().mean(dim=0).cpu()*scale+mean).tolist()
+else:
+    raise ValueError("Unknown engine: " + name)
+
+values = [float(v) for v in values]
+if len(values) != 3 or any(not math.isfinite(v) or v <= 0 for v in values):
+    raise RuntimeError("Forecast must contain exactly 3 finite positive prices; got " + repr(values))
+print(json.dumps({"engine":name,"inference":"PASS","forecast":values,"torch":torch.__version__,"device":"cpu","elapsed_seconds":round(time.monotonic()-started,3),"max_rss_mb":round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024,1),"broker_orders_sent":False}, allow_nan=False))'''
+
+ENGINES=["chronos_bolt_tiny","chronos_2","granite_ttm_r2","kronos_mini","toto_2_22m","toto_2_4m","tirex","sundial_base_128m"]
+TIMEFRAMES={"1m":1,"5m":5,"15m":15,"1h":60}
+SYMBOL=os.getenv("TSL_RESEARCH_SYMBOL","eurusd").lower()
+YEARS=int(os.getenv("TSL_RESEARCH_YEARS","2"))
+ORIGINS=int(os.getenv("TSL_RESEARCH_ORIGINS","6"))
+SPREAD_PIPS=float(os.getenv("TSL_SPREAD_PIPS","1.0"))
+COMMISSION_PER_LOT=float(os.getenv("TSL_COMMISSION_PER_LOT","0.0"))
+SLIPPAGE_PIPS=float(os.getenv("TSL_SLIPPAGE_PIPS","0.2"))
+PIP=0.0001 if SYMBOL.endswith("usd") or "jpy" not in SYMBOL else 0.01
+RESERVE=550*1024*1024
+TIMEOUT=900
+LOCK=STATE/"historical-optimizer.lock"
+DATA_DIR=ROOT/"historical-data"/SYMBOL
+RESULTS=STATE/"historical-optimizer"
+CONFIG_DIR=STATE/"optimized-settings"
+CONFIG=CONFIG_DIR/"optimized-engine-settings.json"
+WORKER_TIMEOUT=int(os.getenv("TSL_ENGINE_TIMEOUT","900"))
+
+def now(): return datetime.now(timezone.utc).isoformat()
+def atomic(path,obj):
+    path.parent.mkdir(parents=True,exist_ok=True)
+    tmp=path.with_suffix(path.suffix+".tmp")
+    tmp.write_text(json.dumps(obj,indent=2,ensure_ascii=False,allow_nan=False),encoding="utf-8")
+    os.replace(tmp,path)
+def log(msg):
+    print("["+now()+"] "+msg,flush=True)
+def disk_ok():
+    free=shutil.disk_usage(DATA).free
+    if free<RESERVE: raise RuntimeError("Disk safety reserve reached; refusing further work")
+    return free
+def parse_time(v):
+    s=str(v).strip()
+    try: return int(float(s))
+    except: return int(datetime.fromisoformat(s.replace("Z","+00:00")).timestamp()*1000)
+def read_csv(path):
+    rows=[]
+    with open(path,newline="",encoding="utf-8-sig") as f:
+        reader=csv.DictReader(f)
+        for r in reader:
+            k={str(a).strip().lower():b for a,b in r.items()}
+            def pick(*names):
+                for n in names:
+                    if n in k and k[n] not in (None,""): return float(k[n])
+                raise ValueError("Missing CSV column "+"/".join(names))
+            t=next((k[x] for x in ("timestamp","time","date","datetime") if x in k),None)
+            if t is None: raise ValueError("CSV timestamp column missing")
+            rows.append((parse_time(t),pick("open","openprice"),pick("high","highprice"),pick("low","lowprice"),pick("close","closeprice")))
+    rows.sort()
+    return rows
+def download():
+    DATA_DIR.mkdir(parents=True,exist_ok=True)
+    start=(datetime.now(timezone.utc)-timedelta(days=365*YEARS)).date().isoformat()
+    end=datetime.now(timezone.utc).date().isoformat()
+    bid=DATA_DIR/f"{SYMBOL}-bid-m1.csv"; ask=DATA_DIR/f"{SYMBOL}-ask-m1.csv"
+    if not bid.is_file() or not ask.is_file():
+        if not shutil.which("node") or not shutil.which("npx"):
+            raise RuntimeError("Node.js and npx are required for Dukascopy download; install them on Blitz, not Termux")
+        for side,out in (("bid",bid),("ask",ask)):
+            cmd=["npx","--yes","dukascopy-node","-i",SYMBOL,"-from",start,"-to",end,"-t","m1","-f","csv","-p",side,"--cache","--retries","3","--batch-pause","2000","--directory",str(DATA_DIR)]
+            log("Downloading "+side+" M1 history from Dukascopy")
+            p=subprocess.run(cmd,cwd=str(APP),stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=7200)
+            if p.returncode: raise RuntimeError("Dukascopy "+side+" download failed: "+p.stdout[-3000:])
+            candidates=list(DATA_DIR.glob("*.csv"))
+            if not out.exists():
+                match=[x for x in candidates if side in x.name.lower() and SYMBOL in x.name.lower()]
+                if len(match)==1: shutil.copy2(match[0],out)
+                elif len(candidates)==1: shutil.copy2(candidates[0],out)
+                else: raise RuntimeError("Could not identify Dukascopy "+side+" CSV in "+str(DATA_DIR))
+    b=read_csv(bid); a=read_csv(ask)
+    bm={x[0]:x[1:] for x in b}; am={x[0]:x[1:] for x in a}
+    common=sorted(set(bm)&set(am))
+    if len(common)<512+ORIGINS*20: raise RuntimeError("Insufficient aligned bid/ask M1 history: "+str(len(common)))
+    candles=[]
+    for t in common:
+        br=bm[t]; ar=am[t]
+        candles.append({"t":t,"bo":br[0],"bh":br[1],"bl":br[2],"bc":br[3],"ao":ar[0],"ah":ar[1],"al":ar[2],"ac":ar[3],
+                        "o":(br[0]+ar[0])/2,"h":(br[1]+ar[1])/2,"l":(br[2]+ar[2])/2,"c":(br[3]+ar[3])/2,
+                        "spread":max(0.0,ar[3]-br[3])})
+    return candles
+def aggregate(rows,mins):
+    if mins==1:return rows
+    step=mins*60000; groups={}
+    for r in rows:
+        bucket=(r["t"]//step)*step
+        if bucket not in groups: groups[bucket]=[]
+        groups[bucket].append(r)
+    out=[]
+    for t,g in sorted(groups.items()):
+        if len(g)<mins*0.8: continue
+        out.append({"t":t,"o":g[0]["o"],"h":max(x["h"] for x in g),"l":min(x["l"] for x in g),"c":g[-1]["c"],
+                    "bo":g[0]["bo"],"bc":g[-1]["bc"],"ao":g[0]["ao"],"ac":g[-1]["ac"],
+                    "spread":statistics.mean(x["spread"] for x in g)})
+    return out
+def worker_forecast(engine,spec,history,tokenizer,source):
+    py=Path(spec.get("python",""))
+    if not py.is_file(): raise RuntimeError("Prepared engine Python missing")
+    payload=RESULTS/"worker-input.json"
+    payload.parent.mkdir(parents=True,exist_ok=True)
+    payload.write_text(json.dumps({"history":history}),encoding="utf-8")
+    cmd=[str(py),"-c",WORKER,engine,str(spec["model_path"])]
+    if engine=="kronos_mini": cmd += [str(tokenizer),str(source)]
+    cmd += [str(payload)]
+    env=os.environ.copy()
+    hf= str(ROOT.parent/"hf-cache")
+    env.update({"HF_HOME":hf,"HUGGINGFACE_HUB_CACHE":str(Path(hf)/"hub"),"TRANSFORMERS_CACHE":hf,
+      "HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1","HF_DATASETS_OFFLINE":"1","HF_HUB_DISABLE_TELEMETRY":"1",
+      "TOKENIZERS_PARALLELISM":"false","OMP_NUM_THREADS":"1","MKL_NUM_THREADS":"1","OPENBLAS_NUM_THREADS":"1","PYTHONUNBUFFERED":"1"})
+    p=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=WORKER_TIMEOUT,env=env)
+    if p.returncode: raise RuntimeError(p.stdout[-1800:])
+    lines=[x.strip() for x in p.stdout.splitlines() if x.strip().startswith("{") and x.strip().endswith("}")]
+    if not lines: raise RuntimeError("Worker returned no JSON: "+p.stdout[-1000:])
+    obj=json.loads(lines[-1])
+    if obj.get("inference")!="PASS": raise RuntimeError("Engine forecast did not pass validation")
+    return [float(x) for x in obj["forecast"]]
+def trade_sim(rows,origin,predicted,horizon):
+    entry=rows[origin]["ao"]
+    exit_i=origin+horizon-1
+    if exit_i>=len(rows): return None
+    exit_bid=rows[exit_i]["bc"]
+    direction=1 if predicted>rows[origin-1]["c"] else -1
+    cost=(SPREAD_PIPS+SLIPPAGE_PIPS)*PIP
+    gross=(exit_bid-entry) if direction>0 else (entry-exit_bid)
+    net=gross-cost
+    net-=COMMISSION_PER_LOT/100000.0
+    return net/PIP
+def metrics(actual,pred,origin,rows,horizon):
+    errors=[abs(p-a) for p,a in zip(pred,actual)]
+    sm=[200*abs(p-a)/(abs(p)+abs(a)) for p,a in zip(pred,actual) if abs(p)+abs(a)>1e-15]
+    dirs=[(p>=o)==(a>=o) for p,a,o in zip(pred,actual,origin)]
+    pnl=[trade_sim(rows,i,p,horizon) for i,p in zip(range(len(pred)),pred)]
+    pnl=[x for x in pnl if x is not None]
+    wins=sum(x>0 for x in pnl)
+    return {"samples":len(errors),"mae":statistics.mean(errors),"smape_pct":statistics.mean(sm) if sm else 0.0,
+      "directional_accuracy_pct":100*sum(dirs)/len(dirs) if dirs else 0.0,
+      "net_pips":sum(pnl),"win_rate_pct":100*wins/len(pnl) if pnl else 0.0,
+      "profit_factor":(sum(x for x in pnl if x>0)/abs(sum(x for x in pnl if x<0))) if any(x<0 for x in pnl) else (999.0 if any(x>0 for x in pnl) else 0.0)}
+def main():
+    STATE.mkdir(parents=True,exist_ok=True)
+    with LOCK.open("a+") as lk:
+        try: fcntl.flock(lk.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError: log("Optimizer already running; stop."); return 20
+        disk_ok()
+        manifest=json.loads(MANIFEST.read_text())
+        if manifest.get("protected_torch")!="2.5.1+cpu": raise RuntimeError("Protected Torch manifest mismatch")
+        rows=download()
+        results={}; settings={}
+        for tf,mins in TIMEFRAMES.items():
+            candles=aggregate(rows,mins)
+            if len(candles)<700: log(tf+": insufficient bars, skipped"); continue
+            n=len(candles); train_end=int(n*.60); val_end=int(n*.80)
+            # Fixed, chronological origins; test is never used to select parameters.
+            tune_idx=sorted(set(int(train_end*.55)+i*(train_end-int(train_end*.55)-1)//max(1,ORIGINS-1) for i in range(ORIGINS)))
+            val_idx=sorted(set(train_end+i*(val_end-train_end-1)//max(1,ORIGINS-1) for i in range(ORIGINS)))
+            test_idx=sorted(set(val_end+i*(n-val_end-4)//max(1,ORIGINS-1) for i in range(ORIGINS)))
+            spec_by=manifest.get("engines",{})
+            tokenizer=MODEL_ROOT/"kronos-tokenizer"; kronos_source=ROOT/"sources"/"Kronos"
+            engine_rows={}
+            for engine in ENGINES:
+                spec=spec_by.get(engine,{})
+                if spec.get("status")!="PREPARED": engine_rows[engine]={"status":"NOT_PREPARED"}; continue
+                per_split={}
+                for split,indices in (("tuning",tune_idx),("validation",val_idx),("test",test_idx)):
+                    preds=[]; actual=[]; origins=[]; pnl=[]
+                    for idx in indices:
+                        disk_ok()
+                        if idx<512 or idx+3>=n: continue
+                        hist=[x["c"] for x in candles[idx-512:idx]]
+                        try: forecast=worker_forecast(engine,spec,hist,tokenizer,kronos_source)
+                        except Exception as e:
+                            per_split[split]={"error":str(e)[:1200],"samples":len(preds)}; break
+                        h=3
+                        preds.append(forecast[2]); actual.append(candles[idx+h-1]["c"]); origins.append(candles[idx-1]["c"])
+                        pnl.append(trade_sim(candles,idx,forecast[2],h))
+                    if preds:
+                        mm=metrics(actual,preds,origins,candles,3)
+                        mm["net_pips"]=sum(x for x in pnl if x is not None)
+                        per_split[split]=mm
+                    elif split not in per_split: per_split[split]={"samples":0,"error":"No scored origins"}
+                engine_rows[engine]={"status":"EVALUATED" if per_split.get("validation",{}).get("samples",0)>=3 else "INSUFFICIENT_OR_FAILED","splits":per_split,
+                    "fixed_context":512,"tested_horizon_bars":3}
+                log(tf+" "+engine+" "+engine_rows[engine]["status"])
+            # Ensemble weights are fitted only on tuning split; validation gates them.
+            tune_scores={}
+            for e,v in engine_rows.items():
+                t=v.get("splits",{}).get("tuning",{})
+                if t.get("samples",0)>=3 and isinstance(t.get("directional_accuracy_pct"),(int,float)):
+                    tune_scores[e]=max(.01,(t["directional_accuracy_pct"]-50)/50)
+            total=sum(tune_scores.values())
+            weights={e:round(w/total,6) for e,w in tune_scores.items()} if total else {}
+            val_members=[e for e in weights if engine_rows[e].get("splits",{}).get("validation",{}).get("samples",0)>=3]
+            val_accuracy=statistics.mean(engine_rows[e]["splits"]["validation"]["directional_accuracy_pct"] for e in val_members) if val_members else None
+            test_members=[e for e in val_members if engine_rows[e]["splits"].get("test",{}).get("samples",0)>=3]
+            test_accuracy=statistics.mean(engine_rows[e]["splits"]["test"]["directional_accuracy_pct"] for e in test_members) if test_members else None
+            accepted=bool(val_members and val_accuracy is not None and val_accuracy>50 and test_members and test_accuracy is not None and test_accuracy>50)
+            tf_result={"bars":n,"split_indices":{"train_end":train_end,"validation_end":val_end},"engines":engine_rows,
+                "ensemble":{"weights":weights,"validation_directional_accuracy_pct":val_accuracy,"test_directional_accuracy_pct":test_accuracy,
+                "validation_members":val_members,"test_members":test_members,"accepted":accepted}}
+            results[tf]=tf_result
+            if accepted:
+                settings[tf]={"symbol":SYMBOL.upper(),"engine_weights":{e:weights[e] for e in test_members},
+                    "context_length":512,"forecast_horizon_bars":3,"minimum_directional_confidence":0.60,
+                    "spread_pips_assumption":SPREAD_PIPS,"slippage_pips_assumption":SLIPPAGE_PIPS,
+                    "commission_per_lot_assumption":COMMISSION_PER_LOT,"validation_directional_accuracy_pct":val_accuracy,
+                    "holdout_test_directional_accuracy_pct":test_accuracy,"paper_only":True,"live_trading_enabled":False}
+        stamp=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        report={"schema_version":1,"created_utc":now(),"symbol":SYMBOL.upper(),"source":"Dukascopy bid/ask M1","timeframes":results,
+          "execution":"CPU sequential local checkpoints; historical paper simulation only","cost_model":{"spread_pips":SPREAD_PIPS,"slippage_pips":SLIPPAGE_PIPS,"commission_per_lot":COMMISSION_PER_LOT},
+          "live_trading_enabled":False,"broker_orders_sent":False,"accepted_settings_timeframes":sorted(settings)}
+        RESULTS.mkdir(parents=True,exist_ok=True)
+        report_path=RESULTS/("optimization-"+stamp+".json"); atomic(report_path,report)
+        previous={}
+        if CONFIG.exists():
+            try: previous=json.loads(CONFIG.read_text())
+            except Exception: previous={}
+        version=int(previous.get("version",0))+1
+        new={"schema_version":1,"version":version,"updated_utc":now(),"source_report":str(report_path),
+             "status":"VALIDATED" if settings else "NO_QUALIFIED_SETTINGS","symbol":SYMBOL.upper(),
+             "timeframes":settings,"fallback":{"engine_weights":{},"context_length":512,"forecast_horizon_bars":3,
+             "minimum_directional_confidence":0.60,"paper_only":True,"live_trading_enabled":False},
+             "note":"Only timeframes passing validation and chronological holdout are activated. Missing timeframes use fallback; never auto-enable live trading."}
+        atomic(CONFIG,new)
+        log("Saved version "+str(version)+" settings to "+str(CONFIG))
+        log("Report: "+str(report_path))
+        print(json.dumps({"report":str(report_path),"settings":str(CONFIG),"version":version,"accepted_timeframes":sorted(settings),"live_trading_enabled":False},ensure_ascii=False))
+        return 0
+if __name__=="__main__":
+    try: raise SystemExit(main())
+    except Exception as exc:
+        print("FATAL: "+type(exc).__name__+": "+str(exc),file=sys.stderr)
+        raise
