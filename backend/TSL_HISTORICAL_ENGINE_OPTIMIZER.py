@@ -116,7 +116,7 @@ ENGINES=["chronos_bolt_tiny","chronos_2","granite_ttm_r2","kronos_mini","toto_2_
 TIMEFRAMES={"1m":1,"5m":5,"15m":15,"1h":60}
 SYMBOL=os.getenv("TSL_RESEARCH_SYMBOL","eurusd").lower()
 YEARS=int(os.getenv("TSL_RESEARCH_YEARS","2"))
-ORIGINS=int(os.getenv("TSL_RESEARCH_ORIGINS","6"))
+ORIGINS=int(os.getenv("TSL_RESEARCH_ORIGINS","3"))
 SPREAD_PIPS=float(os.getenv("TSL_SPREAD_PIPS","1.0"))
 COMMISSION_PER_LOT=float(os.getenv("TSL_COMMISSION_PER_LOT","0.0"))
 SLIPPAGE_PIPS=float(os.getenv("TSL_SLIPPAGE_PIPS","0.2"))
@@ -212,8 +212,7 @@ def worker_forecast(engine,spec,history,tokenizer,source):
     payload.parent.mkdir(parents=True,exist_ok=True)
     payload.write_text(json.dumps({"history":history}),encoding="utf-8")
     cmd=[str(py),"-c",WORKER,engine,str(spec["model_path"])]
-    if engine=="kronos_mini": cmd += [str(tokenizer),str(source)]
-    cmd += [str(payload)]
+    cmd += [str(tokenizer),str(source),str(payload)]
     env=os.environ.copy()
     hf= str(ROOT.parent/"hf-cache")
     env.update({"HF_HOME":hf,"HUGGINGFACE_HUB_CACHE":str(Path(hf)/"hub"),"TRANSFORMERS_CACHE":hf,
@@ -237,17 +236,12 @@ def trade_sim(rows,origin,predicted,horizon):
     net=gross-cost
     net-=COMMISSION_PER_LOT/100000.0
     return net/PIP
-def metrics(actual,pred,origin,rows,horizon):
+def metrics(actual,pred,origin):
     errors=[abs(p-a) for p,a in zip(pred,actual)]
     sm=[200*abs(p-a)/(abs(p)+abs(a)) for p,a in zip(pred,actual) if abs(p)+abs(a)>1e-15]
     dirs=[(p>=o)==(a>=o) for p,a,o in zip(pred,actual,origin)]
-    pnl=[trade_sim(rows,i,p,horizon) for i,p in zip(range(len(pred)),pred)]
-    pnl=[x for x in pnl if x is not None]
-    wins=sum(x>0 for x in pnl)
     return {"samples":len(errors),"mae":statistics.mean(errors),"smape_pct":statistics.mean(sm) if sm else 0.0,
-      "directional_accuracy_pct":100*sum(dirs)/len(dirs) if dirs else 0.0,
-      "net_pips":sum(pnl),"win_rate_pct":100*wins/len(pnl) if pnl else 0.0,
-      "profit_factor":(sum(x for x in pnl if x>0)/abs(sum(x for x in pnl if x<0))) if any(x<0 for x in pnl) else (999.0 if any(x>0 for x in pnl) else 0.0)}
+      "directional_accuracy_pct":100*sum(dirs)/len(dirs) if dirs else 0.0}
 def main():
     STATE.mkdir(parents=True,exist_ok=True)
     with LOCK.open("a+") as lk:
@@ -286,8 +280,12 @@ def main():
                         preds.append(forecast[2]); actual.append(candles[idx+h-1]["c"]); origins.append(candles[idx-1]["c"])
                         pnl.append(trade_sim(candles,idx,forecast[2],h))
                     if preds:
-                        mm=metrics(actual,preds,origins,candles,3)
-                        mm["net_pips"]=sum(x for x in pnl if x is not None)
+                        mm=metrics(actual,preds,origins)
+                        valid_pnl=[x for x in pnl if x is not None]
+                        wins=sum(x>0 for x in valid_pnl)
+                        losses=abs(sum(x for x in valid_pnl if x<0))
+                        mm.update({"net_pips":sum(valid_pnl),"win_rate_pct":100*wins/len(valid_pnl) if valid_pnl else 0.0,
+                          "profit_factor":sum(x for x in valid_pnl if x>0)/losses if losses else (999.0 if wins else 0.0)})
                         per_split[split]=mm
                     elif split not in per_split: per_split[split]={"samples":0,"error":"No scored origins"}
                 engine_rows[engine]={"status":"EVALUATED" if per_split.get("validation",{}).get("samples",0)>=3 else "INSUFFICIENT_OR_FAILED","splits":per_split,
