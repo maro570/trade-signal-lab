@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # ================================================================
 # TRADE SIGNAL LAB — NINE ENGINE PREPARATION
-# Version: 1.40.2
+# Version: 1.40.3
 #
 # Run ONLY on Blitz server.
 # Python 3.12 / protected torch 2.5.1+cpu
@@ -352,7 +352,7 @@ def create_environment(name):
         )
 
     link_file = child_sites[0] / "tsl-base-runtime.pth"
-    expected = str(base_site) + "\\n"
+    expected = str(base_site) + "\n"
     if link_file.exists() and link_file.read_text(encoding="utf-8") != expected:
         raise RuntimeError(f"Unexpected existing base-runtime link: {link_file}")
     if not link_file.exists():
@@ -876,7 +876,7 @@ def prepare_engine(spec, env_pythons):
 def build_report():
     return {
         "application": "Trade Signal Lab",
-        "script_version": "1.40.2",
+        "script_version": "1.40.3",
         "started_utc": STARTED,
         "updated_utc": now(),
         "app_root": str(APP),
@@ -917,7 +917,7 @@ def write_manifest(env_pythons):
 
     manifest = {
         "version": 2,
-        "script_version": "1.40.2",
+        "script_version": "1.40.3",
         "created_utc": now(),
         "app_root": str(APP),
         "model_root": str(MODEL_ROOT),
