@@ -873,7 +873,7 @@ def prepare_engine(spec, env_pythons):
 def build_report():
     return {
         "application": "Trade Signal Lab",
-        "script_version": "1.40.0",
+        "script_version": "1.40.1",
         "started_utc": STARTED,
         "updated_utc": now(),
         "app_root": str(APP),
