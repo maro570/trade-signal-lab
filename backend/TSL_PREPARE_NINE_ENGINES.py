@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # ================================================================
 # TRADE SIGNAL LAB — NINE ENGINE PREPARATION
-# Version: 1.40.4
+# Version: 1.40.5
 #
 # Run ONLY on Blitz server.
 # Python 3.12 / protected torch 2.5.1+cpu
@@ -129,7 +129,7 @@ ENGINES = [
         "model_id": "Datadog/Toto-2.0-22m",
         "folder": "toto-2.0-22m",
         "packages": [
-            "toto-models>=1.0.0",
+            "toto-2==2.0.0",
             "huggingface_hub>=0.30,<2",
         ],
         "modules": ["toto2", "huggingface_hub"],
@@ -509,8 +509,17 @@ def prepare_kronos_source():
     repo = SOURCE_ROOT / "Kronos"
     repo_url = "https://github.com/shiyu-coder/Kronos.git"
 
+    legacy_repo = DATA / "kronos-source" / "Kronos-master"
+    if not repo.exists() and all(
+        (legacy_repo / item).is_file()
+        for item in ("model/kronos.py", "model/module.py", "requirements.txt")
+    ):
+        resource_gate("Kronos legacy source reuse")
+        repo.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(legacy_repo, repo)
+        log("Reused the already-present Kronos source; no Git executable required.")
+
     candidates = [
-        repo / "model" / "__init__.py",
         repo / "model" / "kronos.py",
         repo / "model" / "module.py",
         repo / "requirements.txt",
@@ -552,7 +561,6 @@ def prepare_kronos_source():
     found = [str(p) for p in candidates if p.is_file()]
 
     required = [
-        repo / "model" / "__init__.py",
         repo / "model" / "kronos.py",
         repo / "model" / "module.py",
         repo / "requirements.txt",
@@ -890,7 +898,7 @@ def prepare_engine(spec, env_pythons):
 def build_report():
     return {
         "application": "Trade Signal Lab",
-        "script_version": "1.40.4",
+        "script_version": "1.40.5",
         "started_utc": STARTED,
         "updated_utc": now(),
         "app_root": str(APP),
@@ -1093,6 +1101,8 @@ def main():
         environment_packages = {}
 
         for spec in ENGINES:
+            if spec["key"] == "moirai_2_r_small":
+                continue
             name = spec["environment"]
             environment_packages.setdefault(name, [])
 
@@ -1111,6 +1121,19 @@ def main():
             try:
                 py = create_environment(name)
                 verify_torch(py)
+
+                if name == "toto":
+                    # pip >=24.1 rejects legacy installed metadata with an empty
+                    # version string; pin this environment's resolver below 24.1.
+                    rc, output = run(
+                        [py, "-m", "pip", "install", "--disable-pip-version-check",
+                         "--no-input", "--no-cache-dir", "pip<24.1"],
+                        timeout=PIP_TIMEOUT,
+                        env=pip_environment(),
+                    )
+                    if rc != 0:
+                        raise RuntimeError("Could not install compatible pip<24.1: " + output[-3000:])
+                    log("Toto resolver pinned to pip<24.1 to tolerate legacy installed metadata.")
 
                 if name != "granite":
                     resolve_and_install(py, packages, name)
@@ -1137,6 +1160,19 @@ def main():
         for spec in ENGINES:
             key = spec["key"]
             name = spec["environment"]
+
+            if key == "moirai_2_r_small":
+                RESULTS[key] = {
+                    "engine": key,
+                    "model_id": spec["model_id"],
+                    "environment": name,
+                    "license": spec["license"],
+                    "status": "DEFERRED_ISOLATED_TORCH_REQUIRED",
+                    "reason": "Moirai 2.0 requires torch<2.5; it must use a separate environment with a compatible CPU Torch build. The protected shared Torch 2.5.1+cpu was not modified.",
+                    "finished_utc": now(),
+                }
+                save_json(REPORT_JSON, build_report())
+                continue
 
             if name not in env_pythons:
                 RESULTS[key] = {
