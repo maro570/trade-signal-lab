@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # ================================================================
 # TRADE SIGNAL LAB — NINE ENGINE PREPARATION
-# Version: 1.40.1
+# Version: 1.40.2
 #
 # Run ONLY on Blitz server.
 # Python 3.12 / protected torch 2.5.1+cpu
@@ -95,6 +95,7 @@ ENGINES = [
         "key": "granite_ttm_r2",
         "environment": "granite",
         "model_id": "ibm-granite/granite-timeseries-ttm-r2",
+        "revision": "512-96-r2",
         "folder": "granite-ttm-r2",
         "packages": [],
         "modules": ["tsfm_public", "transformers", "huggingface_hub"],
@@ -607,11 +608,11 @@ def inspect_checkpoint_files(destination, allow_no_config=False):
     }
 
 
-def estimate_hf_repo_size(python, model_id):
+def estimate_hf_repo_size(python, model_id, revision=None):
     code = (
         "import sys,json;"
         "from huggingface_hub import HfApi;"
-        "info=HfApi().model_info(sys.argv[1],files_metadata=True);"
+        "info=HfApi().model_info(sys.argv[1],revision=(sys.argv[2] if len(sys.argv)>2 else None),files_metadata=True);"
         "rows=[(x.rfilename,"
         "(getattr(x,'size',None) if getattr(x,'size',None) is not None "
         "else getattr(getattr(x,'lfs',None),'size',None))) "
@@ -621,7 +622,7 @@ def estimate_hf_repo_size(python, model_id):
         "print(json.dumps({'files':len(rows),'unknown':unknown,"
         "'total_bytes':total}))"
     )
-    rc, output = run([python, "-c", code, model_id], timeout=180)
+    rc, output = run([python, "-c", code, model_id] + ([revision] if revision else []), timeout=180)
     if rc != 0:
         raise RuntimeError(
             f"Cannot preflight Hugging Face repository {model_id}: {output[-3000:]}"
@@ -635,7 +636,7 @@ def estimate_hf_repo_size(python, model_id):
     return data
 
 
-def download_snapshot(python, model_id, destination, label):
+def download_snapshot(python, model_id, destination, label, revision=None):
     destination.mkdir(parents=True, exist_ok=True)
 
     resource_gate("Model download")
@@ -659,7 +660,7 @@ def download_snapshot(python, model_id, destination, label):
             "weight_files": len(pre_check["weights"]),
         }
 
-    estimate = estimate_hf_repo_size(python, model_id)
+    estimate = estimate_hf_repo_size(python, model_id, revision=revision)
     required_bytes = int(estimate["total_bytes"] * 1.25) + DISK_RESERVE
     available_bytes = free_disk_bytes()
     log(
@@ -685,6 +686,7 @@ def download_snapshot(python, model_id, destination, label):
         "p=snapshot_download("
         "repo_id=sys.argv[1],"
         "local_dir=sys.argv[2],"
+        "revision=(sys.argv[3] if len(sys.argv)>3 else None),"
         "max_workers=1"
         ");"
         "print(json.dumps({'snapshot':p}))"
@@ -699,7 +701,7 @@ def download_snapshot(python, model_id, destination, label):
     })
 
     rc, output = run(
-        [python, "-c", code, model_id, destination],
+        [python, "-c", code, model_id, destination] + ([revision] if revision else []),
         timeout=DOWNLOAD_TIMEOUT,
         env=env,
     )
@@ -819,6 +821,7 @@ def prepare_engine(spec, env_pythons):
             spec["model_id"],
             destination,
             key,
+            revision=spec.get("revision"),
         )
 
         # Kronos requires a separate tokenizer repository.
@@ -873,7 +876,7 @@ def prepare_engine(spec, env_pythons):
 def build_report():
     return {
         "application": "Trade Signal Lab",
-        "script_version": "1.40.1",
+        "script_version": "1.40.2",
         "started_utc": STARTED,
         "updated_utc": now(),
         "app_root": str(APP),
@@ -913,7 +916,8 @@ def write_manifest(env_pythons):
         }
 
     manifest = {
-        "version": 1,
+        "version": 2,
+        "script_version": "1.40.2",
         "created_utc": now(),
         "app_root": str(APP),
         "model_root": str(MODEL_ROOT),
