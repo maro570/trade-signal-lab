@@ -120,6 +120,8 @@ ORIGINS=int(os.getenv("TSL_RESEARCH_ORIGINS","3"))
 SPREAD_PIPS=float(os.getenv("TSL_SPREAD_PIPS","1.0"))
 COMMISSION_PER_LOT=float(os.getenv("TSL_COMMISSION_PER_LOT","0.0"))
 SLIPPAGE_PIPS=float(os.getenv("TSL_SLIPPAGE_PIPS","0.2"))
+STOP_AVG_MOVE=float(os.getenv("TSL_STOP_AVG_MOVE_MULT","1.0"))
+TARGET_AVG_MOVE=float(os.getenv("TSL_TARGET_AVG_MOVE_MULT","1.5"))
 PIP=0.0001 if SYMBOL.endswith("usd") or "jpy" not in SYMBOL else 0.01
 RESERVE=550*1024*1024
 TIMEOUT=900
@@ -246,15 +248,29 @@ def trade_sim(rows,origin,predicted,horizon):
     exit_i=origin+horizon-1
     if exit_i>=len(rows): return None
     direction=1 if predicted>rows[origin-1]["c"] else -1
+    avg_move=statistics.mean(abs(rows[j]["c"]-rows[j-1]["c"]) for j in range(max(1,origin-20),origin))
+    if avg_move<=0: return 0.0
+    stop_distance=avg_move*STOP_AVG_MOVE
+    target_distance=avg_move*TARGET_AVG_MOVE
     if direction>0:
         entry=rows[origin]["ao"]
+        stop=entry-stop_distance
+        target=entry+target_distance
         exit_price=rows[exit_i]["bc"]
+        for j in range(origin,exit_i+1):
+            if rows[j]["bl"]<=stop: exit_price=stop; break
+            if rows[j]["bh"]>=target: exit_price=target; break
         gross=exit_price-entry
     else:
         entry=rows[origin]["bo"]
+        stop=entry+stop_distance
+        target=entry-target_distance
         exit_price=rows[exit_i]["ac"]
+        for j in range(origin,exit_i+1):
+            if rows[j]["ah"]>=stop: exit_price=stop; break
+            if rows[j]["al"]<=target: exit_price=target; break
         gross=entry-exit_price
-    # Bid/ask candles already include the observed spread; charge slippage on both sides.
+    # Bid/ask candles include observed spread; charge slippage on both sides.
     net=gross-(2*SLIPPAGE_PIPS*PIP)-(COMMISSION_PER_LOT/100000.0)
     return net/PIP
 def metrics(actual,pred,origin):
@@ -366,11 +382,11 @@ def main():
                 settings[tf]={"symbol":SYMBOL.upper(),"engine_weights":{e:weights[e] for e in test_members},
                     "context_length":512,"forecast_horizon_bars":best_horizon,"minimum_move_to_avg_bar_change_ratio":best_threshold,
                     "spread_pips_assumption":SPREAD_PIPS,"slippage_pips_assumption":SLIPPAGE_PIPS,
-                    "commission_per_lot_assumption":COMMISSION_PER_LOT,"validation_directional_accuracy_pct":val_eval.get("directional_accuracy_pct"),
+                    commission_per_lot_assumption":COMMISSION_PER_LOT,"stop_loss_avg_move_multiplier":STOP_AVG_MOVE,"take_profit_avg_move_multiplier":TARGET_AVG_MOVE,"validation_directional_accuracy_pct":val_eval.get("directional_accuracy_pct"),
                     "holdout_test_directional_accuracy_pct":test_eval.get("directional_accuracy_pct"),"paper_only":True,"live_trading_enabled":False}
         stamp=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         report={"schema_version":1,"created_utc":now(),"symbol":SYMBOL.upper(),"source":"Dukascopy bid/ask M1","timeframes":results,
-          "execution":"CPU sequential local checkpoints; historical paper simulation only","cost_model":{"spread_pips":SPREAD_PIPS,"slippage_pips":SLIPPAGE_PIPS,"commission_per_lot":COMMISSION_PER_LOT},
+          "execution":"CPU sequential local checkpoints; historical paper simulation only","cost_model":{"spread_pips":SPREAD_PIPS,"slippage_pips":SLIPPAGE_PIPS,"commission_per_lot":COMMISSION_PER_LOT,"stop_loss_avg_move_multiplier":STOP_AVG_MOVE,"take_profit_avg_move_multiplier":TARGET_AVG_MOVE},
           "live_trading_enabled":False,"broker_orders_sent":False,"accepted_settings_timeframes":sorted(settings)}
         RESULTS.mkdir(parents=True,exist_ok=True)
         report_path=RESULTS/("optimization-"+stamp+".json"); atomic(report_path,report)
