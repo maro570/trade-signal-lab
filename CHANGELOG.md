@@ -1,3 +1,11 @@
+# Maintenance — repository organization (2026-11-26)
+
+- Archived historical v1.33/v1.34 setup guides and update notes under `docs/archive/releases/`; no release history was discarded.
+- Rewrote the root README to describe the current Exness + Blitz scope and operational safety gates.
+- Corrected the read-only nine-engine audit to inspect the preparation script's actual environment, model, and Hugging Face cache paths and package distributions.
+- Removed a duplicated condition from the optional Android build job.
+- These repository-only changes do not deploy to Blitz, enable live trading, install dependencies, download weights, or run inference.
+
 # Trade Signal Lab — v1.34.17
 
 ## v1.34.17 — إصلاح ألوان النص وتحسينات الكفاءة
