@@ -73,8 +73,8 @@ elif name == "kronos_mini":
     import pandas as pd
     sys.path.insert(0, source)
     from model import Kronos, KronosTokenizer, KronosPredictor
-    tok = KronosTokenizer.from_pretrained(tokenizer, local_files_only=True)
-    net = Kronos.from_pretrained(ckpt, local_files_only=True).to("cpu").eval()
+    tok = KronosTokenizer.from_pretrained(tokenizer)
+    net = Kronos.from_pretrained(ckpt).to("cpu").eval()
     predictor = KronosPredictor(net, tok, device="cpu", max_context=512)
     close = history[-96:]
     frame = pd.DataFrame({"open":close,"high":[x+0.0002 for x in close],"low":[x-0.0002 for x in close],"close":close,"volume":[100.0]*len(close)})
