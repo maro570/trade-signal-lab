@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # ================================================================
 # TRADE SIGNAL LAB — NINE ENGINE PREPARATION
-# Version: 1.40.5
+# Version: 1.40.6
 #
 # Run ONLY on Blitz server.
 # Python 3.12 / protected torch 2.5.1+cpu
@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import sys
+import fcntl
 import json
 import time
 import shutil
@@ -129,7 +130,7 @@ ENGINES = [
         "model_id": "Datadog/Toto-2.0-22m",
         "folder": "toto-2.0-22m",
         "packages": [
-            "toto-2==2.0.0",
+            "toto-models==1.0.0",
             "huggingface_hub>=0.30,<2",
         ],
         "modules": ["toto2", "huggingface_hub"],
@@ -141,7 +142,7 @@ ENGINES = [
         "model_id": "Datadog/Toto-2.0-4m",
         "folder": "toto-2.0-4m",
         "packages": [
-            "toto-models>=1.0.0",
+            "toto-models==1.0.0",
             "huggingface_hub>=0.30,<2",
         ],
         "modules": ["toto2", "huggingface_hub"],
@@ -898,7 +899,7 @@ def prepare_engine(spec, env_pythons):
 def build_report():
     return {
         "application": "Trade Signal Lab",
-        "script_version": "1.40.5",
+        "script_version": "1.40.6",
         "started_utc": STARTED,
         "updated_utc": now(),
         "app_root": str(APP),
@@ -939,7 +940,7 @@ def write_manifest(env_pythons):
 
     manifest = {
         "version": 2,
-        "script_version": "1.40.4",
+        "script_version": "1.40.6",
         "created_utc": now(),
         "app_root": str(APP),
         "model_root": str(MODEL_ROOT),
@@ -1017,19 +1018,20 @@ def main():
     ):
         path.mkdir(parents=True, exist_ok=True)
 
-    # Prevent simultaneous runs.
+    # Persistent inode + non-blocking OS flock: a stale lock file never
+    # blocks a new run, while concurrent processes cannot enter together.
+    lock_handle = LOCK_FILE.open("a+", encoding="utf-8")
     try:
-        fd = os.open(
-            LOCK_FILE,
-            os.O_CREAT | os.O_EXCL | os.O_WRONLY,
-            0o600,
-        )
-    except FileExistsError:
-        log("Another preparation run is active. Exiting safely.")
+        fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        log("Another preparation process holds the OS lock. Exiting safely.")
+        lock_handle.close()
         return 20
 
-    os.write(fd, f"{os.getpid()} {now()}".encode())
-    os.close(fd)
+    lock_handle.seek(0)
+    lock_handle.truncate()
+    lock_handle.write(f"{os.getpid()} {now()}\n")
+    lock_handle.flush()
     LOCKED = True
 
     try:
@@ -1236,9 +1238,10 @@ def main():
     finally:
         if LOCKED:
             try:
-                LOCK_FILE.unlink(missing_ok=True)
-            except Exception:
-                pass
+                fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
+            finally:
+                lock_handle.close()
+                LOCKED = False
 
 
 if __name__ == "__main__":
