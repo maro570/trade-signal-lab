@@ -5,7 +5,7 @@ No network, installs, downloads, ML imports, inference, broker calls, or writes.
 Run on Blitz: cd /app && python backend/TSL_AUDIT_NINE_ENGINES_READONLY.py
 """
 from __future__ import annotations
-import os, sys, json, re, shutil, pathlib, platform
+import os, sys, json, re, shutil, pathlib, platform, subprocess
 from datetime import datetime, timezone
 
 APP = pathlib.Path("/app")
@@ -17,6 +17,7 @@ MODEL_ROOT = DATA / "models"
 HF_ROOT = DATA / "hf-cache"
 HUB_ROOT = HF_ROOT / "hub"
 WEIGHT_EXT = {".safetensors", ".bin", ".pt", ".pth", ".ckpt", ".msgpack"}
+PROTECTED_TORCH = "2.5.1+cpu"
 
 # Exact engine/model/environment/package mapping from preparation script v1.40.0.
 ENGINES = [
@@ -43,24 +44,18 @@ def cgroup(paths):
    try: return int(v)
    except ValueError: pass
  return None
-def dist_names(site_dirs):
- found=set()
- for site in site_dirs:
-  if not site.is_dir(): continue
-  for p in list(site.glob("*.dist-info"))+list(site.glob("*.egg-info")):
-   n=p.name.rsplit(".",1)[0]
-   n=re.sub(r"-[0-9][^-]*$","",n)
-   found.add(norm(n))
- return found
-def env_sites(p):
- return list(p.glob("lib/python*/site-packages"))+list(p.glob("Lib/site-packages"))
-def package_inventory(env):
- sites=env_sites(env)
- cfg=read(env/"pyvenv.cfg",2000).lower()
- if "include-system-site-packages = true" in cfg:
-  for pattern in ("/usr/local/lib/python*/site-packages","/usr/lib/python*/site-packages","/opt/venv/lib/python*/site-packages"):
-   sites.extend(pathlib.Path("/").glob(pattern.lstrip("/")))
- return dist_names(sites),sites
+def inspect_python(python):
+ if not python.is_file(): return None
+ code=("import sys,json,importlib.metadata as m;"
+       "d={};"
+       "[(d.__setitem__(x.metadata.get('Name','').lower().replace('_','-'),x.version)) "
+       "for x in m.distributions() if x.metadata.get('Name')];"
+       "print(json.dumps({'version':list(sys.version_info[:3]),'sys_path':sys.path,'dists':d}))")
+ try:
+  p=subprocess.run([str(python),'-c',code],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=45,check=False)
+  if p.returncode: return {'error':p.stdout[-2000:]}
+  return json.loads(p.stdout.strip().splitlines()[-1])
+ except Exception as e: return {'error':type(e).__name__+': '+str(e)}
 def weights_at(base):
  if not base.is_dir(): return {"status":"MISSING","path":str(base),"weight_files":0}
  found=[]; scanned=0
@@ -107,25 +102,32 @@ def main():
  out("cgroup_memory_current_bytes",cur if cur is not None else "unavailable")
  out("cgroup_memory_headroom_bytes",max(0,lim-cur) if lim is not None and cur is not None else "unavailable")
  out("meminfo", " | ".join(x for x in read("/proc/meminfo",5000).splitlines() if x.startswith(("MemTotal:","MemAvailable:"))))
- base_dists,base_sites=package_inventory(RUNTIME/"venv")
- out("base_environment_site_packages",", ".join(map(str,base_sites)) or "none")
- out("base_torch_distribution", "torch" in base_dists)
+ base_info=inspect_python(BASE_PY)
+ out('base_python_info',json.dumps({'version':base_info.get('version'),'error':base_info.get('error')} if base_info else 'MISSING',ensure_ascii=False))
+ base_dists=base_info.get('dists',{}) if base_info else {}
+ out('base_torch_version',base_dists.get('torch','MISSING'))
+ out('base_torch_matches_protected',base_dists.get('torch') == PROTECTED_TORCH)
  envs={p.name:p for p in ENV_ROOT.iterdir() if p.is_dir()} if ENV_ROOT.is_dir() else {}
- out("environment_count",len(envs))
- for name in sorted({e["env"] for e in ENGINES}):
+ out('environment_count',len(envs))
+ env_infos={}
+ for name in sorted({e['env'] for e in ENGINES}):
   p=envs.get(name)
   if not p:
-   out("environment_"+name,"MISSING")
+   out('environment_'+name,'MISSING')
    continue
-  dists,sites=package_inventory(p)
-  out("environment_"+name,"present")
-  out("environment_"+name+"_python", (p/"bin"/"python").is_file())
-  out("environment_"+name+"_missing_base_torch","torch" not in dists and "torch" not in base_dists)
-  out("environment_"+name+"_site_packages",", ".join(map(str,sites)) or "none")
- for spec in ENGINES:
+  info=inspect_python(p/'bin'/'python')
+  env_infos[name]=info or {}
+  if not info:
+   out('environment_'+name,'PYTHON_MISSING')
+   continue
+  out('environment_'+name,'PRESENT')
+  out('environment_'+name+'_python_version',info.get('version','unknown'))
+  out('environment_'+name+'_torch_version',info.get('dists',{}).get('torch','NOT_VISIBLE'))
+  out('environment_'+name+'_torch_matches_protected',info.get('dists',{}).get('torch') == PROTECTED_TORCH) for spec in ENGINES:
   print("--- "+spec["key"]+" ---")
   env=envs.get(spec["env"])
-  dists,_=package_inventory(env) if env else (set(),[])
+  info=env_infos.get(spec["env"],{})
+  dists={norm(k):v for k,v in info.get("dists",{}).items()}
   missing=[x for x in spec["dists"] if norm(x) not in dists and not (x=="torch" and "torch" in base_dists)]
   out("environment",spec["env"])
   out("missing_distributions",", ".join(missing) if missing else "none_detected")
