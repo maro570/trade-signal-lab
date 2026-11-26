@@ -137,7 +137,10 @@ def atomic(path,obj):
     tmp.write_text(json.dumps(obj,indent=2,ensure_ascii=False,allow_nan=False),encoding="utf-8")
     os.replace(tmp,path)
 def log(msg):
-    print("["+now()+"] "+msg,flush=True)
+    line="["+now()+"] "+msg
+    print(line,flush=True)
+    STATE.mkdir(parents=True,exist_ok=True)
+    with LOG_FILE.open("a",encoding="utf-8") as f: f.write(line+"\\n")
 def disk_ok():
     free=shutil.disk_usage(DATA).free
     if free<RESERVE: raise RuntimeError("Disk safety reserve reached; refusing further work")
@@ -205,7 +208,20 @@ def aggregate(rows,mins):
                     "bo":g[0]["bo"],"bc":g[-1]["bc"],"ao":g[0]["ao"],"ac":g[-1]["ac"],
                     "spread":statistics.mean(x["spread"] for x in g)})
     return out
+def memory_headroom_mb():
+    try:
+        lim=Path("/sys/fs/cgroup/memory.max").read_text().strip()
+        cur=int(Path("/sys/fs/cgroup/memory.current").read_text().strip())
+        if lim!="max": return max(0,(int(lim)-cur)//(1024*1024))
+    except Exception: pass
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemAvailable:"): return int(line.split()[1])//1024
+    except Exception: pass
+    return None
 def worker_forecast(engine,spec,history,tokenizer,source):
+    headroom=memory_headroom_mb()
+    if headroom is not None and headroom<450: raise RuntimeError("Memory safety gate: less than 450 MB available")
     py=Path(spec.get("python",""))
     if not py.is_file(): raise RuntimeError("Prepared engine Python missing")
     payload=RESULTS/"worker-input.json"
