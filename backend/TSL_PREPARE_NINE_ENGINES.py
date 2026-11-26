@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # ================================================================
 # TRADE SIGNAL LAB — NINE ENGINE PREPARATION
-# Version: 1.40.3
+# Version: 1.40.4
 #
 # Run ONLY on Blitz server.
 # Python 3.12 / protected torch 2.5.1+cpu
@@ -331,19 +331,22 @@ def create_environment(name):
     # parent venv's site-packages. Expose the persistent base runtime through
     # a local .pth file so protected Torch 2.5.1+cpu is visible without
     # reinstalling or copying the large Torch wheel into every child env.
+    # Resolve the directory that actually provides Torch. sysconfig's
+    # purelib can differ when the base runtime imports Torch through an
+    # injected PYTHONPATH, which caused child venvs to miss the protected wheel.
     rc, output = run(
         [
             BASE_PYTHON,
             "-c",
-            "import sysconfig; print(sysconfig.get_paths()['purelib'])",
+            "import pathlib,torch; print(pathlib.Path(torch.__file__).resolve().parent.parent)",
         ],
-        timeout=60,
+        timeout=90,
     )
     if rc != 0:
-        raise RuntimeError("Cannot locate base site-packages: " + output[-2000:])
+        raise RuntimeError("Cannot locate the installed Torch package: " + output[-2000:])
     base_site = Path(output.strip().splitlines()[-1]).resolve()
-    if not base_site.is_dir():
-        raise RuntimeError(f"Base site-packages directory missing: {base_site}")
+    if not base_site.is_dir() or not (base_site / "torch").is_dir():
+        raise RuntimeError(f"Actual Torch site-packages directory missing: {base_site}")
 
     child_sites = list((env_dir / "lib").glob("python*/site-packages"))
     if len(child_sites) != 1 or not child_sites[0].is_dir():
@@ -353,13 +356,24 @@ def create_environment(name):
 
     link_file = child_sites[0] / "tsl-base-runtime.pth"
     expected = str(base_site) + "\n"
-    if link_file.exists() and link_file.read_text(encoding="utf-8") != expected:
-        raise RuntimeError(f"Unexpected existing base-runtime link: {link_file}")
-    if not link_file.exists():
+    # This is our dedicated .pth file; refresh it when a previous failed run
+    # recorded the wrong site-packages path.
+    if not link_file.exists() or link_file.read_text(encoding="utf-8") != expected:
         link_file.write_text(expected, encoding="utf-8")
 
     if link_file.read_text(encoding="utf-8") != expected:
         raise RuntimeError(f"Base-runtime link verification failed: {link_file}")
+
+    # Verify from the child interpreter before returning the environment.
+    rc, output = run(
+        [py, "-c", "import torch; print(torch.__version__)"],
+        timeout=90,
+    )
+    if rc != 0 or output.strip().splitlines()[-1] != PROTECTED_TORCH:
+        raise RuntimeError(
+            f"Child environment cannot import protected Torch {PROTECTED_TORCH}: "
+            + output[-2000:]
+        )
 
     log(f"Environment ready with isolated packages + shared base runtime: {name}")
     return py
@@ -876,7 +890,7 @@ def prepare_engine(spec, env_pythons):
 def build_report():
     return {
         "application": "Trade Signal Lab",
-        "script_version": "1.40.3",
+        "script_version": "1.40.4",
         "started_utc": STARTED,
         "updated_utc": now(),
         "app_root": str(APP),
@@ -917,7 +931,7 @@ def write_manifest(env_pythons):
 
     manifest = {
         "version": 2,
-        "script_version": "1.40.3",
+        "script_version": "1.40.4",
         "created_utc": now(),
         "app_root": str(APP),
         "model_root": str(MODEL_ROOT),
