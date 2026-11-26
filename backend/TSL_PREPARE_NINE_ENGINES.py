@@ -315,31 +315,35 @@ def python_site_packages(python):
     return path
 
 
+def attach_base_site_packages(python):
+    base_site = python_site_packages(BASE_PYTHON)
+    env_site = python_site_packages(python)
+    pth = env_site / "tsl-protected-base-site-packages.pth"
+    pth.write_text(str(base_site) + chr(10), encoding="utf-8")
+    rc, output = run([python, "-c", "import sys; assert sys.argv[1] in sys.path; print('BASE_SITE_PACKAGES_VISIBLE')", str(base_site)], timeout=60)
+    if rc != 0 or "BASE_SITE_PACKAGES_VISIBLE" not in output:
+        raise RuntimeError("Protected base packages are not visible: " + output[-2000:])
+    return base_site
+
+
 def create_environment(name):
+    env_dir = environment_path(name)
     py = environment_python(name)
     if py.exists():
-        return py
-
-    log(f"Creating isolated environment: {name}")
-
-    rc, output = run(
-        [
-            BASE_PYTHON,
-            "-m",
-            "venv",
-            "--system-site-packages",
-            environment_path(name),
-        ],
-        timeout=300,
-    )
-
+        try:
+            attach_base_site_packages(py)
+            verify_torch(py)
+            return py
+        except Exception as exc:
+            log("Repairing incompatible environment " + name + ": " + str(exc))
+            shutil.rmtree(env_dir, ignore_errors=True)
+    log("Creating isolated environment: " + name)
+    rc, output = run([BASE_PYTHON, "-m", "venv", "--system-site-packages", env_dir], timeout=300)
     if rc != 0 or not py.exists():
-        raise RuntimeError(
-            f"Environment creation failed for {name}: {output[-3000:]}"
-        )
-
+        raise RuntimeError("Environment creation failed: " + output[-3000:])
+    attach_base_site_packages(py)
+    verify_torch(py)
     return py
-
 
 def make_constraint():
     STATE.mkdir(parents=True, exist_ok=True)
