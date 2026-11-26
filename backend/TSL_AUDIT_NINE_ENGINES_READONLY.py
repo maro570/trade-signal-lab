@@ -123,12 +123,15 @@ def main():
   out('environment_'+name,'PRESENT')
   out('environment_'+name+'_python_version',info.get('version','unknown'))
   out('environment_'+name+'_torch_version',info.get('dists',{}).get('torch','NOT_VISIBLE'))
-  out('environment_'+name+'_torch_matches_protected',info.get('dists',{}).get('torch') == PROTECTED_TORCH) for spec in ENGINES:
+  out('environment_'+name+'_torch_matches_protected',info.get('dists',{}).get('torch') == PROTECTED_TORCH)
+ for spec in ENGINES:
   print("--- "+spec["key"]+" ---")
   env=envs.get(spec["env"])
   info=env_infos.get(spec["env"],{})
   dists={norm(k):v for k,v in info.get("dists",{}).items()}
-  missing=[x for x in spec["dists"] if norm(x) not in dists and not (x=="torch" and "torch" in base_dists)]
+  missing=[x for x in spec["dists"] if norm(x) not in dists]
+  if "torch" in spec["dists"] and dists.get("torch") != PROTECTED_TORCH:
+   missing.append("torch=="+PROTECTED_TORCH+" (actual="+str(dists.get("torch","missing"))+")")
   out("environment",spec["env"])
   out("missing_distributions",", ".join(missing) if missing else "none_detected")
   out("checkpoint",json.dumps(model_report(spec["folder"],spec["model"]),ensure_ascii=False))
