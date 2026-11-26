@@ -267,11 +267,13 @@ def main():
             spec_by=manifest.get("engines",{})
             tokenizer=MODEL_ROOT/"kronos-tokenizer"; kronos_source=ROOT/"sources"/"Kronos"
             engine_rows={}
+            forecast_cache={split:{} for split in ("tuning","validation","test")}
             for engine in ENGINES:
                 spec=spec_by.get(engine,{})
                 if spec.get("status")!="PREPARED": engine_rows[engine]={"status":"NOT_PREPARED"}; continue
                 per_split={}
                 for split,indices in (("tuning",tune_idx),("validation",val_idx),("test",test_idx)):
+                    forecast_cache[split][engine]={}
                     preds=[]; actual=[]; origins=[]; pnl=[]
                     for idx in indices:
                         disk_ok()
@@ -283,6 +285,7 @@ def main():
                         h=3
                         preds.append(forecast[2]); actual.append(candles[idx+h-1]["c"]); origins.append(candles[idx-1]["c"])
                         pnl.append(trade_sim(candles,idx,forecast[2],h))
+                        forecast_cache[split][engine][idx]=(forecast[2],candles[idx+h-1]["c"],candles[idx-1]["c"],trade_sim(candles,idx,forecast[2],h))
                     if preds:
                         mm=metrics(actual,preds,origins)
                         valid_pnl=[x for x in pnl if x is not None]
@@ -299,25 +302,48 @@ def main():
             tune_scores={}
             for e,v in engine_rows.items():
                 t=v.get("splits",{}).get("tuning",{})
-                if t.get("samples",0)>=3 and isinstance(t.get("directional_accuracy_pct"),(int,float)):
+                if t.get("samples",0)>=3 and t.get("directional_accuracy_pct",0)>50 and t.get("net_pips",0)>0:
                     tune_scores[e]=max(.01,(t["directional_accuracy_pct"]-50)/50)
             total=sum(tune_scores.values())
-            weights={e:round(w/total,6) for e,w in tune_scores.items()} if total else {}
+            weights={e:w/total for e,w in tune_scores.items()} if total else {}
             val_members=[e for e in weights if engine_rows[e].get("splits",{}).get("validation",{}).get("samples",0)>=3]
-            val_accuracy=statistics.mean(engine_rows[e]["splits"]["validation"]["directional_accuracy_pct"] for e in val_members) if val_members else None
-            test_members=[e for e in val_members if engine_rows[e]["splits"].get("test",{}).get("samples",0)>=3]
-            test_accuracy=statistics.mean(engine_rows[e]["splits"]["test"]["directional_accuracy_pct"] for e in test_members) if test_members else None
-            accepted=bool(val_members and val_accuracy is not None and val_accuracy>50 and test_members and test_accuracy is not None and test_accuracy>50)
+            test_members=[e for e in val_members if engine_rows[e].get("splits",{}).get("test",{}).get("samples",0)>=3]
+            def score_ensemble(split,members):
+                maps=forecast_cache[split]
+                usable=[e for e in members if maps.get(e)]
+                if not usable: return {"samples":0,"error":"No eligible engine forecasts"}
+                common=set.intersection(*(set(maps[e]) for e in usable))
+                if len(common)<3: return {"samples":len(common),"error":"Fewer than three common forecast origins"}
+                pp=[]; aa=[]; oo=[]; pn=[]
+                for ix in sorted(common):
+                    active=[e for e in usable if ix in maps[e]]
+                    denom=sum(weights[e] for e in active)
+                    if denom<=0: continue
+                    pred=sum(weights[e]*maps[e][ix][0] for e in active)/denom
+                    _,actual_value,origin_value,_=maps[active[0]][ix]
+                    pp.append(pred); aa.append(actual_value); oo.append(origin_value)
+                    trade=trade_sim(candles,ix,pred,3)
+                    if trade is not None: pn.append(trade)
+                result=metrics(aa,pp,oo)
+                wins=sum(x>0 for x in pn); losses=abs(sum(x for x in pn if x<0))
+                result.update({"net_pips":sum(pn),"win_rate_pct":100*wins/len(pn) if pn else 0.0,
+                    "profit_factor":sum(x for x in pn if x>0)/losses if losses else (999.0 if wins else 0.0)})
+                return result
+            val_eval=score_ensemble("validation",val_members)
+            test_eval=score_ensemble("test",test_members)
+            accepted=bool(val_eval.get("samples",0)>=3 and test_eval.get("samples",0)>=3 and
+                val_eval.get("directional_accuracy_pct",0)>50 and test_eval.get("directional_accuracy_pct",0)>50 and
+                val_eval.get("net_pips",0)>0 and test_eval.get("net_pips",0)>0)
             tf_result={"bars":n,"split_indices":{"train_end":train_end,"validation_end":val_end},"engines":engine_rows,
-                "ensemble":{"weights":weights,"validation_directional_accuracy_pct":val_accuracy,"test_directional_accuracy_pct":test_accuracy,
+                "ensemble":{"weights":weights,"validation":val_eval,"test":test_eval,
                 "validation_members":val_members,"test_members":test_members,"accepted":accepted}}
             results[tf]=tf_result
             if accepted:
                 settings[tf]={"symbol":SYMBOL.upper(),"engine_weights":{e:weights[e] for e in test_members},
                     "context_length":512,"forecast_horizon_bars":3,"minimum_directional_confidence":0.60,
                     "spread_pips_assumption":SPREAD_PIPS,"slippage_pips_assumption":SLIPPAGE_PIPS,
-                    "commission_per_lot_assumption":COMMISSION_PER_LOT,"validation_directional_accuracy_pct":val_accuracy,
-                    "holdout_test_directional_accuracy_pct":test_accuracy,"paper_only":True,"live_trading_enabled":False}
+                    "commission_per_lot_assumption":COMMISSION_PER_LOT,"validation_directional_accuracy_pct":val_eval.get("directional_accuracy_pct"),
+                    "holdout_test_directional_accuracy_pct":test_eval.get("directional_accuracy_pct"),"paper_only":True,"live_trading_enabled":False}
         stamp=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         report={"schema_version":1,"created_utc":now(),"symbol":SYMBOL.upper(),"source":"Dukascopy bid/ask M1","timeframes":results,
           "execution":"CPU sequential local checkpoints; historical paper simulation only","cost_model":{"spread_pips":SPREAD_PIPS,"slippage_pips":SLIPPAGE_PIPS,"commission_per_lot":COMMISSION_PER_LOT},
