@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only runtime audit for TSL_PREPARE_NINE_ENGINES.py v1.40.3.
+"""Read-only runtime audit for TSL_PREPARE_NINE_ENGINES.py v1.40.4.
 
 No network, installs, downloads, ML imports, inference, broker calls, or writes.
 Run on Blitz: cd /app && python backend/TSL_AUDIT_NINE_ENGINES_READONLY.py
@@ -19,7 +19,7 @@ HUB_ROOT = HF_ROOT / "hub"
 WEIGHT_EXT = {".safetensors", ".bin", ".pt", ".pth", ".ckpt", ".msgpack"}
 PROTECTED_TORCH = "2.5.1+cpu"
 
-# Exact engine/model/environment/package mapping from preparation script v1.40.3.
+# Exact engine/model/environment/package mapping from preparation script v1.40.4.
 ENGINES = [
  {"key":"chronos_bolt_tiny","env":"chronos","model":"amazon/chronos-bolt-tiny","folder":"chronos-bolt-tiny","dists":["chronos-forecasting","pandas","huggingface-hub"]},
  {"key":"chronos_2","env":"chronos","model":"amazon/chronos-2","folder":"chronos-2","dists":["chronos-forecasting","pandas","huggingface-hub"]},
@@ -82,7 +82,7 @@ def model_report(folder, model):
 def main():
  print("=== TSL NINE ENGINE READ-ONLY AUDIT ===")
  out("timestamp_utc",datetime.now(timezone.utc).isoformat())
- out("script_target","TSL_PREPARE_NINE_ENGINES.py v1.40.3")
+ out("script_target","TSL_PREPARE_NINE_ENGINES.py v1.40.4")
  out("python_runtime",sys.version.replace("\n"," "))
  out("platform",platform.platform())
  out("app_root_exists",APP.is_dir())
