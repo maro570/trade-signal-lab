@@ -43,17 +43,11 @@ def install_security(app: FastAPI) -> None:
     async def perimeter(request: Request, call_next):
         path = request.url.path
         if path not in _EXEMPT and _truthy(os.getenv("TSL_REQUIRE_AUTH")):
-            # The MT5 Expert Advisor cannot safely hold the app-wide API token.
-            # Its dedicated long random bridge token authorizes ingestion only.
-            if path == "/exness/mt5/ingest":
-                expected = os.getenv("MT5_BRIDGE_TOKEN", "").strip()
-                supplied = request.headers.get("x-mt5-bridge-token", "")
-            else:
-                expected = os.getenv("TSL_API_TOKEN", "").strip()
-                supplied = request.headers.get("x-api-key", "")
-                auth = request.headers.get("authorization", "")
-                if auth.lower().startswith("bearer "):
-                    supplied = auth[7:].strip()
+            expected = os.getenv("TSL_API_TOKEN", "").strip()
+            supplied = request.headers.get("x-api-key", "")
+            auth = request.headers.get("authorization", "")
+            if auth.lower().startswith("bearer "):
+                supplied = auth[7:].strip()
             if len(expected) < 32:
                 return JSONResponse({"detail": "API authentication is misconfigured"}, status_code=503)
             if not supplied or not hmac.compare_digest(supplied, expected):
