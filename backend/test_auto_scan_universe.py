@@ -80,4 +80,5 @@ def test_account_universe_audit_marks_stock_unsupported_and_keeps_market_data_un
     assert by_symbol["EURUSD"]["historical_data_supported"] is True
     assert by_symbol["AAPL"]["historical_data_supported"] is None
     assert all(item["execution_eligible"] is False for item in payload["instruments"])
-    main._EXNESS_UNIVERSE_AUDIT_CACHE.pop("demo", None)
+    main._EXNESS_UNIVERSE_AUDIT_CACHE.pop("demo:conditions", None)
+    main._EXNESS_UNIVERSE_AUDIT_CACHE.pop("demo:history", None)
