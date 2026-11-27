@@ -1379,6 +1379,14 @@ def _auto_live_cycle() -> dict:
     # families must use the same 512 closed candles. This path never creates a
     # candidate, never calls an order endpoint, and cannot authorize live trading.
     try:
+        from eight_engine_runtime import memory_headroom_mb
+        minimum_headroom = max(256, int(os.getenv("TSL_ENGINE_MIN_HEADROOM_MB", "450")))
+        available_headroom = memory_headroom_mb()
+        if available_headroom is None:
+            return done("WAIT", "engine_memory_headroom_unavailable_fail_closed")
+        if available_headroom < minimum_headroom:
+            return done("WAIT", f"engine_memory_headroom_low:{available_headroom}MB_below_{minimum_headroom}MB")
+
         client = ExnessReadOnlyClient.from_profile(mode)
         candles = _auto_live_candles(client, instrument, timeframe, count=513)
         interval = auto_live.INTERVALS[timeframe]
