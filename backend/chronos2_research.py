@@ -40,18 +40,6 @@ def _get_pipeline():
         return _PIPELINE
 
 
-def _quantile_column(columns, quantile: str):
-    candidates = (quantile, f"target/{quantile}", f"target_{quantile}", f"{quantile}_target")
-    for candidate in candidates:
-        if candidate in columns:
-            return candidate
-    for column in columns:
-        label = str(column).strip()
-        if label == quantile or label.endswith("/" + quantile) or label.endswith("_" + quantile):
-            return column
-    return None
-
-
 def run_chronos2_forecast(candles, timeframe: str, prediction_length: int = 3) -> dict[str, Any]:
     if not 1 <= prediction_length <= 12:
         raise ValueError("prediction_length must be between 1 and 12")
@@ -60,57 +48,47 @@ def run_chronos2_forecast(candles, timeframe: str, prediction_length: int = 3) -
     if timeframe not in {"1m", "5m", "15m", "1h"}:
         raise ValueError("Unsupported timeframe")
 
-    try:
-        import pandas as pd
-    except ImportError as exc:
-        raise RuntimeError("Chronos-2 adapter requires pandas; install optional requirements") from exc
-
-    step_seconds = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600}[timeframe]
-    # Bound request cost and keep a compact recent context for local/free hosts.
     candles = list(candles[-512:])
-    if candles[-1].timestamp is not None:
-        timestamps = [int(c.timestamp) for c in candles]
-        if any(b <= a for a, b in zip(timestamps, timestamps[1:])):
-            raise ValueError("Candle timestamps must be strictly increasing")
-        index = pd.to_datetime(timestamps, unit="s", utc=True)
-    else:
-        index = pd.date_range("2000-01-01", periods=len(candles), freq=f"{step_seconds}s", tz="UTC")
+    timestamps = [int(c.timestamp) for c in candles if c.timestamp is not None]
+    if timestamps and (len(timestamps) != len(candles) or any(b <= a for a, b in zip(timestamps, timestamps[1:]))):
+        raise ValueError("Candle timestamps must be strictly increasing")
 
-    context = pd.DataFrame({
-        "id": ["requested_series"] * len(candles),
-        "timestamp": index,
-        "target": [float(c.close) for c in candles],
-    })
+    try:
+        import torch
+    except ImportError as exc:
+        raise RuntimeError("Chronos-2 adapter requires torch in its dedicated runtime") from exc
+
+    context_values = [float(c.close) for c in candles]
+    if any(not torch.isfinite(torch.tensor(value)).item() or value <= 0 for value in context_values):
+        raise ValueError("Input contains non-finite or non-positive close values")
+
     pipeline = _get_pipeline()
     try:
-        forecast = pipeline.predict_df(
-            context,
-            prediction_length=prediction_length,
-            quantile_levels=[0.1, 0.5, 0.9],
-            id_column="id",
-            timestamp_column="timestamp",
-            target="target",
-        )
+        context = torch.tensor(context_values, dtype=torch.float32)
+        with torch.inference_mode():
+            quantiles, _ = pipeline.predict_quantiles(
+                inputs=[context],
+                prediction_length=prediction_length,
+                quantile_levels=[0.1, 0.5, 0.9],
+            )
+        # Chronos-2 returns one tensor per input: (variates, horizon, quantiles).
+        forecast_values = quantiles[0][0].detach().float().cpu()
     except Exception as exc:
         raise RuntimeError(f"Chronos-2 inference failed: {type(exc).__name__}: {exc}") from exc
 
-    if forecast is None or len(forecast) < prediction_length:
-        raise RuntimeError("Chronos-2 returned an incomplete forecast")
-    columns = list(forecast.columns)
-    q10, q50, q90 = (_quantile_column(columns, q) for q in ("0.1", "0.5", "0.9"))
-    if not all((q10, q50, q90)):
-        raise RuntimeError(f"Unrecognized Chronos-2 quantile columns: {columns}")
+    if forecast_values.ndim != 2 or forecast_values.shape[0] != prediction_length or forecast_values.shape[1] != 3:
+        raise RuntimeError("Chronos-2 returned an unexpected quantile tensor shape")
 
     rows = []
-    for _, row in forecast.tail(prediction_length).iterrows():
-        low, median, high = float(row[q10]), float(row[q50]), float(row[q90])
-        if not all(map(lambda x: pd.notna(x) and abs(x) != float("inf"), (low, median, high))):
+    for index in range(prediction_length):
+        low, median, high = (float(x) for x in forecast_values[index].tolist())
+        if not all(map(lambda x: x == x and abs(x) != float("inf"), (low, median, high))):
             raise RuntimeError("Chronos-2 returned non-finite forecast values")
         if not low <= median <= high:
             raise RuntimeError("Chronos-2 returned inconsistent quantile ordering")
-        rows.append({"step": len(rows) + 1, "q10": low, "median": median, "q90": high})
+        rows.append({"step": index + 1, "q10": low, "median": median, "q90": high})
 
-    last_close = float(candles[-1].close)
+    last_close = context_values[-1]
     final_median = rows[-1]["median"]
     delta_pct = (final_median / last_close - 1.0) * 100 if last_close else 0.0
     return {
