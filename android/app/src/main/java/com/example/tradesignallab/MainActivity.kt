@@ -1011,6 +1011,7 @@ private fun TradeDashboard() {
                             result.onSuccess { payload ->
                                 val instruments = payload.optJSONArray("instruments") ?: JSONArray()
                                 val counts = payload.optJSONObject("category_counts")?.toString() ?: "{}"
+                                val auditState = if (payload.optBoolean("audit_complete", false)) "اكتمل فحص جميع الرموز" else "الفحص جزئي؛ تحقق من حد API وأعد الفحص"
                                 val rows = (0 until instruments.length()).mapNotNull { index ->
                                     instruments.optJSONObject(index)?.let { item ->
                                         val symbolName = item.optString("instrument", "?")
@@ -1021,7 +1022,7 @@ private fun TradeDashboard() {
                                         "$symbolName | $category | $tradeLabel | شموع تاريخية: $history"
                                     }
                                 }
-                                exnessUniverseAuditText = "الحساب ${payload.optString("account_mode")} • إجمالي الأدوات: ${payload.optInt("instrument_count")}\nالفئات: $counts\n${rows.joinToString("\n")}\n\nالأسهم والمؤشرات غير مدعومة في Trader API الحالية. بيانات ticks الحية لم تُختبر هنا، ولا توجد أوامر تداول في هذا الفحص."
+                                exnessUniverseAuditText = "$auditState\nالحساب ${payload.optString("account_mode")} • إجمالي الأدوات: ${payload.optInt("universe_count")}\nالفئات: $counts\n${rows.joinToString("\n")}\n\nالأسهم والمؤشرات غير مدعومة في Trader API الحالية. بيانات ticks الحية لم تُختبر هنا، ولا توجد أوامر تداول في هذا الفحص."
                             }.onFailure { error ->
                                 exnessUniverseAuditText = "تعذر فحص الأدوات: ${error.message ?: "خطأ اتصال"}"
                             }
