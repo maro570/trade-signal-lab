@@ -112,3 +112,35 @@ def test_account_universe_audit_stops_after_api_rate_limit(monkeypatch):
         "audit_deferred_api_rate_limit", "audit_deferred_api_rate_limit"
     ]
     main._EXNESS_UNIVERSE_AUDIT_CACHE.pop("real:conditions", None)
+
+
+def test_account_close_only_restricts_instrument_audit(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+
+    class FakeClient:
+        account_id = "777777"
+        @classmethod
+        def from_profile(cls, mode):
+            return cls()
+        def read_account(self):
+            return {"account_id": self.account_id, "settings": {
+                "trade_mode": "enabled", "account_status": "close_only"
+            }}
+        def read_instrument_conditions(self, symbol):
+            return {"category": "Forex", "trade_mode": "enabled",
+                    "contract_size": "100000", "volume_min": "0.01",
+                    "volume_max": "100", "volume_step": "0.01", "point_digits": 5}
+
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeClient)
+    monkeypatch.setattr(main, "_auto_scan_universe", lambda client, mode: ["EURUSD"])
+    main._EXNESS_UNIVERSE_AUDIT_CACHE.pop("demo:conditions", None)
+    response = TestClient(main.app).get("/exness/accounts/demo/universe?refresh=true")
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    item = payload["instruments"][0]
+    assert payload["account_status"] == "close_only"
+    assert item["trade_supported_by_conditions"] is False
+    assert item["trade_reason"] == "account_status_not_active"
+    assert item["execution_eligible"] is False
+    main._EXNESS_UNIVERSE_AUDIT_CACHE.pop("demo:conditions", None)
