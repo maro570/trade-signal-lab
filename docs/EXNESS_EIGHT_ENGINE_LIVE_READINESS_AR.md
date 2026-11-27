@@ -64,3 +64,10 @@ python /app/backend/TSL_PREPARE_EIGHT_ENGINES.py
 ```
 
 يكتب التقرير في `/app/data/tsl-ml-runtime/engine-state/eight-engine-readiness.txt` وملف JSON بجواره. هذا تقرير جاهزية ملفات وبيئات فقط، وليس إثباتًا لصحة توقعات النماذج أو ربحيتها أو جاهزية التداول الحقيقي.
+
+## الدمج الموحد بين المحركات والاستراتيجيات
+
+- أضيف `backend/decision_fusion.py` لدمج اتجاه المحركات الثمانية مع اتجاه محرك الاستراتيجيات الستة. لا يصدر BUY أو SELL إلا إذا نجح تشغيل المحركات الثمانية كلها، ولم توجد إخفاقات، واتفق الاتجاهان، وكان تصنيف السوق مقبولًا. أي نقص أو اختلاف أو تقلب مرتفع/مرحلة انتقالية يعيد WAIT.
+- أضيف endpoint محمي `POST /research/eight-engine-strategy-consensus`. يستخدم نفس 512 شمعة لـ inference المحركات الثمانية وتقييم الاستراتيجيات الست، ويعيد التقارير الأصلية والقرار البحثي الموحد. يتطلب `X-Admin-Token` مطابقًا لـ `APP_CONFIG_TOKEN`.
+- هذا الدمج بحثي فقط: `live_eligible=false` و`execution=research_only_no_orders_sent` دائمًا. لا يتصل endpoint بواجهات الأوامر ولا يغيّر حالة التداول الحي.
+- دورة `/exness/live/auto` ما زالت متوقفة عمدًا عند `eight_engine_inference_pipeline_not_integrated` حتى يتم إثبات تشغيل الدمج على Blitz ومعايرته خارج العينة والتحقق من تكاليف التنفيذ وتسوية أوامر Exness. لا تغيّر أقفال live لتجاوز ذلك.
