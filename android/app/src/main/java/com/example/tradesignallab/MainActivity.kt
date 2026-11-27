@@ -181,6 +181,7 @@ private fun TradeDashboard() {
     var unifiedComparisonText by remember { mutableStateOf("المقارنة الموحدة تفصل نماذج تصنيف الاتجاه عن نماذج توقع السعر، ولا تخلط مقاييسهما.") }
     var forecastEvaluationText by remember { mutableStateOf("تقييم rolling-origin يقارن التوقع بالسعر الذي تحقق لاحقًا باستخدام MAE وsMAPE ودقة الاتجاه.") }
     var exnessApiStatusText by remember { mutableStateOf("لم يتم فحص Exness Trading API بعد.") }
+    var exnessUniverseAuditText by remember { mutableStateOf("احفظ بيانات حساب Exness أولاً، ثم افحص الأدوات المتاحة عبر API.") }
     var exnessAccountMode by remember { mutableStateOf(prefs.getString("exness_account_mode", "demo") ?: "demo") }
     var exnessApiKeyInput by remember { mutableStateOf("") }
     var exnessPrivateKeyInput by remember { mutableStateOf("") }
@@ -1000,6 +1001,34 @@ private fun TradeDashboard() {
                     OutlinedTextField(value = exnessPrivateKeyInput, onValueChange = { exnessPrivateKeyInput = it }, label = { Text("Private Key (الصق المفتاح كاملًا)") }, minLines = 3, maxLines = 6, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = exnessAccountIdInput, onValueChange = { exnessAccountIdInput = it }, label = { Text("Account ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = exnessGatewayInput, onValueChange = { exnessGatewayInput = it }, label = { Text("Exness Gateway") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Button(enabled = !accountSaveBusy, onClick = {
+                        accountSaveBusy = true
+                        exnessUniverseAuditText = "جارٍ جلب قائمة الأدوات وفحص شروط كل رمز من Exness..."
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                runCatching { TradeApiClient.exnessInstrumentUniverse(baseUrl, exnessAccountMode) }
+                            }
+                            result.onSuccess { payload ->
+                                val instruments = payload.optJSONArray("instruments") ?: JSONArray()
+                                val counts = payload.optJSONObject("category_counts")?.toString() ?: "{}"
+                                val rows = (0 until instruments.length()).mapNotNull { index ->
+                                    instruments.optJSONObject(index)?.let { item ->
+                                        val symbolName = item.optString("instrument", "?")
+                                        val category = item.optString("category", "unknown")
+                                        val tradeOk = item.optBoolean("trade_supported_by_conditions", false)
+                                        val history = item.opt("historical_data_supported")
+                                        val tradeLabel = if (tradeOk) "الشروط الأساسية متاحة - تحتاج preflight" else "مستبعد: \${item.optString("trade_reason", "غير معروف")}"
+                                        "$symbolName | $category | $tradeLabel | شموع تاريخية: $history"
+                                    }
+                                }
+                                exnessUniverseAuditText = "الحساب \${payload.optString("account_mode")} • إجمالي الأدوات: \${payload.optInt("instrument_count")}\nالفئات: $counts\n\${rows.joinToString("\n")}\n\nالأسهم والمؤشرات غير مدعومة في Trader API الحالية. بيانات ticks الحية لم تُختبر هنا، ولا توجد أوامر تداول في هذا الفحص."
+                            }.onFailure { error ->
+                                exnessUniverseAuditText = "تعذر فحص الأدوات: \${error.message ?: "خطأ اتصال"}"
+                            }
+                            accountSaveBusy = false
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(if (accountSaveBusy) "جارٍ الفحص…" else "فحص جميع أدوات Exness API") }
+                    Text(exnessUniverseAuditText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(value = appConfigToken, onValueChange = { appConfigToken = it; SecureTokenStore.saveAppConfigToken(context, it) }, label = { Text("APP_CONFIG_TOKEN (مختلف عن Bearer Token)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     Divider()
                     Text("مفاتيح خدمات الذكاء الاصطناعي (تُحفظ على الخادم)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
