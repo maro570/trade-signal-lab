@@ -134,6 +134,7 @@ def main():
             "per_strategy":{name:{**stat,"directional_hit_rate_pct":round(100*stat["correct"]/stat["signals"],2) if stat["signals"] else None} for name,stat in strategy_stats.items()},
             "note":"Historical directional check only; excludes spread, commission, slippage and is not proof of profitability.",
             "current_signal":current_strategy}
+        save(report)
         import eight_engine_runtime as runtime
         if not runtime._ENSEMBLE_LOCK.acquire(blocking=False):
             raise RuntimeError("eight_engine_inference_already_running")
@@ -154,6 +155,8 @@ def main():
                 except Exception as exc:
                     failures.append({"engine_id":engine_id,"error":str(exc)[:600]})
                     print("ENGINE", engine_id, "FAIL", str(exc)[:400], flush=True)
+                report["engine_progress"] = {"passed":engine_rows,"failures":failures,"next_engine_index":len(engine_rows)+len(failures)}
+                save(report)
         finally:
             runtime._ENSEMBLE_LOCK.release()
         complete = len(engine_rows)==8 and not failures
