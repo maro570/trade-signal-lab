@@ -94,3 +94,12 @@ def test_incomplete_ensemble_is_wait_only(monkeypatch):
 def test_unknown_engine_is_rejected():
     with pytest.raises(ValueError, match="unknown_engine"):
         runtime.run_engine_forecast("not-an-engine", candles(), "1m")
+
+
+def test_concurrent_ensemble_is_rejected_to_protect_memory():
+    assert runtime._ENSEMBLE_LOCK.acquire(blocking=False)
+    try:
+        with pytest.raises(RuntimeError, match="already_running"):
+            runtime.run_eight_engine_ensemble(candles(), "1m")
+    finally:
+        runtime._ENSEMBLE_LOCK.release()
