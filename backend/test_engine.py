@@ -47,7 +47,7 @@ def test_fixed_time_fees_raise_breakeven():
 def test_research_methods_are_transparent():
     from main import research_methods
     r = research_methods()
-    assert r["execution"] == "paper_only"
+    assert r["execution"] == "analysis_only"
     assert "guaranteed-profit strategy" in r["not_implemented_or_not_claimed"]
 
 def test_backtest_is_chronological_and_reports_holdout():
@@ -226,7 +226,7 @@ def test_backtest_api_accepts_monte_carlo_setting():
     })
     assert response.status_code == 200
     body = response.json()
-    assert body["execution"] == "analysis_only"
+    assert body["execution"] == "paper_only"
     assert "walk_forward" in body
     assert body["monte_carlo_holdout"]["simulations"] == 100
 
@@ -619,7 +619,7 @@ def test_deployment_status_is_safe_and_reports_free_tier_limits():
     payload = response.json()
     assert payload["internet_required"] is True
     assert payload["analysis_engine"] == "server_side"
-    assert payload["execution"] == "paper_only"
+    assert payload["execution"] == "analysis_only"
     assert payload["journal"]["backend"] == "sqlite"
     assert payload["journal"]["persistent_storage_claimed"] is False
     assert "may be lost" in payload["journal"]["warning"]
@@ -840,7 +840,7 @@ def test_models_registry_api_does_not_claim_catalog_models_integrated():
     response = TestClient(app).get("/models/registry")
     assert response.status_code == 200
     data = response.json()
-    assert data["execution"] == "analysis_only"
+    assert data["execution"] == "paper_only"
     assert data["counts"]["integrated"] == 16
     assert any(x["id"] == "timesfm" and x["status"] == "adapter_integrated_weights_unverified" for x in data["components"])
 
