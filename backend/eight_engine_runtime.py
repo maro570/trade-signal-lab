@@ -33,6 +33,8 @@ def _validated_candles(candles: list[Any]) -> list[dict[str, Any]]:
     for candle in candles[-512:]:
         get = (lambda key: getattr(candle, key)) if not isinstance(candle, dict) else (lambda key: candle[key])
         row = {key: get(key) for key in ("timestamp", "open", "high", "low", "close")}
+        if row["timestamp"] is None:
+            raise ValueError("eight_engine_requires_unix_timestamps")
         volume = candle.get("volume") if isinstance(candle, dict) else getattr(candle, "volume", None)
         row["volume"] = float(volume or 0.0)
         if not math.isfinite(row["volume"]) or row["volume"] < 0:
