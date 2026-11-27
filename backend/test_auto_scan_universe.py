@@ -107,10 +107,10 @@ def test_account_universe_audit_stops_after_api_rate_limit(monkeypatch):
     assert payload["rate_limited"] is True
     assert payload["audit_complete"] is False
     assert payload["universe_count"] == 3
-    assert payload["instruments"][0]["trade_reason"] == "instrument_conditions_unavailable"
-    assert [item["trade_reason"] for item in payload["instruments"][1:]] == [
-        "audit_deferred_api_rate_limit", "audit_deferred_api_rate_limit"
-    ]
+    assert payload["instruments"][0]["trade_reason"] == "audit_deferred_api_rate_limit"
+    assert payload["next_cursor"] == 0
+    assert payload["instruments"][0]["category_source"] == "not_checked_rate_limit"
+    assert all(item["trade_reason"] == "audit_deferred_api_rate_limit" for item in payload["instruments"])
     main._EXNESS_UNIVERSE_AUDIT_CACHE.pop("real:conditions", None)
 
 
@@ -144,3 +144,73 @@ def test_account_close_only_restricts_instrument_audit(monkeypatch):
     assert item["trade_reason"] == "account_status_not_active"
     assert item["execution_eligible"] is False
     main._EXNESS_UNIVERSE_AUDIT_CACHE.pop("demo:conditions", None)
+
+
+def test_account_universe_audit_paginates_and_resumes(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+
+    class FakeClient:
+        account_id = "888888"
+        @classmethod
+        def from_profile(cls, mode):
+            return cls()
+        def read_account(self):
+            return {"account_id": self.account_id, "settings": {
+                "trade_mode": "enabled", "account_status": "active"
+            }}
+        def read_instrument_conditions(self, symbol):
+            return {"instrument": symbol, "category": "Forex", "trade_mode": "enabled",
+                    "contract_size": "100000", "volume_min": "0.01",
+                    "volume_max": "100", "volume_step": "0.01", "point_digits": 5}
+
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeClient)
+    monkeypatch.setattr(main, "_auto_scan_universe", lambda client, mode: ["EURUSD", "GBPUSD", "USDJPY"])
+    main._EXNESS_UNIVERSE_AUDIT_CACHE.clear()
+    client = TestClient(main.app)
+    first = client.get("/exness/accounts/demo/universe?refresh=true&batch_size=2")
+    assert first.status_code == 200, first.text
+    p1 = first.json()
+    assert p1["audit_complete"] is False
+    assert p1["cursor"] == 0 and p1["next_cursor"] == 2
+    assert [x["instrument"] for x in p1["instruments"]] == ["EURUSD", "GBPUSD"]
+    second = client.get("/exness/accounts/demo/universe?cursor=2&batch_size=2")
+    assert second.status_code == 200, second.text
+    p2 = second.json()
+    assert p2["audit_complete"] is True
+    assert p2["next_cursor"] == 3
+    assert [x["instrument"] for x in p2["instruments"]] == ["USDJPY"]
+    main._EXNESS_UNIVERSE_AUDIT_CACHE.clear()
+
+
+def test_historical_probe_rate_limit_keeps_cursor_on_current_symbol(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+
+    class FakeClient:
+        account_id = "999999"
+        @classmethod
+        def from_profile(cls, mode):
+            return cls()
+        def read_account(self):
+            return {"account_id": self.account_id}
+        def read_instrument_conditions(self, symbol):
+            return {"category": "Forex", "trade_mode": "enabled",
+                    "contract_size": "100000", "volume_min": "0.01",
+                    "volume_max": "100", "volume_step": "0.01", "point_digits": 5}
+        def read_candles(self, *args):
+            raise main.ExnessAPIError("Exness request failed with HTTP 429")
+
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeClient)
+    monkeypatch.setattr(main, "_auto_scan_universe", lambda client, mode: ["EURUSD", "GBPUSD"])
+    main._EXNESS_UNIVERSE_AUDIT_CACHE.clear()
+    response = TestClient(main.app).get(
+        "/exness/accounts/demo/universe?refresh=true&probe_historical_data=true&batch_size=2"
+    )
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["rate_limited"] is True
+    assert payload["next_cursor"] == 0
+    assert payload["instruments"][0]["historical_data_probe"] == "request_failed"
+    assert payload["instruments"][1]["trade_reason"] == "audit_deferred_api_rate_limit"
+    main._EXNESS_UNIVERSE_AUDIT_CACHE.clear()
