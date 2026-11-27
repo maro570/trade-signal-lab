@@ -1,0 +1,142 @@
+"""Sequential, process-isolated inference for the eight approved engines.
+
+All model imports and weights stay in their dedicated Blitz virtualenvs. This
+module returns research forecasts only; it cannot authorize or send an order.
+"""
+from __future__ import annotations
+import json, math, os, subprocess, time
+from pathlib import Path
+from typing import Any
+
+APP_ROOT = Path(os.getenv("TSL_APP_ROOT", "/app"))
+DATA_ROOT = APP_ROOT / "data"
+ENV_ROOT = DATA_ROOT / "tsl-ml-runtime" / "model-envs"
+MODEL_ROOT = DATA_ROOT / "models"
+WORKER = Path(__file__).resolve().with_name("eight_engine_worker.py")
+ENGINE_SPECS = (
+    ("chronos_bolt_tiny", "chronos", "chronos-bolt-tiny"),
+    ("chronos_2", "chronos", "chronos-2"),
+    ("granite_ttm_r2", "granite", "granite-ttm-r2"),
+    ("kronos_mini", "kronos", "kronos-mini"),
+    ("toto_2_22m", "toto", "toto-2.0-22m"),
+    ("toto_2_4m", "toto", "toto-2.0-4m"),
+    ("tirex", "tirex", "tirex"),
+    ("sundial_base_128m", "sundial", "sundial-base-128m"),
+)
+ENGINE_IDS = tuple(row[0] for row in ENGINE_SPECS)
+
+def _validated_candles(candles: list[Any]) -> list[dict[str, Any]]:
+    if len(candles) < 512:
+        raise ValueError("eight_engine_requires_512_closed_candles")
+    rows = []
+    previous = None
+    for candle in candles[-512:]:
+        get = (lambda key: getattr(candle, key)) if not isinstance(candle, dict) else (lambda key: candle[key])
+        row = {key: get(key) for key in ("timestamp", "open", "high", "low", "close")}
+        row["timestamp"] = int(row["timestamp"])
+        for key in ("open", "high", "low", "close"):
+            row[key] = float(row[key])
+            if not math.isfinite(row[key]) or row[key] <= 0:
+                raise ValueError("invalid_ohlc_" + key)
+        if row["high"] < max(row["open"], row["close"], row["low"]) or row["low"] > min(row["open"], row["close"], row["high"]):
+            raise ValueError("invalid_ohlc_range")
+        if previous is not None and row["timestamp"] <= previous:
+            raise ValueError("candle_timestamps_not_strictly_increasing")
+        previous = row["timestamp"]
+        rows.append(row)
+    return rows
+
+def run_engine_forecast(engine_id: str, candles: list[Any], timeframe: str,
+                        prediction_length: int = 3, timeout_seconds: int = 240) -> dict[str, Any]:
+    if engine_id not in ENGINE_IDS:
+        raise ValueError("unknown_engine_id")
+    if timeframe not in {"1m", "5m", "15m", "1h"}:
+        raise ValueError("unsupported_timeframe")
+    rows = _validated_candles(candles)
+    spec = next(item for item in ENGINE_SPECS if item[0] == engine_id)
+    python = ENV_ROOT / spec[1] / "bin" / "python"
+    checkpoint = MODEL_ROOT / spec[2]
+    if not python.is_file():
+        raise RuntimeError(engine_id + ": dedicated_model_python_missing")
+    if not checkpoint.is_dir():
+        raise RuntimeError(engine_id + ": local_checkpoint_missing")
+    if not WORKER.is_file():
+        raise RuntimeError("eight_engine_worker_missing")
+    env = os.environ.copy()
+    env.update({
+        "TSL_ENGINE_CHECKPOINT": str(checkpoint),
+        "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1",
+        "HF_HUB_DISABLE_TELEMETRY": "1", "OMP_NUM_THREADS": "1",
+        "MKL_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1",
+        "TOKENIZERS_PARALLELISM": "false",
+        "PYTHONPATH": str(WORKER.parent) + (os.pathsep + env.get("PYTHONPATH", "") if env.get("PYTHONPATH") else ""),
+    })
+    if engine_id == "kronos_mini":
+        env["KRONOS_REPO_PATH"] = str(DATA_ROOT / "tsl-ml-runtime" / "sources" / "Kronos")
+        env["TSL_ENGINE_TOKENIZER_CHECKPOINT"] = str(MODEL_ROOT / "kronos-tokenizer")
+    payload = {"engine_id":engine_id,"timeframe":timeframe,
+        "prediction_length":prediction_length,"candles":rows}
+    started = time.monotonic()
+    try:
+        proc = subprocess.run([str(python), str(WORKER)], input=json.dumps(payload, separators=(",", ":")),
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout_seconds,
+            env=env, cwd=str(WORKER.parent), check=False)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(engine_id + ": inference_timeout") from None
+    output = next((line[len("TSL_ENGINE_RESULT="):] for line in reversed(proc.stdout.splitlines())
+                   if line.startswith("TSL_ENGINE_RESULT=")), None)
+    if output is None:
+        raise RuntimeError(engine_id + ": worker_returned_no_result: " + proc.stdout[-1200:])
+    try:
+        result = json.loads(output)
+    except json.JSONDecodeError:
+        raise RuntimeError(engine_id + ": worker_returned_invalid_json") from None
+    if proc.returncode != 0 or result.get("error"):
+        raise RuntimeError(engine_id + ": " + str(result.get("error", "worker_failed"))[:1200])
+    values = result.get("forecast_close")
+    if not isinstance(values, list) or len(values) != prediction_length:
+        raise RuntimeError(engine_id + ": invalid_forecast_length")
+    values = [float(value) for value in values]
+    if any(not math.isfinite(value) or value <= 0 for value in values):
+        raise RuntimeError(engine_id + ": invalid_forecast_values")
+    last = float(rows[-1]["close"])
+    change = (values[-1] / last - 1.0) * 100.0
+    if not math.isfinite(change):
+        raise RuntimeError(engine_id + ": invalid_forecast_return")
+    result.update({"return_pct":change,"latency_seconds":round(time.monotonic()-started,3)})
+    return result
+
+def run_eight_engine_ensemble(candles: list[Any], timeframe: str,
+                              prediction_length: int = 3) -> dict[str, Any]:
+    """Run each model in a fresh process; incomplete ensembles are WAIT-only."""
+    rows = _validated_candles(candles)
+    outputs, failures = [], []
+    started = time.monotonic()
+    for engine_id in ENGINE_IDS:
+        try:
+            outputs.append(run_engine_forecast(engine_id, rows, timeframe, prediction_length))
+        except Exception as exc:
+            failures.append({"engine_id":engine_id,"error":str(exc)[:500]})
+    returns = [float(row["return_pct"]) for row in outputs]
+    complete = len(outputs) == len(ENGINE_IDS) and not failures
+    up = sum(value > 0 for value in returns)
+    down = sum(value < 0 for value in returns)
+    flat = len(returns) - up - down
+    ordered = sorted(returns)
+    median = (ordered[3] + ordered[4]) / 2.0 if len(ordered) == 8 else None
+    direction = "BUY" if complete and median > 0 else "SELL" if complete and median < 0 else "WAIT"
+    dispersion = (max(returns) - min(returns)) if complete else None
+    return {
+        "engines_expected":len(ENGINE_IDS),"engines_succeeded":len(outputs),
+        "complete":complete,"engines":outputs,"failures":failures,
+        "votes":{"up":up,"down":down,"flat":flat},
+        "median_return_pct":median,"return_dispersion_pct":dispersion,
+        "research_direction":direction,
+        "live_eligible":False,
+        "live_blockers":["chronological_out_of_sample_calibration_not_completed",
+            "spread_commission_slippage_cost_model_not_validated",
+            "forecast_to_trade_thresholds_not_calibrated",
+            "broker_execution_and_reconciliation_not_verified"],
+        "latency_seconds":round(time.monotonic()-started,3),
+        "execution":"research_only_no_orders_sent",
+    }
