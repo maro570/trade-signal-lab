@@ -1059,7 +1059,7 @@ def exness_account_instrument_universe(account_mode: str, refresh: bool = False,
     """
     if account_mode not in {"demo", "real"}:
         raise HTTPException(status_code=422, detail="account_mode must be demo or real")
-    cache_key = account_mode
+    cache_key = account_mode + (":history" if probe_historical_data else ":conditions")
     cached = _EXNESS_UNIVERSE_AUDIT_CACHE.get(cache_key)
     if cached and not refresh and time.time() - cached[0] < 900:
         result = dict(cached[1])
