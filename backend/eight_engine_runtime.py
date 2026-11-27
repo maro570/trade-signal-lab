@@ -71,6 +71,7 @@ def run_engine_forecast(engine_id: str, candles: list[Any], timeframe: str,
         "TOKENIZERS_PARALLELISM": "false",
         "TSL_ENGINE_CHECKPOINT": str(checkpoint),
         "TTM_MODEL_ID": str(checkpoint),
+        "TSL_FOUNDATION_DEVICE": "cpu", "CHRONOS2_DEVICE": "cpu", "TTM_DEVICE": "cpu",
         "PYTHONPATH": str(WORKER.parent) + (os.pathsep + env.get("PYTHONPATH", "") if env.get("PYTHONPATH") else ""),
     })
     if engine_id == "kronos_mini":
