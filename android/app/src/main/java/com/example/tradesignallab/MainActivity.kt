@@ -1109,6 +1109,8 @@ private fun TradeDashboard() {
                         result.onSuccess { connectionResult ->
                             exnessApiKeyInput = ""
                             exnessPrivateKeyInput = ""
+                            exnessUniverseNextCursor = 0
+                            exnessUniverseAuditText = "تم حفظ ملف الحساب؛ ابدأ فحص أدوات هذا الحساب من البداية."
                             accountSaveStatus = if (connectionResult.isSuccess) {
                                 "تم حفظ ملف ${if (exnessAccountMode == "demo") "Demo" else "الحساب الحقيقي"} ونجح اختبار الاتصال للقراءة فقط."
                             } else {
