@@ -40,13 +40,18 @@ def _load(model_id: str):
             return _CACHE[model_id]
         try:
             torch, device = _torch_device()
+            local_checkpoint = os.getenv("TSL_ENGINE_CHECKPOINT", "").strip()
+            model_source = local_checkpoint or MODEL_SPECS[model_id]["model_id"]
+            if local_checkpoint and not os.path.isdir(local_checkpoint):
+                raise RuntimeError("Configured local engine checkpoint directory is missing")
             if model_id == "kronos":
                 repo_path = os.getenv("KRONOS_REPO_PATH", "").strip()
                 if repo_path and repo_path not in sys.path:
                     sys.path.insert(0, repo_path)
                 from model import Kronos, KronosTokenizer, KronosPredictor
-                tok = KronosTokenizer.from_pretrained(MODEL_SPECS[model_id]["tokenizer_id"])
-                net = Kronos.from_pretrained(MODEL_SPECS[model_id]["model_id"])
+                tokenizer_source = os.getenv("TSL_ENGINE_TOKENIZER_CHECKPOINT", "").strip() or MODEL_SPECS[model_id]["tokenizer_id"]
+                tok = KronosTokenizer.from_pretrained(tokenizer_source)
+                net = Kronos.from_pretrained(model_source)
                 if hasattr(net, "to"):
                     net.to(device)
                 predictor = KronosPredictor(net, tok, device=device, max_context=512)
@@ -59,7 +64,7 @@ def _load(model_id: str):
                 loaded = (net, torch, device)
             elif model_id == "tirex":
                 from tirex import load_model
-                net = load_model(MODEL_SPECS[model_id]["model_id"])
+                net = load_model(model_source)
                 if hasattr(net, "to"):
                     net.to(device)
                 loaded = (net, torch, device)
@@ -70,12 +75,12 @@ def _load(model_id: str):
                 loaded = (net, torch, device)
             elif model_id == "sundial":
                 from transformers import AutoModelForCausalLM
-                net = AutoModelForCausalLM.from_pretrained(MODEL_SPECS[model_id]["model_id"], trust_remote_code=True)
+                net = AutoModelForCausalLM.from_pretrained(model_source, trust_remote_code=True, local_files_only=bool(local_checkpoint))
                 net.to(device).eval()
                 loaded = (net, torch, device)
             elif model_id == "toto":
                 from toto2 import Toto2Model
-                net = Toto2Model.from_pretrained(MODEL_SPECS[model_id]["model_id"])
+                net = Toto2Model.from_pretrained(model_source)
                 net.to(device).eval()
                 loaded = (net, torch, device)
             else:
