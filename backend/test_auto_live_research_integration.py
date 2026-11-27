@@ -40,7 +40,7 @@ def test_auto_cycle_integrates_eight_engines_and_six_strategies_without_orders(
     tmp_path, monkeypatch
 ):
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "research-cycle.db"))
-    monkeypatch.setattr(main, "_auto_live_flags", lambda mode: None)
+    monkeypatch.setattr(main, "_auto_live_flags", lambda mode: (_ for _ in ()).throw(AssertionError("research mode must not consult live-order readiness")))
     monkeypatch.setattr(
         main.ExnessReadOnlyClient,
         "from_profile",
@@ -68,7 +68,7 @@ def test_auto_cycle_integrates_eight_engines_and_six_strategies_without_orders(
         },
     )
     auto_live.set_state(
-        armed="1", account_mode="demo", instrument="EURUSD", timeframe="1m",
+        armed="1", research_only="1", account_mode="demo", instrument="EURUSD", timeframe="1m",
         last_candle_ts="0", pending_candidate="", orders_sent="0",
     )
 
@@ -132,5 +132,40 @@ def test_auto_cycle_waits_on_incomplete_engine_batch_and_creates_no_candidate(
     assert result["consensus"]["live_eligible"] is False
     assert result["candidate_created"] is False
     assert result["orders_sent"] is False
+    assert state["pending_candidate"] == ""
+    assert state["orders_sent"] == "0"
+
+
+def test_research_start_route_only_arms_read_only_mode_without_broker_connection(
+    tmp_path, monkeypatch
+):
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "research-start.db"))
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "r" * 40)
+    monkeypatch.setattr(
+        main, "exness_profile_status",
+        lambda: {"demo": {"configured": True}, "real": {"configured": False}},
+    )
+    monkeypatch.setattr(
+        main.ExnessReadOnlyClient,
+        "from_profile",
+        classmethod(lambda cls, mode: (_ for _ in ()).throw(
+            AssertionError("research start must not connect to Exness")
+        )),
+    )
+
+    response = TestClient(main.app).post(
+        "/exness/live/auto/research/start",
+        headers={"X-Admin-Token": "r" * 40},
+        json={"account_mode": "demo", "instrument": "EURUSD", "timeframe": "1m"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["armed"] is True
+    assert response.json()["research_only"] is True
+    assert response.json()["demo_auto_allowed"] is False
+    state = auto_live.get_state()
+    assert state["research_only"] == "1"
     assert state["pending_candidate"] == ""
     assert state["orders_sent"] == "0"
