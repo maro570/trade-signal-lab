@@ -38,3 +38,40 @@ def test_auto_scan_universe_rejects_empty_universe():
     else:
         raise AssertionError("empty Exness universe should fail closed")
     _AUTO_SCAN_UNIVERSE_CACHE.pop("test-empty", None)
+
+
+def test_account_universe_audit_marks_stock_unsupported_and_keeps_market_data_unverified(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+
+    class FakeClient:
+        account_id = "123456"
+        @classmethod
+        def from_profile(cls, mode):
+            assert mode == "demo"
+            return cls()
+        def read_account(self):
+            return {"account_id": self.account_id}
+        def read_instrument_conditions(self, symbol):
+            if symbol == "AAPL":
+                return {"category": "stocks", "trade_mode": "enabled",
+                        "contract_size": "1", "volume_min": "0.01",
+                        "volume_max": "100", "volume_step": "0.01", "point_digits": 2}
+            return {"category": "forex", "trade_mode": "enabled",
+                    "contract_size": "100000", "volume_min": "0.01",
+                    "volume_max": "100", "volume_step": "0.01", "point_digits": 5}
+
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeClient)
+    monkeypatch.setattr(main, "_auto_scan_universe", lambda client, mode: ["AAPL", "EURUSD"])
+    main._EXNESS_UNIVERSE_AUDIT_CACHE.pop("demo", None)
+    response = TestClient(main.app).get("/exness/accounts/demo/universe?refresh=true")
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["instrument_count"] == 2
+    by_symbol = {item["instrument"]: item for item in payload["instruments"]}
+    assert by_symbol["AAPL"]["trade_supported_by_conditions"] is False
+    assert by_symbol["AAPL"]["trade_reason"] == "instrument_category_not_supported_by_trader_api"
+    assert by_symbol["EURUSD"]["trade_supported_by_conditions"] is True
+    assert by_symbol["EURUSD"]["market_data_supported"] is None
+    assert all(item["execution_eligible"] is False for item in payload["instruments"])
+    main._EXNESS_UNIVERSE_AUDIT_CACHE.pop("demo", None)
