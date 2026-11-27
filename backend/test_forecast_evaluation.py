@@ -68,7 +68,7 @@ def test_holt_endpoint_is_research_only():
     response = TestClient(app).post("/research/holt-forecast", json=payload)
     assert response.status_code == 200
     body = response.json()
-    assert body["execution"] == "paper_only"
+    assert body["execution"] == "analysis_only"
     assert len(body["research"]["forecast"]) == 3
 
 
@@ -110,7 +110,7 @@ def test_forecast_monitor_api_lifecycle(tmp_path, monkeypatch):
     })
     assert created.status_code == 200
     forecast_id = created.json()["observation"]["id"]
-    assert created.json()["execution"] == "paper_only"
+    assert created.json()["execution"] == "analysis_only"
     resolved = client.put(f"/research/forecast-observations/{forecast_id}/actual",
                           json={"actual_close": 50010})
     assert resolved.status_code == 200
@@ -311,6 +311,6 @@ def test_oos_validation_api_is_research_only():
     response = TestClient(app).post("/research/forecast-oos-validation", json=payload)
     assert response.status_code == 200
     body = response.json()
-    assert body["execution"] == "paper_only"
+    assert body["execution"] == "analysis_only"
     assert body["research"]["split"]["holdout_candles"] == 30
     assert body["research"]["metrics"]["damped_holt"]["samples"] >= 3
