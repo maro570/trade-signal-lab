@@ -1051,7 +1051,7 @@ def exness_api_instruments():
 
 
 @app.get("/exness/accounts/{account_mode}/universe")
-def exness_account_instrument_universe(account_mode: str, refresh: bool = False):
+def exness_account_instrument_universe(account_mode: str, refresh: bool = False, probe_historical_data: bool = False):
     """Audit every instrument exposed to one saved account; this is read-only.
 
     Conditions are fetched sequentially and cached to avoid repeated bursts. A
@@ -1075,7 +1075,19 @@ def exness_account_instrument_universe(account_mode: str, refresh: bool = False)
         for symbol in symbols:
             try:
                 conditions = client.read_instrument_conditions(symbol)
-                instruments.append(classify_instrument(symbol, conditions))
+                item = classify_instrument(symbol, conditions)
+                if probe_historical_data and item.get("trade_reason") != "instrument_category_not_supported_by_trader_api":
+                    probe_start = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+                    try:
+                        candles = client.read_candles(symbol, "M1", probe_start, 1, "bid")
+                        rows = candles.get("candles", []) if isinstance(candles, dict) else []
+                        item["historical_data_supported"] = bool(rows)
+                        item["historical_data_probe"] = "success" if rows else "empty_response"
+                    except ExnessAPIError as probe_exc:
+                        item["historical_data_supported"] = None
+                        item["historical_data_probe"] = "request_failed"
+                        item["historical_data_error"] = str(probe_exc)
+                instruments.append(item)
             except ExnessAPIError as exc:
                 instruments.append({
                     "instrument": symbol, "category": "unknown",
@@ -1099,7 +1111,8 @@ def exness_account_instrument_universe(account_mode: str, refresh: bool = False)
                 "indices": "not_supported_for_trading_or_market_data_by_current_Trader_API",
             },
             "execution": "read_only_audit_no_orders_sent",
-            "important": "Instrument-list membership and conditions do not prove candle/tick access. Market data remains unverified until an actual data request succeeds per instrument.",
+            "historical_data_probe_requested": probe_historical_data,
+            "important": "Instrument-list membership and conditions do not prove candle/tick access. Historical candles are probed only when requested; live tick/WebSocket support is not claimed by this report.",
             "cache": "miss",
         }
         _EXNESS_UNIVERSE_AUDIT_CACHE[cache_key] = (time.time(), result)
