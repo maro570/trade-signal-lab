@@ -1142,8 +1142,11 @@ class AutoLiveStartRequest(BaseModel):
 def _auto_live_flags(account_mode: str) -> Optional[str]:
     """Return a reason string if auto-live is not permitted for this account mode, else None."""
     on = lambda name: os.getenv(name, "false").strip().lower() == "true"
-    if not on("LIVE_AUTO_ENGINE_ENSEMBLE_READY"):
+    ensemble = model_registry().get("active_eight_engine_ensemble", {})
+    if not ensemble.get("ready_for_live_execution", False):
         return "Eight-engine live ensemble is not integrated and approved; automatic orders are fail-closed"
+    if not on("LIVE_AUTO_ENGINE_ENSEMBLE_READY"):
+        return "LIVE_AUTO_ENGINE_ENSEMBLE_READY is not true on the backend"
     if account_mode == "demo":
         return None if on("LIVE_TRADING_DEMO_ENABLED") else "LIVE_TRADING_DEMO_ENABLED is not true on the backend"
     if account_mode == "real":
@@ -1205,38 +1208,6 @@ def _auto_scan_universe(client, account_mode: str) -> list[str]:
     return universe
 
 
-def _auto_scan_best_for_instrument(client, instrument: str, min_score: int):
-    """Compare supported timeframes for one executable instrument; return its strongest closed-bar signal."""
-    try:
-        conditions = client.read_instrument_conditions(instrument)
-        category = str(conditions.get("category", "")).strip().lower()
-        if conditions.get("trade_mode") != "enabled" or "stock" in category or category in {"index", "indices"}:
-            return None
-    except (ExnessConfigError, ExnessAPIError, ValueError, KeyError, TypeError):
-        return None
-    choices = []
-    for timeframe in ("1m", "5m", "15m", "1h"):
-        try:
-            candles = _auto_live_candles(client, instrument, timeframe)
-            interval = auto_live.INTERVALS[timeframe]
-            age = int(time.time()) - int(candles[-1].timestamp)
-            if age < interval or age > interval * 2:
-                continue
-            report = analyze(AnalyzeRequest(symbol=instrument, timeframe=timeframe, mode="forex", candles=candles),
-                             source="Exness Trader API historical candles", live=False).model_dump()
-            if auto_live.signal_blockers(report, min_score):
-                continue
-            # Prefer higher engine score; on ties prefer slower frames to reduce noise.
-            rank = int(report.get("score", 0)) * 10 + {"1m": 0, "5m": 1, "15m": 2, "1h": 3}[timeframe]
-            choices.append((rank, timeframe, candles, report))
-        except (ExnessConfigError, ExnessAPIError, ValueError, KeyError, TypeError):
-            continue
-    if not choices:
-        return None
-    _, timeframe, candles, report = max(choices, key=lambda row: row[0])
-    return timeframe, candles, report
-
-
 def _auto_live_cycle() -> dict:
     """One evaluation pass. Safe to call repeatedly; acts at most once per closed candle."""
     st = auto_live.get_state()
@@ -1268,32 +1239,9 @@ def _auto_live_cycle() -> dict:
         auto_live.halt(blocked); return {"decision": "HALTED", "reason": blocked}
     try:
         client = ExnessReadOnlyClient.from_profile(mode)
-        precomputed_report = None
-        scan_key = ""
         if st.get("scan_all") == "1":
-            universe = _auto_scan_universe(client, mode)
-            cursor = int(st.get("scan_cursor", "0")) % len(universe)
-            batch_size = max(1, min(8, int(os.getenv("LIVE_AUTO_SCAN_BATCH_SIZE", "4"))))
-            batch = [universe[(cursor + offset) % len(universe)] for offset in range(min(batch_size, len(universe)))]
-            auto_live.set_state(scan_cursor=(cursor + len(batch)) % len(universe))
-            ranked = []
-            for candidate_instrument in batch:
-                selected = _auto_scan_best_for_instrument(client, candidate_instrument, int(st["min_score"]))
-                if selected is None:
-                    continue
-                candidate_tf, candidate_candles, candidate_report = selected
-                rank = int(candidate_report.get("score", 0)) * 10 + {"1m": 0, "5m": 1, "15m": 2, "1h": 3}[candidate_tf]
-                ranked.append((rank, candidate_instrument, candidate_tf, candidate_candles, candidate_report))
-            if not ranked:
-                return done("SCANNING", f"No eligible closed-bar signal in this batch; scanned {len(batch)} of {len(universe)} Exness instruments")
-            _, selected_instrument, timeframe, candles, precomputed_report = max(ranked, key=lambda row: row[0])
-            instrument = selected_instrument
-            scan_key = f"{mode}:{instrument}:{timeframe}:{int(candles[-1].timestamp)}"
-            if scan_key == st.get("last_scan_key", ""):
-                return done("DUPLICATE_SKIPPED", "This instrument/timeframe candle was already evaluated")
-            auto_live.set_state(instrument=instrument, timeframe=timeframe)
-        else:
-            candles = _auto_live_candles(client, instrument, timeframe)
+            return done("HALTED", "eight_engine_universe_scanner_not_integrated")
+        candles = _auto_live_candles(client, instrument, timeframe)
         last_ts = int(candles[-1].timestamp)
         interval = auto_live.INTERVALS[timeframe]
         age = int(time.time()) - last_ts
@@ -1316,8 +1264,9 @@ def _auto_live_cycle() -> dict:
         positions = snapshot.get("positions", [])
         if not isinstance(positions, list): return done("BLOCKED", "snapshot_positions_unavailable", last_ts)
         if positions: return done("BLOCKED", "open_position_exists", last_ts)
-        report = precomputed_report or analyze(AnalyzeRequest(symbol=instrument, timeframe=timeframe, mode="forex", candles=candles),
-                         source="Exness Trader API historical candles", live=False).model_dump()
+        return done("HALTED", "eight_engine_inference_pipeline_not_integrated", last_ts)
+        # Traditional indicator analysis is deliberately excluded from live decisions.
+        report = {}
         reasons = auto_live.signal_blockers(report, int(st["min_score"]))
         if reasons: return done("BLOCKED", ",".join(reasons), last_ts)
         ai_name = st.get("ai_provider", "")
