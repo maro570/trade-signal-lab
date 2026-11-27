@@ -2592,6 +2592,22 @@ def model_benchmark_endpoint(req: ModelBenchmarkRequest):
         raise HTTPException(422, str(exc))
 
 
+@app.post("/research/eight-engine-ensemble")
+def eight_engine_ensemble_endpoint(req: AnalyzeRequest):
+    """Run all eight local engines sequentially in isolated processes; research only."""
+    if len(req.candles) < 512:
+        raise HTTPException(status_code=422, detail="Eight-engine inference requires at least 512 chronological candles")
+    try:
+        from eight_engine_runtime import run_eight_engine_ensemble
+        report = run_eight_engine_ensemble(req.candles, req.timeframe, prediction_length=3)
+        return {"symbol": req.symbol, "timeframe": req.timeframe,
+                "execution": "research_only_no_orders_sent", "ensemble": report}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+
+
 @app.get("/research/model-runtime/status")
 def model_runtime_status_endpoint():
     """Offline optional-model diagnostics; does not download or load model weights."""
