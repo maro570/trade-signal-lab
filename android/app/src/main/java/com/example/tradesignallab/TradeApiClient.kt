@@ -336,6 +336,12 @@ object TradeApiClient {
         }
     }
 
+    fun exnessInstrumentUniverse(baseUrl: String, accountMode: String, refresh: Boolean = true): JSONObject {
+        require(accountMode in setOf("demo", "real")) { "اختر حساب Exness Demo أو Real." }
+        val suffix = if (refresh) "?refresh=true" else ""
+        return getJson(baseUrl, "/exness/accounts/$accountMode/universe$suffix")
+    }
+
     fun exnessAccountProfilesStatus(baseUrl: String): JSONObject = getJson(baseUrl, "/exness/accounts/status")
 
     fun autoLiveStatus(baseUrl: String): JSONObject = getJson(baseUrl, "/exness/live/auto/status")
