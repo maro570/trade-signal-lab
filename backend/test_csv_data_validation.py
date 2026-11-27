@@ -59,7 +59,7 @@ def test_csv_validation_api_endpoint():
     body = response.json()["validation"]
     assert body["valid"] is True
     assert body["broker_parity"] == "not_verified"
-    assert response.json()["execution"] == "paper_only"
+    assert response.json()["execution"] == "analysis_only"
 
 def test_csv_validation_api_rejects_wrong_content_type():
     from fastapi.testclient import TestClient
