@@ -1378,17 +1378,21 @@ def _auto_live_cycle() -> dict:
     # candidate, never calls an order endpoint, and cannot authorize live trading.
     try:
         client = ExnessReadOnlyClient.from_profile(mode)
-        candles = _auto_live_candles(client, instrument, timeframe, count=512)
-        if len(candles) < 512:
+        candles = _auto_live_candles(client, instrument, timeframe, count=513)
+        interval = auto_live.INTERVALS[timeframe]
+        now_epoch = int(time.time())
+        closed_candles = [
+            candle for candle in candles
+            if now_epoch - int(candle.timestamp) >= interval
+        ]
+        if len(closed_candles) < 512:
             return done("WAIT", "insufficient_closed_candles_for_eight_engine_pipeline")
+        candles = closed_candles[-512:]
         latest = candles[-1]
         candle_ts = int(latest.timestamp)
-        interval = auto_live.INTERVALS[timeframe]
-        age = int(time.time()) - candle_ts
-        if age < interval:
-            return done("WAIT", "latest_candle_not_closed", candle_ts)
+        age = now_epoch - candle_ts
         if age > interval * 2:
-            return done("WAIT", "market_data_stale", candle_ts)
+            return done("WAIT", "market_data_stale")
         if candle_ts <= int(st.get("last_candle_ts", "0")):
             return done("WAIT", "no_new_closed_candle", candle_ts)
 
