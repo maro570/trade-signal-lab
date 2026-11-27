@@ -1,5 +1,4 @@
 import importlib
-import os
 import sys
 import types
 from types import SimpleNamespace
@@ -107,7 +106,9 @@ def test_tirex_local_loader_passes_model_checkpoint_file(monkeypatch, tmp_path):
             return FakeModel()
 
     tirex_module = types.ModuleType("tirex")
+    tirex_module.__path__ = []
     tirex_models_module = types.ModuleType("tirex.models")
+    tirex_models_module.__path__ = []
     tirex_model_module = types.ModuleType("tirex.models.tirex")
     tirex_model_module.TiRexZero = FakeTiRexZero
     monkeypatch.setitem(sys.modules, "tirex", tirex_module)
