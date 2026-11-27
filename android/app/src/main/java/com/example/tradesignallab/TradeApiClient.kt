@@ -336,10 +336,18 @@ object TradeApiClient {
         }
     }
 
-    fun exnessInstrumentUniverse(baseUrl: String, accountMode: String, refresh: Boolean = true): JSONObject {
+    fun exnessInstrumentUniverse(
+        baseUrl: String,
+        accountMode: String,
+        cursor: Int = 0,
+        batchSize: Int = 10,
+        refresh: Boolean = true,
+        probeHistoricalData: Boolean = true
+    ): JSONObject {
         require(accountMode in setOf("demo", "real")) { "اختر حساب Exness Demo أو Real." }
-        val suffix = if (refresh) "?refresh=true" else ""
-        return getJson(baseUrl, "/exness/accounts/$accountMode/universe$suffix")
+        require(cursor >= 0 && batchSize in 1..50) { "بيانات تقسيم فحص الأدوات غير صالحة." }
+        val query = "?refresh=$refresh&probe_historical_data=$probeHistoricalData&cursor=$cursor&batch_size=$batchSize"
+        return getJson(baseUrl, "/exness/accounts/$accountMode/universe$query")
     }
 
     fun exnessAccountProfilesStatus(baseUrl: String): JSONObject = getJson(baseUrl, "/exness/accounts/status")
