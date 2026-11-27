@@ -48,3 +48,10 @@ def test_strategy_research_endpoint_is_analysis_only():
     assert body["execution"] == "analysis_only"
     assert body["research"]["execution"] == "research_only"
     assert body["research"]["live_eligible"] is False
+
+
+def test_strategy_engine_rejects_non_positive_prices():
+    broken = candles([1.1 + i * 0.0001 for i in range(80)])
+    broken[10]["low"] = -0.1
+    with pytest.raises(ValueError, match="non_positive"):
+        evaluate_strategies(broken, "5m")
