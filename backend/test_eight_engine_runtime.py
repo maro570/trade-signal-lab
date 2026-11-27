@@ -44,7 +44,7 @@ def test_single_engine_uses_its_own_process_and_local_checkpoint(tmp_path, monke
         captured["command"] = command
         captured["env"] = kwargs["env"]
         return SimpleNamespace(returncode=0, stdout='TSL_ENGINE_RESULT=' + json.dumps({
-            "engine_id": "chronos_bolt_tiny", "forecast_close": [1.1001, 1.1002, 1.1003],
+            "engine_id": "chronos_bolt_tiny", "forecast_close": [1.1011, 1.1022, 1.1033],
             "last_close": 1.1, "return_pct": 0.0, "execution": "research_only"
         }))
 
