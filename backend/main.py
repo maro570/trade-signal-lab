@@ -1051,15 +1051,19 @@ def exness_api_instruments():
 
 
 @app.get("/exness/accounts/{account_mode}/universe")
-def exness_account_instrument_universe(account_mode: str, refresh: bool = False, probe_historical_data: bool = False):
-    """Audit every instrument exposed to one saved account; this is read-only.
-
-    Conditions are fetched sequentially and cached to avoid repeated bursts. A
-    successful conditions response is not treated as proof of market-data access.
-    """
+def exness_account_instrument_universe(
+    account_mode: str,
+    refresh: bool = False,
+    probe_historical_data: bool = False,
+    cursor: int = 0,
+    batch_size: int = 10,
+):
+    """Read-only, resumable account-scoped Exness instrument audit."""
     if account_mode not in {"demo", "real"}:
         raise HTTPException(status_code=422, detail="account_mode must be demo or real")
-    cache_key = account_mode + (":history" if probe_historical_data else ":conditions")
+    if cursor < 0 or batch_size < 1 or batch_size > 50:
+        raise HTTPException(status_code=422, detail="cursor must be >= 0 and batch_size must be 1..50")
+    cache_key = f"{account_mode}:{'history' if probe_historical_data else 'conditions'}:{cursor}:{batch_size}"
     cached = _EXNESS_UNIVERSE_AUDIT_CACHE.get(cache_key)
     if cached and not refresh and time.time() - cached[0] < 900:
         result = dict(cached[1])
@@ -1073,12 +1077,17 @@ def exness_account_instrument_universe(account_mode: str, refresh: bool = False,
         account_settings = account.get("settings") if isinstance(account.get("settings"), dict) else {}
         account_trade_mode = account_settings.get("trade_mode")
         account_status = account_settings.get("account_status")
-        if refresh:
+        if refresh and cursor == 0:
             _AUTO_SCAN_UNIVERSE_CACHE.pop(account_mode, None)
         symbols = _auto_scan_universe(client, account_mode)
+        if cursor > len(symbols):
+            raise ValueError("cursor is beyond the end of the current Exness instrument universe")
+        page_symbols = symbols[cursor:cursor + batch_size]
         instruments = []
         rate_limited = False
-        for index, symbol in enumerate(symbols):
+        next_cursor = cursor
+        for offset, symbol in enumerate(page_symbols):
+            absolute_index = cursor + offset
             try:
                 conditions = client.read_instrument_conditions(symbol)
                 item = classify_instrument(symbol, conditions)
@@ -1101,20 +1110,33 @@ def exness_account_instrument_universe(account_mode: str, refresh: bool = False,
                         item["historical_data_supported"] = None
                         item["historical_data_probe"] = "request_failed"
                         item["historical_data_error"] = str(probe_exc)
-                        rate_limited = "HTTP 429" in str(probe_exc)
+                        if "HTTP 429" in str(probe_exc):
+                            rate_limited = True
                 instruments.append(item)
+                next_cursor = absolute_index + 1
             except ExnessAPIError as exc:
-                instruments.append({
-                    "instrument": symbol, "category": "unknown",
-                    "category_source": "conditions_request_failed",
-                    "market_data_supported": None, "historical_data_supported": None,
-                    "trade_supported_by_conditions": False, "execution_eligible": False,
-                    "trade_reason": "instrument_conditions_unavailable",
-                    "conditions_error": str(exc),
-                })
-                rate_limited = "HTTP 429" in str(exc)
+                if "HTTP 429" in str(exc):
+                    rate_limited = True
+                    instruments.append({
+                        "instrument": symbol, "category": "unknown",
+                        "category_source": "not_checked_rate_limit",
+                        "market_data_supported": None, "historical_data_supported": None,
+                        "trade_supported_by_conditions": False, "execution_eligible": False,
+                        "trade_reason": "audit_deferred_api_rate_limit",
+                    })
+                    next_cursor = absolute_index
+                else:
+                    instruments.append({
+                        "instrument": symbol, "category": "unknown",
+                        "category_source": "conditions_request_failed",
+                        "market_data_supported": None, "historical_data_supported": None,
+                        "trade_supported_by_conditions": False, "execution_eligible": False,
+                        "trade_reason": "instrument_conditions_unavailable",
+                        "conditions_error": str(exc),
+                    })
+                    next_cursor = absolute_index + 1
             if rate_limited:
-                for remaining in symbols[index + 1:]:
+                for remaining in page_symbols[offset + 1:]:
                     instruments.append({
                         "instrument": remaining, "category": "unknown",
                         "category_source": "not_checked_rate_limit",
@@ -1123,19 +1145,23 @@ def exness_account_instrument_universe(account_mode: str, refresh: bool = False,
                         "trade_reason": "audit_deferred_api_rate_limit",
                     })
                 break
+        if not page_symbols:
+            next_cursor = cursor
         counts = {}
         for item in instruments:
             category = item.get("category", "unknown")
             counts[category] = counts.get(category, 0) + 1
+        audit_complete = next_cursor >= len(symbols) and not rate_limited
         result = {
             "broker": "Exness", "account_mode": account_mode,
             "account_id_suffix": client.account_id[-4:],
             "account_trade_mode": account_trade_mode,
             "account_status": account_status,
             "instrument_count": len(instruments), "universe_count": len(symbols),
-            "audit_complete": len(instruments) == len(symbols) and not rate_limited,
-            "rate_limited": rate_limited, "category_counts": counts,
-            "instruments": instruments,
+            "cursor": cursor, "next_cursor": next_cursor,
+            "batch_size": batch_size, "has_more": next_cursor < len(symbols),
+            "audit_complete": audit_complete, "rate_limited": rate_limited,
+            "category_counts": counts, "instruments": instruments,
             "api_documented_exclusions": {
                 "stocks": "not_supported_for_trading_or_market_data_by_current_Trader_API",
                 "indices": "not_supported_for_trading_or_market_data_by_current_Trader_API",
@@ -1145,7 +1171,8 @@ def exness_account_instrument_universe(account_mode: str, refresh: bool = False,
             "important": "Instrument-list membership and conditions do not prove candle/tick access. Historical candles are probed only when requested; live tick/WebSocket support is not claimed by this report.",
             "cache": "miss",
         }
-        _EXNESS_UNIVERSE_AUDIT_CACHE[cache_key] = (time.time(), result)
+        if not rate_limited:
+            _EXNESS_UNIVERSE_AUDIT_CACHE[cache_key] = (time.time(), result)
         return result
     except ExnessConfigError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from None
