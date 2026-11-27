@@ -1419,8 +1419,9 @@ def _auto_live_cycle() -> dict:
         return {"decision":"WAIT","reason":reason,"consensus":consensus,
                 "execution":"research_only_no_orders_sent","candidate_created":False,
                 "orders_sent":False}
-    except (ExnessConfigError, ExnessAPIError, ValueError, RuntimeError) as exc:
-        return done("WAIT", "research_pipeline_blocked:" + str(exc)[:160])
+    except Exception as exc:
+        logging.exception("Unified Exness research cycle failed closed")
+        return done("WAIT", "research_pipeline_blocked:" + type(exc).__name__ + ":" + str(exc)[:140])
 
 @app.get("/exness/live/auto/status")
 def exness_live_auto_status():
