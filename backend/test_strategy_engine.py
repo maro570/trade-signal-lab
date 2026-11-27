@@ -34,3 +34,17 @@ def test_strategy_engine_rejects_unknown_timeframe():
 def test_strategy_engine_never_labels_rule_score_as_probability():
     result = evaluate_strategies(candles([1.1 + i * 0.0001 for i in range(80)]), "1m")
     assert result["score_interpretation"] == "rule_confluence_points_not_probability"
+
+def test_strategy_research_endpoint_is_analysis_only():
+    from fastapi.testclient import TestClient
+    import main
+    values = [1.1 + i * 0.0001 for i in range(80)]
+    response = TestClient(main.app).post("/research/strategy-ensemble", json={
+        "symbol": "EURUSD", "timeframe": "5m", "mode": "forex",
+        "candles": candles(values)
+    })
+    assert response.status_code == 200
+    body = response.json()
+    assert body["execution"] == "analysis_only"
+    assert body["research"]["execution"] == "research_only"
+    assert body["research"]["live_eligible"] is False
