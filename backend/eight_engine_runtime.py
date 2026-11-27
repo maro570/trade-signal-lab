@@ -152,9 +152,38 @@ def _run_eight_engine_ensemble_locked(candles: list[Any], timeframe: str,
     }
 
 
+def memory_headroom_mb() -> int | None:
+    """Return conservative available-memory headroom without allocating model memory."""
+    try:
+        limit_path = Path("/sys/fs/cgroup/memory.max")
+        current_path = Path("/sys/fs/cgroup/memory.current")
+        if limit_path.is_file() and current_path.is_file():
+            limit = limit_path.read_text().strip()
+            if limit != "max":
+                used = int(current_path.read_text().strip())
+                return max(0, (int(limit) - used) // (1024 * 1024))
+    except (OSError, ValueError):
+        pass
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemAvailable:"):
+                return max(0, int(line.split()[1]) // 1024)
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
 def run_eight_engine_ensemble(candles: list[Any], timeframe: str,
                               prediction_length: int = 3) -> dict[str, Any]:
-    """Prevent concurrent model batches from exceeding the server memory budget."""
+    """Prevent concurrent or memory-unsafe model batches from running."""
+    minimum = max(256, int(os.getenv("TSL_ENGINE_MIN_HEADROOM_MB", "450")))
+    available = memory_headroom_mb()
+    if available is None:
+        raise RuntimeError("eight_engine_memory_headroom_unavailable_fail_closed")
+    if available < minimum:
+        raise RuntimeError(
+            f"eight_engine_low_memory_headroom:{available}MB_below_{minimum}MB"
+        )
     if not _ENSEMBLE_LOCK.acquire(blocking=False):
         raise RuntimeError("eight_engine_inference_already_running")
     try:
