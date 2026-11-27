@@ -1113,7 +1113,7 @@ def exness_account_instrument_universe(
                         if "HTTP 429" in str(probe_exc):
                             rate_limited = True
                 instruments.append(item)
-                next_cursor = absolute_index + 1
+                next_cursor = absolute_index if rate_limited else absolute_index + 1
             except ExnessAPIError as exc:
                 if "HTTP 429" in str(exc):
                     rate_limited = True
