@@ -1063,22 +1063,22 @@ def exness_account_instrument_universe(
         raise HTTPException(status_code=422, detail="account_mode must be demo or real")
     if cursor < 0 or batch_size < 1 or batch_size > 50:
         raise HTTPException(status_code=422, detail="cursor must be >= 0 and batch_size must be 1..50")
-    cache_key = f"{account_mode}:{'history' if probe_historical_data else 'conditions'}:{cursor}:{batch_size}"
-    cached = _EXNESS_UNIVERSE_AUDIT_CACHE.get(cache_key)
-    if cached and not refresh and time.time() - cached[0] < 900:
-        result = dict(cached[1])
-        result["cache"] = "hit"
-        return result
     try:
         client = ExnessReadOnlyClient.from_profile(account_mode)
         account = client.read_account()
+        cache_key = f"{account_mode}:{client.account_id}:{'history' if probe_historical_data else 'conditions'}:{cursor}:{batch_size}"
+        cached = _EXNESS_UNIVERSE_AUDIT_CACHE.get(cache_key)
+        if cached and not refresh and time.time() - cached[0] < 900:
+            result = dict(cached[1])
+            result["cache"] = "hit"
+            return result
         if str(account.get("account_id", "")) != client.account_id:
             raise ValueError("Exness account identity did not match the selected profile")
         account_settings = account.get("settings") if isinstance(account.get("settings"), dict) else {}
         account_trade_mode = account_settings.get("trade_mode")
         account_status = account_settings.get("account_status")
         if refresh and cursor == 0:
-            _AUTO_SCAN_UNIVERSE_CACHE.pop(account_mode, None)
+            _AUTO_SCAN_UNIVERSE_CACHE.pop(f"{account_mode}:{client.account_id}", None)
         symbols = _auto_scan_universe(client, account_mode)
         if cursor > len(symbols):
             raise ValueError("cursor is beyond the end of the current Exness instrument universe")
@@ -1315,7 +1315,8 @@ def _auto_live_candles(client, instrument: str, timeframe: str, count: int = 300
 
 def _auto_scan_universe(client, account_mode: str) -> list[str]:
     """Return the complete valid instrument list exposed by the selected Exness account."""
-    cached = _AUTO_SCAN_UNIVERSE_CACHE.get(account_mode)
+    cache_key = f"{account_mode}:{getattr(client, 'account_id', '') or 'legacy'}"
+    cached = _AUTO_SCAN_UNIVERSE_CACHE.get(cache_key)
     if cached and time.time() - cached[0] < 300:
         return cached[1]
     payload = client.read_instruments()
@@ -1338,7 +1339,7 @@ def _auto_scan_universe(client, account_mode: str) -> list[str]:
     universe = sorted(set(found))
     if not universe:
         raise ValueError("Exness returned no supported instrument symbols for this account")
-    _AUTO_SCAN_UNIVERSE_CACHE[account_mode] = (time.time(), universe)
+    _AUTO_SCAN_UNIVERSE_CACHE[cache_key] = (time.time(), universe)
     return universe
 
 
