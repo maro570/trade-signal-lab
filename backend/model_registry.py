@@ -7,6 +7,17 @@ from __future__ import annotations
 import importlib.util
 from typing import Any
 
+ACTIVE_EIGHT_ENGINES = [
+    {"id":"chronos_bolt_tiny","name":"Chronos Bolt Tiny","environment":"chronos","checkpoint":"/app/data/models/chronos-bolt-tiny"},
+    {"id":"chronos_2","name":"Chronos-2","environment":"chronos","checkpoint":"/app/data/models/chronos-2"},
+    {"id":"granite_ttm_r2","name":"Granite TTM R2","environment":"granite","checkpoint":"/app/data/models/granite-ttm-r2"},
+    {"id":"kronos_mini","name":"Kronos Mini","environment":"kronos","checkpoint":"/app/data/models/kronos-mini"},
+    {"id":"toto_2_22m","name":"Toto 2.0 22M","environment":"toto","checkpoint":"/app/data/models/toto-2.0-22m"},
+    {"id":"toto_2_4m","name":"Toto 2.0 4M","environment":"toto","checkpoint":"/app/data/models/toto-2.0-4m"},
+    {"id":"tirex","name":"TiRex","environment":"tirex","checkpoint":"/app/data/models/tirex"},
+    {"id":"sundial_base_128m","name":"Sundial Base 128M","environment":"sundial","checkpoint":"/app/data/models/sundial-base-128m"},
+]
+
 OPTIONAL_COMPONENTS = [
     {"id":"scikit_learn_ensemble","name":"Scikit-learn ML ensemble","category":"forecasting",
      "status":"integrated_optional","packages":["sklearn"],"endpoint":"POST /research/ml-ensemble",
@@ -59,6 +70,13 @@ def model_registry(ai_providers: dict[str, Any] | None = None) -> dict[str, Any]
         components.append(row)
     return {
         "components":components,
+        "active_eight_engine_ensemble":{
+            "engines":[{**item,"status":"inference_previously_passed_live_integration_unverified",
+                        "execution_enabled":False} for item in ACTIVE_EIGHT_ENGINES],
+            "ready_for_live_execution":False,
+            "blocking_reason":"Eight-engine subprocess integration, calibrated ensemble decision validation, and Exness execution verification are not yet complete.",
+            "policy":"Metadata only: this registry does not load models, run inference, enable live trading, or send broker requests.",
+        },
         "ai_review_providers":ai_providers or {},
         "counts":{
             "integrated":sum(x["status"].startswith(("integrated", "adapter_integrated")) for x in components),
