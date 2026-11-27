@@ -12,7 +12,7 @@ class FakeExness:
 
 
 def test_auto_scan_universe_normalizes_nested_exness_instruments():
-    _AUTO_SCAN_UNIVERSE_CACHE.pop("test-demo", None)
+    _AUTO_SCAN_UNIVERSE_CACHE.pop("test-demo:legacy", None)
     client = FakeExness([
         {"instrument": "eurusd"},
         {"name": "GBPUSD"},
@@ -25,11 +25,11 @@ def test_auto_scan_universe_normalizes_nested_exness_instruments():
     assert client.calls == 1
     _auto_scan_universe(client, "test-demo")
     assert client.calls == 1
-    _AUTO_SCAN_UNIVERSE_CACHE.pop("test-demo", None)
+    _AUTO_SCAN_UNIVERSE_CACHE.pop("test-demo:legacy", None)
 
 
 def test_auto_scan_universe_rejects_empty_universe():
-    _AUTO_SCAN_UNIVERSE_CACHE.pop("test-empty", None)
+    _AUTO_SCAN_UNIVERSE_CACHE.pop("test-empty:legacy", None)
     client = FakeExness([{"display_name": "not a symbol"}])
     try:
         _auto_scan_universe(client, "test-empty")
@@ -37,7 +37,7 @@ def test_auto_scan_universe_rejects_empty_universe():
         assert "no supported instrument symbols" in str(exc)
     else:
         raise AssertionError("empty Exness universe should fail closed")
-    _AUTO_SCAN_UNIVERSE_CACHE.pop("test-empty", None)
+    _AUTO_SCAN_UNIVERSE_CACHE.pop("test-empty:legacy", None)
 
 
 def test_account_universe_audit_marks_stock_unsupported_and_keeps_market_data_unverified(monkeypatch):
@@ -214,3 +214,17 @@ def test_historical_probe_rate_limit_keeps_cursor_on_current_symbol(monkeypatch)
     assert payload["instruments"][0]["historical_data_probe"] == "request_failed"
     assert payload["instruments"][1]["trade_reason"] == "audit_deferred_api_rate_limit"
     main._EXNESS_UNIVERSE_AUDIT_CACHE.clear()
+
+
+def test_auto_scan_universe_cache_is_scoped_to_account_identity():
+    class AccountClient(FakeExness):
+        def __init__(self, account_id, instruments):
+            super().__init__(instruments)
+            self.account_id = account_id
+
+    first = AccountClient("111111", ["EURUSD"])
+    second = AccountClient("222222", ["XAUUSD"])
+    assert _auto_scan_universe(first, "same-mode") == ["EURUSD"]
+    assert _auto_scan_universe(second, "same-mode") == ["XAUUSD"]
+    _AUTO_SCAN_UNIVERSE_CACHE.pop("same-mode:111111", None)
+    _AUTO_SCAN_UNIVERSE_CACHE.pop("same-mode:222222", None)
