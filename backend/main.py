@@ -1082,7 +1082,7 @@ def exness_account_instrument_universe(account_mode: str, refresh: bool = False,
                     try:
                         candles = client.read_candles(symbol, "M1", probe_start, 1, "bid")
                         rows = candles.get("candles", []) if isinstance(candles, dict) else []
-                        item["historical_data_supported"] = bool(rows)
+                        item["historical_data_supported"] = True if rows else None
                         item["historical_data_probe"] = "success" if rows else "empty_response"
                     except ExnessAPIError as probe_exc:
                         item["historical_data_supported"] = None
