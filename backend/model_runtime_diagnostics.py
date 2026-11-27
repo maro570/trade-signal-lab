@@ -57,9 +57,68 @@ def _row(key: str, spec: dict[str, Any]) -> dict[str, Any]:
         "device":os.getenv("TSL_FOUNDATION_DEVICE","cpu"),"requirements_file":spec["requirements_file"],
         "inference_tested_here":False,"execution":"paper_only"}
 
+
+ACTIVE_EIGHT_ENGINE_ARTIFACTS = (
+    ("chronos_bolt_tiny", "chronos", "chronos-bolt-tiny"),
+    ("chronos_2", "chronos", "chronos-2"),
+    ("granite_ttm_r2", "granite", "granite-ttm-r2"),
+    ("kronos_mini", "kronos", "kronos-mini"),
+    ("toto_2_22m", "toto", "toto-2.0-22m"),
+    ("toto_2_4m", "toto", "toto-2.0-4m"),
+    ("tirex", "tirex", "tirex"),
+    ("sundial_base_128m", "sundial", "sundial-base-128m"),
+)
+
+
+def _active_eight_engine_artifacts() -> list[dict[str, Any]]:
+    """Check the agreed on-disk environments/checkpoints without importing models."""
+    app = Path("/app")
+    env_root = app / "data" / "tsl-ml-runtime" / "model-envs"
+    model_root = app / "data" / "models"
+    rows = []
+    for engine_id, environment, checkpoint_name in ACTIVE_EIGHT_ENGINE_ARTIFACTS:
+        python = env_root / environment / "bin" / "python"
+        checkpoint = model_root / checkpoint_name
+        weight_suffixes = {".safetensors", ".bin", ".pt", ".pth", ".ckpt"}
+        try:
+            weight_count = sum(1 for item in checkpoint.rglob("*")
+                               if item.is_file() and item.suffix.lower() in weight_suffixes
+                               and item.stat().st_size > 0) if checkpoint.is_dir() else 0
+            config_present = any((checkpoint / name).is_file() and
+                                 (checkpoint / name).stat().st_size > 0
+                                 for name in ("config.json", "model_config.json"))
+        except OSError:
+            weight_count, config_present = 0, False
+        tokenizer_present = None
+        if engine_id == "kronos_mini":
+            tokenizer = model_root / "kronos-tokenizer"
+            tokenizer_present = any((tokenizer / name).is_file() and
+                                    (tokenizer / name).stat().st_size > 0
+                                    for name in ("tokenizer.json", "tokenizer_config.json", "vocab.json"))
+        artifacts_present = python.is_file() and weight_count > 0 and config_present
+        if engine_id == "kronos_mini":
+            artifacts_present = artifacts_present and bool(tokenizer_present)
+        rows.append({
+            "id": engine_id,
+            "environment": str(python.parent.parent),
+            "environment_python_present": python.is_file(),
+            "checkpoint": str(checkpoint),
+            "checkpoint_present": checkpoint.is_dir(),
+            "weight_file_count": weight_count,
+            "config_present": config_present,
+            "tokenizer_present": tokenizer_present,
+            "artifacts_present": artifacts_present,
+            "inference_verified": False,
+            "live_execution_enabled": False,
+            "status": "ARTIFACTS_PRESENT_INFERENCE_UNVERIFIED" if artifacts_present else "ARTIFACTS_MISSING_OR_INCOMPLETE",
+        })
+    return rows
+
 def model_runtime_status() -> dict[str, Any]:
     return {"runtime":{"python":platform.python_version(),"platform":platform.platform()},
         "models":[_row(k,v) for k,v in MODELS.items()],
+        "active_eight_engines":_active_eight_engine_artifacts(),
+        "active_eight_engine_policy":"Filesystem readiness only. Artifact presence does not prove inference, forecast quality, ensemble calibration, or Exness execution readiness.",
         "policy":"Offline preflight only: no package installation, network request, model download, or inference. Checkpoint cache hints are not verification.","execution":"paper_only"}
 
 def model_preflight(model_id: str, candle_count: int, timeframe: str) -> dict[str, Any]:
