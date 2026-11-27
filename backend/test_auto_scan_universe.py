@@ -60,11 +60,15 @@ def test_account_universe_audit_marks_stock_unsupported_and_keeps_market_data_un
             return {"category": "forex", "trade_mode": "enabled",
                     "contract_size": "100000", "volume_min": "0.01",
                     "volume_max": "100", "volume_step": "0.01", "point_digits": 5}
+        def read_candles(self, symbol, timeframe, start, count, price_type):
+            assert timeframe == "M1" and count == 1 and price_type == "bid"
+            return {"candles": [{"close": 1.0}]}
 
     monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeClient)
     monkeypatch.setattr(main, "_auto_scan_universe", lambda client, mode: ["AAPL", "EURUSD"])
-    main._EXNESS_UNIVERSE_AUDIT_CACHE.pop("demo", None)
-    response = TestClient(main.app).get("/exness/accounts/demo/universe?refresh=true")
+    main._EXNESS_UNIVERSE_AUDIT_CACHE.pop("demo:conditions", None)
+    main._EXNESS_UNIVERSE_AUDIT_CACHE.pop("demo:history", None)
+    response = TestClient(main.app).get("/exness/accounts/demo/universe?refresh=true&probe_historical_data=true")
     assert response.status_code == 200, response.text
     payload = response.json()
     assert payload["instrument_count"] == 2
@@ -73,5 +77,7 @@ def test_account_universe_audit_marks_stock_unsupported_and_keeps_market_data_un
     assert by_symbol["AAPL"]["trade_reason"] == "instrument_category_not_supported_by_trader_api"
     assert by_symbol["EURUSD"]["trade_supported_by_conditions"] is True
     assert by_symbol["EURUSD"]["market_data_supported"] is None
+    assert by_symbol["EURUSD"]["historical_data_supported"] is True
+    assert by_symbol["AAPL"]["historical_data_supported"] is None
     assert all(item["execution_eligible"] is False for item in payload["instruments"])
     main._EXNESS_UNIVERSE_AUDIT_CACHE.pop("demo", None)
