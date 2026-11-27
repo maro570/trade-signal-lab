@@ -22,7 +22,7 @@ OPTIONAL_COMPONENTS = [
     {"id":"regime_aware_strategy_engine","name":"Six-family regime-aware strategy research engine",
      "category":"strategy_engine","status":"integrated_builtin","packages":[],
      "endpoint":"POST /research/strategy-ensemble",
-     "notes":"EMA trend, Donchian/ATR breakout, Bollinger/RSI mean reversion, MACD/ROC momentum, volatility expansion, and liquidity-sweep reversal. Research-only; cannot execute or promote live signals."},
+     "notes":"EMA directional-efficiency trend (not ADX), Donchian/ATR breakout, Bollinger/RSI mean reversion, MACD/ROC momentum, volatility expansion, and OHLC-only swing-level sweep reversal (not order-book liquidity). Research-only; cannot execute or promote live signals."},
 
     {"id":"scikit_learn_ensemble","name":"Scikit-learn ML ensemble","category":"forecasting",
      "status":"integrated_optional","packages":["sklearn"],"endpoint":"POST /research/ml-ensemble",
