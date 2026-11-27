@@ -34,8 +34,13 @@ def test_combined_consensus_runs_both_layers_and_never_sends_orders(monkeypatch)
 
     def fake_engines(candles, timeframe, prediction_length):
         calls["engines"] = (len(candles), timeframe, prediction_length)
-        return {"complete": True, "engines_succeeded": 8, "failures": [],
-                "research_direction": "BUY", "live_eligible": False}
+        engine_ids = (
+            "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
+            "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m",
+        )
+        return {"complete": True, "engines_expected": 8, "engines_succeeded": 8,
+                "engines": [{"engine_id": item} for item in engine_ids],
+                "failures": [], "research_direction": "BUY", "live_eligible": False}
 
     def fake_strategies(candles, timeframe):
         calls["strategies"] = (len(candles), timeframe)
