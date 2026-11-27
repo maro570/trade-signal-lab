@@ -1826,6 +1826,29 @@ def _ai_review_blocks_direction(direction: str, review: dict) -> bool:
             or bool(review.get("red_flags")))
 
 
+class SignalRobustnessRequest(BaseModel):
+    symbol: str = "UNKNOWN"
+    timeframe: str = "1m"
+    mode: str = "fixed_time"
+    candles: List[Candle] = Field(min_length=100, max_length=2000)
+    horizons: List[int] = Field(default_factory=lambda: [1, 2, 3, 5], min_length=1, max_length=6)
+    max_origins: int = Field(default=120, ge=10, le=400)
+    minimum_samples: int = Field(default=20, ge=5, le=200)
+
+    @model_validator(mode="after")
+    def validate_request(self):
+        if self.timeframe not in INTERVALS:
+            raise ValueError("Supported timeframes: 1m, 5m, 15m, 1h")
+        if self.mode not in {"forex", "fixed_time"}:
+            raise ValueError("mode must be forex or fixed_time")
+        if not self.symbol.strip():
+            raise ValueError("symbol cannot be blank")
+        if any(type(h) is not int or not 1 <= h <= 12 for h in self.horizons) or len(set(self.horizons)) != len(self.horizons):
+            raise ValueError("horizons must be unique integers from 1 to 12")
+        _validate_request_candles(self.candles)
+        return self
+
+
 @app.post("/research/signal-robustness")
 def research_signal_robustness(req: SignalRobustnessRequest):
     from signal_robustness import evaluate_signal_robustness
