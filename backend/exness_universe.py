@@ -34,12 +34,17 @@ def infer_category(symbol: str, conditions: dict[str, Any] | None = None) -> tup
                 return value, "exness_conditions"
         return "unknown", "exness_conditions_unrecognized"
     s = symbol.upper()
-    if re.fullmatch(r"[A-Z]{6}", s):
-        return "forex_candidate", "symbol_heuristic"
-    if s.startswith(("XAU", "XAG", "XPT", "XPD")) or s in {"USOIL", "UKOIL", "XNGUSD"}:
+    base = s.split(".", 1)[0].split("-", 1)[0]
+    # Check non-FX families before the generic six-character currency-pair shape.
+    if base.startswith(("XAU", "XAG", "XPT", "XPD")) or base in {"USOIL", "UKOIL", "XNGUSD", "NGAS"}:
         return "commodities_candidate", "symbol_heuristic"
-    if s.endswith("USD") and s.startswith(("BTC", "ETH", "LTC", "XRP", "BCH", "ADA", "SOL", "DOT", "DOGE")):
+    if base.endswith("USD") and base.startswith(("BTC", "ETH", "LTC", "XRP", "BCH", "ADA", "SOL", "DOT", "DOGE", "BNB", "TRX", "AVAX", "LINK")):
         return "crypto_candidate", "symbol_heuristic"
+    if base in {"US30", "US500", "USTEC", "UK100", "DE40", "GER40", "JP225", "AUS200", "HK50", "EU50", "FR40"}:
+        return "indices_candidate", "symbol_heuristic"
+    currencies = {"USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "CNH", "CNY", "SGD", "HKD", "NOK", "SEK", "DKK", "ZAR", "MXN", "TRY", "PLN", "HUF", "CZK", "ILS", "THB"}
+    if re.fullmatch(r"[A-Z]{6}", base) and base[:3] in currencies and base[3:] in currencies:
+        return "forex_candidate", "symbol_heuristic"
     if re.fullmatch(r"[A-Z]{1,5}", s):
         return "stock_or_unknown_candidate", "symbol_heuristic"
     return "unknown", "no_category_metadata"
@@ -51,8 +56,14 @@ def classify_instrument(symbol: str, conditions: dict[str, Any] | None) -> dict[
     trade_mode = _text(c.get("trade_mode"))
     unsupported = normalized_category in UNSUPPORTED_API_CATEGORIES
     rules = {}
-    for key in ("contract_size", "volume_min", "volume_max", "volume_step", "point_digits",
-                "quote_currency", "base_currency", "trading_hours"):
+    for key in (
+        "instrument", "description", "international_name", "category",
+        "base_currency", "quote_currency", "margin_currency", "point_digits",
+        "calc_mode", "exec_mode", "margin_percent", "contract_size",
+        "volume_min", "volume_max", "volume_step", "swap_long", "swap_short",
+        "swap_multipliers", "trade_mode", "trade_sessions", "order_types",
+        "filling_modes", "commission_settings",
+    ):
         if key in c:
             rules[key] = c[key]
     required = ("contract_size", "volume_min", "volume_max", "volume_step", "point_digits")
