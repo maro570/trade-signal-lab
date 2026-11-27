@@ -66,12 +66,12 @@ def classify_instrument(symbol: str, conditions: dict[str, Any] | None) -> dict[
     elif missing:
         trade_supported = False
         trade_reason = "instrument_trading_rules_incomplete:" + ",".join(missing)
-    elif category_source != "exness_conditions":
-        trade_supported = False
-        trade_reason = "instrument_category_not_confirmed_by_exness_conditions"
     elif category == "unknown":
         trade_supported = False
         trade_reason = "instrument_category_unknown"
+    elif category_source != "exness_conditions":
+        trade_supported = False
+        trade_reason = "instrument_category_not_confirmed_by_exness_conditions"
     else:
         trade_supported = True
         trade_reason = "conditions_allow_candidate_only_requires_live_preflight"
