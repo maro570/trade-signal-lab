@@ -1068,15 +1068,15 @@ def exness_account_instrument_universe(
         account = client.read_account()
         if str(account.get("account_id", "")) != client.account_id:
             raise ValueError("Exness account identity did not match the selected profile")
-        cache_key = f"{account_mode}:{client.account_id}:{'history' if probe_historical_data else 'conditions'}:{cursor}:{batch_size}"
+        account_settings = account.get("settings") if isinstance(account.get("settings"), dict) else {}
+        account_trade_mode = account_settings.get("trade_mode")
+        account_status = account_settings.get("account_status")
+        cache_key = f"{account_mode}:{client.account_id}:{account_trade_mode}:{account_status}:{'history' if probe_historical_data else 'conditions'}:{cursor}:{batch_size}"
         cached = _EXNESS_UNIVERSE_AUDIT_CACHE.get(cache_key)
         if cached and not refresh and time.time() - cached[0] < 900:
             result = dict(cached[1])
             result["cache"] = "hit"
             return result
-        account_settings = account.get("settings") if isinstance(account.get("settings"), dict) else {}
-        account_trade_mode = account_settings.get("trade_mode")
-        account_status = account_settings.get("account_status")
         if refresh and cursor == 0:
             _AUTO_SCAN_UNIVERSE_CACHE.pop(f"{account_mode}:{client.account_id}", None)
         symbols = _auto_scan_universe(client, account_mode)
