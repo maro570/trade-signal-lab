@@ -50,3 +50,14 @@ def test_symbol_guess_alone_never_marks_instrument_supported():
     assert result["category"] == "forex_candidate"
     assert result["trade_supported_by_conditions"] is False
     assert result["trade_reason"] == "instrument_category_not_confirmed_by_exness_conditions"
+
+def test_symbol_heuristics_check_metals_crypto_and_indices_before_forex_shape():
+    assert infer_category("XAUUSD", {}) == ("commodities_candidate", "symbol_heuristic")
+    assert infer_category("BTCUSD", {}) == ("crypto_candidate", "symbol_heuristic")
+    assert infer_category("USTEC", {}) == ("indices_candidate", "symbol_heuristic")
+    assert infer_category("EURUSD", {}) == ("forex_candidate", "symbol_heuristic")
+
+def test_condition_category_aliases_are_normalized():
+    assert infer_category("XAUUSD", {"category": "Precious Metals"}) == ("metals", "exness_conditions")
+    assert infer_category("BTCUSD", {"category": "Cryptocurrencies"}) == ("crypto", "exness_conditions")
+    assert infer_category("USOIL", {"category": "Energies"}) == ("energies", "exness_conditions")
