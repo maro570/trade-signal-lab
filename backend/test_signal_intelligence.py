@@ -49,6 +49,6 @@ def test_signal_intelligence_api_smoke():
         "symbol": "TEST", "timeframe": "1m", "mode": "forex", "candles": candles})
     assert response.status_code == 200
     body = response.json()
-    assert body["execution"] == "paper_only"
+    assert body["execution"] == "analysis_only"
     assert body["signal_intelligence"]["can_upgrade_base_signal"] is False
     assert body["signal_intelligence"]["decision"] in {"WAIT", "PAPER_SIGNAL"}
