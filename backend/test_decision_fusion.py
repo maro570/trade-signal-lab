@@ -4,7 +4,12 @@ from decision_fusion import fuse_research_decisions
 def _engine(direction="BUY", complete=True, count=8, failures=None):
     return {
         "complete": complete,
+        "engines_expected": 8,
         "engines_succeeded": count,
+        "engines": [{"engine_id": engine_id} for engine_id in (
+            "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
+            "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m"
+        )][:count],
         "failures": failures or [],
         "research_direction": direction,
     }
@@ -35,7 +40,15 @@ def test_fusion_waits_when_engine_batch_is_incomplete():
         _strategy(),
     )
     assert result["direction"] == "WAIT"
-    assert "eight_engine_batch_incomplete" in result["blockers"]
+    assert "eight_engine_batch_incomplete_or_invalid_inventory" in result["blockers"]
+
+
+def test_fusion_rejects_duplicate_or_unapproved_engine_inventory():
+    report = _engine()
+    report["engines"][-1]["engine_id"] = "tirex"
+    result = fuse_research_decisions(report, _strategy())
+    assert result["direction"] == "WAIT"
+    assert result["engine_inventory_valid"] is False
 
 
 def test_fusion_waits_when_directions_disagree():
