@@ -1,0 +1,171 @@
+"""Regime-aware strategy research layer for the Exness-only project.
+
+This module emits transparent OHLC strategy candidates. It is deliberately
+broker-independent and paper/research-only: it does not call legacy analyze(),
+load foundation models, or place orders. The eight-model ensemble must validate
+these candidates before any future execution integration.
+"""
+from __future__ import annotations
+
+import math
+from typing import Any
+
+TIMEFRAMES = {"1m", "5m", "15m", "1h"}
+STRATEGIES = (
+    "ema_adx_trend",
+    "donchian_atr_breakout",
+    "bollinger_rsi_mean_reversion",
+    "macd_roc_momentum",
+    "volatility_expansion",
+    "liquidity_sweep_reversal",
+)
+
+
+def _value(candle: Any, key: str) -> float:
+    value = candle.get(key) if isinstance(candle, dict) else getattr(candle, key)
+    value = float(value)
+    if not math.isfinite(value):
+        raise ValueError("non_finite_ohlc")
+    return value
+
+
+def _ema(values: list[float], period: int) -> float:
+    alpha = 2.0 / (period + 1.0)
+    result = values[0]
+    for value in values[1:]:
+        result = alpha * value + (1.0 - alpha) * result
+    return result
+
+
+def _rsi(values: list[float], period: int = 14) -> float:
+    changes = [b - a for a, b in zip(values[-period-1:], values[-period:])]
+    gains = sum(max(x, 0.0) for x in changes) / period
+    losses = sum(max(-x, 0.0) for x in changes) / period
+    if losses == 0:
+        return 100.0 if gains else 50.0
+    return 100.0 - 100.0 / (1.0 + gains / losses)
+
+
+def _atr(rows: list[dict[str, float]], period: int = 14) -> float:
+    trs = []
+    for i, row in enumerate(rows):
+        previous = rows[i - 1]["close"] if i else row["close"]
+        trs.append(max(row["high"] - row["low"],
+                       abs(row["high"] - previous),
+                       abs(row["low"] - previous)))
+    return sum(trs[-period:]) / period
+
+
+def evaluate_strategies(candles, timeframe: str, min_history: int = 60) -> dict[str, Any]:
+    """Evaluate six complementary strategy families using past OHLC only.
+
+    Scores are rule-confluence points, never probabilities. A WAIT result is
+    expected when strategies disagree, market regime is unclear, or volatility
+    is excessive. No strategy is promoted based on in-sample performance.
+    """
+    if timeframe not in TIMEFRAMES:
+        raise ValueError("unsupported_timeframe")
+    if not min_history <= len(candles) <= 5000:
+        raise ValueError("insufficient_or_excessive_history")
+    rows = []
+    for candle in candles:
+        row = {key: _value(candle, key) for key in ("open", "high", "low", "close")}
+        if row["low"] > min(row["open"], row["close"]) or row["high"] < max(row["open"], row["close"]) or row["low"] > row["high"]:
+            raise ValueError("invalid_ohlc_geometry")
+        rows.append(row)
+
+    closes = [x["close"] for x in rows]
+    last = rows[-1]
+    atr = _atr(rows)
+    if atr <= 0 or last["close"] <= 0:
+        raise ValueError("invalid_atr_or_price")
+    atr_pct = atr / last["close"]
+    ema20, ema50 = _ema(closes, 20), _ema(closes, 50)
+    mean20 = sum(closes[-20:]) / 20
+    variance = sum((x - mean20) ** 2 for x in closes[-20:]) / 20
+    std20 = math.sqrt(variance)
+    bb_upper, bb_lower = mean20 + 2 * std20, mean20 - 2 * std20
+    trend_strength = abs(ema20 - ema50) / atr
+    if atr_pct > 0.02:
+        regime = "high_volatility"
+    elif trend_strength >= 0.65:
+        regime = "trend"
+    elif trend_strength <= 0.20 and (bb_upper - bb_lower) / last["close"] < 0.025:
+        regime = "range"
+    else:
+        regime = "transition"
+
+    signals: list[dict[str, Any]] = []
+
+    def add(name: str, side: str | None, reason: str, strength: int):
+        signals.append({"strategy": name, "direction": side or "WAIT",
+                        "strength": strength if side else 0, "reason": reason})
+
+    # 1. Trend-following: EMA alignment, ADX-like directional efficiency.
+    efficiency = abs(closes[-1] - closes[-15]) / max(sum(abs(b-a) for a,b in zip(closes[-15:], closes[-14:])), atr)
+    trend_side = "BUY" if ema20 > ema50 and closes[-1] > ema20 else "SELL" if ema20 < ema50 and closes[-1] < ema20 else None
+    add("ema_adx_trend", trend_side if regime == "trend" and efficiency >= 0.35 else None,
+        "EMA20/EMA50 alignment with directional-efficiency filter", 2)
+
+    # 2. Donchian breakout: close beyond the prior 20-bar channel.
+    prior = rows[-21:-1]
+    upper, lower = max(x["high"] for x in prior), min(x["low"] for x in prior)
+    breakout = "BUY" if last["close"] > upper + 0.05 * atr else "SELL" if last["close"] < lower - 0.05 * atr else None
+    add("donchian_atr_breakout", breakout if regime in {"trend", "transition"} else None,
+        "Close outside prior 20-candle Donchian range with ATR buffer", 2)
+
+    # 3. Mean reversion: only in a quiet range; never fade a strong trend.
+    rsi = _rsi(closes)
+    reversion = "BUY" if last["close"] < bb_lower and rsi < 32 else "SELL" if last["close"] > bb_upper and rsi > 68 else None
+    add("bollinger_rsi_mean_reversion", reversion if regime == "range" else None,
+        "Bollinger outer-band excursion confirmed by RSI; range regime required", 2)
+
+    # 4. Momentum: MACD histogram direction with short ROC agreement.
+    macd_line = _ema(closes, 12) - _ema(closes, 26)
+    signal_line = _ema([_ema(closes[:i+1], 12) - _ema(closes[:i+1], 26) for i in range(len(closes))], 9)
+    roc = closes[-1] / closes[-6] - 1.0
+    momentum = "BUY" if macd_line > signal_line and roc > 0 else "SELL" if macd_line < signal_line and roc < 0 else None
+    add("macd_roc_momentum", momentum if regime in {"trend", "transition"} else None,
+        "MACD signal agreement with five-candle rate of change", 1)
+
+    # 5. Volatility expansion: range expansion plus channel escape.
+    recent_range = last["high"] - last["low"]
+    prior_ranges = [x["high"] - x["low"] for x in rows[-15:-1]]
+    expansion = recent_range > 1.5 * (sum(prior_ranges) / len(prior_ranges)) and breakout is not None
+    add("volatility_expansion", breakout if expansion and atr_pct <= 0.02 else None,
+        "Current candle range expands above recent mean and confirms channel break", 2)
+
+    # 6. Liquidity sweep: wick through prior swing then close back inside.
+    sweep_low = last["low"] < lower and last["close"] > lower and (min(last["open"], last["close"]) - last["low"]) > 0.35 * atr
+    sweep_high = last["high"] > upper and last["close"] < upper and (last["high"] - max(last["open"], last["close"])) > 0.35 * atr
+    sweep = "BUY" if sweep_low else "SELL" if sweep_high else None
+    add("liquidity_sweep_reversal", sweep if regime in {"range", "transition"} else None,
+        "Prior 20-candle extreme swept by wick and reclaimed by close", 1)
+
+    votes = {"BUY": 0, "SELL": 0}
+    for item in signals:
+        if item["direction"] in votes:
+            votes[item["direction"]] += item["strength"]
+    direction = "BUY" if votes["BUY"] > votes["SELL"] else "SELL" if votes["SELL"] > votes["BUY"] else "WAIT"
+    total = votes["BUY"] + votes["SELL"]
+    agreement = max(votes.values()) / total if total else 0.0
+    if regime in {"high_volatility", "transition"} or total < 3 or agreement < 0.67:
+        direction = "WAIT"
+    return {
+        "timeframe": timeframe,
+        "market_regime": regime,
+        "atr": round(atr, 10),
+        "atr_pct": round(atr_pct * 100, 6),
+        "rsi_14": round(rsi, 4),
+        "ema_20": round(ema20, 10),
+        "ema_50": round(ema50, 10),
+        "strategy_signals": signals,
+        "votes": votes,
+        "agreement_ratio": round(agreement, 4),
+        "direction": direction,
+        "score": max(votes.values()) if direction != "WAIT" else 0,
+        "score_interpretation": "rule_confluence_points_not_probability",
+        "execution": "research_only",
+        "live_eligible": False,
+        "requires_eight_engine_validation": True,
+    }
