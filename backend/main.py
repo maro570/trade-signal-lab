@@ -1369,9 +1369,11 @@ def _auto_live_cycle() -> dict:
     if mode not in {"demo", "real"}:
         auto_live.halt("invalid_account_mode")
         return {"decision": "HALTED", "reason": "invalid_account_mode"}
-    blocked = _auto_live_flags(mode)
-    if blocked:
-        auto_live.halt(blocked); return {"decision": "HALTED", "reason": blocked}
+    research_only = st.get("research_only", "0") == "1"
+    if not research_only:
+        blocked = _auto_live_flags(mode)
+        if blocked:
+            auto_live.halt(blocked); return {"decision": "HALTED", "reason": blocked}
 
     # Unified research-only cycle: the eight model forecasts and six OHLC strategy
     # families must use the same 512 closed candles. This path never creates a
@@ -1423,7 +1425,8 @@ def _auto_live_cycle() -> dict:
 @app.get("/exness/live/auto/status")
 def exness_live_auto_status():
     st = auto_live.get_state()
-    return {"armed": st["armed"] == "1", "account_mode": st["account_mode"], "instrument": st["instrument"],
+    return {"armed": st["armed"] == "1", "research_only": st.get("research_only", "0") == "1",
+            "account_mode": st["account_mode"], "instrument": st["instrument"],
             "timeframe": st["timeframe"], "scan_all_assets": st.get("scan_all", "0") == "1",
             "scan_cursor": int(st.get("scan_cursor", "0")), "scan_total": int(st.get("scan_total", "0")),
             "min_score": int(st["min_score"]), "position_value": st.get("position_value", "100.00"),
@@ -1475,12 +1478,37 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
             raise HTTPException(422, "Unsupported ai_provider")
         if not os.getenv(_AI_PROVIDERS[req.ai_provider]["env"], "").strip():
             raise HTTPException(422, f"{req.ai_provider} API key is not configured on the backend; AI review not started")
-    auto_live.set_state(armed="1", account_mode=req.account_mode, instrument=req.instrument.upper(),
+    auto_live.set_state(armed="1", research_only="0", account_mode=req.account_mode, instrument=req.instrument.upper(),
                         timeframe=req.timeframe, min_score=req.min_score, position_value=req.position_value,
                         ai_provider=req.ai_provider, failures=0, halted_reason="", last_candle_ts=0, day="", day_equity="",
                         scan_all="1" if req.scan_all_assets else "0", scan_cursor=0, scan_total=scan_total, last_scan_key="",
                         require_trade_approval="1" if req.require_trade_approval else "0",
                         pending_candidate="", pending_expires_at="0", pending_candidate_id="")
+    return exness_live_auto_status()
+
+
+@app.post("/exness/live/auto/research/start")
+def exness_live_auto_research_start(
+    req: AutoLiveStartRequest,
+    x_admin_token: str = Header(default="", alias="X-Admin-Token"),
+):
+    """Arm a read-only research cycle; this mode can never create or approve orders."""
+    expected = os.getenv("APP_CONFIG_TOKEN", "").strip()
+    if len(expected) < 32 or not hmac.compare_digest(x_admin_token, expected):
+        raise HTTPException(403, "Valid X-Admin-Token is required")
+    if req.account_mode not in {"demo", "real"}:
+        raise HTTPException(422, "Select the saved Exness Demo or Real profile")
+    if req.timeframe not in auto_live.INTERVALS:
+        raise HTTPException(422, "Supported timeframes: 1m, 5m, 15m, 1h")
+    if not exness_profile_status().get(req.account_mode, {}).get("configured"):
+        raise HTTPException(422, f"{req.account_mode} Exness profile is not configured")
+    auto_live.set_state(
+        armed="1", research_only="1", account_mode=req.account_mode,
+        instrument=req.instrument.upper(), timeframe=req.timeframe,
+        last_candle_ts="0", failures=0, halted_reason="", pending_candidate="",
+        pending_expires_at="0", pending_candidate_id="", last_decision="",
+        last_reason="read_only_research_cycle_armed",
+    )
     return exness_live_auto_status()
 
 
