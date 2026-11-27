@@ -102,7 +102,7 @@ def test_screen_analysis_applies_one_way_safety_gate_and_labels_unverified_data(
     assert response.status_code == 200
     body = response.json()
     gate = body['signal_intelligence']
-    assert body['execution'] == 'paper_only'
+    assert body['execution'] == 'analysis_only'
     assert body['data_quality']['broker_quote_verified'] is False
     assert body['base_direction'] == gate['candidate_direction']
     assert body['direction'] == gate['direction']
