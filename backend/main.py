@@ -2614,6 +2614,39 @@ def eight_engine_ensemble_endpoint(
         raise HTTPException(status_code=503, detail=str(exc)) from None
 
 
+@app.post("/research/eight-engine-strategy-consensus")
+def eight_engine_strategy_consensus_endpoint(
+    req: AnalyzeRequest,
+    x_admin_token: str = Header(default="", alias="X-Admin-Token"),
+):
+    """Run the eight local models and six OHLC strategies as one research-only decision."""
+    expected = os.getenv("APP_CONFIG_TOKEN", "").strip()
+    if len(expected) < 32 or not hmac.compare_digest(x_admin_token, expected):
+        raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required for ensemble inference")
+    if len(req.candles) < 512:
+        raise HTTPException(status_code=422, detail="Consensus requires at least 512 chronological candles")
+    try:
+        from eight_engine_runtime import run_eight_engine_ensemble
+        from strategy_engine import evaluate_strategies
+        from decision_fusion import fuse_research_decisions
+
+        engine_report = run_eight_engine_ensemble(req.candles, req.timeframe, prediction_length=3)
+        strategy_report = evaluate_strategies(req.candles[-512:], req.timeframe)
+        consensus = fuse_research_decisions(engine_report, strategy_report)
+        return {
+            "symbol": req.symbol,
+            "timeframe": req.timeframe,
+            "execution": "research_only_no_orders_sent",
+            "consensus": consensus,
+            "eight_engine_ensemble": engine_report,
+            "six_strategy_ensemble": strategy_report,
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+
+
 @app.get("/research/model-runtime/status")
 def model_runtime_status_endpoint():
     """Offline optional-model diagnostics; does not download or load model weights."""
