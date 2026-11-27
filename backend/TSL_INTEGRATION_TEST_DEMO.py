@@ -89,7 +89,12 @@ def main():
         start = (datetime.now(timezone.utc) - timedelta(seconds=1000 * {"1m":60,"5m":300,"15m":900,"1h":3600}[timeframe])).isoformat(timespec="seconds").replace("+00:00","Z")
         raw = client.read_candles(symbol, api_tf[timeframe], start, count=1000, price_type="bid")
         candles = normalize_candles(raw)
-        report["market_data"] = {"source":"Exness Demo Trader API", "candles":len(candles),
+        interval_seconds = {"1m":60,"5m":300,"15m":900,"1h":3600}[timeframe]
+        now_seconds = int(time.time())
+        candles = [row for row in candles if row["timestamp"] + interval_seconds <= now_seconds]
+        if len(candles) < 512:
+            raise ValueError("Fewer than 512 fully closed Exness candles are available after filtering")
+        report["market_data"] = {"source":"Exness Demo Trader API", "candles":len(candles), "closed_candles_only":True,
             "first_timestamp":candles[0]["timestamp"], "last_timestamp":candles[-1]["timestamp"],
             "ohlc_validation":"PASS"}
         from strategy_engine import evaluate_strategies
@@ -161,13 +166,14 @@ def main():
         report["engine_results"] = engine_report
         report["fusion"] = fuse_research_decisions(engine_report, current_strategy)
         report["finished_utc"] = datetime.now(timezone.utc).isoformat()
-        report["status"] = "PASS" if complete and report["fusion"]["direction"] in ("BUY","SELL") else "INCOMPLETE_OR_WAIT"
+        report["status"] = "PASS" if complete and len(current_strategy["strategy_signals"]) == 6 else "INCOMPLETE"
+        report["fusion_status"] = report["fusion"]["consensus_status"]
         save(report)
         print(json.dumps({"status":report["status"],"symbol":symbol,"timeframe":timeframe,
             "candles":len(candles),"engines_passed":len(engine_rows),"engines_failed":len(failures),
             "strategy_samples":calls+waits,"strategy_signals":calls,"strategy_hit_rate_pct":report["strategy_walk_forward"]["directional_hit_rate_pct"],
             "strategy_current_direction":current_strategy["direction"],"engine_direction":engine_report["research_direction"],
-            "consensus":report["fusion"]["direction"],"blockers":report["fusion"]["blockers"],
+            "consensus":report["fusion"]["direction"],"fusion_status":report["fusion"]["consensus_status"],"blockers":report["fusion"]["blockers"],
             "report":str(REPORT),"broker_orders_sent":False,"live_eligible":False},ensure_ascii=False))
         return 0 if complete else 2
     except Exception as exc:
