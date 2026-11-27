@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # ================================================================
-# TRADE SIGNAL LAB — NINE ENGINE PREPARATION
-# Version: 1.40.6
+# TRADE SIGNAL LAB — EIGHT ENGINE PREPARATION
+# Version: 1.41.1
 #
 # Run ONLY on Blitz server.
 # Python 3.12 / protected torch 2.5.1+cpu
@@ -159,19 +159,6 @@ ENGINES = [
         ],
         "modules": ["tirex", "huggingface_hub"],
         "license": "NX-AI Community License",
-    },
-    {
-        "key": "moirai_2_r_small",
-        "environment": "moirai",
-        "model_id": "Salesforce/moirai-2.0-R-small",
-        "folder": "moirai-2.0-r-small",
-        "packages": [
-            "uni2ts>=2.0.0",
-            "gluonts>=0.14",
-            "huggingface_hub>=0.30,<2",
-        ],
-        "modules": ["uni2ts", "gluonts", "huggingface_hub"],
-        "license": "CC-BY-NC-4.0; non-commercial use only",
     },
     {
         "key": "sundial_base_128m",
