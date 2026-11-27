@@ -24,9 +24,14 @@ def fuse_research_decisions(engine_report: dict[str, Any],
         if isinstance(engine_rows, list) else []
     )
     engine_inventory_valid = (
-        engine_report.get("engines_expected") == 8
-        and len(engine_rows) == 8 if isinstance(engine_rows, list) else False
-    ) and set(reported_ids) == APPROVED_ENGINE_IDS and len(set(reported_ids)) == 8
+        isinstance(engine_rows, list)
+        and engine_report.get("engines_expected") == 8
+        and len(engine_rows) == 8
+        and len(reported_ids) == 8
+        and all(isinstance(engine_id, str) for engine_id in reported_ids)
+        and set(reported_ids) == APPROVED_ENGINE_IDS
+        and len(set(reported_ids)) == 8
+    )
     engine_complete = (
         engine_report.get("complete") is True
         and engine_report.get("engines_succeeded") == 8
