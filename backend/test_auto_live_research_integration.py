@@ -169,3 +169,30 @@ def test_research_start_route_only_arms_read_only_mode_without_broker_connection
     assert state["research_only"] == "1"
     assert state["pending_candidate"] == ""
     assert state["orders_sent"] == "0"
+
+
+def test_low_memory_blocks_before_exness_read_only_request(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "low-memory-cycle.db"))
+    monkeypatch.setattr(
+        main, "_auto_live_flags",
+        lambda mode: (_ for _ in ()).throw(AssertionError("research-only mode must bypass live gate")),
+    )
+    import eight_engine_runtime
+    monkeypatch.setattr(eight_engine_runtime, "memory_headroom_mb", lambda: 139)
+    monkeypatch.setattr(
+        main.ExnessReadOnlyClient,
+        "from_profile",
+        classmethod(lambda cls, mode: (_ for _ in ()).throw(
+            AssertionError("must not contact Exness when memory is below threshold")
+        )),
+    )
+    auto_live.set_state(
+        armed="1", research_only="1", account_mode="demo", instrument="EURUSD",
+        timeframe="1m", last_candle_ts="0", pending_candidate="", orders_sent="0",
+    )
+
+    result = main._auto_live_cycle()
+
+    assert result["decision"] == "WAIT"
+    assert "memory_headroom_low:139MB" in result["reason"]
+    assert auto_live.get_state()["orders_sent"] == "0"
