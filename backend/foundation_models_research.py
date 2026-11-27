@@ -63,13 +63,16 @@ def _load(model_id: str):
                     use_continuous_quantile_head=True, force_flip_invariance=True))
                 loaded = (net, torch, device)
             elif model_id == "tirex":
-                # TiRex's public load_model parses a Hugging Face repo ID before
-                # delegating to the checkpoint loader. Use the registered model
-                # class directly so a local /app/data/models/tirex directory works.
-                from tirex.models.tirex import TiRexZero
-                net = TiRexZero.from_pretrained(
-                    model_source, backend="torch", device=device,
-                    hf_kwargs={"local_files_only": True})
+                if local_checkpoint:
+                    from tirex.models.tirex import TiRexZero
+                    checkpoint_file = os.path.join(model_source, "model.ckpt")
+                    if not os.path.isfile(checkpoint_file):
+                        raise FileNotFoundError("TiRex local model.ckpt is missing")
+                    net = TiRexZero.from_pretrained(
+                        checkpoint_file, backend="torch", device=device)
+                else:
+                    from tirex import load_model
+                    net = load_model(model_source, backend="torch", device=device)
                 net.eval()
                 loaded = (net, torch, device)
             elif model_id == "time_moe":
