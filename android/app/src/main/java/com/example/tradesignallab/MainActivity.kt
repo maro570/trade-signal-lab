@@ -991,8 +991,8 @@ private fun TradeDashboard() {
                 Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Text("رمز Bearer يصادق التطبيق مع الخادم، أما APP_CONFIG_TOKEN فيسمح بحفظ مفاتيح Exness. يجب أن يكونا مختلفين. مفاتيح Exness تحفظ مشفرة على الخادم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = exnessAccountMode == "demo", onClick = { exnessAccountMode = "demo" }, label = { Text("Demo") })
-                        FilterChip(selected = exnessAccountMode == "real", onClick = { exnessAccountMode = "real" }, label = { Text("حقيقي") })
+                        FilterChip(selected = exnessAccountMode == "demo", onClick = { exnessAccountMode = "demo"; exnessUniverseNextCursor = 0; exnessUniverseAuditText = "تم تغيير الحساب إلى Demo؛ ابدأ فحصًا جديدًا." }, label = { Text("Demo") })
+                        FilterChip(selected = exnessAccountMode == "real", onClick = { exnessAccountMode = "real"; exnessUniverseNextCursor = 0; exnessUniverseAuditText = "تم تغيير الحساب إلى Real؛ ابدأ فحصًا جديدًا." }, label = { Text("حقيقي") })
                     }
                     OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it; prefs.edit().putString("backend_url", it.trim()).apply() }, label = { Text("Backend URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = backendApiToken, onValueChange = { backendApiToken = it; SecureTokenStore.saveApiToken(context, it); TradeApiClient.setApiToken(it) }, label = { Text("Bearer Token للخادم") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
