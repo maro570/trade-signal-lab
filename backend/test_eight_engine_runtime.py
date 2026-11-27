@@ -1,0 +1,96 @@
+import json
+from types import SimpleNamespace
+
+import pytest
+
+import eight_engine_runtime as runtime
+
+
+def candles(count=512):
+    return [
+        {"timestamp": 1_700_000_000 + index * 60, "open": 1.1, "high": 1.101,
+         "low": 1.099, "close": 1.1 + index * 0.000001, "volume": 10.0}
+        for index in range(count)
+    ]
+
+
+def test_validates_full_chronological_ohlc_context():
+    rows = runtime._validated_candles(candles())
+    assert len(rows) == 512
+    with pytest.raises(ValueError, match="512"):
+        runtime._validated_candles(candles(511))
+    broken = candles()
+    broken[-1]["timestamp"] = broken[-2]["timestamp"]
+    with pytest.raises(ValueError, match="strictly"):
+        runtime._validated_candles(broken)
+
+
+def test_single_engine_uses_its_own_process_and_local_checkpoint(tmp_path, monkeypatch):
+    engine_root = tmp_path / "envs"
+    model_root = tmp_path / "models"
+    python = engine_root / "chronos" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.write_text("python")
+    checkpoint = model_root / "chronos-bolt-tiny"
+    checkpoint.mkdir(parents=True)
+    worker = tmp_path / "eight_engine_worker.py"
+    worker.write_text("# worker")
+    monkeypatch.setattr(runtime, "ENV_ROOT", engine_root)
+    monkeypatch.setattr(runtime, "MODEL_ROOT", model_root)
+    monkeypatch.setattr(runtime, "WORKER", worker)
+    captured = {}
+
+    def fake_run(command, **kwargs):
+        captured["command"] = command
+        captured["env"] = kwargs["env"]
+        return SimpleNamespace(returncode=0, stdout='TSL_ENGINE_RESULT=' + json.dumps({
+            "engine_id": "chronos_bolt_tiny", "forecast_close": [1.1001, 1.1002, 1.1003],
+            "last_close": 1.1, "return_pct": 0.0, "execution": "research_only"
+        }))
+
+    monkeypatch.setattr(runtime.subprocess, "run", fake_run)
+    result = runtime.run_engine_forecast("chronos_bolt_tiny", candles(), "1m")
+    assert result["engine_id"] == "chronos_bolt_tiny"
+    assert result["return_pct"] > 0
+    assert captured["command"][0] == str(python)
+    assert captured["env"]["HF_HUB_OFFLINE"] == "1"
+    assert captured["env"]["TSL_ENGINE_CHECKPOINT"] == str(checkpoint)
+    assert captured["env"]["TSL_FOUNDATION_DEVICE"] == "cpu"
+
+
+def test_ensemble_runs_eight_engines_sequentially_and_never_marks_live_eligible(monkeypatch):
+    calls = []
+
+    def fake_engine(engine_id, rows, timeframe, prediction_length):
+        calls.append(engine_id)
+        return {"engine_id": engine_id, "return_pct": 0.2 if len(calls) < 7 else -0.1,
+                "forecast_close": [1.2] * prediction_length}
+
+    monkeypatch.setattr(runtime, "run_engine_forecast", fake_engine)
+    result = runtime.run_eight_engine_ensemble(candles(), "5m")
+    assert tuple(calls) == runtime.ENGINE_IDS
+    assert result["engines_succeeded"] == 8
+    assert result["complete"] is True
+    assert result["live_eligible"] is False
+    assert result["execution"] == "research_only_no_orders_sent"
+    assert result["research_direction"] == "BUY"
+
+
+def test_incomplete_ensemble_is_wait_only(monkeypatch):
+    def fake_engine(engine_id, rows, timeframe, prediction_length):
+        if engine_id == "toto_2_4m":
+            raise RuntimeError("test failure")
+        return {"engine_id": engine_id, "return_pct": 0.3, "forecast_close": [1.2] * prediction_length}
+
+    monkeypatch.setattr(runtime, "run_engine_forecast", fake_engine)
+    result = runtime.run_eight_engine_ensemble(candles(), "15m")
+    assert result["complete"] is False
+    assert result["research_direction"] == "WAIT"
+    assert result["live_eligible"] is False
+    assert result["engines_succeeded"] == 7
+    assert result["failures"][0]["engine_id"] == "toto_2_4m"
+
+
+def test_unknown_engine_is_rejected():
+    with pytest.raises(ValueError, match="unknown_engine"):
+        runtime.run_engine_forecast("not-an-engine", candles(), "1m")
