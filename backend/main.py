@@ -27,6 +27,7 @@ from ai_integration_audit import ai_integration_audit
 from security import install_security
 from csv_data_validation import validate_ohlc_csv
 from exness_api import ExnessReadOnlyClient, ExnessConfigError, ExnessAPIError, configuration_status
+from exness_universe import classify_instrument
 from exness_live import ExnessLiveClient
 from live_execution_store import reserve_request, update_request, recent_requests
 from exness_profiles import save_profile as save_exness_profile, profile_status as exness_profile_status
@@ -57,6 +58,7 @@ def _request_uses_https(request: Request) -> bool:
 INTERVALS = {"1m": "1min", "5m": "5min", "15m": "15min", "1h": "1h"}
 MONITOR_AI_CACHE: Dict[str, tuple[float, dict]] = {}
 _AUTO_SCAN_UNIVERSE_CACHE: Dict[str, tuple[float, list[str]]] = {}
+_EXNESS_UNIVERSE_AUDIT_CACHE: Dict[str, tuple[float, dict]] = {}
 
 
 ENGINE_INDICATOR_SUPPORT = {
@@ -1046,6 +1048,68 @@ def exness_api_instruments():
         raise HTTPException(status_code=503, detail=str(exc)) from None
     except ExnessAPIError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
+
+
+@app.get("/exness/accounts/{account_mode}/universe")
+def exness_account_instrument_universe(account_mode: str, refresh: bool = False):
+    """Audit every instrument exposed to one saved account; this is read-only.
+
+    Conditions are fetched sequentially and cached to avoid repeated bursts. A
+    successful conditions response is not treated as proof of market-data access.
+    """
+    if account_mode not in {"demo", "real"}:
+        raise HTTPException(status_code=422, detail="account_mode must be demo or real")
+    cache_key = account_mode
+    cached = _EXNESS_UNIVERSE_AUDIT_CACHE.get(cache_key)
+    if cached and not refresh and time.time() - cached[0] < 900:
+        result = dict(cached[1])
+        result["cache"] = "hit"
+        return result
+    try:
+        client = ExnessReadOnlyClient.from_profile(account_mode)
+        account = client.read_account()
+        if str(account.get("account_id", "")) != client.account_id:
+            raise ValueError("Exness account identity did not match the selected profile")
+        symbols = _auto_scan_universe(client, account_mode)
+        instruments = []
+        for symbol in symbols:
+            try:
+                conditions = client.read_instrument_conditions(symbol)
+                instruments.append(classify_instrument(symbol, conditions))
+            except ExnessAPIError as exc:
+                instruments.append({
+                    "instrument": symbol, "category": "unknown",
+                    "category_source": "conditions_request_failed",
+                    "market_data_supported": None, "historical_data_supported": None,
+                    "trade_supported_by_conditions": False, "execution_eligible": False,
+                    "trade_reason": "instrument_conditions_unavailable",
+                    "conditions_error": str(exc),
+                })
+        counts = {}
+        for item in instruments:
+            category = item.get("category", "unknown")
+            counts[category] = counts.get(category, 0) + 1
+        result = {
+            "broker": "Exness", "account_mode": account_mode,
+            "account_id_suffix": client.account_id[-4:],
+            "instrument_count": len(instruments), "category_counts": counts,
+            "instruments": instruments,
+            "api_documented_exclusions": {
+                "stocks": "not_supported_for_trading_or_market_data_by_current_Trader_API",
+                "indices": "not_supported_for_trading_or_market_data_by_current_Trader_API",
+            },
+            "execution": "read_only_audit_no_orders_sent",
+            "important": "Instrument-list membership and conditions do not prove candle/tick access. Market data remains unverified until an actual data request succeeds per instrument.",
+            "cache": "miss",
+        }
+        _EXNESS_UNIVERSE_AUDIT_CACHE[cache_key] = (time.time(), result)
+        return result
+    except ExnessConfigError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+    except ExnessAPIError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
 
 
 @app.get("/exness/api/candles")
