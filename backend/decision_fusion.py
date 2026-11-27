@@ -9,15 +9,29 @@ from typing import Any
 
 
 DIRECTIONS = {"BUY", "SELL"}
+APPROVED_ENGINE_IDS = {
+    "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
+    "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m",
+}
 
 
 def fuse_research_decisions(engine_report: dict[str, Any],
                             strategy_report: dict[str, Any]) -> dict[str, Any]:
-    """Require a complete eight-engine batch and matching strategy direction."""
+    """Require eight distinct approved engines and matching strategy direction."""
+    engine_rows = engine_report.get("engines")
+    reported_ids = (
+        [row.get("engine_id") for row in engine_rows if isinstance(row, dict)]
+        if isinstance(engine_rows, list) else []
+    )
+    engine_inventory_valid = (
+        engine_report.get("engines_expected") == 8
+        and len(engine_rows) == 8 if isinstance(engine_rows, list) else False
+    ) and set(reported_ids) == APPROVED_ENGINE_IDS and len(set(reported_ids)) == 8
     engine_complete = (
         engine_report.get("complete") is True
         and engine_report.get("engines_succeeded") == 8
         and not engine_report.get("failures")
+        and engine_inventory_valid
     )
     engine_direction = str(engine_report.get("research_direction", "WAIT")).upper()
     strategy_direction = str(strategy_report.get("direction", "WAIT")).upper()
@@ -25,7 +39,7 @@ def fuse_research_decisions(engine_report: dict[str, Any],
 
     blockers: list[str] = []
     if not engine_complete:
-        blockers.append("eight_engine_batch_incomplete")
+        blockers.append("eight_engine_batch_incomplete_or_invalid_inventory")
     if engine_direction not in DIRECTIONS:
         blockers.append("eight_engine_direction_not_actionable")
     if strategy_direction not in DIRECTIONS:
@@ -47,6 +61,7 @@ def fuse_research_decisions(engine_report: dict[str, Any],
         "strategy_direction": strategy_direction,
         "engine_batch_complete": engine_complete,
         "engine_count": engine_report.get("engines_succeeded", 0),
+        "engine_inventory_valid": engine_inventory_valid,
         "strategy_market_regime": regime,
         "strategy_agreement_ratio": strategy_report.get("agreement_ratio"),
         "strategy_score": strategy_report.get("score"),
