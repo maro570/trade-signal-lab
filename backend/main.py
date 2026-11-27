@@ -1072,7 +1072,8 @@ def exness_account_instrument_universe(account_mode: str, refresh: bool = False,
             raise ValueError("Exness account identity did not match the selected profile")
         symbols = _auto_scan_universe(client, account_mode)
         instruments = []
-        for symbol in symbols:
+        rate_limited = False
+        for index, symbol in enumerate(symbols):
             try:
                 conditions = client.read_instrument_conditions(symbol)
                 item = classify_instrument(symbol, conditions)
@@ -1087,6 +1088,7 @@ def exness_account_instrument_universe(account_mode: str, refresh: bool = False,
                         item["historical_data_supported"] = None
                         item["historical_data_probe"] = "request_failed"
                         item["historical_data_error"] = str(probe_exc)
+                        rate_limited = "HTTP 429" in str(probe_exc)
                 instruments.append(item)
             except ExnessAPIError as exc:
                 instruments.append({
@@ -1097,6 +1099,17 @@ def exness_account_instrument_universe(account_mode: str, refresh: bool = False,
                     "trade_reason": "instrument_conditions_unavailable",
                     "conditions_error": str(exc),
                 })
+                rate_limited = "HTTP 429" in str(exc)
+            if rate_limited:
+                for remaining in symbols[index + 1:]:
+                    instruments.append({
+                        "instrument": remaining, "category": "unknown",
+                        "category_source": "not_checked_rate_limit",
+                        "market_data_supported": None, "historical_data_supported": None,
+                        "trade_supported_by_conditions": False, "execution_eligible": False,
+                        "trade_reason": "audit_deferred_api_rate_limit",
+                    })
+                break
         counts = {}
         for item in instruments:
             category = item.get("category", "unknown")
@@ -1104,7 +1117,9 @@ def exness_account_instrument_universe(account_mode: str, refresh: bool = False,
         result = {
             "broker": "Exness", "account_mode": account_mode,
             "account_id_suffix": client.account_id[-4:],
-            "instrument_count": len(instruments), "category_counts": counts,
+            "instrument_count": len(instruments), "universe_count": len(symbols),
+            "audit_complete": len(instruments) == len(symbols) and not rate_limited,
+            "rate_limited": rate_limited, "category_counts": counts,
             "instruments": instruments,
             "api_documented_exclusions": {
                 "stocks": "not_supported_for_trading_or_market_data_by_current_Trader_API",
