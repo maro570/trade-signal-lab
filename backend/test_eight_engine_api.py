@@ -10,8 +10,18 @@ def _candles(count=512):
     ]
 
 
-def test_eight_engine_research_endpoint_requires_512_candles():
+def test_eight_engine_research_endpoint_requires_admin_token(monkeypatch):
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "a" * 40)
     response = TestClient(main.app).post("/research/eight-engine-ensemble", json={
+        "symbol": "EURUSD", "timeframe": "1m", "mode": "forex", "candles": _candles()
+    })
+    assert response.status_code == 403
+
+
+def test_eight_engine_research_endpoint_requires_512_candles(monkeypatch):
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "a" * 40)
+    response = TestClient(main.app).post("/research/eight-engine-ensemble",
+        headers={"X-Admin-Token": "a" * 40}, json={
         "symbol": "EURUSD", "timeframe": "1m", "mode": "forex", "candles": _candles(511)
     })
     assert response.status_code == 422
@@ -26,8 +36,10 @@ def test_eight_engine_research_endpoint_never_claims_execution(monkeypatch):
         return {"complete": True, "engines_succeeded": 8, "live_eligible": False,
                 "research_direction": "WAIT", "execution": "research_only_no_orders_sent"}
 
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "b" * 40)
     monkeypatch.setattr("eight_engine_runtime.run_eight_engine_ensemble", fake_run)
-    response = TestClient(main.app).post("/research/eight-engine-ensemble", json={
+    response = TestClient(main.app).post("/research/eight-engine-ensemble",
+        headers={"X-Admin-Token": "b" * 40}, json={
         "symbol": "EURUSD", "timeframe": "5m", "mode": "forex", "candles": _candles()
     })
     assert response.status_code == 200, response.text
