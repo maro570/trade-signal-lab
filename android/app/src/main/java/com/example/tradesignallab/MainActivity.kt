@@ -182,6 +182,7 @@ private fun TradeDashboard() {
     var forecastEvaluationText by remember { mutableStateOf("تقييم rolling-origin يقارن التوقع بالسعر الذي تحقق لاحقًا باستخدام MAE وsMAPE ودقة الاتجاه.") }
     var exnessApiStatusText by remember { mutableStateOf("لم يتم فحص Exness Trading API بعد.") }
     var exnessUniverseAuditText by remember { mutableStateOf("احفظ بيانات حساب Exness أولاً، ثم افحص الأدوات المتاحة عبر API.") }
+    var exnessUniverseNextCursor by remember { mutableStateOf(0) }
     var exnessAccountMode by remember { mutableStateOf(prefs.getString("exness_account_mode", "demo") ?: "demo") }
     var exnessApiKeyInput by remember { mutableStateOf("") }
     var exnessPrivateKeyInput by remember { mutableStateOf("") }
@@ -1005,13 +1006,28 @@ private fun TradeDashboard() {
                         accountSaveBusy = true
                         exnessUniverseAuditText = "جارٍ جلب قائمة الأدوات وفحص شروط كل رمز من Exness..."
                         scope.launch {
+                            val cursor = exnessUniverseNextCursor
                             val result = withContext(Dispatchers.IO) {
-                                runCatching { TradeApiClient.exnessInstrumentUniverse(baseUrl, exnessAccountMode) }
+                                runCatching {
+                                    TradeApiClient.exnessInstrumentUniverse(
+                                        baseUrl, exnessAccountMode, cursor = cursor,
+                                        batchSize = 10, refresh = cursor == 0,
+                                        probeHistoricalData = true
+                                    )
+                                }
                             }
                             result.onSuccess { payload ->
                                 val instruments = payload.optJSONArray("instruments") ?: JSONArray()
                                 val counts = payload.optJSONObject("category_counts")?.toString() ?: "{}"
-                                val auditState = if (payload.optBoolean("audit_complete", false)) "اكتمل فحص جميع الرموز" else "الفحص جزئي؛ تحقق من حد API وأعد الفحص"
+                                val complete = payload.optBoolean("audit_complete", false)
+                                val rateLimited = payload.optBoolean("rate_limited", false)
+                                val nextCursor = payload.optInt("next_cursor", cursor)
+                                exnessUniverseNextCursor = if (complete) 0 else nextCursor
+                                val auditState = when {
+                                    complete -> "اكتمل فحص جميع الرموز"
+                                    rateLimited -> "توقف الفحص عند حد طلبات Exness؛ انتظر ثم اضغط متابعة"
+                                    else -> "تم فحص دفعة؛ اضغط متابعة لاستكمال بقية الرموز"
+                                }
                                 val rows = (0 until instruments.length()).mapNotNull { index ->
                                     instruments.optJSONObject(index)?.let { item ->
                                         val symbolName = item.optString("instrument", "?")
@@ -1022,13 +1038,18 @@ private fun TradeDashboard() {
                                         "$symbolName | $category | $tradeLabel | شموع تاريخية: $history"
                                     }
                                 }
-                                exnessUniverseAuditText = "$auditState\nالحساب ${payload.optString("account_mode")} • إجمالي الأدوات: ${payload.optInt("universe_count")}\nالفئات: $counts\n${rows.joinToString("\n")}\n\nالأسهم والمؤشرات غير مدعومة في Trader API الحالية. بيانات ticks الحية لم تُختبر هنا، ولا توجد أوامر تداول في هذا الفحص."
+                                val pageText = auditState + "\nالحساب " + payload.optString("account_mode") +
+                                    " • الأدوات: " + payload.optInt("universe_count") +
+                                    " • الدفعة: " + payload.optInt("cursor") + " → " + nextCursor +
+                                    "\nالفئات في هذه الدفعة: " + counts + "\n" + rows.joinToString("\n") +
+                                    "\n\nالأسهم والمؤشرات غير مدعومة في Trader API الحالية. نجاح الشموع التاريخية لا يثبت بث ticks الحي. الفحص لا يرسل أوامر تداول."
+                                exnessUniverseAuditText = if (cursor == 0) pageText else exnessUniverseAuditText + "\n\n" + pageText
                             }.onFailure { error ->
                                 exnessUniverseAuditText = "تعذر فحص الأدوات: ${error.message ?: "خطأ اتصال"}"
                             }
                             accountSaveBusy = false
                         }
-                    }, modifier = Modifier.fillMaxWidth()) { Text(if (accountSaveBusy) "جارٍ الفحص…" else "فحص جميع أدوات Exness API") }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(if (accountSaveBusy) "جارٍ الفحص…" else if (exnessUniverseNextCursor > 0) "متابعة فحص أدوات Exness" else "بدء فحص أدوات Exness والشموع التاريخية") }
                     Text(exnessUniverseAuditText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(value = appConfigToken, onValueChange = { appConfigToken = it; SecureTokenStore.saveAppConfigToken(context, it) }, label = { Text("APP_CONFIG_TOKEN (مختلف عن Bearer Token)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     Divider()
