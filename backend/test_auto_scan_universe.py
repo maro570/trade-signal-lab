@@ -82,3 +82,33 @@ def test_account_universe_audit_marks_stock_unsupported_and_keeps_market_data_un
     assert all(item["execution_eligible"] is False for item in payload["instruments"])
     main._EXNESS_UNIVERSE_AUDIT_CACHE.pop("demo:conditions", None)
     main._EXNESS_UNIVERSE_AUDIT_CACHE.pop("demo:history", None)
+
+
+def test_account_universe_audit_stops_after_api_rate_limit(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+
+    class FakeClient:
+        account_id = "654321"
+        @classmethod
+        def from_profile(cls, mode):
+            return cls()
+        def read_account(self):
+            return {"account_id": self.account_id}
+        def read_instrument_conditions(self, symbol):
+            raise main.ExnessAPIError("Exness request failed with HTTP 429")
+
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeClient)
+    monkeypatch.setattr(main, "_auto_scan_universe", lambda client, mode: ["AAA", "BBB", "CCC"])
+    main._EXNESS_UNIVERSE_AUDIT_CACHE.pop("real:conditions", None)
+    response = TestClient(main.app).get("/exness/accounts/real/universe?refresh=true")
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["rate_limited"] is True
+    assert payload["audit_complete"] is False
+    assert payload["universe_count"] == 3
+    assert payload["instruments"][0]["trade_reason"] == "instrument_conditions_unavailable"
+    assert [item["trade_reason"] for item in payload["instruments"][1:]] == [
+        "audit_deferred_api_rate_limit", "audit_deferred_api_rate_limit"
+    ]
+    main._EXNESS_UNIVERSE_AUDIT_CACHE.pop("real:conditions", None)
