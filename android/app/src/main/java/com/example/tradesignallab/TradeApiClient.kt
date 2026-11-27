@@ -547,12 +547,6 @@ object TradeApiClient {
 
     fun journalSummary(baseUrl: String): JSONObject = getJson(baseUrl, "/journal/summary")
 
-    fun monitorAnalyze(baseUrl: String, symbol: String, timeframe: String, mode: String,
-                       marketClass: String = "real_market", aiReview: Boolean = false): JSONObject =
-        postJson(baseUrl, "/monitor/analyze", JSONObject()
-            .put("symbol", symbol.trim()).put("timeframe", timeframe)
-            .put("mode", mode).put("market_class", marketClass).put("ai_review", aiReview))
-
     fun reconstructVision(baseUrl: String, imageBase64: String, priceAtTop: Double,
                           priceAtBottom: Double, timeframe: String, rightmostTimestamp: Long,
                           bullishColor: String = "#00C878", bearishColor: String = "#FF5050"): JSONObject {
