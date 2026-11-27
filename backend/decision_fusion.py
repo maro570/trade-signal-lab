@@ -13,6 +13,7 @@ APPROVED_ENGINE_IDS = {
     "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
     "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m",
 }
+APPROVED_REGIMES = {"trend", "range"}
 
 
 def fuse_research_decisions(engine_report: dict[str, Any],
@@ -51,7 +52,7 @@ def fuse_research_decisions(engine_report: dict[str, Any],
         blockers.append("strategy_direction_not_actionable")
     if engine_direction != strategy_direction:
         blockers.append("engine_strategy_direction_disagreement")
-    if regime in {"high_volatility", "transition", "unknown"}:
+    if regime not in APPROVED_REGIMES:
         blockers.append("market_regime_not_approved_for_research_consensus")
 
     consensus = (
