@@ -34,6 +34,7 @@ def test_openapi_and_version_are_updated():
     assert "/exness/api/test-connection" in schema["paths"]
     assert "/exness/api/analyze" in schema["paths"]
     assert "/research/ai-runtime-validation" in schema["paths"]
+    assert "/exness/live/auto/research/start" in schema["paths"]
     assert "/vision/reconstruct-candles" in schema["paths"]
 
 
