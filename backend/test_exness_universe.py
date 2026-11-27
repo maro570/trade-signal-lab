@@ -40,3 +40,13 @@ def test_symbol_heuristics_never_claim_actual_support():
     assert result["category"] == "commodities_candidate"
     assert result["trade_supported_by_conditions"] is False
     assert result["execution_eligible"] is False
+
+def test_symbol_guess_alone_never_marks_instrument_supported():
+    result = classify_instrument("EURUSD", {
+        "trade_mode": "enabled", "contract_size": "100000",
+        "volume_min": "0.01", "volume_max": "100",
+        "volume_step": "0.01", "point_digits": 5,
+    })
+    assert result["category"] == "forex_candidate"
+    assert result["trade_supported_by_conditions"] is False
+    assert result["trade_reason"] == "instrument_category_not_confirmed_by_exness_conditions"
