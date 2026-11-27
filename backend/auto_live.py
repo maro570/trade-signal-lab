@@ -49,7 +49,7 @@ def set_state(**values: Any) -> None:
 
 
 def halt(reason: str) -> None:
-    set_state(armed="0", halted_reason=reason[:200])
+    set_state(armed="0", research_only="0", halted_reason=reason[:200])
 
 
 def atr(candles: list[dict[str, float]], period: int = 14) -> float:
