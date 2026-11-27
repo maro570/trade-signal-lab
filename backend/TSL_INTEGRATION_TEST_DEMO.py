@@ -97,12 +97,22 @@ def main():
         from types import SimpleNamespace
         # Expanding-window, chronological test. Each signal sees only candles before its outcome.
         hits = calls = waits = 0
+        strategy_stats = {}
         tested = []
         for end in range(100, len(candles) - 3, 4):
             history = candles[:end]
             strategy = evaluate_strategies(history, timeframe)
             direction = strategy["direction"]
             future_return = (candles[end + 2]["close"] / candles[end - 1]["close"] - 1.0) * 100.0
+            for item in strategy["strategy_signals"]:
+                name = item["strategy"]
+                stat = strategy_stats.setdefault(name, {"signals":0,"correct":0,"waits":0})
+                side = item["direction"]
+                if side in ("BUY","SELL"):
+                    stat["signals"] += 1
+                    stat["correct"] += int(future_return > 0 if side == "BUY" else future_return < 0)
+                else:
+                    stat["waits"] += 1
             if direction in ("BUY", "SELL"):
                 calls += 1
                 correct = future_return > 0 if direction == "BUY" else future_return < 0
@@ -116,6 +126,7 @@ def main():
             "samples":calls+waits, "actionable_signals":calls, "waits":waits,
             "directional_hit_rate_pct":round(100*hits/calls,2) if calls else None,
             "coverage_pct":round(100*calls/(calls+waits),2) if calls+waits else 0,
+            "per_strategy":{name:{**stat,"directional_hit_rate_pct":round(100*stat["correct"]/stat["signals"],2) if stat["signals"] else None} for name,stat in strategy_stats.items()},
             "note":"Historical directional check only; excludes spread, commission, slippage and is not proof of profitability.",
             "current_signal":current_strategy}
         import eight_engine_runtime as runtime
