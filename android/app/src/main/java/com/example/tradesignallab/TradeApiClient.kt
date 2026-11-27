@@ -244,7 +244,7 @@ object TradeApiClient {
         raw.put("safety_gate", safety)
         raw.put("base_direction", direction)
         raw.put("direction", safety.optString("direction", "WAIT"))
-        raw.put("execution", "paper_only")
+        raw.put("execution", "analysis_only")
         if (safety.optString("decision") == "PAPER_CANDIDATE") {
             prefs.edit().putString("last_safety_signal_fingerprint", safety.optString("signal_fingerprint")).apply()
         }
@@ -495,64 +495,6 @@ object TradeApiClient {
     }
 
 
-    /** Runs one Exness paper-only analysis step through the backend. */
-    fun runExnessPaperStep(
-        baseUrl: String,
-        instrument: String,
-        timeframe: String,
-        minScore: Int = 90,
-        maxTrades: Int = 5,
-        sessionStartedAt: Long? = null,
-        sessionDurationMinutes: Int = 240,
-        lossAction: String = "stop_session",
-        accountMode: String = "demo"
-    ): JSONObject {
-        require(instrument.matches(Regex("[A-Za-z0-9._-]{1,11}"))) {
-            "رمز أداة Exness غير صالح."
-        }
-        require(timeframe in setOf("1m", "5m", "15m", "1h")) {
-            "الفريم غير مدعوم."
-        }
-        require(accountMode in setOf("demo", "real")) {
-            "اختر حساب Exness Demo أو Real."
-        }
-        require(minScore in 50..100) {
-            "درجة الحد الأدنى يجب أن تكون بين 50 و100."
-        }
-        require(maxTrades in 1..100) {
-            "عدد الصفقات يجب أن يكون بين 1 و100."
-        }
-        require(sessionDurationMinutes in 1..1440) {
-            "مدة الجلسة يجب أن تكون بين 1 و1440 دقيقة."
-        }
-        require(lossAction in setOf("stop_session", "pause_one_candle", "half_stake")) {
-            "إجراء الخسارة غير مدعوم."
-        }
-
-        val params = linkedMapOf(
-            "instrument" to instrument.trim(),
-            "timeframe" to timeframe,
-            "mode" to "forex",
-            "count" to "300",
-            "min_score" to minScore.toString(),
-            "max_trades_per_session" to maxTrades.toString(),
-            "session_duration_minutes" to sessionDurationMinutes.toString(),
-            "loss_action" to lossAction,
-            "account_mode" to accountMode
-        )
-
-        if (sessionStartedAt != null && sessionStartedAt > 0L) {
-            params["session_started_at"] = sessionStartedAt.toString()
-        }
-
-        val query = params.entries.joinToString("&") { (key, value) ->
-            URLEncoder.encode(key, StandardCharsets.UTF_8.toString()) + "=" +
-                URLEncoder.encode(value, StandardCharsets.UTF_8.toString())
-        }
-
-        return getJson(baseUrl, "/exness/paper/auto-step?$query")
-    }
-
     fun aiProviderStatus(baseUrl: String): JSONObject = getJson(baseUrl, "/ai/providers")
 
     fun configureAIProvider(baseUrl: String, provider: String, apiKey: String, adminToken: String, model: String): JSONObject {
@@ -592,10 +534,6 @@ object TradeApiClient {
             .put("primary_timeframe", primaryTimeframe).put("candles_by_timeframe", frames))
     }
 
-    fun updatePaperTradeOutcome(baseUrl: String, tradeId: Int, outcome: String, pnl: Double): JSONObject =
-        postJson(baseUrl, "/journal/trades/$tradeId/outcome", JSONObject()
-            .put("outcome", outcome).put("pnl", pnl))
-
     fun checkRisk(baseUrl: String, dayPnl: Double, lossStreak: Int, tradesToday: Int): JSONObject =
         postJson(baseUrl, "/risk/check", JSONObject()
             .put("day_pnl", dayPnl).put("loss_streak", lossStreak).put("trades_today", tradesToday)
@@ -606,13 +544,6 @@ object TradeApiClient {
         if (observedWinRate != null) payload.put("observed_win_rate", observedWinRate)
         return postJson(baseUrl, "/analysis/payout-economics", payload)
     }
-
-    fun savePaperTrade(baseUrl: String, symbol: String, timeframe: String, mode: String,
-                       direction: String, otc: Boolean, regime: String, reasons: String): JSONObject =
-        postJson(baseUrl, "/journal/trades", JSONObject()
-            .put("symbol", symbol).put("timeframe", timeframe).put("mode", mode)
-            .put("direction", direction).put("otc", otc).put("regime", regime)
-            .put("accepted_reason", reasons).put("outcome", "pending"))
 
     fun journalSummary(baseUrl: String): JSONObject = getJson(baseUrl, "/journal/summary")
 
