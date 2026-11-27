@@ -7,9 +7,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 ENV TSL_DATA_DIR=/app/data \
-    TSL_JOURNAL_DB_PATH=/app/data/paper_journal.sqlite3 \
+    TSL_JOURNAL_DB_PATH=/app/data/trade_journal.sqlite3 \
     TSL_AUTO_LIVE_DB_PATH=/app/data/auto_live.sqlite3 \
-    TSL_AUTO_PAPER_DB_PATH=/app/data/auto_paper.sqlite3 \
     TSL_RESEARCH_DB=/app/data/forecast_monitor.sqlite3 \
     TSL_LIVE_JOURNAL_PATH=/app/data/live_execution.sqlite3 \
     TSL_JOURNAL_PERSISTENT=true
