@@ -4,7 +4,7 @@ All model imports and weights stay in their dedicated Blitz virtualenvs. This
 module returns research forecasts only; it cannot authorize or send an order.
 """
 from __future__ import annotations
-import json, math, os, subprocess, time
+import json, math, os, subprocess, time, threading
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +24,7 @@ ENGINE_SPECS = (
     ("sundial_base_128m", "sundial", "sundial-base-128m"),
 )
 ENGINE_IDS = tuple(row[0] for row in ENGINE_SPECS)
+_ENSEMBLE_LOCK = threading.Lock()
 
 def _validated_candles(candles: list[Any]) -> list[dict[str, Any]]:
     if len(candles) < 512:
@@ -115,8 +116,8 @@ def run_engine_forecast(engine_id: str, candles: list[Any], timeframe: str,
     result.update({"return_pct":change,"latency_seconds":round(time.monotonic()-started,3)})
     return result
 
-def run_eight_engine_ensemble(candles: list[Any], timeframe: str,
-                              prediction_length: int = 3) -> dict[str, Any]:
+def _run_eight_engine_ensemble_locked(candles: list[Any], timeframe: str,
+                                      prediction_length: int = 3) -> dict[str, Any]:
     """Run each model in a fresh process; incomplete ensembles are WAIT-only."""
     rows = _validated_candles(candles)
     outputs, failures = [], []
@@ -149,3 +150,14 @@ def run_eight_engine_ensemble(candles: list[Any], timeframe: str,
         "latency_seconds":round(time.monotonic()-started,3),
         "execution":"research_only_no_orders_sent",
     }
+
+
+def run_eight_engine_ensemble(candles: list[Any], timeframe: str,
+                              prediction_length: int = 3) -> dict[str, Any]:
+    """Prevent concurrent model batches from exceeding the server memory budget."""
+    if not _ENSEMBLE_LOCK.acquire(blocking=False):
+        raise RuntimeError("eight_engine_inference_already_running")
+    try:
+        return _run_eight_engine_ensemble_locked(candles, timeframe, prediction_length)
+    finally:
+        _ENSEMBLE_LOCK.release()
