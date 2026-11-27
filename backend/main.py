@@ -2120,6 +2120,18 @@ def forecast_oos_validation_endpoint(req: OOSValidationRequest):
         raise HTTPException(422, str(exc))
 
 
+@app.post("/research/strategy-ensemble")
+def strategy_ensemble_endpoint(req: AnalyzeRequest):
+    """Run the independent six-family strategy research layer; never executes trades."""
+    try:
+        from strategy_engine import evaluate_strategies
+        report = evaluate_strategies(req.candles, req.timeframe)
+        return {"symbol": req.symbol, "timeframe": req.timeframe,
+                "execution": "analysis_only", "research": report}
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+
+
 @app.post("/research/forecast-evaluation")
 def forecast_evaluation_endpoint(req: ForecastEvaluationRequest):
     """Score rolling-origin forecasts against subsequently observed candles."""
