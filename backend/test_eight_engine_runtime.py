@@ -103,3 +103,18 @@ def test_concurrent_ensemble_is_rejected_to_protect_memory():
             runtime.run_eight_engine_ensemble(candles(), "1m")
     finally:
         runtime._ENSEMBLE_LOCK.release()
+
+def test_eight_engine_ensemble_blocks_low_memory_before_loading_models(monkeypatch):
+    monkeypatch.setattr(runtime, "memory_headroom_mb", lambda: 139)
+    monkeypatch.setattr(
+        runtime, "_run_eight_engine_ensemble_locked",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("model batch must not start")),
+    )
+    with pytest.raises(RuntimeError, match="low_memory_headroom:139MB"):
+        runtime.run_eight_engine_ensemble(candles(), "1m")
+
+
+def test_eight_engine_ensemble_fails_closed_when_memory_is_unknown(monkeypatch):
+    monkeypatch.setattr(runtime, "memory_headroom_mb", lambda: None)
+    with pytest.raises(RuntimeError, match="memory_headroom_unavailable"):
+        runtime.run_eight_engine_ensemble(candles(), "1m")
