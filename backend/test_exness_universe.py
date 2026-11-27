@@ -1,0 +1,42 @@
+from exness_universe import classify_instrument, infer_category
+
+def test_official_category_overrides_symbol_guess():
+    assert infer_category("AAPL", {"category": "stocks"}) == ("stocks", "exness_conditions")
+    assert infer_category("BTCUSD", {"category": "forex"}) == ("forex", "exness_conditions")
+
+def test_stocks_and_indices_are_never_trader_api_trade_supported():
+    for category in ("stock", "stocks", "index", "indices"):
+        result = classify_instrument("TEST", {
+            "category": category, "trade_mode": "enabled", "contract_size": "1",
+            "volume_min": "0.01", "volume_max": "100", "volume_step": "0.01",
+            "point_digits": 2,
+        })
+        assert result["trade_supported_by_conditions"] is False
+        assert result["trade_reason"] == "instrument_category_not_supported_by_trader_api"
+        assert result["execution_eligible"] is False
+
+def test_unknown_category_fails_closed_even_with_complete_rules():
+    result = classify_instrument("ZZZ", {
+        "category": "other", "trade_mode": "enabled", "contract_size": "1",
+        "volume_min": "0.01", "volume_max": "10", "volume_step": "0.01",
+        "point_digits": 2,
+    })
+    assert result["trade_supported_by_conditions"] is False
+    assert result["trade_reason"] == "instrument_category_unknown"
+
+def test_supported_category_needs_all_broker_rules_and_enabled_mode():
+    conditions = {"category": "forex", "trade_mode": "enabled", "contract_size": "100000",
+                  "volume_min": "0.01", "volume_max": "100", "volume_step": "0.01",
+                  "point_digits": 5, "quote_currency": "USD"}
+    result = classify_instrument("EURUSD", conditions)
+    assert result["trade_supported_by_conditions"] is True
+    assert result["market_data_supported"] is None
+    assert result["historical_data_supported"] is None
+    assert result["execution_eligible"] is False
+    assert result["trading_rules"]["quote_currency"] == "USD"
+
+def test_symbol_heuristics_never_claim_actual_support():
+    result = classify_instrument("XAUUSD", {"trade_mode": "enabled"})
+    assert result["category"] == "commodities_candidate"
+    assert result["trade_supported_by_conditions"] is False
+    assert result["execution_eligible"] is False
