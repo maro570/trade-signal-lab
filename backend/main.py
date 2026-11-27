@@ -1290,7 +1290,7 @@ def _auto_live_flags(account_mode: str) -> Optional[str]:
     return "account_mode must be demo or real"
 
 
-def _auto_live_candles(client, instrument: str, timeframe: str, count: int = 300):
+def _auto_live_candles(client, instrument: str, timeframe: str, count: int = 512):
     tf = {"1m": "M1", "5m": "M5", "15m": "M15", "1h": "H1"}[timeframe]
     seconds = auto_live.INTERVALS[timeframe]
     start = (datetime.now(timezone.utc) - timedelta(seconds=seconds * (count + 1))).isoformat()
@@ -1372,10 +1372,49 @@ def _auto_live_cycle() -> dict:
     blocked = _auto_live_flags(mode)
     if blocked:
         auto_live.halt(blocked); return {"decision": "HALTED", "reason": blocked}
-    # The legacy indicator-based decision and order path has been removed.
-    # Until the eight-engine inference/consensus pipeline is genuinely integrated
-    # and validated, this cycle must never create a candidate or contact order APIs.
-    return done("HALTED", "eight_engine_inference_pipeline_not_integrated")
+
+    # Unified research-only cycle: the eight model forecasts and six OHLC strategy
+    # families must use the same 512 closed candles. This path never creates a
+    # candidate, never calls an order endpoint, and cannot authorize live trading.
+    try:
+        client = ExnessReadOnlyClient.from_profile(mode)
+        candles = _auto_live_candles(client, instrument, timeframe, count=512)
+        if len(candles) < 512:
+            return done("WAIT", "insufficient_closed_candles_for_eight_engine_pipeline")
+        latest = candles[-1]
+        candle_ts = int(latest.timestamp)
+        interval = auto_live.INTERVALS[timeframe]
+        age = int(time.time()) - candle_ts
+        if age < interval:
+            return done("WAIT", "latest_candle_not_closed", candle_ts)
+        if age > interval * 2:
+            return done("WAIT", "market_data_stale", candle_ts)
+        if candle_ts <= int(st.get("last_candle_ts", "0")):
+            return done("WAIT", "no_new_closed_candle", candle_ts)
+
+        from eight_engine_runtime import run_eight_engine_ensemble
+        from strategy_engine import evaluate_strategies
+        from decision_fusion import fuse_research_decisions
+
+        engine_report = run_eight_engine_ensemble(candles[-512:], timeframe, prediction_length=3)
+        strategy_report = evaluate_strategies(candles[-512:], timeframe)
+        consensus = fuse_research_decisions(engine_report, strategy_report)
+        # Record the candle only after all layers completed. Failed batches can be retried.
+        auto_live.set_state(last_candle_ts=candle_ts)
+        if consensus.get("direction") in {"BUY", "SELL"}:
+            reason = "research_consensus_" + consensus["direction"] + "_execution_not_authorized"
+            auto_live.set_state(last_decision="RESEARCH_ONLY", last_reason=reason,
+                                last_run_at=now)
+            return {"decision":"RESEARCH_ONLY","reason":reason,
+                    "consensus":consensus,"execution":"research_only_no_orders_sent",
+                    "candidate_created":False,"orders_sent":False}
+        reason = "research_consensus_wait:" + ",".join(consensus.get("blockers", []))
+        auto_live.set_state(last_decision="WAIT", last_reason=reason[:200], last_run_at=now)
+        return {"decision":"WAIT","reason":reason,"consensus":consensus,
+                "execution":"research_only_no_orders_sent","candidate_created":False,
+                "orders_sent":False}
+    except (ExnessConfigError, ExnessAPIError, ValueError, RuntimeError) as exc:
+        return done("WAIT", "research_pipeline_blocked:" + str(exc)[:160])
 
 @app.get("/exness/live/auto/status")
 def exness_live_auto_status():
