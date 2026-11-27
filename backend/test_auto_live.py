@@ -118,6 +118,26 @@ def test_auto_live_cycle_is_blocked_until_ensemble_is_approved(tmp_path, monkeyp
     result = main._auto_live_cycle()
     assert result["decision"] == "HALTED"
     assert "Eight-engine" in result["reason"]
+
+def test_environment_flag_cannot_fake_eight_engine_readiness(monkeypatch):
+    import main
+    monkeypatch.setenv("LIVE_AUTO_ENGINE_ENSEMBLE_READY", "true")
+    monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
+    reason = main._auto_live_flags("demo")
+    assert reason is not None
+    assert "Eight-engine" in reason
+
+
+def test_auto_live_cycle_never_falls_back_to_traditional_analyzer(tmp_path, monkeypatch):
+    import main
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "no-fallback.db"))
+    monkeypatch.setenv("LIVE_AUTO_ENGINE_ENSEMBLE_READY", "true")
+    monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
+    monkeypatch.setattr(main, "analyze", lambda *a, **k: (_ for _ in ()).throw(AssertionError("traditional analyzer called")))
+    al.set_state(armed="1", account_mode="demo")
+    result = main._auto_live_cycle()
+    assert result["decision"] == "HALTED"
+    assert "Eight-engine" in result["reason"]
 def test_approval_mode_can_be_changed_while_armed_without_order(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     import main
