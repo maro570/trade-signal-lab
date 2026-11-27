@@ -31,7 +31,12 @@ def _get_pipeline():
         # CPU is the safe default for free/local deployments. Set CHRONOS2_DEVICE=cuda
         # only on a host with a compatible CUDA runtime and sufficient VRAM.
         device = os.getenv("CHRONOS2_DEVICE", "cpu").strip() or "cpu"
-        _PIPELINE = Chronos2Pipeline.from_pretrained(MODEL_ID, device_map=device)
+        checkpoint = os.getenv("TSL_ENGINE_CHECKPOINT", "").strip()
+        source = checkpoint or MODEL_ID
+        if checkpoint and not os.path.isdir(checkpoint):
+            raise RuntimeError("Configured local Chronos-2 checkpoint directory is missing")
+        _PIPELINE = Chronos2Pipeline.from_pretrained(
+            source, device_map=device, local_files_only=bool(checkpoint))
         return _PIPELINE
 
 
