@@ -12,7 +12,7 @@ from typing import Any
 
 TIMEFRAMES = {"1m", "5m", "15m", "1h"}
 STRATEGIES = (
-    "ema_adx_trend",
+    "ema_directional_efficiency_trend",
     "donchian_atr_breakout",
     "bollinger_rsi_mean_reversion",
     "macd_roc_momentum",
@@ -107,10 +107,10 @@ def evaluate_strategies(candles, timeframe: str, min_history: int = 60) -> dict[
         signals.append({"strategy": name, "direction": side or "WAIT",
                         "strength": strength if side else 0, "reason": reason})
 
-    # 1. Trend-following: EMA alignment, ADX-like directional efficiency.
+    # 1. Trend-following: EMA alignment with close-to-close directional efficiency (not ADX).
     efficiency = abs(closes[-1] - closes[-15]) / max(sum(abs(b-a) for a,b in zip(closes[-15:], closes[-14:])), atr)
     trend_side = "BUY" if ema20 > ema50 and closes[-1] > ema20 else "SELL" if ema20 < ema50 and closes[-1] < ema20 else None
-    add("ema_adx_trend", trend_side if regime == "trend" and efficiency >= 0.35 else None,
+    add("ema_directional_efficiency_trend", trend_side if regime == "trend" and efficiency >= 0.35 else None,
         "EMA20/EMA50 alignment with directional-efficiency filter", 2)
 
     # 2. Donchian breakout: close beyond the prior 20-bar channel.
