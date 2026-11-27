@@ -2593,8 +2593,14 @@ def model_benchmark_endpoint(req: ModelBenchmarkRequest):
 
 
 @app.post("/research/eight-engine-ensemble")
-def eight_engine_ensemble_endpoint(req: AnalyzeRequest):
+def eight_engine_ensemble_endpoint(
+    req: AnalyzeRequest,
+    x_admin_token: str = Header(default="", alias="X-Admin-Token"),
+):
     """Run all eight local engines sequentially in isolated processes; research only."""
+    expected = os.getenv("APP_CONFIG_TOKEN", "").strip()
+    if len(expected) < 32 or not hmac.compare_digest(x_admin_token, expected):
+        raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required for eight-engine inference")
     if len(req.candles) < 512:
         raise HTTPException(status_code=422, detail="Eight-engine inference requires at least 512 chronological candles")
     try:
