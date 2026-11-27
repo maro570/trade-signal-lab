@@ -35,14 +35,14 @@ REPORT_TXT = STATE / "eight-engine-readiness.txt"
 MANIFEST = STATE / "eight-engine-manifest.json"
 
 ENGINES = [
-    {"id": "chronos_bolt_tiny", "env": "chronos", "folder": "chronos-bolt-tiny", "module": "chronos"},
+    {"id": "chronos_bolt_tiny", "env": "chronos", "folder": "chronos-bolt-tiny", "modules": ["chronos", "pandas", "huggingface_hub"]},
     {"id": "chronos_2", "env": "chronos", "folder": "chronos-2", "module": "chronos"},
-    {"id": "granite_ttm_r2", "env": "granite", "folder": "granite-ttm-r2", "module": "tsfm_public"},
-    {"id": "kronos_mini", "env": "kronos", "folder": "kronos-mini", "module": "model", "source": "Kronos"},
-    {"id": "toto_2_22m", "env": "toto", "folder": "toto-2.0-22m", "module": "toto2"},
+    {"id": "granite_ttm_r2", "env": "granite", "folder": "granite-ttm-r2", "modules": ["tsfm_public", "transformers", "huggingface_hub"]},
+    {"id": "kronos_mini", "env": "kronos", "folder": "kronos-mini", "modules": ["model", "torch", "pandas", "einops", "huggingface_hub", "safetensors"], "source": "Kronos"},
+    {"id": "toto_2_22m", "env": "toto", "folder": "toto-2.0-22m", "modules": ["toto2", "huggingface_hub"]},
     {"id": "toto_2_4m", "env": "toto", "folder": "toto-2.0-4m", "module": "toto2"},
-    {"id": "tirex", "env": "tirex", "folder": "tirex", "module": "tirex", "allow_no_config": True},
-    {"id": "sundial_base_128m", "env": "sundial", "folder": "sundial-base-128m", "module": "transformers"},
+    {"id": "tirex", "env": "tirex", "folder": "tirex", "modules": ["tirex", "huggingface_hub"], "allow_no_config": True},
+    {"id": "sundial_base_128m", "env": "sundial", "folder": "sundial-base-128m", "modules": ["transformers", "huggingface_hub"]},
 ]
 
 def utc_now():
@@ -125,12 +125,14 @@ def main():
                     row["torch"] = torch_version
                     if torch_version != TORCH_EXPECTED:
                         raise RuntimeError(f"protected Torch mismatch: {torch_version}")
-                    code = ("import importlib.util; s=importlib.util.find_spec(" +
-                            repr(spec["module"]) + "); print('PRESENT' if s else 'MISSING')")
-                    module_state = run_probe(env_python, code, source)
+                    modules = spec["modules"]
+                    code = ("import importlib.util,json; mods=" + repr(modules) +
+                            "; print(json.dumps({m:bool(importlib.util.find_spec(m)) for m in mods}))")
+                    module_state = json.loads(run_probe(env_python, code, source))
                     row["module_status"] = module_state
-                    if module_state != "PRESENT":
-                        raise RuntimeError(f"required module unavailable: {spec['module']}")
+                    missing_modules = [name for name, present in module_state.items() if not present]
+                    if missing_modules:
+                        raise RuntimeError("required modules unavailable: " + ", ".join(missing_modules))
                     if source:
                         required = [source / "model" / "kronos.py",
                                     source / "model" / "module.py",
@@ -143,6 +145,16 @@ def main():
                     row["checkpoint_status"] = weights
                     if not weights["ok"]:
                         raise RuntimeError(weights["reason"])
+                    if spec["id"] == "kronos_mini":
+                        tokenizer_dir = MODEL_ROOT / "kronos-tokenizer"
+                        tokenizer_files = [tokenizer_dir / name for name in
+                                           ("tokenizer.json", "tokenizer_config.json", "vocab.json")]
+                        tokenizer_present = any(path.is_file() and path.stat().st_size > 0
+                                                for path in tokenizer_files)
+                        row["tokenizer_status"] = {"ok": tokenizer_present,
+                                                   "path": str(tokenizer_dir)}
+                        if not tokenizer_present:
+                            raise RuntimeError("Kronos tokenizer files are missing")
                     row["status"] = "READY_ARTIFACTS_PRESENT"
                 except Exception as exc:
                     row["status"] = "NOT_READY"
