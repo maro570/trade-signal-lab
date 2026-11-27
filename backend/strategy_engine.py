@@ -29,12 +29,16 @@ def _value(candle: Any, key: str) -> float:
     return value
 
 
-def _ema(values: list[float], period: int) -> float:
+def _ema_series(values: list[float], period: int) -> list[float]:
     alpha = 2.0 / (period + 1.0)
-    result = values[0]
+    result = [values[0]]
     for value in values[1:]:
-        result = alpha * value + (1.0 - alpha) * result
+        result.append(alpha * value + (1.0 - alpha) * result[-1])
     return result
+
+
+def _ema(values: list[float], period: int) -> float:
+    return _ema_series(values, period)[-1]
 
 
 def _rsi(values: list[float], period: int = 14) -> float:
@@ -72,6 +76,8 @@ def evaluate_strategies(candles, timeframe: str, min_history: int = 60) -> dict[
         row = {key: _value(candle, key) for key in ("open", "high", "low", "close")}
         if row["low"] > min(row["open"], row["close"]) or row["high"] < max(row["open"], row["close"]) or row["low"] > row["high"]:
             raise ValueError("invalid_ohlc_geometry")
+        if min(row.values()) <= 0:
+            raise ValueError("non_positive_ohlc_price")
         rows.append(row)
 
     closes = [x["close"] for x in rows]
@@ -121,8 +127,11 @@ def evaluate_strategies(candles, timeframe: str, min_history: int = 60) -> dict[
         "Bollinger outer-band excursion confirmed by RSI; range regime required", 2)
 
     # 4. Momentum: MACD histogram direction with short ROC agreement.
-    macd_line = _ema(closes, 12) - _ema(closes, 26)
-    signal_line = _ema([_ema(closes[:i+1], 12) - _ema(closes[:i+1], 26) for i in range(len(closes))], 9)
+    macd_fast = _ema_series(closes, 12)
+    macd_slow = _ema_series(closes, 26)
+    macd_history = [fast - slow for fast, slow in zip(macd_fast, macd_slow)]
+    macd_line = macd_history[-1]
+    signal_line = _ema(macd_history, 9)
     roc = closes[-1] / closes[-6] - 1.0
     momentum = "BUY" if macd_line > signal_line and roc > 0 else "SELL" if macd_line < signal_line and roc < 0 else None
     add("macd_roc_momentum", momentum if regime in {"trend", "transition"} else None,
@@ -140,7 +149,7 @@ def evaluate_strategies(candles, timeframe: str, min_history: int = 60) -> dict[
     sweep_high = last["high"] > upper and last["close"] < upper and (last["high"] - max(last["open"], last["close"])) > 0.35 * atr
     sweep = "BUY" if sweep_low else "SELL" if sweep_high else None
     add("liquidity_sweep_reversal", sweep if regime in {"range", "transition"} else None,
-        "Prior 20-candle extreme swept by wick and reclaimed by close", 1)
+        "OHLC-only proxy: prior 20-candle extreme swept by wick and reclaimed by close; not order-book liquidity data", 1)
 
     votes = {"BUY": 0, "SELL": 0}
     for item in signals:
