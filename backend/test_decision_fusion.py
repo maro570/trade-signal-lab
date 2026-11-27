@@ -63,9 +63,12 @@ def test_fusion_waits_for_non_actionable_or_unapproved_regime():
         ("BUY", "WAIT", "trend"),
         ("BUY", "BUY", "high_volatility"),
         ("BUY", "BUY", "transition"),
+        ("BUY", "BUY", "unknown"),
+        ("BUY", "BUY", "unclassified"),
     ]:
         result = fuse_research_decisions(
             _engine(engine_direction), _strategy(strategy_direction, regime)
         )
         assert result["direction"] == "WAIT"
         assert result["live_eligible"] is False
+        assert "market_regime_not_approved_for_research_consensus" in result["blockers"]
