@@ -493,7 +493,7 @@ def health():
         "status": "ok",
         "provider": "Exness Trader API (account and market-data access)",
         "exness_api_configured": configuration_status()["configured"],
-        "execution": "paper_only"
+        "execution": "analysis_only"
     }
 
 
@@ -514,7 +514,7 @@ def deployment_status():
         },
         "free_hosting_warning": "Free hosting may sleep, restart, enforce quotas, or change its terms. Continuous real-time monitoring is not guaranteed.",
         "broker_integration": "Exness signed account/market-data API plus guarded live-order transport; automated orders remain gated by eight-engine readiness and risk controls",
-        "execution": "paper_only"
+        "execution": "analysis_only"
     }
 
 
@@ -1725,7 +1725,7 @@ def engine_info():
       "safety_endpoints":["POST /safety/evaluate-signal"],
       "research_endpoints":["POST /research/backtest","GET /research/fixed-time-economics","GET /research/methods","POST /research/ml-ensemble","POST /research/walk-forward","POST /research/optuna-tune","POST /research/chronos2-forecast","POST /research/ttm-forecast","POST /research/foundation-forecast","POST /research/foundation-compare","POST /research/model-comparison","POST /research/forecast-evaluation","POST /research/forecast-oos-validation","POST /research/signal-robustness","GET /research/model-runtime/status","GET /research/model-runtime/preflight","POST /research/model-benchmark","POST /research/holt-forecast","POST /research/forecast-observations","PUT /research/forecast-observations/{forecast_id}/actual","GET /research/forecast-performance","POST /analysis/payout-economics","POST /analysis/market-regime","POST /analysis/signal-intelligence","POST /analysis/multi-timeframe","POST /risk/check","POST /research/monte-carlo-risk","POST /journal/trades","GET /journal/summary","GET /journal/export.csv","GET /journal/export.pdf","PUT /journal/trades/{trade_id}/outcome","GET /ai/providers","GET /models/registry","GET /research/ai-integration-audit","POST /research/ai-runtime-validation","POST /ai/configure","POST /ai/test","POST /ai/review"],
       "data_policy":"Exness Trader API read-only account verification, instruments, historical candles and signed live tick WebSocket proxy are implemented; live connection requires backend credentials and is not claimed verified until tested; trading execution is disabled",
-      "execution":"paper_only"}
+      "execution":"analysis_only"}
 
 
 
@@ -1752,7 +1752,7 @@ def screen_ocr_observation(payload: OcrObservationRequest):
         "market_classification": "otc" if re.search(r"\bOTC\b", text, re.I) else ("composite_or_synthetic" if re.search(r"quickler|boom|crash|composite|asia composite|europe composite", text, re.I) else "unverified_real_asset"),
         "required_next_step": "Provide at least 60 validated OHLC candles with strictly increasing timestamps from an authorized source; OCR text alone is not a candle feed. No entry alert may be generated from OCR text alone.",
         "privacy": "The API does not persist OCR text or return raw text. The Android client should send it only after an explicit user action.",
-        "execution": "paper_only"
+        "execution": "analysis_only"
     }
 
 
@@ -1812,7 +1812,7 @@ def analyze_screen(payload: Dict[str, Any]):
     result["data_quality"]={"source":"screen_reconstructed_user_reviewed_unverified","minimum_candles":60,
         "received_candles":len(req.candles),"timestamps_monotonic":True,
         "broker_quote_verified":False,"source_is_screenshot":True}
-    result["execution"]="paper_only"
+    result["execution"]="analysis_only"
     return result
 
 @app.post("/analyze", response_model=AnalysisResponse)
@@ -1904,7 +1904,7 @@ def multi_timeframe_endpoint(req: MultiTimeframeRequest):
     conflicts=len(higher_signs)>1
     higher_conflict=bool(higher and primary_dir!="WAIT" and any(up(d)!=up(primary_dir) for _,d in higher))
     blocked=conflicts or higher_conflict or primary_dir=="WAIT"
-    return {"symbol":req.symbol,"primary_timeframe":req.primary_timeframe,"direction":"WAIT" if blocked else primary_dir,"quality":"rejected" if blocked else primary["quality"],"decision":"NO_TRADE" if blocked else "PAPER_SIGNAL","conflict":conflicts or higher_conflict,"timeframe_results":results,"reasons":["تضارب بين الفريمات؛ لا تداول" if conflicts or higher_conflict else "الفريم الأساسي لم ينتج إشارة" if primary_dir=="WAIT" else "توافق الفريمات؛ تظل الإشارة تجريبية فقط"],"execution":"paper_only"}
+    return {"symbol":req.symbol,"primary_timeframe":req.primary_timeframe,"direction":"WAIT" if blocked else primary_dir,"quality":"rejected" if blocked else primary["quality"],"decision":"NO_TRADE" if blocked else "PAPER_SIGNAL","conflict":conflicts or higher_conflict,"timeframe_results":results,"reasons":["تضارب بين الفريمات؛ لا تداول" if conflicts or higher_conflict else "الفريم الأساسي لم ينتج إشارة" if primary_dir=="WAIT" else "توافق الفريمات؛ تظل الإشارة تجريبية فقط"],"execution":"analysis_only"}
 
 @app.post("/risk/check")
 def risk_check_endpoint(req: RiskCheckRequest):
@@ -1918,14 +1918,14 @@ def journal_add_endpoint(req: JournalTradeRequest):
 
 @app.get("/journal/trades")
 def journal_list_endpoint(limit: int=500, symbol: Optional[str]=None, timeframe: Optional[str]=None, otc: Optional[bool]=None):
-    try:return {"trades":list_trades(limit,symbol,timeframe,otc),"execution":"paper_only"}
+    try:return {"trades":list_trades(limit,symbol,timeframe,otc),"execution":"analysis_only"}
     except ValueError as exc:raise HTTPException(422,str(exc))
 
 @app.get("/journal/summary")
 def journal_summary_endpoint(limit: int=5000):
     try:
         rows=list_trades(limit)
-        return {"count":len(rows),"groups":journal_stats(rows),"execution":"paper_only"}
+        return {"count":len(rows),"groups":journal_stats(rows),"execution":"analysis_only"}
     except ValueError as exc:raise HTTPException(422,str(exc))
 
 @app.get("/journal/export.csv")
@@ -1976,7 +1976,7 @@ def ml_ensemble_endpoint(req: AnalyzeRequest):
         from ml_research import run_ml_research
         report=run_ml_research(req.candles)
         return {"symbol":req.symbol,"timeframe":req.timeframe,"mode":req.mode,
-                "execution":"paper_only","research":report}
+                "execution":"analysis_only","research":report}
     except RuntimeError as exc:
         raise HTTPException(503,str(exc))
     except ValueError as exc:
@@ -1990,7 +1990,7 @@ def walk_forward_research_endpoint(req: AnalyzeRequest):
         from ml_research import run_walk_forward_research
         report=run_walk_forward_research(req.candles)
         return {"symbol":req.symbol,"timeframe":req.timeframe,"mode":req.mode,
-                "execution":"paper_only","research":report}
+                "execution":"analysis_only","research":report}
     except RuntimeError as exc:
         raise HTTPException(503,str(exc))
     except ValueError as exc:
@@ -2008,7 +2008,7 @@ def optuna_tune_endpoint(req: OptunaTuneRequest):
         from ml_research import run_optuna_tuning
         report=run_optuna_tuning(req.candles, trials=req.trials)
         return {"symbol":req.symbol,"timeframe":req.timeframe,"mode":req.mode,
-                "execution":"paper_only","research":report}
+                "execution":"analysis_only","research":report}
     except RuntimeError as exc:
         raise HTTPException(503,str(exc))
     except ValueError as exc:
@@ -2066,7 +2066,7 @@ def foundation_forecast_endpoint(req: FoundationForecastRequest):
         report = run_foundation_forecast(req.model_id, req.candles, req.timeframe, req.prediction_length)
         observation = _maybe_record_forecast(req, report, req.prediction_length) if req.record_observation else None
         return {"symbol":req.symbol,"timeframe":req.timeframe,"mode":req.mode,
-                "execution":"paper_only","research":report,"observation":observation}
+                "execution":"analysis_only","research":report,"observation":observation}
     except RuntimeError as exc:
         raise HTTPException(503, str(exc))
     except ValueError as exc:
@@ -2119,7 +2119,7 @@ def foundation_compare_endpoint(req: FoundationCompareRequest):
             "directional_consensus":consensus,
             "historical_best_model":winner,
             "selection_policy":"Historical winner is reported only with at least 30 resolved observations per model for the same symbol, timeframe, and horizon; otherwise no winner is selected.",
-            "execution":"paper_only","signal_generation":False,
+            "execution":"analysis_only","signal_generation":False,
             "warning":"Agreement is not a calibrated probability or trade signal. A historical ranking does not guarantee future performance."}
 
 
@@ -2136,7 +2136,7 @@ def chronos2_forecast_endpoint(req: Chronos2ForecastRequest):
         report = run_chronos2_forecast(req.candles, req.timeframe, req.prediction_length)
         observation = _maybe_record_forecast(req, report, req.prediction_length)
         return {"symbol":req.symbol,"timeframe":req.timeframe,"mode":req.mode,
-                "execution":"paper_only","research":report,"observation":observation}
+                "execution":"analysis_only","research":report,"observation":observation}
     except RuntimeError as exc:
         raise HTTPException(503,str(exc))
     except ValueError as exc:
@@ -2161,7 +2161,7 @@ def ttm_forecast_endpoint(req: TTMForecastRequest):
         report = run_ttm_forecast(req.candles, req.timeframe, req.prediction_length)
         observation = _maybe_record_forecast(req, report, req.prediction_length)
         return {"symbol":req.symbol,"timeframe":req.timeframe,"mode":req.mode,
-                "execution":"paper_only","research":report,"observation":observation}
+                "execution":"analysis_only","research":report,"observation":observation}
     except RuntimeError as exc:
         raise HTTPException(503,str(exc))
     except ValueError as exc:
@@ -2181,7 +2181,7 @@ def holt_forecast_endpoint(req: HoltForecastRequest):
         report = run_holt_forecast(req.candles, req.timeframe, req.prediction_length)
         observation = _maybe_record_forecast(req, report, req.prediction_length)
         return {"symbol": req.symbol, "timeframe": req.timeframe, "mode": req.mode,
-                "execution": "paper_only", "research": report, "observation": observation}
+                "execution": "analysis_only", "research": report, "observation": observation}
     except RuntimeError as exc:
         raise HTTPException(503, str(exc))
     except ValueError as exc:
@@ -2247,7 +2247,7 @@ def forecast_oos_validation_endpoint(req: OOSValidationRequest):
         report = run_oos_validation(req.candles, req.timeframe, req.horizon,
                                     req.train_fraction, req.max_origins)
         return {"symbol": req.symbol, "timeframe": req.timeframe, "mode": req.mode,
-                "execution": "paper_only", "research": report}
+                "execution": "analysis_only", "research": report}
     except ValueError as exc:
         raise HTTPException(422, str(exc))
 
@@ -2260,7 +2260,7 @@ def forecast_evaluation_endpoint(req: ForecastEvaluationRequest):
         report = run_forecast_evaluation(req.candles, req.timeframe, req.horizon,
                                          req.max_origins, req.include_foundation_models)
         return {"symbol": req.symbol, "timeframe": req.timeframe, "mode": req.mode,
-                "execution": "paper_only", "research": report}
+                "execution": "analysis_only", "research": report}
     except RuntimeError as exc:
         raise HTTPException(503, str(exc))
     except ValueError as exc:
@@ -2304,7 +2304,7 @@ def create_forecast_observation(req: ForecastObservationRequest):
     try:
         from forecast_monitor import record_forecast
         row = record_forecast(**req.model_dump())
-        return {"observation": row, "execution": "paper_only"}
+        return {"observation": row, "execution": "analysis_only"}
     except (ValueError, OSError) as exc:
         raise HTTPException(422, str(exc))
 
@@ -2315,7 +2315,7 @@ def resolve_forecast_observation(forecast_id: int, req: ForecastActualRequest):
     try:
         from forecast_monitor import resolve_forecast
         return {"observation": resolve_forecast(forecast_id, req.actual_close),
-                "execution": "paper_only"}
+                "execution": "analysis_only"}
     except KeyError as exc:
         raise HTTPException(404, str(exc))
     except ValueError as exc:
@@ -2372,7 +2372,7 @@ def unified_model_comparison_endpoint(req: UnifiedModelComparisonRequest):
     """
     from ml_research import run_ml_research, run_walk_forward_research, run_optuna_tuning
     result = {"symbol":req.symbol,"timeframe":req.timeframe,"mode":req.mode,
-              "execution":"paper_only","classification_track":{},"price_forecast_track":{},
+              "execution":"analysis_only","classification_track":{},"price_forecast_track":{},
               "comparison_policy":"Never rank classification probabilities against price-forecast errors; no live model promotion."}
     for key, runner in (
         ("holdout", lambda: run_ml_research(req.candles)),
@@ -2402,9 +2402,9 @@ def unified_model_comparison_endpoint(req: UnifiedModelComparisonRequest):
             forecast[key] = getattr(module, function_name)(req.candles, req.timeframe, req.prediction_length)
             forecast[key]["availability"] = "available"
         except RuntimeError as exc:
-            forecast[key] = {"availability":"not_available", "reason":str(exc), "execution":"paper_only"}
+            forecast[key] = {"availability":"not_available", "reason":str(exc), "execution":"analysis_only"}
         except ValueError as exc:
-            forecast[key] = {"availability":"not_evaluated", "reason":str(exc), "execution":"paper_only"}
+            forecast[key] = {"availability":"not_evaluated", "reason":str(exc), "execution":"analysis_only"}
     forecast["dependency_free_baselines"] = {
         "last_value": float(req.candles[-1].close),
         "recent_drift": float(req.candles[-1].close + (req.candles[-1].close-req.candles[-2].close)*req.prediction_length),
@@ -2552,7 +2552,7 @@ async def ai_review_endpoint(req: AIReviewRequest):
                             "disagreement":disagreement,"engine_disagreement":engine_disagreement,
                             "advisory_stop":advisory_stop,
                             "effect":"may recommend WAIT only; never upgrades or overrides engine signal"},
-            "raw_candles_sent_to_ai":False,"execution":"paper_only",
+            "raw_candles_sent_to_ai":False,"execution":"analysis_only",
             "disclaimer":"LLMs can hallucinate and are not calibrated trading predictors. AI output is advisory, not a probability of profit."}
 
 
@@ -2570,7 +2570,7 @@ def model_benchmark_endpoint(req: ModelBenchmarkRequest):
         report = run_rolling_origin_benchmark(
             req.candles, req.timeframe, req.horizon, req.windows, req.enable_foundation_models)
         return {"symbol": req.symbol, "timeframe": req.timeframe, "mode": req.mode,
-                "execution": "paper_only", "research": report}
+                "execution": "analysis_only", "research": report}
     except RuntimeError as exc:
         raise HTTPException(503, str(exc))
     except ValueError as exc:
@@ -2613,7 +2613,7 @@ async def validate_market_data_csv(request: Request, symbol: str, timeframe: str
                                    source=source, timezone_name=timezone_name)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    return {"validation": report, "execution": "paper_only"}
+    return {"validation": report, "execution": "analysis_only"}
 
 
 @app.get("/research/methods")
@@ -2633,7 +2633,7 @@ def research_methods():
             "Moon Phase as predictive edge", "confirmed ZigZag signals", "verified broker OTC feed", "automated news blackout without a licensed, timestamped news feed", "chart-image OHLC reconstruction without calibrated chart geometry",
             "broker account automation or order placement"
         ],
-        "execution": "paper_only"
+        "execution": "analysis_only"
     }
 
 
@@ -2652,7 +2652,7 @@ def signal_intelligence_endpoint(req: AnalyzeRequest):
         "timeframe": req.timeframe,
         "base_analysis": base.model_dump(),
         "signal_intelligence": gated,
-        "execution": "paper_only",
+        "execution": "analysis_only",
     }
 
 
