@@ -1070,6 +1070,8 @@ def exness_account_instrument_universe(account_mode: str, refresh: bool = False,
         account = client.read_account()
         if str(account.get("account_id", "")) != client.account_id:
             raise ValueError("Exness account identity did not match the selected profile")
+        if refresh:
+            _AUTO_SCAN_UNIVERSE_CACHE.pop(account_mode, None)
         symbols = _auto_scan_universe(client, account_mode)
         instruments = []
         rate_limited = False
