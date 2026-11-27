@@ -146,69 +146,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun TradeDashboard() {
     val context = LocalContext.current
-    LaunchedEffect(baseUrl, backendApiToken, exnessAccountMode, exnessUniverseAuditTrigger) {
-        TradeApiClient.setApiToken(backendApiToken)
-        var cursor = prefs.getInt("exness_universe_cursor_$exnessAccountMode", 0)
-        var refresh = cursor == 0
-        exnessUniverseNextCursor = cursor
-        exnessUniverseAuditText = if (cursor > 0) "استكمال فحص أدوات Exness تلقائيًا من الرمز $cursor..." else "بدء فحص أدوات Exness تلقائيًا..."
-        while (true) {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    TradeApiClient.exnessInstrumentUniverse(
-                        baseUrl, exnessAccountMode, cursor = cursor,
-                        batchSize = 10, refresh = refresh,
-                        probeHistoricalData = true
-                    )
-                }
-            }
-            refresh = false
-            val payload = result.getOrElse { error ->
-                exnessUniverseAuditText = "تعذر فحص أدوات Exness تلقائيًا: \${error.message ?: "خطأ اتصال"}. سيعاد الفحص عند فتح التطبيق أو تغيير الحساب."
-                break
-            }
-            val instruments = payload.optJSONArray("instruments") ?: JSONArray()
-            val complete = payload.optBoolean("audit_complete", false)
-            val rateLimited = payload.optBoolean("rate_limited", false)
-            val nextCursor = payload.optInt("next_cursor", cursor)
-            val rows = (0 until instruments.length()).mapNotNull { index ->
-                instruments.optJSONObject(index)?.let { item ->
-                    val symbolName = item.optString("instrument", "?")
-                    val category = item.optString("category", "unknown")
-                    val tradeOk = item.optBoolean("trade_supported_by_conditions", false)
-                    val history = item.opt("historical_data_supported")
-                    val tradeLabel = if (tradeOk) "الشروط الأساسية متاحة - تحتاج preflight" else "مستبعد: \${item.optString("trade_reason", "غير معروف")}"
-                    "$symbolName | $category | $tradeLabel | شموع تاريخية: $history"
-                }
-            }
-            val state = when {
-                complete -> "اكتمل الفحص التلقائي لجميع الرموز"
-                rateLimited -> "حد طلبات Exness؛ سيستأنف تلقائيًا بعد 60 ثانية"
-                else -> "الفحص التلقائي مستمر"
-            }
-            val pageText = state + "\nالحساب " + payload.optString("account_mode") +
-                " • الأدوات: " + payload.optInt("universe_count") +
-                " • الدفعة: " + cursor + " → " + nextCursor +
-                "\nالفئات: " + (payload.optJSONObject("category_counts")?.toString() ?: "{}") +
-                "\n" + rows.joinToString("\n") +
-                "\n\nالأسهم والمؤشرات غير مدعومة في Trader API الحالية. نجاح الشموع التاريخية لا يثبت بث ticks الحي. الفحص للقراءة فقط ولا يرسل أوامر تداول."
-            exnessUniverseAuditText = if (cursor == 0) pageText else exnessUniverseAuditText + "\n\n" + pageText
-            if (complete) {
-                prefs.edit().remove("exness_universe_cursor_$exnessAccountMode").apply()
-                exnessUniverseNextCursor = 0
-                break
-            }
-            if (nextCursor < cursor || (nextCursor == cursor && !rateLimited)) {
-                exnessUniverseAuditText += "\nتوقف تلقائي للحماية: لم يتقدم مؤشر الفحص."
-                break
-            }
-            cursor = nextCursor
-            exnessUniverseNextCursor = cursor
-            prefs.edit().putInt("exness_universe_cursor_$exnessAccountMode", cursor).apply()
-            if (rateLimited) delay(60_000L)
-        }
-    }
-
     val activity = context as? MainActivity
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE) }
@@ -383,6 +320,71 @@ private fun TradeDashboard() {
                 startStopMessage = "تعذر التشغيل: ${error.message ?: "خطأ اتصال"}"
             }
             liveBusy = false
+        }
+    }
+
+    LaunchedEffect(baseUrl, backendApiToken, exnessAccountMode, exnessUniverseAuditTrigger) {
+        TradeApiClient.setApiToken(backendApiToken)
+        var cursor = prefs.getInt("exness_universe_cursor_$exnessAccountMode", 0)
+        var refresh = cursor == 0
+        exnessUniverseNextCursor = cursor
+        exnessUniverseAuditText = if (cursor > 0) "استكمال فحص أدوات Exness تلقائيًا من الرمز $cursor..." else "بدء فحص أدوات Exness تلقائيًا..."
+        while (true) {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    TradeApiClient.exnessInstrumentUniverse(
+                        baseUrl, exnessAccountMode, cursor = cursor,
+                        batchSize = 10, refresh = refresh,
+                        probeHistoricalData = true
+                    )
+                }
+            }
+            refresh = false
+            val payload = result.getOrNull()
+            if (payload == null) {
+                val error = result.exceptionOrNull()
+                exnessUniverseAuditText = "تعذر فحص أدوات Exness تلقائيًا: ${error?.message ?: "خطأ اتصال"}. سيعاد الفحص عند فتح التطبيق أو تغيير الحساب."
+                break
+            }
+            val instruments = payload.optJSONArray("instruments") ?: JSONArray()
+            val complete = payload.optBoolean("audit_complete", false)
+            val rateLimited = payload.optBoolean("rate_limited", false)
+            val nextCursor = payload.optInt("next_cursor", cursor)
+            val rows = (0 until instruments.length()).mapNotNull { index ->
+                instruments.optJSONObject(index)?.let { item ->
+                    val symbolName = item.optString("instrument", "?")
+                    val category = item.optString("category", "unknown")
+                    val tradeOk = item.optBoolean("trade_supported_by_conditions", false)
+                    val history = item.opt("historical_data_supported")
+                    val tradeLabel = if (tradeOk) "الشروط الأساسية متاحة - تحتاج preflight" else "مستبعد: ${item.optString("trade_reason", "غير معروف")}"
+                    "$symbolName | $category | $tradeLabel | شموع تاريخية: $history"
+                }
+            }
+            val state = when {
+                complete -> "اكتمل الفحص التلقائي لجميع الرموز"
+                rateLimited -> "حد طلبات Exness؛ سيستأنف تلقائيًا بعد 60 ثانية"
+                else -> "الفحص التلقائي مستمر"
+            }
+            val pageText = state + "\nالحساب " + payload.optString("account_mode") +
+                " • الأدوات: " + payload.optInt("universe_count") +
+                " • الدفعة: " + cursor + " → " + nextCursor +
+                "\nالفئات: " + (payload.optJSONObject("category_counts")?.toString() ?: "{}") +
+                "\n" + rows.joinToString("\n") +
+                "\n\nالأسهم والمؤشرات غير مدعومة في Trader API الحالية. نجاح الشموع التاريخية لا يثبت بث ticks الحي. الفحص للقراءة فقط ولا يرسل أوامر تداول."
+            exnessUniverseAuditText = if (cursor == 0) pageText else exnessUniverseAuditText + "\n\n" + pageText
+            if (complete) {
+                prefs.edit().remove("exness_universe_cursor_$exnessAccountMode").apply()
+                exnessUniverseNextCursor = 0
+                break
+            }
+            if (nextCursor < cursor || (nextCursor == cursor && !rateLimited)) {
+                exnessUniverseAuditText += "\nتوقف تلقائي للحماية: لم يتقدم مؤشر الفحص."
+                break
+            }
+            cursor = nextCursor
+            exnessUniverseNextCursor = cursor
+            prefs.edit().putInt("exness_universe_cursor_$exnessAccountMode", cursor).apply()
+            if (rateLimited) delay(60_000L)
         }
     }
 
