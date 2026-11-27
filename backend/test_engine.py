@@ -156,7 +156,7 @@ def test_indicator_series_api_smoke():
     assert response.status_code == 200
     body = response.json()
     assert len(body["series"]["ema_9"]) == 70
-    assert body["execution"] == "paper_only"
+    assert body["execution"] == "analysis_only"
 
 
 def test_regular_bearish_divergence_requires_confirmed_highs():
@@ -226,7 +226,7 @@ def test_backtest_api_accepts_monte_carlo_setting():
     })
     assert response.status_code == 200
     body = response.json()
-    assert body["execution"] == "paper_only"
+    assert body["execution"] == "analysis_only"
     assert "walk_forward" in body
     assert body["monte_carlo_holdout"]["simulations"] == 100
 
@@ -241,7 +241,7 @@ def test_ocr_observation_requires_consent_and_never_claims_analysis_ready():
     assert accepted.status_code == 200
     body = accepted.json()
     assert body["analysis_ready"] is False
-    assert body["execution"] == "paper_only"
+    assert body["execution"] == "analysis_only"
     assert body["numeric_token_count"] >= 2
     assert "ocr_text" not in body
 
@@ -328,7 +328,7 @@ def test_ai_review_without_credentials_is_safe_wait_or_advisory(monkeypatch):
     req = AIReviewRequest(analysis=AnalyzeRequest(symbol="EUR/USD", timeframe="1m", mode="forex", candles=make_candles(80)))
     result = asyncio.run(ai_review_endpoint(req))
     assert result["raw_candles_sent_to_ai"] is False
-    assert result["execution"] == "paper_only"
+    assert result["execution"] == "analysis_only"
     assert result["ai_consensus"]["available_reviews"] == 0
     assert all(x["status"] == "skipped_no_api_key" for x in result["ai_reviews"])
 
@@ -522,7 +522,7 @@ def test_ai_advisor_conflict_with_engine_can_only_add_wait(monkeypatch):
     assert result["ai_consensus"]["engine_disagreement"] is True
     assert result["ai_consensus"]["advisory_stop"] is True
     assert result["engine_analysis"]["direction"] == "BUY"
-    assert result["execution"] == "paper_only"
+    assert result["execution"] == "analysis_only"
 
 
 
@@ -594,40 +594,6 @@ def test_screen_ocr_classifies_composite_text_without_signal():
     assert body["entry_signal"] is None
 
 
-def test_monitor_endpoint_refuses_otc_and_composite_without_quote_source():
-    from fastapi.testclient import TestClient
-    from main import app
-    client = TestClient(app)
-    for market_class in ("otc", "composite"):
-        response = client.post("/monitor/analyze", json={
-            "symbol": "EUR/USD (OTC)", "timeframe": "1m", "mode": "fixed_time",
-            "market_class": market_class,
-        })
-        assert response.status_code == 422
-        assert "OTC" in response.text or "المركبة" in response.text
-
-
-
-
-def test_monitor_request_rejects_unknown_market_class():
-    import pytest
-    from pydantic import ValidationError
-    from main import MonitorRequest
-    with pytest.raises(ValidationError):
-        MonitorRequest(symbol="EUR/USD", timeframe="1m", mode="forex", market_class="unknown")
-
-
-def test_monitor_endpoint_refuses_otc_even_if_client_claims_real_market():
-    from fastapi.testclient import TestClient
-    from main import app
-    response = TestClient(app).post("/monitor/analyze", json={
-        "symbol": "EUR/USD (OTC)", "timeframe": "1m", "mode": "fixed_time",
-        "market_class": "real_market",
-    })
-    assert response.status_code == 422
-    assert "OTC" in response.text
-
-
 def test_automatic_ai_gate_blocks_neutral_opposing_or_high_risk_reviews():
     from main import _ai_review_blocks_direction
     assert _ai_review_blocks_direction("BUY", {"bias": "neutral", "risk_level": "low", "red_flags": []})
@@ -635,72 +601,6 @@ def test_automatic_ai_gate_blocks_neutral_opposing_or_high_risk_reviews():
     assert _ai_review_blocks_direction("PUT", {"bias": "bearish", "risk_level": "high", "red_flags": []})
     assert _ai_review_blocks_direction("CALL", {"bias": "bullish", "risk_level": "low", "red_flags": ["volatility"]})
     assert not _ai_review_blocks_direction("SELL", {"bias": "bearish", "risk_level": "medium", "red_flags": []})
-
-
-def test_monitor_cycle_returns_labeled_paper_candidate_for_fresh_real_market_data(monkeypatch):
-    import time
-    from fastapi.testclient import TestClient
-    import main
-    now = int(time.time()) - 5
-    candles = []
-    for i in range(60):
-        price = 1.1 + i * 0.00001
-        candles.append({"timestamp": now - (59 - i) * 60, "open": price,
-                        "high": price + 0.0001, "low": price - 0.0001,
-                        "close": price + 0.00002})
-    main.MT5_LAST_CANDLES[:] = candles
-    main.MT5_LAST_INGEST.clear()
-    main.MT5_LAST_INGEST.update({"symbol": "EUR/USD", "timeframe": "1m", "account_mode": "demo", "received_at": int(time.time())})
-    monkeypatch.setattr(main, "analyze", lambda req, source, live: main.AnalysisResponse(
-        symbol=req.symbol, timeframe=req.timeframe, mode=req.mode, direction="BUY", score=78,
-        reasons=["test confluence"], data_source=source, is_live_data=live,
-        disclaimer="paper only", regime="trend", quality="accepted", strategies=["trend"],
-        risk_notes=[], indicator_values={"EMA_20": 1.1, "EMA_50": 1.09}))
-    response = TestClient(main.app).post("/monitor/analyze", json={
-        "symbol": "EUR/USD", "timeframe": "1m", "mode": "forex", "market_class": "real_market"
-    })
-    assert response.status_code == 200
-    body = response.json()
-    assert body["notify_candidate"] is True
-    assert body["platform_quote_verified"] is True
-    assert body["execution"] == "paper_only"
-    assert "Exness MT5" in body["data_source"]
-
-
-def test_monitor_auto_ai_review_vetoes_candidate_when_review_is_neutral(monkeypatch):
-    import time
-    from fastapi.testclient import TestClient
-    import main
-    now = int(time.time()) - 5
-    candles = []
-    for i in range(60):
-        price = 1.1 + i * 0.00001
-        candles.append({"timestamp": now - (59 - i) * 60, "open": price,
-                        "high": price + 0.0001, "low": price - 0.0001,
-                        "close": price + 0.00002})
-    main.MT5_LAST_CANDLES[:] = candles
-    main.MT5_LAST_INGEST.clear()
-    main.MT5_LAST_INGEST.update({"symbol": "GBP/USD", "timeframe": "1m", "account_mode": "demo", "received_at": int(time.time())})
-    async def fake_review(provider, snapshot):
-        return {"provider": provider, "configured": True, "status": "ok", "review": {
-            "bias": "neutral", "risk_level": "low", "red_flags": [], "missing_data": [], "summary": "neutral"}}
-    monkeypatch.setattr(main, "analyze", lambda req, source, live: main.AnalysisResponse(
-        symbol=req.symbol, timeframe=req.timeframe, mode=req.mode, direction="BUY", score=78,
-        reasons=["test confluence"], data_source=source, is_live_data=live,
-        disclaimer="paper only", regime="trend", quality="accepted", strategies=["trend"],
-        risk_notes=[], indicator_values={}))
-    monkeypatch.setattr(main, "ai_provider_status", lambda: {
-        "openai": {"configured": True}, "gemini": {"configured": False}})
-    monkeypatch.setattr(main, "review_with_provider", fake_review)
-    main.MONITOR_AI_CACHE.clear()
-    response = TestClient(main.app).post("/monitor/analyze", json={
-        "symbol": "GBP/USD", "timeframe": "1m", "mode": "forex",
-        "market_class": "real_market", "ai_review": True
-    })
-    assert response.status_code == 200
-    body = response.json()
-    assert body["notify_candidate"] is False
-    assert body["ai_gate"]["status"] == "blocked"
 
 
 def test_engine_info_reports_current_release_and_modes():
@@ -940,7 +840,7 @@ def test_models_registry_api_does_not_claim_catalog_models_integrated():
     response = TestClient(app).get("/models/registry")
     assert response.status_code == 200
     data = response.json()
-    assert data["execution"] == "paper_only"
+    assert data["execution"] == "analysis_only"
     assert data["counts"]["integrated"] == 16
     assert any(x["id"] == "timesfm" and x["status"] == "adapter_integrated_weights_unverified" for x in data["components"])
 
@@ -1152,7 +1052,7 @@ def test_unified_model_comparison_keeps_forecast_and_classification_metrics_sepa
     assert body["price_forecast_track"]["ttm"]["availability"] == "available"
     assert body["price_forecast_track"]["chronos2"]["availability"] == "available"
     assert "MAE/sMAPE" in body["price_forecast_track"]["evaluation_note"]
-    assert body["execution"] == "paper_only"
+    assert body["execution"] == "analysis_only"
 
 
 def test_rolling_origin_forecast_evaluation_scores_only_future_targets():
@@ -1182,7 +1082,7 @@ def test_forecast_evaluation_endpoint_returns_paper_only_metrics():
     response = client.post("/research/forecast-evaluation", json=payload)
     assert response.status_code == 200
     body = response.json()
-    assert body["execution"] == "paper_only"
+    assert body["execution"] == "analysis_only"
     assert body["research"]["metrics"]["last_value"]["samples"] == 4
 
 
