@@ -31,7 +31,6 @@ from exness_live import ExnessLiveClient
 from live_execution_store import reserve_request, update_request, recent_requests
 from exness_profiles import save_profile as save_exness_profile, profile_status as exness_profile_status
 import auto_live
-from auto_paper import run_step as run_auto_paper_step, status as auto_paper_status
 
 app = FastAPI(title="Trade Signal Lab API", version="1.34.18")
 # Compress larger JSON responses (candles, journals, reports) to cut mobile data use and latency.
@@ -490,7 +489,7 @@ def analyze(req: AnalyzeRequest, source="user_supplied", live=False):
         direction="PUT" if req.mode=="fixed_time" else "SELL"; reasons=dr
     return AnalysisResponse(symbol=req.symbol,timeframe=req.timeframe,mode=req.mode,direction=direction,
         score=min(score,100),reasons=reasons,data_source=source,is_live_data=live,
-        disclaimer="درجة توافق قواعد وليست احتمال ربح أو ضمانًا. Paper Trading فقط؛ لا تنفيذ حقيقي.",
+        disclaimer="درجة توافق قواعد وليست احتمال ربح أو ضمانًا. لا يُسمح بالتنفيذ إلا عبر مسار Exness الحي المحمي.",
         regime=advanced_regime["regime"],quality=quality,strategies=used,risk_notes=risk,indicator_values=indicator_values)
 
 @app.post("/indicators/series")
@@ -505,7 +504,7 @@ def indicator_series_endpoint(req: AnalyzeRequest):
         "alignment": "Each array index corresponds to the same input candle index; warm-up values are null.",
         "series": series,
         "divergence": divergence,
-        "execution": "paper_only",
+        "execution": "analysis_only",
     }
 
 
@@ -513,7 +512,7 @@ def indicator_series_endpoint(req: AnalyzeRequest):
 def health():
     return {
         "status": "ok",
-        "provider": "Exness Trader API (read-only connection test available)",
+        "provider": "Exness Trader API (account and market-data access)",
         "exness_api_configured": configuration_status()["configured"],
         "execution": "paper_only"
     }
@@ -535,86 +534,9 @@ def deployment_status():
             "warning": None if os.getenv("DATABASE_URL", "").startswith(("postgres://", "postgresql://")) or persistent else "SQLite data may be lost when the hosting container restarts, sleeps, or redeploys. Configure a durable remote PostgreSQL database before relying on cloud journal history."
         },
         "free_hosting_warning": "Free hosting may sleep, restart, enforce quotas, or change its terms. Continuous real-time monitoring is not guaranteed.",
-        "broker_integration": "Exness Trader API signed read-only account connection; market data streaming pending; no order execution",
+        "broker_integration": "Exness signed account/market-data API plus guarded live-order transport; automated orders remain gated by eight-engine readiness and risk controls",
         "execution": "paper_only"
     }
-
-
-
-class MT5IngestRequest(BaseModel):
-    account_mode: str = Field(pattern="^(demo|live)$")
-    broker_server: str = Field(min_length=1, max_length=120)
-    symbol: str = Field(min_length=1, max_length=40)
-    timeframe: str = Field(pattern="^(1m|5m|15m|1h)$")
-    candles: List[Candle] = Field(min_length=60, max_length=500)
-
-    @model_validator(mode="after")
-    def validate_mt5_candles(self):
-        _validate_request_candles(self.candles)
-        return self
-
-MT5_BRIDGE_TOKEN = os.getenv("MT5_BRIDGE_TOKEN", "").strip()
-MT5_LAST_INGEST: Dict[str, Any] = {}
-MT5_LAST_CANDLES: List[Dict[str, Any]] = []
-
-@app.get("/exness/mt5/status")
-def exness_mt5_status():
-    return {"broker": "Exness", "terminal": "MetaTrader 5",
-            "bridge_configured": bool(MT5_BRIDGE_TOKEN),
-            "connected": bool(MT5_LAST_INGEST),
-            "last_ingest": MT5_LAST_INGEST or None,
-            "age_seconds": max(0, int(time.time()) - int(MT5_LAST_INGEST.get("received_at", 0))) if MT5_LAST_INGEST else None,
-            "fresh": bool(MT5_LAST_INGEST) and max(0, int(time.time()) - int(MT5_LAST_INGEST.get("received_at", 0))) <= 90,
-            "market_data": "MT5 terminal bridge", "execution": "disabled",
-            "account_mode": MT5_LAST_INGEST.get("account_mode") if MT5_LAST_INGEST else None,
-            "note": "MT5 data ingestion only. No order endpoint is enabled."}
-
-@app.post("/exness/mt5/ingest")
-def exness_mt5_ingest(payload: MT5IngestRequest, x_mt5_bridge_token: str = Header(default="")):
-    if len(MT5_BRIDGE_TOKEN) < 32:
-        raise HTTPException(503, "MT5_BRIDGE_TOKEN must be configured with at least 32 characters")
-    if not hmac.compare_digest(x_mt5_bridge_token, MT5_BRIDGE_TOKEN):
-        raise HTTPException(401, "Invalid MT5 bridge token")
-    latest = payload.candles[-1]
-    MT5_LAST_CANDLES.clear()
-    MT5_LAST_CANDLES.extend([c.model_dump(exclude_none=True) for c in payload.candles])
-    MT5_LAST_INGEST.clear()
-    MT5_LAST_INGEST.update({"account_mode": payload.account_mode,
-        "broker_server": payload.broker_server, "symbol": payload.symbol,
-        "timeframe": payload.timeframe, "candle_count": len(payload.candles),
-        "last_candle_timestamp": latest.timestamp, "received_at": int(time.time())})
-    return {"accepted": True, "broker": "Exness", "terminal": "MetaTrader 5",
-            "symbol": payload.symbol, "timeframe": payload.timeframe,
-            "candle_count": len(payload.candles), "execution": "disabled"}
-
-@app.get("/exness/mt5/candles")
-def exness_mt5_candles(symbol: Optional[str] = None, timeframe: Optional[str] = None):
-    if not MT5_LAST_INGEST or not MT5_LAST_CANDLES:
-        raise HTTPException(404, "No Exness MT5 candles have been received yet")
-    if symbol and symbol != MT5_LAST_INGEST.get("symbol"):
-        raise HTTPException(404, "The requested symbol is not the latest MT5 bridge symbol")
-    if timeframe and timeframe != MT5_LAST_INGEST.get("timeframe"):
-        raise HTTPException(404, "The requested timeframe is not the latest MT5 bridge timeframe")
-    age = max(0, int(time.time()) - int(MT5_LAST_INGEST["received_at"]))
-    return {"broker": "Exness", "terminal": "MetaTrader 5", "account_mode": MT5_LAST_INGEST["account_mode"],
-            "symbol": MT5_LAST_INGEST["symbol"], "timeframe": MT5_LAST_INGEST["timeframe"],
-            "received_at": MT5_LAST_INGEST["received_at"], "age_seconds": age,
-            "fresh": age <= max(90, 3 * {"1m": 60, "5m": 300, "15m": 900, "1h": 3600}[MT5_LAST_INGEST["timeframe"]]),
-            "candles": MT5_LAST_CANDLES, "execution": "disabled"}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -1221,80 +1143,6 @@ def exness_api_analyze(instrument: str, timeframe: str, start: str,
         raise HTTPException(status_code=502, detail=f"Invalid Exness candle payload: {type(exc).__name__}") from None
 
 
-@app.get("/exness/paper/auto-step")
-def exness_paper_auto_step(instrument: str, timeframe: str = "5m", mode: str = "forex",
-                           start: Optional[str] = None, count: int = 300,
-                           min_score: int = 90, max_trades_per_session: int = 5,
-                           session_started_at: Optional[int] = None,
-                           session_duration_minutes: int = 240,
-                           loss_action: str = "stop_session", account_mode: Optional[str] = None):
-
-    """Fetch Exness candles, analyze, then manage/open a simulated paper position only."""
-    timeframe_map = {"1m": "M1", "5m": "M5", "15m": "M15", "1h": "H1"}
-    if timeframe not in timeframe_map:
-        raise HTTPException(422, "Supported timeframes: 1m, 5m, 15m, 1h")
-    if mode != "forex":
-        raise HTTPException(422, "Automatic Exness paper execution currently supports forex mode only")
-    if not 50 <= min_score <= 100:
-        raise HTTPException(422, "min_score must be between 50 and 100")
-    if not 1 <= max_trades_per_session <= 100:
-        raise HTTPException(422, "max_trades_per_session must be between 1 and 100")
-    if not 1 <= session_duration_minutes <= 1440:
-        raise HTTPException(422, "session_duration_minutes must be between 1 and 1440")
-    if session_started_at is not None and (session_started_at <= 0 or session_started_at > int(time.time()) + 60):
-        raise HTTPException(422, "session_started_at must be a valid non-future Unix timestamp")
-    if loss_action not in {"stop_session", "pause_one_candle", "half_stake"}:
-        raise HTTPException(422, "unsupported loss_action")
-    if not re.fullmatch(r"[A-Za-z0-9._-]{1,11}", instrument):
-        raise HTTPException(422, "Invalid Exness instrument")
-    if not isinstance(count, int) or count < 60 or count > 1000:
-        raise HTTPException(422, "count must be between 60 and 1000")
-    if not start:
-        interval_seconds = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600}[timeframe]
-        start = (datetime.now(timezone.utc) - timedelta(seconds=interval_seconds * (count + 1))).isoformat()
-    try:
-        if account_mode not in {None, "demo", "real"}:
-            raise ValueError("account_mode must be demo or real")
-        client = ExnessReadOnlyClient.from_profile(account_mode) if account_mode else ExnessReadOnlyClient.from_env()
-        raw = client.read_candles(instrument, timeframe_map[timeframe], start, count, "bid")
-        normalized = []
-        for item in raw.get("candles", []):
-            if not isinstance(item, dict):
-                raise ValueError("Unexpected Exness candle item")
-            stamp = item.get("timestamp", item.get("time", item.get("datetime")))
-            if isinstance(stamp, str):
-                parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
-                if parsed.tzinfo is None: parsed = parsed.replace(tzinfo=timezone.utc)
-                stamp = int(parsed.timestamp())
-            elif isinstance(stamp, (int, float)):
-                stamp = int(stamp / 1000) if stamp > 10_000_000_000 else int(stamp)
-            else:
-                raise ValueError("Exness candle is missing a supported time field")
-            normalized.append(Candle(timestamp=int(stamp), open=float(item["open"]), high=float(item["high"]),
-                low=float(item["low"]), close=float(item["close"]),
-                volume=float(item["volume"]) if item.get("volume") is not None else None))
-        _validate_request_candles(normalized)
-        req = AnalyzeRequest(symbol=instrument, timeframe=timeframe, mode=mode, candles=normalized)
-        report = analyze(req, source="Exness Trader API historical candles", live=False).model_dump()
-        paper_candles = [{"timestamp": int(c.timestamp), "open": c.open, "high": c.high,
-                          "low": c.low, "close": c.close} for c in normalized]
-        paper = run_auto_paper_step(symbol=instrument, timeframe=timeframe, analysis=report,
-                                    candles=paper_candles, now_ts=int(time.time()),
-                                    min_score=min_score, max_trades_per_day=max_trades_per_session,
-                                    session_started_at=session_started_at,
-                                    session_duration_minutes=session_duration_minutes,
-                                    loss_action=loss_action)
-        return {"broker": "Exness", "analysis": report, "paper_execution": paper,
-                "candles_received": len(normalized), "data_is_historical": True,
-                "execution": "paper_only", "broker_orders_sent": False}
-    except ExnessConfigError as exc:
-        raise HTTPException(503, detail=str(exc)) from None
-    except ExnessAPIError as exc:
-        raise HTTPException(502, detail=str(exc)) from None
-    except (KeyError, TypeError, ValueError) as exc:
-        raise HTTPException(502, detail=f"Invalid Exness candle payload: {type(exc).__name__}") from None
-
-
 # ---------------------------------------------------------------------------
 # Auto-live trading (opt-in). Every order still goes through exness_live_open_position,
 # so all manual-path safety gates (env flags, 0.01 cap, SL/TP, 1 position, daily limit,
@@ -1315,6 +1163,8 @@ class AutoLiveStartRequest(BaseModel):
 def _auto_live_flags(account_mode: str) -> Optional[str]:
     """Return a reason string if auto-live is not permitted for this account mode, else None."""
     on = lambda name: os.getenv(name, "false").strip().lower() == "true"
+    if not on("LIVE_AUTO_ENGINE_ENSEMBLE_READY"):
+        return "Eight-engine live ensemble is not integrated and approved; automatic orders are fail-closed"
     if account_mode == "demo":
         return None if on("LIVE_TRADING_DEMO_ENABLED") else "LIVE_TRADING_DEMO_ENABLED is not true on the backend"
     if account_mode == "real":
@@ -1792,11 +1642,6 @@ async def _auto_live_start_loop():
                 except Exception:
                     logging.exception("Could not publish automatic engine recovery status")
     _auto_live_task = asyncio.create_task(loop())
-
-
-@app.get("/exness/paper/status")
-def exness_paper_status():
-    return auto_paper_status()
 
 
 @app.websocket("/exness/api/stream/ticks/{instrument}")
