@@ -57,18 +57,23 @@ def test_fusion_waits_when_directions_disagree():
     assert "engine_strategy_direction_disagreement" in result["blockers"]
 
 
-def test_fusion_waits_for_non_actionable_or_unapproved_regime():
-    for engine_direction, strategy_direction, regime in [
-        ("WAIT", "BUY", "trend"),
-        ("BUY", "WAIT", "trend"),
-        ("BUY", "BUY", "high_volatility"),
-        ("BUY", "BUY", "transition"),
-        ("BUY", "BUY", "unknown"),
-        ("BUY", "BUY", "unclassified"),
-    ]:
+def test_fusion_waits_for_non_actionable_directions():
+    cases = [
+        ("WAIT", "BUY", "trend", "eight_engine_direction_not_actionable"),
+        ("BUY", "WAIT", "trend", "strategy_direction_not_actionable"),
+    ]
+    for engine_direction, strategy_direction, regime, expected_blocker in cases:
         result = fuse_research_decisions(
             _engine(engine_direction), _strategy(strategy_direction, regime)
         )
+        assert result["direction"] == "WAIT"
+        assert result["live_eligible"] is False
+        assert expected_blocker in result["blockers"]
+
+
+def test_fusion_waits_for_unapproved_regimes():
+    for regime in ("high_volatility", "transition", "unknown", "unclassified"):
+        result = fuse_research_decisions(_engine(), _strategy("BUY", regime))
         assert result["direction"] == "WAIT"
         assert result["live_eligible"] is False
         assert "market_regime_not_approved_for_research_consensus" in result["blockers"]
