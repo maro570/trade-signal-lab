@@ -33,24 +33,19 @@ values = []
 started = time.monotonic()
 
 if name == "chronos_bolt_tiny":
-    import pandas as pd
     from chronos import BaseChronosPipeline
     pipe = BaseChronosPipeline.from_pretrained(ckpt, device_map="cpu", local_files_only=True)
-    df = pd.DataFrame({"item_id":["TSL"]*n, "timestamp":pd.date_range("2025-01-01", periods=n, freq="min"), "target":history})
-    out = pipe.predict_df(df, prediction_length=3, quantile_levels=[0.1,0.5,0.9], id_column="item_id", timestamp_column="timestamp", target="target")
-    numeric = out.select_dtypes(include="number")
-    if numeric.empty or len(numeric) < 3: raise RuntimeError("Chronos-Bolt returned no complete numeric forecast")
-    cols = [c for c in numeric.columns if "0.5" in str(c) or "median" in str(c).lower()]
-    values = numeric[cols[0]].tail(3).tolist() if cols else numeric.tail(3).to_numpy().reshape(-1).tolist()[-3:]
+    context = torch.tensor(history, dtype=torch.float32)
+    with torch.inference_mode():
+        quantiles, _ = pipe.predict_quantiles(inputs=[context], prediction_length=3, quantile_levels=[0.1,0.5,0.9])
+    values = quantiles[0, :, 1].detach().float().cpu().tolist()
 elif name == "chronos_2":
-    import pandas as pd
     from chronos import Chronos2Pipeline
     pipe = Chronos2Pipeline.from_pretrained(ckpt, device_map="cpu", local_files_only=True)
-    df = pd.DataFrame({"id":["TSL"]*n, "timestamp":pd.date_range("2025-01-01", periods=n, freq="min"), "target":history})
-    out = pipe.predict_df(df, prediction_length=3, quantile_levels=[0.1,0.5,0.9], id_column="id", timestamp_column="timestamp", target="target")
-    numeric = out.select_dtypes(include="number")
-    cols = [c for c in numeric.columns if "0.5" in str(c) or "median" in str(c).lower()]
-    values = numeric[cols[0]].tail(3).tolist() if cols else numeric.tail(3).to_numpy().reshape(-1).tolist()[-3:]
+    context = torch.tensor(history, dtype=torch.float32)
+    with torch.inference_mode():
+        quantiles, _ = pipe.predict_quantiles(inputs=[context], prediction_length=3, quantile_levels=[0.1,0.5,0.9])
+    values = quantiles[0][0, :, 1].detach().float().cpu().tolist()
 elif name == "granite_ttm_r2":
     from tsfm_public.toolkit.get_model import get_model
     model = get_model(model_path=ckpt, model_name="ttm", context_length=512, prediction_length=96, local_files_only=True).to("cpu").eval()
