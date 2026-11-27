@@ -1017,13 +1017,13 @@ private fun TradeDashboard() {
                                         val category = item.optString("category", "unknown")
                                         val tradeOk = item.optBoolean("trade_supported_by_conditions", false)
                                         val history = item.opt("historical_data_supported")
-                                        val tradeLabel = if (tradeOk) "الشروط الأساسية متاحة - تحتاج preflight" else "مستبعد: \${item.optString("trade_reason", "غير معروف")}"
+                                        val tradeLabel = if (tradeOk) "الشروط الأساسية متاحة - تحتاج preflight" else "مستبعد: ${item.optString("trade_reason", "غير معروف")}"
                                         "$symbolName | $category | $tradeLabel | شموع تاريخية: $history"
                                     }
                                 }
-                                exnessUniverseAuditText = "الحساب \${payload.optString("account_mode")} • إجمالي الأدوات: \${payload.optInt("instrument_count")}\nالفئات: $counts\n\${rows.joinToString("\n")}\n\nالأسهم والمؤشرات غير مدعومة في Trader API الحالية. بيانات ticks الحية لم تُختبر هنا، ولا توجد أوامر تداول في هذا الفحص."
+                                exnessUniverseAuditText = "الحساب ${payload.optString("account_mode")} • إجمالي الأدوات: ${payload.optInt("instrument_count")}\nالفئات: $counts\n${rows.joinToString("\n")}\n\nالأسهم والمؤشرات غير مدعومة في Trader API الحالية. بيانات ticks الحية لم تُختبر هنا، ولا توجد أوامر تداول في هذا الفحص."
                             }.onFailure { error ->
-                                exnessUniverseAuditText = "تعذر فحص الأدوات: \${error.message ?: "خطأ اتصال"}"
+                                exnessUniverseAuditText = "تعذر فحص الأدوات: ${error.message ?: "خطأ اتصال"}"
                             }
                             accountSaveBusy = false
                         }
