@@ -1070,6 +1070,9 @@ def exness_account_instrument_universe(account_mode: str, refresh: bool = False,
         account = client.read_account()
         if str(account.get("account_id", "")) != client.account_id:
             raise ValueError("Exness account identity did not match the selected profile")
+        account_settings = account.get("settings") if isinstance(account.get("settings"), dict) else {}
+        account_trade_mode = account_settings.get("trade_mode")
+        account_status = account_settings.get("account_status")
         if refresh:
             _AUTO_SCAN_UNIVERSE_CACHE.pop(account_mode, None)
         symbols = _auto_scan_universe(client, account_mode)
@@ -1079,6 +1082,14 @@ def exness_account_instrument_universe(account_mode: str, refresh: bool = False,
             try:
                 conditions = client.read_instrument_conditions(symbol)
                 item = classify_instrument(symbol, conditions)
+                item["account_trade_mode"] = account_trade_mode
+                item["account_status"] = account_status
+                if account_trade_mode is not None and account_trade_mode != "enabled":
+                    item["trade_supported_by_conditions"] = False
+                    item["trade_reason"] = "account_trade_mode_not_enabled"
+                elif account_status is not None and account_status != "active":
+                    item["trade_supported_by_conditions"] = False
+                    item["trade_reason"] = "account_status_not_active"
                 if probe_historical_data and item.get("trade_reason") != "instrument_category_not_supported_by_trader_api":
                     probe_start = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
                     try:
@@ -1119,6 +1130,8 @@ def exness_account_instrument_universe(account_mode: str, refresh: bool = False,
         result = {
             "broker": "Exness", "account_mode": account_mode,
             "account_id_suffix": client.account_id[-4:],
+            "account_trade_mode": account_trade_mode,
+            "account_status": account_status,
             "instrument_count": len(instruments), "universe_count": len(symbols),
             "audit_complete": len(instruments) == len(symbols) and not rate_limited,
             "rate_limited": rate_limited, "category_counts": counts,
