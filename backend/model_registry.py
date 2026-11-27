@@ -78,9 +78,12 @@ def model_registry(ai_providers: dict[str, Any] | None = None) -> dict[str, Any]
         "active_eight_engine_ensemble":{
             "engines":[{**item,"status":"inference_previously_passed_live_integration_unverified",
                         "execution_enabled":False} for item in ACTIVE_EIGHT_ENGINES],
+            "inference_pipeline_integrated":True,
+            "inference_endpoint":"POST /research/eight-engine-ensemble",
+            "process_isolation":"one dedicated virtualenv subprocess per engine; sequential CPU inference",
             "ready_for_live_execution":False,
-            "blocking_reason":"Eight-engine subprocess integration, calibrated ensemble decision validation, and Exness execution verification are not yet complete.",
-            "policy":"Metadata only: this registry does not load models, run inference, enable live trading, or send broker requests.",
+            "blocking_reason":"Inference orchestration is integrated, but real Blitz checkpoint inference, chronological out-of-sample calibration, transaction-cost validation, and Exness execution/reconciliation verification are still required.",
+            "policy":"The pipeline can run research forecasts only. It never enables live trading or sends broker requests; all eight forecasts must succeed before a consensus summary is emitted.",
         },
         "ai_review_providers":ai_providers or {},
         "counts":{
