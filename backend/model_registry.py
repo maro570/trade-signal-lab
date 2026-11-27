@@ -76,7 +76,7 @@ def model_registry(ai_providers: dict[str, Any] | None = None) -> dict[str, Any]
     return {
         "components":components,
         "active_eight_engine_ensemble":{
-            "engines":[{**item,"status":"inference_previously_passed_live_integration_unverified",
+            "engines":[{**item,"status":"subprocess_inference_integrated_server_validation_pending",
                         "execution_enabled":False} for item in ACTIVE_EIGHT_ENGINES],
             "inference_pipeline_integrated":True,
             "inference_endpoint":"POST /research/eight-engine-ensemble",
