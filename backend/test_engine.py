@@ -830,7 +830,7 @@ def test_model_registry_separates_integrated_from_research_only():
     assert by_id["naive_forecast_baselines"]["status"] == "integrated_builtin"
     assert by_id["chronos2"]["status"] == "adapter_integrated_weights_unverified"
     assert by_id["optuna_nested_tuning"]["status"] == "integrated_optional"
-    assert result["counts"]["integrated"] == 16
+    assert result["counts"]["integrated"] == 17
     assert result["ai_review_providers"]["gemini"]["configured"] is False
 
 
@@ -841,7 +841,7 @@ def test_models_registry_api_does_not_claim_catalog_models_integrated():
     assert response.status_code == 200
     data = response.json()
     assert data["execution"] == "paper_only"
-    assert data["counts"]["integrated"] == 16
+    assert data["counts"]["integrated"] == 17
     assert any(x["id"] == "timesfm" and x["status"] == "adapter_integrated_weights_unverified" for x in data["components"])
 
 
