@@ -61,17 +61,13 @@ def run(payload):
     os.environ["TOKENIZERS_PARALLELISM"] = "false"
     close_values = [float(c.close) for c in candles]
     if engine == "chronos_bolt_tiny":
-        import pandas as pd
         from chronos import BaseChronosPipeline
         pipeline = BaseChronosPipeline.from_pretrained(str(checkpoint), device_map="cpu", local_files_only=True)
-        step = {"1m":60,"5m":300,"15m":900,"1h":3600}[timeframe]
-        frame = pd.DataFrame({"item_id":["exness"]*len(candles),
-            "timestamp":pd.to_datetime(timestamps, unit="s", utc=True), "target":close_values})
-        forecast = pipeline.predict_df(frame, prediction_length=horizon,
-            quantile_levels=[0.1,0.5,0.9], id_column="item_id",
-            timestamp_column="timestamp", target="target")
-        q50 = quantile_column(list(forecast.columns), "0.5")
-        values = finite(forecast.tail(horizon)[q50].tolist(), horizon)
+        context = torch.tensor(close_values, dtype=torch.float32)
+        with torch.inference_mode():
+            quantiles, _ = pipeline.predict_quantiles(
+                inputs=[context], prediction_length=horizon, quantile_levels=[0.1, 0.5, 0.9])
+        values = finite(quantiles[0, :, 1].detach().float().cpu().tolist(), horizon)
     elif engine == "chronos_2":
         from chronos2_research import run_chronos2_forecast
         result = run_chronos2_forecast(candles, timeframe, horizon)
