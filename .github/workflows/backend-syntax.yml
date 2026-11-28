@@ -1,0 +1,25 @@
+name: Backend syntax check
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/**/*.py"
+      - ".github/workflows/backend-syntax.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile backend Python sources (no data tests)
+        run: python -m compileall -q backend
