@@ -117,7 +117,8 @@ def main():
                 checkpoint = MODEL_ROOT / spec["folder"]
                 source = SOURCE_ROOT / spec["source"] if spec.get("source") else None
                 row = {"environment": str(env_python.parent.parent),
-                       "checkpoint": str(checkpoint), "module": spec["module"]}
+                       "checkpoint": str(checkpoint),
+                       "modules": spec.get("modules", [spec["module"]] if "module" in spec else [])}
                 try:
                     if not env_python.is_file():
                         raise RuntimeError(f"environment Python missing: {env_python}")
