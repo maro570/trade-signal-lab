@@ -979,11 +979,10 @@ def exness_live_operation_status(operation_id: str, account_mode: Optional[str] 
 def exness_live_close_position(position_id: str, account_mode: Optional[str] = None,
                                idempotency_key: str = Header(default="", alias="X-Idempotency-Key"),
                                x_live_trade_confirm: str = Header(default="", alias="X-Live-Trade-Confirm")):
-    """Explicitly confirmed manual close; no automatic close policy is attached."""
-    if account_mode not in {None, "demo", "real"}:
-        raise HTTPException(422, detail="account_mode must be demo or real")
-    live_flag = ("LIVE_TRADING_DEMO_ENABLED" if account_mode == "demo" else
-                 "LIVE_TRADING_REAL_ENABLED" if account_mode == "real" else "LIVE_TRADING_ENABLED")
+    """Explicitly confirmed Exness Real-only manual close; Demo is read-only."""
+    if account_mode != "real":
+        raise HTTPException(423, detail="Real-only policy: closing positions is available only for the saved Exness Real profile.")
+    live_flag = "LIVE_TRADING_REAL_ENABLED"
     if os.getenv(live_flag, "false").strip().lower() != "true":
         raise HTTPException(423, detail=f"Live trading for {account_mode or 'legacy'} profile is disabled on the backend")
     confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
