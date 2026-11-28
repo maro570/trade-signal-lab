@@ -257,4 +257,9 @@ def test_real_order_ack_reconciliation_and_close_lifecycle(monkeypatch, tmp_path
     closed_status = client.get("/exness/live/operations/102?account_mode=real")
     assert closed_status.status_code == 200, closed_status.text
     assert closed_status.json()["final_execution_confirmed"] is True
+    from live_execution_store import recent_requests
+    close_row = next(x for x in recent_requests() if x["idempotency_key"] == "real:real-lifecycle-close-001")
+    assert close_row["action"] == "close"
+    assert close_row["status"] == "confirmed"
+    assert close_row["operation_id"] == "102"
     assert state["positions"] == []
