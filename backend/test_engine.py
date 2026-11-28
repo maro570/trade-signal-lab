@@ -901,16 +901,19 @@ def test_optuna_tuning_rejects_excessive_trial_count():
 
 def test_chronos2_adapter_formats_quantile_forecast_without_downloading(monkeypatch):
     import sys, types
-    import pandas as pd
+    import torch
     import chronos2_research
     class FakePipeline:
-        def predict_df(self, context, prediction_length, quantile_levels, id_column, timestamp_column, target):
-            assert len(context) == 70
+        def predict_quantiles(self, inputs, prediction_length, quantile_levels):
+            assert len(inputs) == 1
+            assert inputs[0].numel() == 70
             assert prediction_length == 2
             assert quantile_levels == [0.1, 0.5, 0.9]
-            return pd.DataFrame({"target/0.1": [100.0, 100.5],
-                                 "target/0.5": [101.0, 102.0],
-                                 "target/0.9": [102.0, 103.5]})
+            # Chronos-2 returns one (variates, horizon, quantiles) tensor per input.
+            quantiles = [torch.tensor([[[100.0, 101.0, 102.0],
+                                        [100.5, 102.0, 103.5]]])]
+            means = [torch.tensor([[101.0, 102.0]])]
+            return quantiles, means
     fake_module = types.SimpleNamespace(Chronos2Pipeline=types.SimpleNamespace(
         from_pretrained=lambda *args, **kwargs: FakePipeline()))
     monkeypatch.setitem(sys.modules, "chronos", fake_module)
