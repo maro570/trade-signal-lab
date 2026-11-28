@@ -1342,11 +1342,40 @@ def _auto_live_cycle() -> dict:
         except (TypeError, ValueError):
             auto_live.set_state(pending_candidate="", pending_expires_at="0", pending_candidate_id="")
     now = datetime.now(timezone.utc).isoformat()
+    scan_context: dict[str, Any] = {}
 
-    def done(decision: str, reason: str, candle_ts: Optional[int] = None):
+    def advance_scan(candle_ts: Optional[int] = None):
+        if not scan_context:
+            return
+        cursor = int(scan_context["cursor"])
+        total = int(scan_context["total"])
+        updates: dict[str, Any] = {
+            "scan_cursor": (cursor + 1) % total,
+            "scan_processed": int(st.get("scan_processed", "0")) + 1,
+            "scan_last_instrument": instrument,
+            "scan_last_timeframe": timeframe,
+        }
+        if candle_ts is not None:
+            try:
+                seen = json.loads(st.get("scan_candle_cursors", "{}"))
+                if not isinstance(seen, dict):
+                    seen = {}
+            except (TypeError, ValueError):
+                seen = {}
+            seen[f"{instrument}|{timeframe}"] = int(candle_ts)
+            if len(seen) > 3000:
+                seen = dict(list(seen.items())[-2500:])
+            updates["scan_candle_cursors"] = json.dumps(seen, separators=(",", ":"))
+        auto_live.set_state(**updates)
+
+    def done(decision: str, reason: str, candle_ts: Optional[int] = None,
+             advance: bool = False):
         fields = {"last_decision": decision, "last_reason": reason[:200], "last_run_at": now}
-        if candle_ts is not None: fields["last_candle_ts"] = candle_ts
+        if candle_ts is not None and not scan_context:
+            fields["last_candle_ts"] = candle_ts
         auto_live.set_state(**fields)
+        if advance:
+            advance_scan(candle_ts)
         return {"decision": decision, "reason": reason}
 
     if mode not in {"demo", "real"}:
@@ -1371,6 +1400,16 @@ def _auto_live_cycle() -> dict:
             return done("WAIT", f"engine_memory_headroom_low:{available_headroom}MB_below_{minimum_headroom}MB")
 
         client = ExnessReadOnlyClient.from_profile(mode)
+        if st.get("scan_all", "0") == "1":
+            universe = _auto_scan_universe(client, mode)
+            if not universe:
+                return done("WAIT", "exness_instrument_universe_empty")
+            cursor = int(st.get("scan_cursor", "0"))
+            if cursor >= len(universe):
+                cursor = 0
+            instrument = universe[cursor]
+            scan_context.update({"cursor": cursor, "total": len(universe)})
+            auto_live.set_state(scan_total=len(universe), scan_cursor=cursor)
         candles = _auto_live_candles(client, instrument, timeframe, count=513)
         interval = auto_live.INTERVALS[timeframe]
         now_epoch = int(time.time())
@@ -1379,25 +1418,42 @@ def _auto_live_cycle() -> dict:
             if now_epoch - int(candle.timestamp) >= interval
         ]
         if len(closed_candles) < 512:
-            return done("WAIT", "insufficient_closed_candles_for_eight_engine_pipeline")
+            return done("WAIT", "insufficient_closed_candles_for_eight_engine_pipeline",
+                        advance=bool(scan_context))
         candles = closed_candles[-512:]
         latest = candles[-1]
         candle_ts = int(latest.timestamp)
         age = now_epoch - candle_ts
         if age > interval * 2:
-            return done("WAIT", "market_data_stale")
-        if candle_ts <= int(st.get("last_candle_ts", "0")):
+            return done("WAIT", "market_data_stale", advance=bool(scan_context))
+        if scan_context:
+            try:
+                seen = json.loads(st.get("scan_candle_cursors", "{}"))
+                if not isinstance(seen, dict):
+                    seen = {}
+            except (TypeError, ValueError):
+                seen = {}
+            if candle_ts <= int(seen.get(f"{instrument}|{timeframe}", 0)):
+                return done("WAIT", "no_new_closed_candle_for_scanned_market",
+                            candle_ts, advance=True)
+        elif candle_ts <= int(st.get("last_candle_ts", "0")):
             return done("WAIT", "no_new_closed_candle", candle_ts)
 
         from eight_engine_runtime import run_eight_engine_ensemble
         from strategy_engine import evaluate_strategies
         from decision_fusion import fuse_research_decisions, build_signal_candidate
 
-        engine_report = run_eight_engine_ensemble(candles[-512:], timeframe, prediction_length=3)
         strategy_report = evaluate_strategies(candles[-512:], timeframe)
+        if strategy_report.get("direction") not in {"BUY", "SELL"}:
+            return done("WAIT", "strategy_prefilter_no_direction",
+                        candle_ts, advance=bool(scan_context))
+        engine_report = run_eight_engine_ensemble(candles[-512:], timeframe, prediction_length=3)
         consensus = fuse_research_decisions(engine_report, strategy_report)
-        # Advance the candle cursor only after all inference and fusion layers complete.
-        auto_live.set_state(last_candle_ts=candle_ts)
+        # Per-market candle cursors prevent one symbol from suppressing another.
+        if scan_context:
+            advance_scan(candle_ts)
+        else:
+            auto_live.set_state(last_candle_ts=candle_ts)
         if consensus.get("direction") in {"BUY", "SELL"}:
             candidate = build_signal_candidate(
                 consensus,
@@ -1411,8 +1467,18 @@ def _auto_live_cycle() -> dict:
                 strategy_signals=strategy_report.get("strategy_signals"),
             )
             reason = "aligned_eight_engine_and_strategy_signal_candidate"
-            auto_live.set_state(last_decision="SIGNAL_CANDIDATE", last_reason=reason,
-                                last_run_at=now)
+            try:
+                recent = json.loads(st.get("scan_recent_candidates", "[]"))
+                if not isinstance(recent, list):
+                    recent = []
+            except (TypeError, ValueError):
+                recent = []
+            if not any(isinstance(row, dict) and row.get("candidate_id") == candidate["candidate_id"] for row in recent):
+                recent.insert(0, candidate)
+            auto_live.set_state(
+                scan_recent_candidates=json.dumps(recent[:100], separators=(",", ":"), ensure_ascii=False),
+                last_decision="SIGNAL_CANDIDATE", last_reason=reason, last_run_at=now,
+            )
             return {
                 "decision": "SIGNAL_CANDIDATE",
                 "reason": reason,
@@ -1438,6 +1504,11 @@ def exness_live_auto_status():
             "account_mode": st["account_mode"], "instrument": st["instrument"],
             "timeframe": st["timeframe"], "scan_all_assets": st.get("scan_all", "0") == "1",
             "scan_cursor": int(st.get("scan_cursor", "0")), "scan_total": int(st.get("scan_total", "0")),
+            "scan_progress": {"processed": int(st.get("scan_processed", "0")),
+                              "skipped": int(st.get("scan_skipped", "0")),
+                              "last_instrument": st.get("scan_last_instrument", ""),
+                              "last_timeframe": st.get("scan_last_timeframe", ""),
+                              "recent_candidates": json.loads(st.get("scan_recent_candidates", "[]"))},
             "min_score": int(st["min_score"]), "position_value": st.get("position_value", "100.00"),
             "ai_provider": st["ai_provider"], "require_trade_approval": st.get("require_trade_approval", "1") == "1",
             "last_decision": st["last_decision"], "last_reason": st["last_reason"], "last_run_at": st["last_run_at"],
@@ -1491,6 +1562,8 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
                         timeframe=req.timeframe, min_score=req.min_score, position_value=req.position_value,
                         ai_provider=req.ai_provider, failures=0, halted_reason="", last_candle_ts=0, day="", day_equity="",
                         scan_all="1" if req.scan_all_assets else "0", scan_cursor=0, scan_total=scan_total, last_scan_key="",
+                        scan_processed=0, scan_skipped=0, scan_last_instrument="", scan_last_timeframe="",
+                        scan_candle_cursors="{}", scan_recent_candidates="[]",
                         require_trade_approval="1" if req.require_trade_approval else "0",
                         pending_candidate="", pending_expires_at="0", pending_candidate_id="")
     return exness_live_auto_status()
@@ -1516,6 +1589,9 @@ def exness_live_auto_research_start(
         instrument=req.instrument.upper(), timeframe=req.timeframe,
         last_candle_ts="0", failures=0, halted_reason="", pending_candidate="",
         pending_expires_at="0", pending_candidate_id="", last_decision="",
+        scan_all="1" if req.scan_all_assets else "0", scan_cursor=0, scan_total=0,
+        scan_processed=0, scan_skipped=0, scan_last_instrument="", scan_last_timeframe="",
+        scan_candle_cursors="{}", scan_recent_candidates="[]",
         last_reason="read_only_research_cycle_armed",
     )
     return exness_live_auto_status()
