@@ -1,7 +1,7 @@
 """Regime-aware strategy research layer for the Exness-only project.
 
 This module emits transparent OHLC strategy candidates. It is deliberately
-broker-independent and paper/research-only: it does not call legacy analyze(),
+broker-independent and research-only: it does not call legacy analyze(),
 load foundation models, or place orders. The eight-model ensemble must validate
 these candidates before any future execution integration.
 """
