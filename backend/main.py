@@ -825,13 +825,15 @@ def exness_live_status():
     real_enabled = os.getenv("LIVE_TRADING_REAL_ENABLED", "false").strip().lower() == "true"
     profiles = exness_profile_status()
     configured = {mode: bool(profiles.get(mode, {}).get("configured")) for mode in ("demo", "real")}
-    auto_real_enabled = real_enabled and os.getenv("LIVE_AUTO_REAL_ENABLED", "false").strip().lower() == "true"
+    auto_real_enabled = _auto_live_flags("real") is None
+    auto_blocker = _auto_live_flags("real")
     return {"broker": "Exness", "live_trading_enabled": enabled,
             "account_execution": {"demo": False, "real": real_enabled},
             "account_profiles_configured": configured,
             "credentials_configured": any(configured.values()) or configuration_status().get("configured", False),
-            "execution": "real_enabled" if auto_real_enabled else "disabled",
+            "execution": "real_auto_ready" if auto_real_enabled else "disabled",
             "automatic_execution": bool(auto_real_enabled),
+            "automatic_execution_blocker": auto_blocker,
             "required_api_scope": "Trading Full for the selected Exness profile; Demo and Real credentials remain separate",
             "live_controls": {"max_volume_hard_cap": "0.01", "max_open_positions_default": 1,
                               "max_daily_requests_default": 3, "stop_loss_required": True,
