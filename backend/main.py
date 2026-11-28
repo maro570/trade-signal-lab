@@ -846,7 +846,7 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
                               x_live_trade_confirm: str = Header(default="", alias="X-Live-Trade-Confirm")):
     """Explicit manual order path. It is disabled unless separately armed on the backend."""
     if account_mode is None:
-        raise HTTPException(423, detail="Legacy execution is disabled; select a saved Exness Demo or Real account profile")
+        raise HTTPException(423, detail="Legacy execution is disabled; select a saved Exness Real account profile")
     if account_mode not in {"demo", "real"}:
         raise HTTPException(422, detail="Select a saved Exness Real account profile")
     if account_mode != "real":
@@ -1434,7 +1434,7 @@ def exness_live_auto_status():
 def exness_live_auto_start(req: AutoLiveStartRequest,
                            x_live_trade_confirm: str = Header(default="", alias="X-Live-Trade-Confirm")):
     if req.account_mode not in {"demo", "real"}:
-        raise HTTPException(422, "Select the saved Exness Demo or Real account profile")
+        raise HTTPException(422, "Select the saved Exness Real account profile")
     if req.timeframe not in auto_live.INTERVALS: raise HTTPException(422, "Supported timeframes: 1m, 5m, 15m, 1h")
     confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
     if len(confirmation) < 32 or not hmac.compare_digest(x_live_trade_confirm, confirmation):
