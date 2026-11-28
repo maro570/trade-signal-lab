@@ -20,7 +20,7 @@ import re
 from datetime import datetime, timezone, timedelta
 from indicators import calculate_indicators, calculate_indicator_series, detect_divergences
 from research import run_backtest, breakeven_fixed_time
-from advanced import (payout_economics, classify_regime, risk_decision, add_trade, list_trades, journal_stats, journal_csv, monte_carlo_risk, update_trade_outcome, journal_pdf)
+from advanced import (payout_economics, classify_regime, risk_decision, monte_carlo_risk)
 from ai_advisors import provider_status as ai_provider_status, review_with_provider
 from model_registry import model_registry
 from ai_integration_audit import ai_integration_audit
@@ -158,24 +158,6 @@ class RiskCheckRequest(BaseModel):
     daily_loss_limit: float = 10.0
     max_loss_streak: int = 3
     max_trades: int = 20
-
-
-class JournalTradeRequest(BaseModel):
-    symbol: str
-    timeframe: str
-    mode: str
-    direction: str
-    otc: bool = False
-    entry_price: Optional[float] = None
-    payout_rate: Optional[float] = None
-    stake: Optional[float] = None
-    outcome: str = "pending"
-    pnl: float = 0.0
-    strategy: str = ""
-    regime: str = ""
-    accepted_reason: str = ""
-    rejected_reason: str = ""
-    metadata: Dict[str, Any] = Field(default_factory=dict)
 
 
 class MonteCarloRiskRequest(BaseModel):
@@ -1780,7 +1762,7 @@ def engine_info():
       "indicator_calculation_endpoint":"indicator_values is included in POST /analyze responses",
       "vision_endpoint":"POST /vision/reconstruct (calibrated candidate OHLC); POST /analyze-screen (explicit user-confirmed, unverified screenshot OHLC; paper-only)",
       "safety_endpoints":["POST /safety/evaluate-signal"],
-      "research_endpoints":["POST /research/backtest","GET /research/fixed-time-economics","GET /research/methods","POST /research/ml-ensemble","POST /research/walk-forward","POST /research/optuna-tune","POST /research/chronos2-forecast","POST /research/ttm-forecast","POST /research/foundation-forecast","POST /research/foundation-compare","POST /research/model-comparison","POST /research/forecast-evaluation","POST /research/forecast-oos-validation","POST /research/signal-robustness","GET /research/model-runtime/status","GET /research/model-runtime/preflight","POST /research/model-benchmark","POST /research/holt-forecast","POST /research/forecast-observations","PUT /research/forecast-observations/{forecast_id}/actual","GET /research/forecast-performance","POST /analysis/payout-economics","POST /analysis/market-regime","POST /analysis/signal-intelligence","POST /analysis/multi-timeframe","POST /risk/check","POST /research/monte-carlo-risk","POST /journal/trades","GET /journal/summary","GET /journal/export.csv","GET /journal/export.pdf","PUT /journal/trades/{trade_id}/outcome","GET /ai/providers","GET /models/registry","GET /research/ai-integration-audit","POST /research/ai-runtime-validation","POST /ai/configure","POST /ai/test","POST /ai/review"],
+      "research_endpoints":["POST /research/backtest","GET /research/fixed-time-economics","GET /research/methods","POST /research/ml-ensemble","POST /research/walk-forward","POST /research/optuna-tune","POST /research/chronos2-forecast","POST /research/ttm-forecast","POST /research/foundation-forecast","POST /research/foundation-compare","POST /research/model-comparison","POST /research/forecast-evaluation","POST /research/forecast-oos-validation","POST /research/signal-robustness","GET /research/model-runtime/status","GET /research/model-runtime/preflight","POST /research/model-benchmark","POST /research/holt-forecast","POST /research/forecast-observations","PUT /research/forecast-observations/{forecast_id}/actual","GET /research/forecast-performance","POST /analysis/payout-economics","POST /analysis/market-regime","POST /analysis/signal-intelligence","POST /analysis/multi-timeframe","POST /risk/check","POST /research/monte-carlo-risk","GET /ai/providers","GET /models/registry","GET /research/ai-integration-audit","POST /research/ai-runtime-validation","POST /ai/configure","POST /ai/test","POST /ai/review"],
       "data_policy":"Exness Trader API read-only account verification, instruments, historical candles and signed live tick WebSocket proxy are implemented; live connection requires backend credentials and is not claimed verified until tested; trading execution is disabled",
       "execution":"analysis_only"}
 
@@ -1990,40 +1972,6 @@ def multi_timeframe_endpoint(req: MultiTimeframeRequest):
 def risk_check_endpoint(req: RiskCheckRequest):
     try:return risk_decision(req.day_pnl,req.loss_streak,req.trades_today,req.daily_loss_limit,req.max_loss_streak,req.max_trades)
     except ValueError as exc:raise HTTPException(422,str(exc))
-
-@app.post("/journal/trades")
-def journal_add_endpoint(req: JournalTradeRequest):
-    try:return add_trade(req.model_dump())
-    except ValueError as exc:raise HTTPException(422,str(exc))
-
-@app.get("/journal/trades")
-def journal_list_endpoint(limit: int=500, symbol: Optional[str]=None, timeframe: Optional[str]=None, otc: Optional[bool]=None):
-    try:return {"trades":list_trades(limit,symbol,timeframe,otc),"execution":"analysis_only"}
-    except ValueError as exc:raise HTTPException(422,str(exc))
-
-@app.get("/journal/summary")
-def journal_summary_endpoint(limit: int=5000):
-    try:
-        rows=list_trades(limit)
-        return {"count":len(rows),"groups":journal_stats(rows),"execution":"analysis_only"}
-    except ValueError as exc:raise HTTPException(422,str(exc))
-
-@app.get("/journal/export.csv")
-def journal_export_csv_endpoint(limit: int=5000):
-    try: data=journal_csv(list_trades(limit))
-    except ValueError as exc:raise HTTPException(422,str(exc))
-    return Response(content=data,media_type="text/csv; charset=utf-8",headers={"Content-Disposition":"attachment; filename=trade_signal_lab_journal.csv"})
-
-@app.put("/journal/trades/{trade_id}/outcome")
-def journal_update_outcome_endpoint(trade_id: int, payload: Dict[str, Any]):
-    try: return update_trade_outcome(trade_id, str(payload.get("outcome", "")), float(payload.get("pnl", 0)))
-    except (ValueError, TypeError) as exc: raise HTTPException(422, str(exc))
-
-@app.get("/journal/export.pdf")
-def journal_export_pdf_endpoint(limit: int=500):
-    try: data=journal_pdf(list_trades(limit))
-    except ValueError as exc: raise HTTPException(422, str(exc))
-    return Response(content=data,media_type="application/pdf",headers={"Content-Disposition":"attachment; filename=trade_signal_lab_journal.pdf"})
 
 @app.post("/research/monte-carlo-risk")
 def monte_carlo_risk_endpoint(req: MonteCarloRiskRequest):
