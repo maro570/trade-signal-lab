@@ -257,6 +257,17 @@ def aggregate(rows,mins):
                     "bo":g[0]["bo"],"bc":g[-1]["bc"],"ao":g[0]["ao"],"ac":g[-1]["ac"],
                     "spread":statistics.mean(x["spread"] for x in g)})
     return out
+def rolling_origins(start, end_exclusive, count, horizon=3):
+    """Return origins whose complete forward target window stays inside one split."""
+    if count < 1 or horizon < 1:
+        raise ValueError("count and horizon must be positive")
+    last = end_exclusive - horizon
+    if start > last:
+        return []
+    if count == 1:
+        return [start]
+    return sorted(set(start + i * (last - start) // (count - 1) for i in range(count)))
+
 def memory_headroom_mb():
     try:
         lim=Path("/sys/fs/cgroup/memory.max").read_text().strip()
@@ -340,9 +351,9 @@ def main():
             if len(candles)<700: log(tf+": insufficient bars, skipped"); continue
             n=len(candles); train_end=int(n*.60); val_end=int(n*.80)
             # Fixed, chronological origins; test is never used to select parameters.
-            tune_idx=sorted(set(int(train_end*.55)+i*(train_end-int(train_end*.55)-1)//max(1,ORIGINS-1) for i in range(ORIGINS)))
-            val_idx=sorted(set(train_end+i*(val_end-train_end-1)//max(1,ORIGINS-1) for i in range(ORIGINS)))
-            test_idx=sorted(set(val_end+i*(n-val_end-4)//max(1,ORIGINS-1) for i in range(ORIGINS)))
+            tune_idx=rolling_origins(max(512,int(train_end*.55)),train_end,ORIGINS,3)
+            val_idx=rolling_origins(max(512,train_end),val_end,ORIGINS,3)
+            test_idx=rolling_origins(max(512,val_end),n,ORIGINS,3)
             spec_by=manifest.get("engines",{})
             tokenizer=MODEL_ROOT/"kronos-tokenizer"; kronos_source=ROOT/"sources"/"Kronos"
             engine_rows={}
@@ -356,7 +367,7 @@ def main():
                     preds=[]; actual=[]; origins=[]; pnl=[]
                     for idx in indices:
                         disk_ok()
-                        if idx<512 or idx+3>=n: continue
+                        if idx<512 or idx+3>n: continue
                         hist=[x["c"] for x in candles[idx-512:idx]]
                         try: forecast=worker_forecast(engine,spec,hist,tokenizer,kronos_source)
                         except Exception as e:
