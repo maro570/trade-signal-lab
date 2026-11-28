@@ -28,3 +28,17 @@ def test_live_journal_daily_cap(monkeypatch, tmp_path):
     reserve_request("live-test-003", {"instrument": "EURUSD", "side": "buy", "volume": "0.01"}, 1)
     with pytest.raises(ValueError, match="Daily live request limit"):
         reserve_request("live-test-004", {"instrument": "GBPUSD", "side": "sell", "volume": "0.01"}, 1)
+
+def test_close_requests_are_journaled_but_do_not_consume_open_trade_limit(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "live.sqlite3"))
+    reserve_request("open-cap-001", {"instrument": "EURUSD", "side": "buy", "volume": "0.01"}, 1)
+    closed = reserve_request("close-cap-001", {
+        "action": "close", "instrument": "EURUSD", "side": "buy",
+        "volume": "0.01", "position_id": "12345"}, 1)
+    assert closed["reserved"] is True
+    with pytest.raises(ValueError, match="Daily live request limit"):
+        reserve_request("open-cap-002", {"instrument": "GBPUSD", "side": "sell", "volume": "0.01"}, 1)
+    update_request("close-cap-001", "accepted", "90002", "close ACK")
+    row = next(x for x in recent_requests() if x["idempotency_key"] == "close-cap-001")
+    assert row["action"] == "close"
+    assert row["status"] == "accepted"
