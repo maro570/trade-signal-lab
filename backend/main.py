@@ -19,7 +19,6 @@ import math
 import re
 from datetime import datetime, timezone, timedelta
 from indicators import calculate_indicators, calculate_indicator_series, detect_divergences
-from research import run_backtest, breakeven_fixed_time
 from advanced import (payout_economics, classify_regime, risk_decision, monte_carlo_risk)
 from ai_advisors import provider_status as ai_provider_status, review_with_provider
 from model_registry import model_registry
@@ -1791,7 +1790,7 @@ def engine_info():
       "indicator_calculation_endpoint":"indicator_values is included in POST /analyze responses",
       "vision_endpoint":"POST /vision/reconstruct (calibrated candidate OHLC); POST /analyze-screen (explicit user-confirmed, unverified screenshot OHLC; paper-only)",
       "safety_endpoints":["POST /safety/evaluate-signal"],
-      "research_endpoints":["POST /research/backtest","GET /research/fixed-time-economics","GET /research/methods","POST /research/ml-ensemble","POST /research/walk-forward","POST /research/optuna-tune","POST /research/chronos2-forecast","POST /research/ttm-forecast","POST /research/foundation-forecast","POST /research/foundation-compare","POST /research/model-comparison","POST /research/forecast-evaluation","POST /research/forecast-oos-validation","POST /research/signal-robustness","GET /research/model-runtime/status","GET /research/model-runtime/preflight","POST /research/model-benchmark","POST /research/holt-forecast","POST /research/forecast-observations","PUT /research/forecast-observations/{forecast_id}/actual","GET /research/forecast-performance","POST /analysis/payout-economics","POST /analysis/market-regime","POST /analysis/signal-intelligence","POST /analysis/multi-timeframe","POST /risk/check","POST /research/monte-carlo-risk","GET /ai/providers","GET /models/registry","GET /research/ai-integration-audit","POST /research/ai-runtime-validation","POST /ai/configure","POST /ai/test","POST /ai/review"],
+      "research_endpoints":["GET /research/methods","POST /research/ml-ensemble","POST /research/walk-forward","POST /research/optuna-tune","POST /research/chronos2-forecast","POST /research/ttm-forecast","POST /research/foundation-forecast","POST /research/foundation-compare","POST /research/model-comparison","POST /research/forecast-evaluation","POST /research/forecast-oos-validation","POST /research/signal-robustness","GET /research/model-runtime/status","GET /research/model-runtime/preflight","POST /research/model-benchmark","POST /research/holt-forecast","POST /research/forecast-observations","PUT /research/forecast-observations/{forecast_id}/actual","GET /research/forecast-performance","POST /analysis/payout-economics","POST /analysis/market-regime","POST /analysis/signal-intelligence","POST /analysis/multi-timeframe","POST /risk/check","POST /research/monte-carlo-risk","GET /ai/providers","GET /models/registry","GET /research/ai-integration-audit","POST /research/ai-runtime-validation","POST /ai/configure","POST /ai/test","POST /ai/review"],
       "data_policy":"Exness account verification, instrument conditions and signed live tick/transaction WebSocket proxies are implemented; live feed availability requires credentialed verification; trading execution remains gated",
       "execution":"analysis_only"}
 
@@ -1894,84 +1893,6 @@ def _ai_review_blocks_direction(direction: str, review: dict) -> bool:
             or bool(review.get("red_flags")))
 
 
-class SignalRobustnessRequest(BaseModel):
-    symbol: str = "UNKNOWN"
-    timeframe: str = "1m"
-    mode: str = "fixed_time"
-    candles: List[Candle] = Field(min_length=100, max_length=2000)
-    horizons: List[int] = Field(default_factory=lambda: [1, 2, 3, 5], min_length=1, max_length=6)
-    max_origins: int = Field(default=120, ge=10, le=400)
-    minimum_samples: int = Field(default=20, ge=5, le=200)
-
-    @model_validator(mode="after")
-    def validate_request(self):
-        if self.timeframe not in INTERVALS:
-            raise ValueError("Supported timeframes: 1m, 5m, 15m, 1h")
-        if self.mode not in {"forex", "fixed_time"}:
-            raise ValueError("mode must be forex or fixed_time")
-        if not self.symbol.strip():
-            raise ValueError("symbol cannot be blank")
-        if any(type(h) is not int or not 1 <= h <= 12 for h in self.horizons) or len(set(self.horizons)) != len(self.horizons):
-            raise ValueError("horizons must be unique integers from 1 to 12")
-        _validate_request_candles(self.candles)
-        return self
-
-
-@app.post("/research/signal-robustness")
-def research_signal_robustness(req: SignalRobustnessRequest):
-    from signal_robustness import evaluate_signal_robustness
-    try:
-        return evaluate_signal_robustness(req.candles, req.symbol, req.timeframe, req.mode,
-                                          req.horizons, req.max_origins, req.minimum_samples)
-    except HTTPException:
-        raise
-    except ValueError as exc:
-        raise HTTPException(422, str(exc))
-
-
-class BacktestRequest(BaseModel):
-    symbol: str = "UNKNOWN"
-    timeframe: str = "1m"
-    mode: str = "fixed_time"
-    candles: List[Candle] = Field(min_length=100, max_length=2000)
-    payout_rate: float = 0.80
-    stake: float = 1.0
-    fee_rate: float = 0.0
-    monte_carlo_simulations: int = Field(default=500, ge=100, le=5000)
-
-    @model_validator(mode="after")
-    def validate_request(self):
-        if self.timeframe not in INTERVALS:
-            raise ValueError("Supported timeframes: 1m, 5m, 15m, 1h")
-        if self.mode not in {"forex", "fixed_time"}:
-            raise ValueError("mode must be forex or fixed_time")
-        if not self.symbol.strip():
-            raise ValueError("symbol cannot be blank")
-        _validate_request_candles(self.candles)
-        if not math.isfinite(self.payout_rate) or not math.isfinite(self.stake) or not math.isfinite(self.fee_rate):
-            raise ValueError("Backtest economics must be finite numbers")
-        return self
-
-@app.post("/research/backtest")
-def research_backtest(req: BacktestRequest):
-    if req.timeframe not in INTERVALS:
-        raise HTTPException(400, "Supported timeframes: 1m, 5m, 15m, 1h")
-    # Enforce valid OHLC and strictly increasing timestamps before simulation.
-    for c in req.candles:
-        if c.high < max(c.open, c.close, c.low) or c.low > min(c.open, c.close, c.high):
-            raise HTTPException(422, "Invalid OHLC candle geometry")
-    ts = [c.timestamp for c in req.candles if c.timestamp is not None]
-    if len(ts) > 1 and any(b <= a for a, b in zip(ts, ts[1:])):
-        raise HTTPException(422, "Candle timestamps must be strictly increasing")
-    report = run_backtest(req.candles, req.mode, req.payout_rate, req.stake, req.fee_rate, req.monte_carlo_simulations)
-    report["symbol"] = req.symbol
-    report["timeframe"] = req.timeframe
-    return report
-
-@app.get("/research/fixed-time-economics")
-def research_fixed_time_economics(payout_rate: float = 0.80, fee_rate: float = 0.0):
-    return breakeven_fixed_time(payout_rate, fee_rate)
-
 @app.post("/analysis/payout-economics")
 def payout_economics_endpoint(payload: Dict[str, Any]):
     try: return payout_economics(float(payload.get("payout_rate", 0.80)), payload.get("observed_win_rate"), float(payload.get("fee_rate", 0.0)), float(payload.get("stake", 1.0)))
@@ -2024,52 +1945,6 @@ def ai_runtime_validation_endpoint():
     """Run local smoke tests using synthetic candles and cached weights only; no downloads."""
     from ai_runtime_validation import run_ai_runtime_validation
     return run_ai_runtime_validation()
-
-
-@app.post("/research/ml-ensemble")
-def ml_ensemble_endpoint(req: AnalyzeRequest):
-    """Optional local ML experiment with a strict chronological holdout; never emits a trade order."""
-    try:
-        from ml_research import run_ml_research
-        report=run_ml_research(req.candles)
-        return {"symbol":req.symbol,"timeframe":req.timeframe,"mode":req.mode,
-                "execution":"analysis_only","research":report}
-    except RuntimeError as exc:
-        raise HTTPException(503,str(exc))
-    except ValueError as exc:
-        raise HTTPException(422,str(exc))
-
-
-@app.post("/research/walk-forward")
-def walk_forward_research_endpoint(req: AnalyzeRequest):
-    """Expanding-window model benchmark; informational only and paper-only."""
-    try:
-        from ml_research import run_walk_forward_research
-        report=run_walk_forward_research(req.candles)
-        return {"symbol":req.symbol,"timeframe":req.timeframe,"mode":req.mode,
-                "execution":"analysis_only","research":report}
-    except RuntimeError as exc:
-        raise HTTPException(503,str(exc))
-    except ValueError as exc:
-        raise HTTPException(422,str(exc))
-
-
-class OptunaTuneRequest(AnalyzeRequest):
-    trials: int = Field(default=12, ge=5, le=30)
-
-
-@app.post("/research/optuna-tune")
-def optuna_tune_endpoint(req: OptunaTuneRequest):
-    """Nested chronological hyperparameter tuning; research-only and paper-only."""
-    try:
-        from ml_research import run_optuna_tuning
-        report=run_optuna_tuning(req.candles, trials=req.trials)
-        return {"symbol":req.symbol,"timeframe":req.timeframe,"mode":req.mode,
-                "execution":"analysis_only","research":report}
-    except RuntimeError as exc:
-        raise HTTPException(503,str(exc))
-    except ValueError as exc:
-        raise HTTPException(422,str(exc))
 
 
 def _maybe_record_forecast(req, report: dict, horizon: int):
@@ -2284,31 +2159,6 @@ class ForecastEvaluationRequest(AnalyzeRequest):
         return self
 
 
-class OOSValidationRequest(AnalyzeRequest):
-    horizon: int = Field(default=1, ge=1, le=12)
-    train_fraction: float = Field(default=0.70, ge=0.60, le=0.85)
-    max_origins: int = Field(default=20, ge=3, le=30)
-
-    @model_validator(mode="after")
-    def validate_oos_history(self):
-        if len(self.candles) < 60 + self.horizon:
-            raise ValueError(f"At least {60 + self.horizon} candles are required")
-        return self
-
-
-@app.post("/research/forecast-oos-validation")
-def forecast_oos_validation_endpoint(req: OOSValidationRequest):
-    """Chronological untouched-holdout validation; never promotes or executes models."""
-    try:
-        from oos_validation import run_oos_validation
-        report = run_oos_validation(req.candles, req.timeframe, req.horizon,
-                                    req.train_fraction, req.max_origins)
-        return {"symbol": req.symbol, "timeframe": req.timeframe, "mode": req.mode,
-                "execution": "analysis_only", "research": report}
-    except ValueError as exc:
-        raise HTTPException(422, str(exc))
-
-
 @app.post("/research/strategy-ensemble")
 def strategy_ensemble_endpoint(req: AnalyzeRequest):
     """Run the independent six-family strategy research layer; never executes trades."""
@@ -2317,21 +2167,6 @@ def strategy_ensemble_endpoint(req: AnalyzeRequest):
         report = evaluate_strategies(req.candles, req.timeframe)
         return {"symbol": req.symbol, "timeframe": req.timeframe,
                 "execution": "analysis_only", "research": report}
-    except ValueError as exc:
-        raise HTTPException(422, str(exc))
-
-
-@app.post("/research/forecast-evaluation")
-def forecast_evaluation_endpoint(req: ForecastEvaluationRequest):
-    """Score rolling-origin forecasts against subsequently observed candles."""
-    try:
-        from forecast_evaluation import run_forecast_evaluation
-        report = run_forecast_evaluation(req.candles, req.timeframe, req.horizon,
-                                         req.max_origins, req.include_foundation_models)
-        return {"symbol": req.symbol, "timeframe": req.timeframe, "mode": req.mode,
-                "execution": "analysis_only", "research": report}
-    except RuntimeError as exc:
-        raise HTTPException(503, str(exc))
     except ValueError as exc:
         raise HTTPException(422, str(exc))
 
@@ -2623,27 +2458,6 @@ async def ai_review_endpoint(req: AIReviewRequest):
                             "effect":"may recommend WAIT only; never upgrades or overrides engine signal"},
             "raw_candles_sent_to_ai":False,"execution":"analysis_only",
             "disclaimer":"LLMs can hallucinate and are not calibrated trading predictors. AI output is advisory, not a probability of profit."}
-
-
-class ModelBenchmarkRequest(AnalyzeRequest):
-    horizon: int = Field(default=1, ge=1, le=12)
-    windows: int = Field(default=5, ge=1, le=20)
-    enable_foundation_models: bool = False
-
-
-@app.post("/research/model-benchmark")
-def model_benchmark_endpoint(req: ModelBenchmarkRequest):
-    """Leakage-aware rolling-origin benchmark; foundation models require explicit opt-in."""
-    try:
-        from model_benchmark import run_rolling_origin_benchmark
-        report = run_rolling_origin_benchmark(
-            req.candles, req.timeframe, req.horizon, req.windows, req.enable_foundation_models)
-        return {"symbol": req.symbol, "timeframe": req.timeframe, "mode": req.mode,
-                "execution": "analysis_only", "research": report}
-    except RuntimeError as exc:
-        raise HTTPException(503, str(exc))
-    except ValueError as exc:
-        raise HTTPException(422, str(exc))
 
 
 @app.post("/research/eight-engine-ensemble")
