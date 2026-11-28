@@ -255,6 +255,7 @@ class AnalysisResponse(BaseModel):
     strategies: List[str] = []
     risk_notes: List[str] = []
     indicator_values: Dict[str, Any] = Field(default_factory=dict)
+    strategy_confirmation: Dict[str, Any] = Field(default_factory=dict)
 
 def ema(values, period):
     alpha = 2.0 / (period + 1)
@@ -450,10 +451,37 @@ def analyze(req: AnalyzeRequest, source="user_supplied", live=False):
         direction="CALL" if req.mode=="fixed_time" else "BUY"; reasons=ur
     elif quality=="accepted" and not hard_no_trade and down>=45 and down>=up+15:
         direction="PUT" if req.mode=="fixed_time" else "SELL"; reasons=dr
+
+    # Six strategy families form an independent confirmation layer.
+    # They may veto a primary signal, but can never promote WAIT into a trade.
+    from strategy_engine import evaluate_strategies
+    strategy_input = [{"open": c.open, "high": c.high, "low": c.low, "close": c.close}
+                      for c in cs]
+    strategy_report = evaluate_strategies(strategy_input, req.timeframe)
+    strategy_direction = strategy_report.get("direction", "WAIT")
+    normalized_direction = "BUY" if direction in {"BUY", "CALL"} else "SELL" if direction in {"SELL", "PUT"} else "WAIT"
+    if normalized_direction in {"BUY", "SELL"} and strategy_direction != normalized_direction:
+        risk.append("NO TRADE: عائلات الاستراتيجيات الست لم تؤكد اتجاه التحليل الأساسي")
+        reasons = ["تم إلغاء الإشارة لعدم توافق طبقة الاستراتيجيات الست"]
+        direction = "WAIT"
+        quality = "caution"
+    strategy_confirmation = {
+        "status": "confirmed" if normalized_direction in {"BUY", "SELL"} and strategy_direction == normalized_direction else "vetoed" if normalized_direction in {"BUY", "SELL"} else "no_primary_signal",
+        "primary_direction": normalized_direction,
+        "strategy_direction": strategy_direction,
+        "market_regime": strategy_report.get("market_regime"),
+        "agreement_ratio": strategy_report.get("agreement_ratio"),
+        "score": strategy_report.get("score"),
+        "score_interpretation": strategy_report.get("score_interpretation"),
+        "strategy_signals": strategy_report.get("strategy_signals", []),
+        "execution": "analysis_only",
+        "live_eligible": False,
+    }
     return AnalysisResponse(symbol=req.symbol,timeframe=req.timeframe,mode=req.mode,direction=direction,
         score=min(score,100),reasons=reasons,data_source=source,is_live_data=live,
-        disclaimer="درجة توافق قواعد وليست احتمال ربح أو ضمانًا. لا يُسمح بالتنفيذ إلا عبر مسار Exness الحي المحمي.",
-        regime=advanced_regime["regime"],quality=quality,strategies=used,risk_notes=risk,indicator_values=indicator_values)
+        disclaimer="درجة توافق قواعد وليست احتمال ربح أو ضمانًا. طبقة الاستراتيجيات الست تعمل كمرشح تأكيد مستقل؛ لا يُسمح بالتنفيذ إلا عبر مسار Exness الحي المحمي.",
+        regime=advanced_regime["regime"],quality=quality,strategies=used,risk_notes=risk,indicator_values=indicator_values,
+        strategy_confirmation=strategy_confirmation)
 
 @app.post("/indicators/series")
 def indicator_series_endpoint(req: AnalyzeRequest):
