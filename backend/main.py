@@ -1537,8 +1537,15 @@ def exness_live_auto_approval_mode(req: AutoLiveApprovalModeRequest,
     st = auto_live.get_state()
     if st.get("armed") != "1":
         raise HTTPException(423, "Start the Real auto-trading engine before changing its live confirmation policy")
-    # Do not execute an already staged opportunity when switching to auto mode.
-    auto_live.set_state(require_trade_approval="1" if req.require_trade_approval else "0",
+    if not req.require_trade_approval:
+        raise HTTPException(
+            423,
+            "Automatic order execution is unavailable: the live lifecycle is still research-only "
+            "and has no validated entry, position-monitoring, and restart-recovery pipeline. "
+            "Per-trade approval cannot be disabled.",
+        )
+    # Approval may be required at all times; automatic execution is not enabled by this route.
+    auto_live.set_state(require_trade_approval="1",
                         pending_candidate="", pending_expires_at="0", pending_candidate_id="")
     return {"updated": True, "require_trade_approval": req.require_trade_approval,
             "next_opportunity_policy": "approval_required" if req.require_trade_approval else "automatic_execution",
