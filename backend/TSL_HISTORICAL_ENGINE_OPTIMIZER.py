@@ -113,10 +113,10 @@ SELECTED_TIMEFRAMES=os.getenv("TSL_RESEARCH_TIMEFRAMES","5m").replace(" ","").sp
 if not SELECTED_TIMEFRAMES or any(tf not in ALL_TIMEFRAMES for tf in SELECTED_TIMEFRAMES): raise ValueError("TSL_RESEARCH_TIMEFRAMES must contain 1m,5m,15m,1h")
 TIMEFRAMES={tf:ALL_TIMEFRAMES[tf] for tf in SELECTED_TIMEFRAMES}
 MIN_SAMPLES=10
+ORIGINS=int(os.getenv("TSL_RESEARCH_ORIGINS","12"))
 if not 10 <= ORIGINS <= 30: raise ValueError("TSL_RESEARCH_ORIGINS must be between 10 and 30")
 SYMBOL=os.getenv("TSL_RESEARCH_SYMBOL","eurusd").lower()
 YEARS=int(os.getenv("TSL_RESEARCH_YEARS","2"))
-ORIGINS=int(os.getenv("TSL_RESEARCH_ORIGINS","12"))
 SPREAD_PIPS=float(os.getenv("TSL_SPREAD_PIPS","1.0"))
 COMMISSION_PER_LOT=float(os.getenv("TSL_COMMISSION_PER_LOT","0.0"))
 SLIPPAGE_PIPS=float(os.getenv("TSL_SLIPPAGE_PIPS","0.2"))
@@ -172,6 +172,7 @@ def download():
     start_date=(datetime.now(timezone.utc)-timedelta(days=365*YEARS)).date()
     end_date=datetime.now(timezone.utc).date()
     bid=DATA_DIR/f"{SYMBOL}-bid-m1.csv"; ask=DATA_DIR/f"{SYMBOL}-ask-m1.csv"
+    bid_tmp=DATA_DIR/f".{SYMBOL}-bid-m1.download.tmp.csv"; ask_tmp=DATA_DIR/f".{SYMBOL}-ask-m1.download.tmp.csv"
     # Dukascopy's current candle endpoint may return HTTP 403 from cloud hosts.
     # Use HistData's public bid/ask tick archive and aggregate real quotes to M1.
     import importlib.util
@@ -194,8 +195,8 @@ def download():
         disk_ok()
     from histdata_fetcher import fetch_data
     import pandas as pd
-    bid.write_text("timestamp,open,high,low,close\n",encoding="utf-8")
-    ask.write_text("timestamp,open,high,low,close\n",encoding="utf-8")
+    bid_tmp.write_text("timestamp,open,high,low,close\n",encoding="utf-8")
+    ask_tmp.write_text("timestamp,open,high,low,close\n",encoding="utf-8")
     month=start_date.replace(day=1)
     months_done=0
     while month<=end_date:
@@ -218,7 +219,7 @@ def download():
             grouped=frame.groupby("minute",sort=True).agg(
                 bo=("bid","first"),bh=("bid","max"),bl=("bid","min"),bc=("bid","last"),
                 ao=("ask","first"),ah=("ask","max"),al=("ask","min"),ac=("ask","last"))
-            with bid.open("a",encoding="utf-8",newline="") as bf, ask.open("a",encoding="utf-8",newline="") as af:
+            with bid_tmp.open("a",encoding="utf-8",newline="") as bf, ask_tmp.open("a",encoding="utf-8",newline="") as af:
                 bw=csv.writer(bf); aw=csv.writer(af)
                 for stamp,row in grouped.iterrows():
                     ts=int(stamp.timestamp()*1000)
@@ -228,7 +229,7 @@ def download():
             del frame,grouped,result
         month=next_month
     if months_done==0: raise RuntimeError("HistData returned no usable EURUSD bid/ask tick months")
-    b=read_csv(bid); a=read_csv(ask)
+    b=read_csv(bid_tmp); a=read_csv(ask_tmp)
     bm={x[0]:x[1:] for x in b}; am={x[0]:x[1:] for x in a}
     common=sorted(set(bm)&set(am))
     if len(common)<512+ORIGINS*20: raise RuntimeError("Insufficient aligned HistData bid/ask M1 history: "+str(len(common)))
@@ -238,7 +239,9 @@ def download():
         candles.append({"t":t,"bo":br[0],"bh":br[1],"bl":br[2],"bc":br[3],"ao":ar[0],"ah":ar[1],"al":ar[2],"ac":ar[3],
                         "o":(br[0]+ar[0])/2,"h":(br[1]+ar[1])/2,"l":(br[2]+ar[2])/2,"c":(br[3]+ar[3])/2,
                         "spread":max(0.0,ar[3]-br[3])})
-    log("HistData aligned bid/ask M1 bars: "+str(len(candles))+" across "+str(months_done)+" months")
+    if len(candles)<512+ORIGINS*20: raise RuntimeError("Aligned HistData history failed final minimum-size validation")
+    os.replace(bid_tmp,bid); os.replace(ask_tmp,ask)
+    log("HistData aligned bid/ask M1 bars: "+str(len(candles))+" across "+str(months_done)+" months; validated files committed atomically")
     return candles
 def aggregate(rows,mins):
     if mins==1:return rows
