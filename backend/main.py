@@ -1790,7 +1790,7 @@ def engine_info():
       "indicator_calculation_endpoint":"indicator_values is included in POST /analyze responses",
       "vision_endpoint":"POST /vision/reconstruct (calibrated candidate OHLC); POST /analyze-screen (explicit user-confirmed, unverified screenshot OHLC; paper-only)",
       "safety_endpoints":["POST /safety/evaluate-signal"],
-      "research_endpoints":["GET /research/methods","POST /research/chronos2-forecast","POST /research/ttm-forecast","POST /research/foundation-forecast","POST /research/foundation-compare","POST /research/model-comparison","GET /research/model-runtime/status","GET /research/model-runtime/preflight","POST /research/holt-forecast","POST /research/forecast-observations","PUT /research/forecast-observations/{forecast_id}/actual","GET /research/forecast-performance","POST /analysis/payout-economics","POST /analysis/market-regime","POST /analysis/signal-intelligence","POST /analysis/multi-timeframe","POST /risk/check","POST /research/monte-carlo-risk","GET /ai/providers","GET /models/registry","GET /research/ai-integration-audit","POST /research/ai-runtime-validation","POST /ai/configure","POST /ai/test","POST /ai/review"],
+      "research_endpoints":["GET /research/methods","POST /research/chronos2-forecast","POST /research/ttm-forecast","POST /research/foundation-forecast","POST /research/foundation-compare","GET /research/model-runtime/status","GET /research/model-runtime/preflight","POST /research/holt-forecast","POST /research/forecast-observations","PUT /research/forecast-observations/{forecast_id}/actual","GET /research/forecast-performance","POST /analysis/payout-economics","POST /analysis/market-regime","POST /analysis/signal-intelligence","POST /analysis/multi-timeframe","POST /risk/check","POST /research/monte-carlo-risk","GET /ai/providers","GET /models/registry","GET /research/ai-integration-audit","POST /research/ai-runtime-validation","POST /ai/configure","POST /ai/test","POST /ai/review"],
       "data_policy":"Exness account verification, instrument conditions and signed live tick/transaction WebSocket proxies are implemented; live feed availability requires credentialed verification; trading execution remains gated",
       "execution":"analysis_only"}
 
@@ -2254,70 +2254,6 @@ def forecast_performance(symbol: Optional[str] = None, timeframe: Optional[str] 
                                   minimum_samples=minimum_samples, recent_window=recent_window)
     except (ValueError, OSError) as exc:
         raise HTTPException(503, str(exc))
-
-
-class UnifiedModelComparisonRequest(AnalyzeRequest):
-    trials: int = Field(default=5, ge=5, le=10)
-    prediction_length: int = Field(default=3, ge=1, le=12)
-
-    @model_validator(mode="after")
-    def validate_comparison_history(self):
-        if len(self.candles) < 520:
-            raise ValueError("Unified comparison requires at least 520 chronological candles")
-        return self
-
-
-@app.post("/research/model-comparison")
-def unified_model_comparison_endpoint(req: UnifiedModelComparisonRequest):
-    """Run chronological classification research and optional price forecasts side by side.
-
-    Classification scores and price forecast errors are different tasks and are
-    intentionally reported in separate sections rather than ranked together.
-    """
-    from ml_research import run_ml_research, run_walk_forward_research, run_optuna_tuning
-    result = {"symbol":req.symbol,"timeframe":req.timeframe,"mode":req.mode,
-              "execution":"analysis_only","classification_track":{},"price_forecast_track":{},
-              "comparison_policy":"Never rank classification probabilities against price-forecast errors; no live model promotion."}
-    for key, runner in (
-        ("holdout", lambda: run_ml_research(req.candles)),
-        ("walk_forward", lambda: run_walk_forward_research(req.candles)),
-        ("optuna", lambda: run_optuna_tuning(req.candles, trials=req.trials)),
-    ):
-        try:
-            result["classification_track"][key] = {"availability":"available", "report":runner()}
-        except RuntimeError as exc:
-            result["classification_track"][key] = {"availability":"not_available", "reason":str(exc)}
-        except ValueError as exc:
-            result["classification_track"][key] = {"availability":"not_evaluated", "reason":str(exc)}
-
-    forecast = result["price_forecast_track"]
-    forecast["naive_baselines"] = {
-        "last_value": {"method":"repeat_last_close","forecast":float(req.candles[-1].close)},
-        "recent_drift": {"method":"repeat_last_one_candle_change",
-            "forecast":float(req.candles[-1].close + (req.candles[-1].close-req.candles[-2].close)*req.prediction_length)},
-        "note":"Snapshot baselines only; true out-of-sample error needs future observed candles."}
-    for key, module_name, function_name in (
-        ("damped_holt", "holt_forecast", "run_holt_forecast"),
-        ("ttm", "ttm_research", "run_ttm_forecast"),
-        ("chronos2", "chronos2_research", "run_chronos2_forecast"),
-    ):
-        try:
-            module = __import__(module_name, fromlist=[function_name])
-            forecast[key] = getattr(module, function_name)(req.candles, req.timeframe, req.prediction_length)
-            forecast[key]["availability"] = "available"
-        except RuntimeError as exc:
-            forecast[key] = {"availability":"not_available", "reason":str(exc), "execution":"analysis_only"}
-        except ValueError as exc:
-            forecast[key] = {"availability":"not_evaluated", "reason":str(exc), "execution":"analysis_only"}
-    forecast["dependency_free_baselines"] = {
-        "last_value": float(req.candles[-1].close),
-        "recent_drift": float(req.candles[-1].close + (req.candles[-1].close-req.candles[-2].close)*req.prediction_length),
-        "median_return_drift": "available_in_rolling_origin_evaluation",
-        "damped_trend": "available_in_rolling_origin_evaluation",
-        "ema_momentum": "available_in_rolling_origin_evaluation",
-    }
-    forecast["evaluation_note"] = "Forecast model outputs are snapshots, not scored forecasts. Score MAE/sMAPE/directional accuracy only after future candles arrive; no fabricated ground truth is used."
-    return result
 
 
 def _persist_provider_key(provider: str, api_key: str, model: str | None = None) -> None:
