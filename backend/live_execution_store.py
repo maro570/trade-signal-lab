@@ -65,7 +65,7 @@ def reserve_request(idempotency_key: str, payload: dict[str, Any], max_daily_tra
             raise ValueError("Unsupported live request action")
         count = db.execute("SELECT COUNT(*) FROM live_requests WHERE substr(created_at,1,10)=? AND status!='rejected' AND action='open'",
                            (day,)).fetchone()[0]
-        if count >= max_daily_trades:
+        if action == "open" and count >= max_daily_trades:
             db.execute("ROLLBACK")
             raise ValueError("Daily live request limit reached")
         db.execute("INSERT INTO live_requests(idempotency_key,request_hash,instrument,side,volume,status,created_at,updated_at,action) VALUES(?,?,?,?,?,?,?,?,?)",
