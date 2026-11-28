@@ -1392,24 +1392,41 @@ def _auto_live_cycle() -> dict:
 
         from eight_engine_runtime import run_eight_engine_ensemble
         from strategy_engine import evaluate_strategies
-        from decision_fusion import fuse_research_decisions
+        from decision_fusion import fuse_research_decisions, build_signal_candidate
 
         engine_report = run_eight_engine_ensemble(candles[-512:], timeframe, prediction_length=3)
         strategy_report = evaluate_strategies(candles[-512:], timeframe)
         consensus = fuse_research_decisions(engine_report, strategy_report)
-        # Record the candle only after all layers completed. Failed batches can be retried.
+        # Advance the candle cursor only after all inference and fusion layers complete.
         auto_live.set_state(last_candle_ts=candle_ts)
         if consensus.get("direction") in {"BUY", "SELL"}:
-            reason = "research_consensus_" + consensus["direction"] + "_execution_not_authorized"
-            auto_live.set_state(last_decision="RESEARCH_ONLY", last_reason=reason,
+            candidate = build_signal_candidate(
+                consensus,
+                instrument=instrument,
+                timeframe=timeframe,
+                candle_timestamp=candle_ts,
+                reference_price=float(latest.close),
+                engine_median_return_pct=engine_report.get("median_return_pct"),
+                strategy_atr=strategy_report.get("atr"),
+                strategy_votes=strategy_report.get("votes"),
+                strategy_signals=strategy_report.get("strategy_signals"),
+            )
+            reason = "aligned_eight_engine_and_strategy_signal_candidate"
+            auto_live.set_state(last_decision="SIGNAL_CANDIDATE", last_reason=reason,
                                 last_run_at=now)
-            return {"decision":"RESEARCH_ONLY","reason":reason,
-                    "consensus":consensus,"execution":"research_only_no_orders_sent",
-                    "candidate_created":False,"orders_sent":False}
-        reason = "research_consensus_wait:" + ",".join(consensus.get("blockers", []))
+            return {
+                "decision": "SIGNAL_CANDIDATE",
+                "reason": reason,
+                "candidate": candidate,
+                "consensus": consensus,
+                "execution": "not_submitted_risk_gate_and_broker_execution_deferred",
+                "candidate_created": True,
+                "orders_sent": False,
+            }
+        reason = "consensus_wait:" + ",".join(consensus.get("blockers", []))
         auto_live.set_state(last_decision="WAIT", last_reason=reason[:200], last_run_at=now)
         return {"decision":"WAIT","reason":reason,"consensus":consensus,
-                "execution":"research_only_no_orders_sent","candidate_created":False,
+                "execution":"no_order_submitted","candidate_created":False,
                 "orders_sent":False}
     except Exception as exc:
         logging.exception("Unified Exness research cycle failed closed")
