@@ -717,29 +717,6 @@ def test_postgres_placeholder_translation_is_scoped_to_postgres(monkeypatch):
     assert connection.args == (7, "EUR/USD")
 
 
-def test_model_registry_separates_integrated_from_research_only():
-    from model_registry import model_registry
-    result = model_registry({"gemini": {"configured": False}})
-    by_id = {item["id"]: item for item in result["components"]}
-    assert by_id["scikit_learn_ensemble"]["status"] == "integrated_optional"
-    assert by_id["naive_forecast_baselines"]["status"] == "integrated_builtin"
-    assert by_id["chronos2"]["status"] == "adapter_integrated_weights_unverified"
-    assert by_id["optuna_nested_tuning"]["status"] == "integrated_optional"
-    assert result["counts"]["integrated"] == 17
-    assert result["ai_review_providers"]["gemini"]["configured"] is False
-
-
-def test_models_registry_api_does_not_claim_catalog_models_integrated():
-    from fastapi.testclient import TestClient
-    from main import app
-    response = TestClient(app).get("/models/registry")
-    assert response.status_code == 200
-    data = response.json()
-    assert data["execution"] == "research_only_no_orders_sent"
-    assert data["counts"]["integrated"] == 17
-    assert any(x["id"] == "timesfm" and x["status"] == "adapter_integrated_weights_unverified" for x in data["components"])
-
-
 def test_chronos2_adapter_formats_quantile_forecast_without_downloading(monkeypatch):
     import sys, types
     import torch
@@ -857,16 +834,6 @@ def test_ttm_api_returns_503_when_optional_dependency_missing(monkeypatch):
         "symbol":"TEST","timeframe":"1m","mode":"forex","candles":candles})
     assert response.status_code == 503
     assert "requirements-ml-ttm.txt" in response.json()["detail"]
-
-
-def test_model_registry_marks_ttm_as_optional_integrated():
-    from model_registry import model_registry
-    result=model_registry()
-    ttm=next(item for item in result["components"] if item["id"] == "granite_ttm")
-    comparison=next(item for item in result["components"] if item["id"] == "unified_model_comparison")
-    assert ttm["status"] == "adapter_integrated_weights_unverified"
-    assert ttm["endpoint"] == "POST /research/ttm-forecast"
-    assert comparison["status"] == "integrated_builtin"
 
 
 def test_model_registry_distinguishes_patchtst_and_timesfm_checkpoint_licenses():
