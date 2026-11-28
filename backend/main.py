@@ -1966,7 +1966,7 @@ def multi_timeframe_endpoint(req: MultiTimeframeRequest):
     conflicts=len(higher_signs)>1
     higher_conflict=bool(higher and primary_dir!="WAIT" and any(up(d)!=up(primary_dir) for _,d in higher))
     blocked=conflicts or higher_conflict or primary_dir=="WAIT"
-    return {"symbol":req.symbol,"primary_timeframe":req.primary_timeframe,"direction":"WAIT" if blocked else primary_dir,"quality":"rejected" if blocked else primary["quality"],"decision":"NO_TRADE" if blocked else "PAPER_SIGNAL","conflict":conflicts or higher_conflict,"timeframe_results":results,"reasons":["تضارب بين الفريمات؛ لا تداول" if conflicts or higher_conflict else "الفريم الأساسي لم ينتج إشارة" if primary_dir=="WAIT" else "توافق الفريمات؛ تظل الإشارة تجريبية فقط"],"execution":"analysis_only"}
+    return {"symbol":req.symbol,"primary_timeframe":req.primary_timeframe,"direction":"WAIT" if blocked else primary_dir,"quality":"rejected" if blocked else primary["quality"],"decision":"NO_TRADE" if blocked else "RESEARCH_SIGNAL","conflict":conflicts or higher_conflict,"timeframe_results":results,"reasons":["تضارب بين الفريمات؛ لا تداول" if conflicts or higher_conflict else "الفريم الأساسي لم ينتج إشارة" if primary_dir=="WAIT" else "توافق الفريمات؛ هذه نتيجة بحثية وليست أمر تداول"],"execution":"analysis_only"}
 
 @app.post("/risk/check")
 def risk_check_endpoint(req: RiskCheckRequest):
