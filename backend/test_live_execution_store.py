@@ -36,6 +36,7 @@ def test_close_requests_are_journaled_but_do_not_consume_open_trade_limit(monkey
         "action": "close", "instrument": "EURUSD", "side": "buy",
         "volume": "0.01", "position_id": "12345"}, 1)
     assert closed["reserved"] is True
+    assert closed["daily_requests_used"] == 1
     with pytest.raises(ValueError, match="Daily live request limit"):
         reserve_request("open-cap-002", {"instrument": "GBPUSD", "side": "sell", "volume": "0.01"}, 1)
     update_request("close-cap-001", "accepted", "90002", "close ACK")
