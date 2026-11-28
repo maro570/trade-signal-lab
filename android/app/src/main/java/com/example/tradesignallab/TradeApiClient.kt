@@ -559,8 +559,6 @@ object TradeApiClient {
         return postJson(baseUrl, "/analysis/payout-economics", payload)
     }
 
-    fun journalSummary(baseUrl: String): JSONObject = getJson(baseUrl, "/journal/summary")
-
     fun reconstructVision(baseUrl: String, imageBase64: String, priceAtTop: Double,
                           priceAtBottom: Double, timeframe: String, rightmostTimestamp: Long,
                           bullishColor: String = "#00C878", bearishColor: String = "#FF5050"): JSONObject {
