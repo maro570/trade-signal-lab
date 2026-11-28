@@ -1387,9 +1387,10 @@ def _auto_live_cycle() -> dict:
         if blocked:
             auto_live.halt(blocked); return {"decision": "HALTED", "reason": blocked}
 
-    # Unified research-only cycle: the eight model forecasts and six OHLC strategy
-    # families must use the same 512 closed candles. This path never creates a
-    # candidate, never calls an order endpoint, and cannot authorize live trading.
+    # Unified fresh-market signal cycle: the eight model forecasts and six OHLC
+    # strategy families use the same rolling window of recently closed candles.
+    # This scanner may emit non-executable candidates; order authorization and
+    # broker submission remain separate, fail-closed lifecycle stages.
     try:
         from eight_engine_runtime import memory_headroom_mb
         minimum_headroom = max(256, int(os.getenv("TSL_ENGINE_MIN_HEADROOM_MB", "450")))
@@ -2236,19 +2237,6 @@ def reconstruct_screen_candles(req: ScreenshotCandleRequest):
         raise HTTPException(422, str(exc))
     except ImportError as exc:
         raise HTTPException(503, "Screenshot vision dependencies are unavailable") from exc
-
-
-class ForecastEvaluationRequest(AnalyzeRequest):
-    horizon: int = Field(default=1, ge=1, le=12)
-    max_origins: int = Field(default=8, ge=3, le=20)
-    include_foundation_models: bool = False
-
-    @model_validator(mode="after")
-    def validate_evaluation_history(self):
-        minimum = 512 if self.include_foundation_models else 40
-        if len(self.candles) < minimum + self.horizon + 3:
-            raise ValueError(f"At least {minimum + self.horizon + 3} candles are required")
-        return self
 
 
 @app.post("/research/strategy-ensemble")
