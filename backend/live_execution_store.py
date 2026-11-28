@@ -71,7 +71,7 @@ def reserve_request(idempotency_key: str, payload: dict[str, Any], max_daily_tra
         db.execute("INSERT INTO live_requests(idempotency_key,request_hash,instrument,side,volume,status,created_at,updated_at,action) VALUES(?,?,?,?,?,?,?,?,?)",
                    (idempotency_key, digest, payload["instrument"], payload["side"], payload["volume"], "reserved", now, now, action))
         db.execute("COMMIT")
-        return {"reserved": True, "daily_requests_used": count + 1, "daily_limit": max_daily_trades}
+        return {"reserved": True, "daily_requests_used": count + (1 if action == "open" else 0), "daily_limit": max_daily_trades}
     except Exception:
         if db.in_transaction:
             db.execute("ROLLBACK")
