@@ -990,6 +990,8 @@ def exness_live_close_position(position_id: str, account_mode: Optional[str] = N
         raise HTTPException(403, detail="Explicit live-trade confirmation is required")
     if not re.fullmatch(r"[0-9]{1,20}", position_id):
         raise HTTPException(422, detail="Invalid position_id")
+    if not re.fullmatch(r"[A-Za-z0-9._~-]{5,128}", idempotency_key):
+        raise HTTPException(422, detail="A valid X-Idempotency-Key is required for close requests")
     try:
         if account_mode not in {None, "demo", "real"}:
             raise ValueError("account_mode must be demo or real")
