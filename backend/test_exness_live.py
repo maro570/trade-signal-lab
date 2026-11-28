@@ -163,33 +163,14 @@ def test_preflight_flags_stock_and_index_instruments_as_unsupported(monkeypatch)
     assert "instrument_category_not_supported_by_trader_api" in response.json()["readiness_blockers"]
 
 
-def test_demo_profile_order_path_uses_demo_gate_and_never_real_profile(monkeypatch, tmp_path):
+def test_demo_profile_order_path_is_rejected_by_real_only_policy(monkeypatch):
     import main
     from fastapi.testclient import TestClient
     monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
     monkeypatch.setenv("LIVE_TRADING_REAL_ENABLED", "false")
-    monkeypatch.setenv("APP_CONFIG_TOKEN", "d" * 40)
-    monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "demo-live.sqlite3"))
-    captured = {}
-    class FakeLiveClient:
-        @classmethod
-        def from_profile(cls, mode):
-            captured["mode"] = mode
-            return cls()
-        def read_account(self):
-            return {"settings": {"trade_mode": "enabled", "account_status": "active"}}
-        def read_instrument_conditions(self, instrument):
-            return {"trade_mode": "enabled", "category": "forex", "volume_min": "0.01",
-                    "volume_max": "100", "volume_step": "0.01", "point_digits": 5}
-        def read_snapshot(self): return {"positions": []}
-        def open_position(self, *args): return {"operation_id": "12345", "status": "accepted"}
-    monkeypatch.setattr(main, "ExnessLiveClient", FakeLiveClient)
-    response = TestClient(main.app).post("/exness/live/open-position?account_mode=demo",
-        headers={"X-Live-Trade-Confirm": "d" * 40}, json={
-            "instrument": "EURUSD", "side": "buy", "volume": "0.01",
-            "stop_loss_price": "1.00000", "take_profit_price": "1.01000",
-            "idempotency_key": "demo-profile-order-001"})
-    assert response.status_code == 200
-    assert captured["mode"] == "demo"
-    assert response.json()["account_mode"] == "demo"
-    assert response.json()["final_execution_confirmed"] is False
+    response = TestClient(main.app).post("/exness/live/open-position?account_mode=demo", json={
+        "instrument": "EURUSD", "side": "buy", "volume": "0.01",
+        "stop_loss_price": "1.00000", "take_profit_price": "1.01000",
+        "idempotency_key": "demo-profile-order-001"})
+    assert response.status_code == 423
+    assert "Real-only policy" in response.json()["detail"]
