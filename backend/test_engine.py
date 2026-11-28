@@ -840,7 +840,7 @@ def test_models_registry_api_does_not_claim_catalog_models_integrated():
     response = TestClient(app).get("/models/registry")
     assert response.status_code == 200
     data = response.json()
-    assert data["execution"] == "paper_only"
+    assert data["execution"] == "research_only_no_orders_sent"
     assert data["counts"]["integrated"] == 17
     assert any(x["id"] == "timesfm" and x["status"] == "adapter_integrated_weights_unverified" for x in data["components"])
 
