@@ -138,7 +138,7 @@ def test_auto_live_cycle_never_falls_back_to_traditional_analyzer(tmp_path, monk
     result = main._auto_live_cycle()
     assert result["decision"] == "HALTED"
     assert "Real-only policy" in result["reason"]
-def test_approval_mode_can_be_changed_while_armed_without_order(tmp_path, monkeypatch):
+def test_approval_mode_cannot_disable_confirmation_before_live_lifecycle_is_ready(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     import main
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "approval-mode.db"))
@@ -149,8 +149,8 @@ def test_approval_mode_can_be_changed_while_armed_without_order(tmp_path, monkey
     response = TestClient(main.app).post("/exness/live/auto/approval-mode",
         headers={"X-Live-Trade-Confirm": "a" * 40},
         json={"require_trade_approval": False})
-    assert response.status_code == 200
-    assert response.json()["require_trade_approval"] is False
+    assert response.status_code == 423
+    assert "lifecycle is still research-only" in response.json()["detail"]
     state = al.get_state()
-    assert state["require_trade_approval"] == "0"
-    assert state["pending_candidate"] == ""
+    assert state["require_trade_approval"] == "1"
+    assert state["pending_candidate"] == '{"candidate_id":"real-EURUSD-5m-123-buy"}'
