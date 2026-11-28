@@ -60,6 +60,20 @@ def test_six_strategy_families_veto_conflicting_primary_signal(monkeypatch):
 
 
 def test_six_strategy_families_never_promote_primary_wait(monkeypatch):
+    monkeypatch.setattr(main, "ema", lambda values, period: [1.0] * len(values))
+    monkeypatch.setattr(main, "rsi", lambda values: 50.0)
+    monkeypatch.setattr(main, "macd", lambda values: (0.0, 0.0))
+    monkeypatch.setattr(main, "bollinger", lambda values: (2.0, 2.0, 3.0))
+    monkeypatch.setattr(main, "stochastic", lambda candles: 50.0)
+    monkeypatch.setattr(main, "atr", lambda candles: 0.001)
+    monkeypatch.setattr(main, "adx", lambda candles: 10.0)
+    monkeypatch.setattr(main, "candle_patterns", lambda candles: [])
+    monkeypatch.setattr(main, "calculate_indicators", lambda candles: {})
+    monkeypatch.setattr(main, "classify_regime", lambda candles: {"regime": "range"})
+    monkeypatch.setattr(main, "calculate_indicator_series",
+                        lambda candles: {"rsi_14": [50.0] * len(candles)})
+    monkeypatch.setattr(main, "detect_divergences",
+                        lambda candles, values: {"type": "none", "bullish": False, "bearish": False})
     monkeypatch.setattr(strategy_engine, "evaluate_strategies", lambda candles, timeframe: _strategy("BUY"))
     result = main.analyze(_request())
     assert result.direction == "WAIT"
