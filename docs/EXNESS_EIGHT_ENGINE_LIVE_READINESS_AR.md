@@ -63,7 +63,7 @@
 TSL_RESEARCH_TIMEFRAMES=5m TSL_RESEARCH_ORIGINS=12 python /app/backend/TSL_HISTORICAL_ENGINE_OPTIMIZER.py
 ```
 
-- تُحفظ التقارير في `/app/data/tsl-ml-runtime/engine-state/historical-optimizer/` والإعدادات البحثية في `/app/data/tsl-ml-runtime/engine-state/optimized-engine-settings.json`. هذه الإعدادات موسومة `paper_only=true` و`live_trading_enabled=false`، ولا يقرأها مسار تنفيذ الأوامر.
+- تُحفظ التقارير في `/app/data/tsl-ml-runtime/engine-state/historical-optimizer/` والإعدادات البحثية في `/app/data/tsl-ml-runtime/engine-state/optimized-settings/optimized-engine-settings.json`. هذه الإعدادات موسومة `paper_only=true` و`live_trading_enabled=false`، ولا يقرأها مسار تنفيذ الأوامر.
 
 ## مراجع منهجية
 
