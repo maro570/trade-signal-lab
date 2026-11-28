@@ -31,7 +31,7 @@ def test_unverified_market_is_blocked():
 def test_otc_requires_separate_validation():
     result=base(market_class="otc")
     assert "otc_requires_separate_validation" in result["reasons"]
-    assert base(market_class="otc",otc_validation_confirmed=True)["decision"]=="PAPER_CANDIDATE"
+    assert base(market_class="otc",otc_validation_confirmed=True)["decision"]=="RESEARCH_CANDIDATE"
 
 
 def test_open_candle_and_stale_data_are_blocked():
@@ -63,7 +63,7 @@ def test_api_smoke():
         "symbol":"EURUSD","timeframe":"1m","direction":"CALL","market_class":"real_market",
         "candles":candles(),"now_ts":1_700_004_140,"last_candle_closed":True})
     assert response.status_code==200
-    assert response.json()["execution"]=="paper_only"
+    assert response.json()["execution"]=="research_only_no_orders_sent"
 
 
 
