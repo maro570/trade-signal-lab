@@ -7,10 +7,10 @@ def base(direction="BUY", quality="accepted", score=70):
     return SimpleNamespace(direction=direction, quality=quality, score=score)
 
 
-def test_trending_accepted_candidate_is_preserved_as_paper_signal():
+def test_trending_accepted_candidate_is_preserved_as_research_signal():
     result = evaluate_signal_intelligence(base(), {"regime": "trend", "atr_relative": 0.01})
     assert result["direction"] == "BUY"
-    assert result["decision"] == "PAPER_SIGNAL"
+    assert result["decision"] == "RESEARCH_SIGNAL"
     assert result["can_upgrade_base_signal"] is False
 
 
