@@ -174,3 +174,14 @@ def test_demo_profile_order_path_is_rejected_by_real_only_policy(monkeypatch):
         "idempotency_key": "demo-profile-order-001"})
     assert response.status_code == 423
     assert "Real-only policy" in response.json()["detail"]
+
+def test_demo_position_close_is_rejected_by_real_only_policy(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
+    monkeypatch.setenv("LIVE_TRADING_REAL_ENABLED", "true")
+    response = TestClient(main.app).delete(
+        "/exness/live/positions/12345?account_mode=demo",
+        headers={"X-Idempotency-Key": "demo-close-denied-001"})
+    assert response.status_code == 423
+    assert "Real-only policy" in response.json()["detail"]
