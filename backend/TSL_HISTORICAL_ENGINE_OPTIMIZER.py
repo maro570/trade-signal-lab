@@ -133,6 +133,25 @@ CONFIG_DIR=STATE/"optimized-settings"
 CONFIG=CONFIG_DIR/"optimized-engine-settings.json"
 WORKER_TIMEOUT=int(os.getenv("TSL_ENGINE_TIMEOUT","900"))
 
+# Empirical peak RSS observed in the prior eight-engine Blitz inference audit.
+# Require measured peak plus a safety margin before launching an isolated worker.
+ENGINE_PEAK_RSS_MB = {
+    "chronos_bolt_tiny": 822,
+    "chronos_2": 1253,
+    "granite_ttm_r2": 920,
+    "kronos_mini": 635,
+    "toto_2_22m": 995,
+    "toto_2_4m": 842,
+    "tirex": 971,
+    "sundial_base_128m": 1634,
+}
+MEMORY_SAFETY_MARGIN_MB = max(128, int(os.getenv("TSL_ENGINE_MEMORY_MARGIN_MB", "256")))
+
+def required_engine_headroom_mb(engine):
+    if engine not in ENGINE_PEAK_RSS_MB:
+        raise RuntimeError("No measured memory profile for engine; refusing worker launch")
+    return ENGINE_PEAK_RSS_MB[engine] + MEMORY_SAFETY_MARGIN_MB
+
 def now(): return datetime.now(timezone.utc).isoformat()
 def atomic(path,obj):
     path.parent.mkdir(parents=True,exist_ok=True)
@@ -173,6 +192,26 @@ def download():
     end_date=datetime.now(timezone.utc).date()
     bid=DATA_DIR/f"{SYMBOL}-bid-m1.csv"; ask=DATA_DIR/f"{SYMBOL}-ask-m1.csv"
     bid_tmp=DATA_DIR/f".{SYMBOL}-bid-m1.download.tmp.csv"; ask_tmp=DATA_DIR/f".{SYMBOL}-ask-m1.download.tmp.csv"
+    # Reuse the validated local archive instead of downloading the same tick history again.
+    if bid.is_file() and ask.is_file():
+        try:
+            cached_bid=read_csv(bid); cached_ask=read_csv(ask)
+            bm={x[0]:x[1:] for x in cached_bid}; am={x[0]:x[1:] for x in cached_ask}
+            common=sorted(set(bm)&set(am))
+            if len(common)>=512+ORIGINS*20:
+                candles=[]
+                for t in common:
+                    br=bm[t]; ar=am[t]
+                    candles.append({"t":t,"bo":br[0],"bh":br[1],"bl":br[2],"bc":br[3],
+                        "ao":ar[0],"ah":ar[1],"al":ar[2],"ac":ar[3],
+                        "o":(br[0]+ar[0])/2,"h":(br[1]+ar[1])/2,
+                        "l":(br[2]+ar[2])/2,"c":(br[3]+ar[3])/2,
+                        "spread":max(0.0,ar[3]-br[3])})
+                log("Reusing validated local bid/ask archive: "+str(len(candles))+" aligned M1 bars; no download")
+                return candles
+            log("Cached bid/ask archive is incomplete; refreshing from source")
+        except Exception as exc:
+            log("Cached bid/ask archive failed validation ("+type(exc).__name__+"); refreshing from source")
     # Dukascopy's current candle endpoint may return HTTP 403 from cloud hosts.
     # Use HistData's public bid/ask tick archive and aggregate real quotes to M1.
     import importlib.util
@@ -270,7 +309,11 @@ def memory_headroom_mb():
     return None
 def worker_forecast(engine,spec,history,tokenizer,source):
     headroom=memory_headroom_mb()
-    if headroom is not None and headroom<450: raise RuntimeError("Memory safety gate: less than 450 MB available")
+    required=required_engine_headroom_mb(engine)
+    if headroom is None:
+        raise RuntimeError("Memory headroom unavailable; refusing model worker launch")
+    if headroom<required:
+        raise RuntimeError(f"Memory safety gate: {engine} requires {required} MB headroom (measured peak plus margin); available {headroom} MB")
     py=Path(spec.get("python",""))
     if not py.is_file(): raise RuntimeError("Prepared engine Python missing")
     payload=RESULTS/"worker-input.json"
