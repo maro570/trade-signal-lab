@@ -175,10 +175,23 @@ def download():
     # Dukascopy's current candle endpoint may return HTTP 403 from cloud hosts.
     # Use HistData's public bid/ask tick archive and aggregate real quotes to M1.
     import importlib.util
+    # Keep data-download dependencies out of the protected application/Torch runtime.
+    tools_root=ROOT/"data-tools"
+    tools_python=tools_root/"bin"/"python"
+    if not tools_python.is_file():
+        disk_ok()
+        log("Creating isolated HistData data-tools environment; protected engine environments are untouched")
+        created=subprocess.run([sys.executable,"-m","venv",str(tools_root)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=180)
+        if created.returncode: raise RuntimeError("Could not create isolated data-tools environment: "+created.stdout[-1800:])
+    tool_site=next(tools_root.glob("lib/python*/site-packages"),None)
+    if tool_site is None: raise RuntimeError("Isolated data-tools site-packages directory is missing")
+    if str(tool_site) not in sys.path: sys.path.insert(0,str(tool_site))
     if importlib.util.find_spec("histdata_fetcher") is None:
-        log("Installing HistData fetcher in the Blitz Python environment")
-        install=subprocess.run([sys.executable,"-m","pip","install","--no-input","histdata-fetcher"],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=900)
-        if install.returncode: raise RuntimeError("HistData fetcher installation failed: "+install.stdout[-2500:])
+        disk_ok()
+        log("Installing HistData fetcher only inside isolated data-tools environment")
+        install=subprocess.run([str(tools_python),"-m","pip","install","--disable-pip-version-check","--no-input","histdata-fetcher"],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=900)
+        if install.returncode: raise RuntimeError("Isolated HistData fetcher installation failed: "+install.stdout[-2500:])
+        disk_ok()
     from histdata_fetcher import fetch_data
     import pandas as pd
     bid.write_text("timestamp,open,high,low,close\\n",encoding="utf-8")
