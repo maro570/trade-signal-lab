@@ -1410,7 +1410,23 @@ def _auto_live_cycle() -> dict:
             instrument = universe[cursor]
             scan_context.update({"cursor": cursor, "total": len(universe)})
             auto_live.set_state(scan_total=len(universe), scan_cursor=cursor)
-        candles = _auto_live_candles(client, instrument, timeframe, count=513)
+        try:
+            candles = _auto_live_candles(client, instrument, timeframe, count=513)
+        except ExnessAPIError as exc:
+            message = str(exc)
+            if "HTTP 429" in message:
+                return done("WAIT", "exness_market_data_rate_limited")
+            if scan_context and any(code in message for code in ("HTTP 400", "HTTP 403", "HTTP 404", "HTTP 422")):
+                auto_live.set_state(scan_skipped=int(st.get("scan_skipped", "0")) + 1)
+                advance_scan()
+                return done("SKIPPED", "market_data_unavailable_for_instrument")
+            raise
+        except (ValueError, KeyError, TypeError) as exc:
+            if scan_context:
+                auto_live.set_state(scan_skipped=int(st.get("scan_skipped", "0")) + 1)
+                advance_scan()
+                return done("SKIPPED", "invalid_market_candle_payload:" + type(exc).__name__)
+            raise
         interval = auto_live.INTERVALS[timeframe]
         now_epoch = int(time.time())
         closed_candles = [
