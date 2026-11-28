@@ -108,10 +108,15 @@ if len(values) != 3 or any(not math.isfinite(v) or v <= 0 for v in values):
 print(json.dumps({"engine":name,"inference":"PASS","forecast":values,"torch":torch.__version__,"device":"cpu","elapsed_seconds":round(time.monotonic()-started,3),"max_rss_mb":round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024,1),"broker_orders_sent":False}, allow_nan=False))'''
 
 ENGINES=["chronos_bolt_tiny","chronos_2","granite_ttm_r2","kronos_mini","toto_2_22m","toto_2_4m","tirex","sundial_base_128m"]
-TIMEFRAMES={"1m":1,"5m":5,"15m":15,"1h":60}
+ALL_TIMEFRAMES={"1m":1,"5m":5,"15m":15,"1h":60}
+SELECTED_TIMEFRAMES=os.getenv("TSL_RESEARCH_TIMEFRAMES","5m").replace(" ","").split(",")
+if not SELECTED_TIMEFRAMES or any(tf not in ALL_TIMEFRAMES for tf in SELECTED_TIMEFRAMES): raise ValueError("TSL_RESEARCH_TIMEFRAMES must contain 1m,5m,15m,1h")
+TIMEFRAMES={tf:ALL_TIMEFRAMES[tf] for tf in SELECTED_TIMEFRAMES}
+MIN_SAMPLES=10
+if not 10 <= ORIGINS <= 30: raise ValueError("TSL_RESEARCH_ORIGINS must be between 10 and 30")
 SYMBOL=os.getenv("TSL_RESEARCH_SYMBOL","eurusd").lower()
 YEARS=int(os.getenv("TSL_RESEARCH_YEARS","2"))
-ORIGINS=int(os.getenv("TSL_RESEARCH_ORIGINS","3"))
+ORIGINS=int(os.getenv("TSL_RESEARCH_ORIGINS","12"))
 SPREAD_PIPS=float(os.getenv("TSL_SPREAD_PIPS","1.0"))
 COMMISSION_PER_LOT=float(os.getenv("TSL_COMMISSION_PER_LOT","0.0"))
 SLIPPAGE_PIPS=float(os.getenv("TSL_SLIPPAGE_PIPS","0.2"))
@@ -353,26 +358,26 @@ def main():
                           "profit_factor":sum(x for x in valid_pnl if x>0)/losses if losses else (999.0 if wins else 0.0)})
                         per_split[split]=mm
                     elif split not in per_split: per_split[split]={"samples":0,"error":"No scored origins"}
-                engine_rows[engine]={"status":"EVALUATED" if per_split.get("validation",{}).get("samples",0)>=3 else "INSUFFICIENT_OR_FAILED","splits":per_split,
-                    "fixed_context":512,"tested_horizons":[1,2,3],"tested_move_thresholds":[0.0,0.05,0.10,0.20]}
+                engine_rows[engine]={"status":"EVALUATED" if per_split.get("validation",{}).get("samples",0)>=MIN_SAMPLES else "INSUFFICIENT_OR_FAILED","splits":per_split,
+                    "fixed_context":512,"tested_horizons":[3],"tested_move_thresholds":[0.0,0.05,0.10,0.20]}
                 log(tf+" "+engine+" "+engine_rows[engine]["status"])
             # Ensemble weights are fitted only on tuning split; validation gates them.
             tune_scores={}
             for e,v in engine_rows.items():
                 t=v.get("splits",{}).get("tuning",{})
-                if t.get("samples",0)>=3 and t.get("directional_accuracy_pct",0)>50 and t.get("net_pips",0)>0:
+                if t.get("samples",0)>=MIN_SAMPLES and t.get("directional_accuracy_pct",0)>50 and t.get("net_pips",0)>0:
                     tune_scores[e]=max(.01,(t["directional_accuracy_pct"]-50)/50)
             total=sum(tune_scores.values())
             weights={e:w/total for e,w in tune_scores.items()} if total else {}
-            val_members=[e for e in weights if engine_rows[e].get("splits",{}).get("validation",{}).get("samples",0)>=3]
-            test_members=[e for e in val_members if engine_rows[e].get("splits",{}).get("test",{}).get("samples",0)>=3]
+            val_members=[e for e in weights if engine_rows[e].get("splits",{}).get("validation",{}).get("samples",0)>=MIN_SAMPLES]
+            test_members=[e for e in val_members if engine_rows[e].get("splits",{}).get("test",{}).get("samples",0)>=MIN_SAMPLES]
             def score_ensemble(split,members,horizon,threshold):
                 maps=forecast_cache[split]
                 usable=[e for e in members if maps.get(e)]
                 if not usable: return {"samples":0,"error":"No eligible engine forecasts"}
                 common=set.intersection(*(set(maps[e]) for e in usable))
                 common={ix for ix in common if ix+horizon<=n and len(maps[usable[0]][ix][0])>=horizon}
-                if len(common)<3: return {"samples":len(common),"error":"Fewer than three common forecast origins"}
+                if len(common)<MIN_SAMPLES: return {"samples":len(common),"error":f"Fewer than {MIN_SAMPLES} common forecast origins"}
                 pp=[]; aa=[]; oo=[]; pn=[]
                 for ix in sorted(common):
                     active=[e for e in usable if ix in maps[e]]
@@ -410,9 +415,9 @@ def main():
                     "commission_per_lot_assumption":COMMISSION_PER_LOT,"stop_loss_avg_move_multiplier":STOP_AVG_MOVE,"take_profit_avg_move_multiplier":TARGET_AVG_MOVE,"validation_directional_accuracy_pct":val_eval.get("directional_accuracy_pct"),
                     "holdout_test_directional_accuracy_pct":test_eval.get("directional_accuracy_pct"),"paper_only":True,"live_trading_enabled":False}
         stamp=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        report={"schema_version":1,"created_utc":now(),"symbol":SYMBOL.upper(),"source":"HistData bid/ask ticks aggregated to M1","timeframes":results,
+        report={"schema_version":1,"created_utc":now(),"symbol":SYMBOL.upper(),"source":"HistData bid/ask ticks aggregated to M1; external research benchmark, not Exness execution feed","timeframes":results,
           "execution":"CPU sequential local checkpoints; historical paper simulation only","cost_model":{"spread_pips":SPREAD_PIPS,"slippage_pips":SLIPPAGE_PIPS,"commission_per_lot":COMMISSION_PER_LOT,"stop_loss_avg_move_multiplier":STOP_AVG_MOVE,"take_profit_avg_move_multiplier":TARGET_AVG_MOVE},
-          "live_trading_enabled":False,"broker_orders_sent":False,"accepted_settings_timeframes":sorted(settings)}
+          "live_trading_enabled":False,"broker_orders_sent":False,"not_exness_live_calibration":True,"selected_timeframes":list(TIMEFRAMES),"minimum_samples_per_split":MIN_SAMPLES,"origins_per_split":ORIGINS,"accepted_settings_timeframes":sorted(settings)}
         RESULTS.mkdir(parents=True,exist_ok=True)
         report_path=RESULTS/("optimization-"+stamp+".json"); atomic(report_path,report)
         previous={}
