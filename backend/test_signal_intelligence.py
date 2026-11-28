@@ -51,4 +51,4 @@ def test_signal_intelligence_api_smoke():
     body = response.json()
     assert body["execution"] == "analysis_only"
     assert body["signal_intelligence"]["can_upgrade_base_signal"] is False
-    assert body["signal_intelligence"]["decision"] in {"WAIT", "PAPER_SIGNAL"}
+    assert body["signal_intelligence"]["decision"] in {"WAIT", "RESEARCH_SIGNAL"}
