@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 INTERVALS = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600}
-DEFAULTS = {"armed": "0", "account_mode": "demo", "instrument": "EURUSD", "timeframe": "5m",
+DEFAULTS = {"armed": "0", "account_mode": "real", "instrument": "EURUSD", "timeframe": "5m",
             "min_score": "90", "position_value": "100.00", "last_candle_ts": "0", "failures": "0",
             "halted_reason": "", "last_decision": "", "last_reason": "", "last_run_at": "",
             "day": "", "day_equity": "", "orders_sent": "0", "ai_provider": "",
