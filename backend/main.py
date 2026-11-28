@@ -1000,9 +1000,27 @@ def exness_live_close_position(position_id: str, account_mode: Optional[str] = N
             raise ValueError("Exness account trading mode is disabled; close operation is unavailable")
         snapshot = client.read_snapshot()
         positions = snapshot.get("positions", [])
-        if not isinstance(positions, list) or not any(str(p.get("position_id", "")) == position_id for p in positions if isinstance(p, dict)):
+        if not isinstance(positions, list):
+            raise ValueError("Exness snapshot did not return a valid positions list")
+        position = next((p for p in positions if isinstance(p, dict)
+                         and str(p.get("position_id", "")) == position_id), None)
+        if position is None:
             raise ValueError("Position was not found in the current Exness account snapshot")
-        result = client.close_position(position_id, idempotency_key)
+        instrument = str(position.get("instrument", "")).strip().upper()
+        side = str(position.get("side", "")).strip().lower()
+        volume = str(position.get("volume", "")).strip()
+        if not instrument or side not in {"buy", "sell"} or not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?", volume):
+            raise ValueError("Open position snapshot lacks valid instrument, side, or volume; close request refused")
+        journal_key = _exness_journal_key(account_mode, idempotency_key)
+        reserve_request(journal_key, {"action": "close", "position_id": position_id,
+            "instrument": instrument, "side": side, "volume": volume}, 3)
+        try:
+            result = client.close_position(position_id, idempotency_key)
+            update_request(journal_key, "accepted", str(result["operation_id"]), "Close ACK accepted; final close confirmation pending")
+        except (ExnessAPIError, ValueError) as exc:
+            state = "unknown" if isinstance(exc, ExnessAPIError) and "outcome is unknown" in str(exc).lower() else "rejected"
+            update_request(journal_key, state, detail=str(exc))
+            raise
         return {"broker": "Exness", "account_mode": account_mode, "close_request_accepted": True,
                 "final_close_confirmed": False, "operation": result,
                 "warning": "Close ACK is not final close confirmation; reconcile the operation status."}
