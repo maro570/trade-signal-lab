@@ -225,9 +225,6 @@ private fun TradeDashboard() {
     var journalText by remember { mutableStateOf("لا توجد بيانات سجل محملة.") }
     var mtfCandlesJson by remember { mutableStateOf("{}") }
     var mtfText by remember { mutableStateOf("لم يتم فحص توافق الفريمات بعد.") }
-    var journalTradeId by remember { mutableStateOf("") }
-    var journalOutcome by remember { mutableStateOf("win") }
-    var journalPnl by remember { mutableStateOf("0.8") }
     var connectionNotificationState by remember { mutableStateOf<Boolean?>(null) }
     var exnessDataConnected by remember { mutableStateOf(false) }
     var startStopMessage by remember { mutableStateOf("جاهز. اضغط تشغيل لتهيئة محرك التداول.") }
@@ -476,7 +473,7 @@ private fun TradeDashboard() {
                     val mode = status.optString("account_mode", "real")
 
                     liveArmed = status.optBoolean("armed", false)
-                    liveAccountMode = mode
+                    liveAccountMode = "real"
 
                     if (mode == "real") {
                         realAutoExecuteWithoutApproval =
@@ -649,7 +646,7 @@ private fun TradeDashboard() {
                             } }
                             result.onSuccess { status ->
                                 liveArmed = status.optBoolean("armed", false)
-                                liveAccountMode = status.optString("account_mode", exnessAccountMode)
+                                liveAccountMode = "real"
                                 liveStatusText = "الحالة: ${if (liveArmed) "مفعّل" else "متوقف"} • الحساب: ${if (liveAccountMode == "real") "حقيقي" else "تجريبي"} • ${if (status.optBoolean("scan_all_assets")) "فحص جميع الأصول: ${status.optInt("scan_cursor")}/${status.optInt("scan_total")}" else "أصل وفريم محددان"} • آخر قرار: ${status.optString("last_decision", "—")} • ${status.optString("last_reason", "")}".take(500)
                             }.onFailure { liveStatusText = "تعذر جلب الحالة: ${it.message ?: "خطأ اتصال"}" }
                             liveBusy = false
