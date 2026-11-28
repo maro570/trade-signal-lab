@@ -49,6 +49,22 @@
 - قيّم MAE وsMAPE ودقة الاتجاه ومعايرة quantiles، ثم قيّم صافي العائد بعد تكاليف التنفيذ، وMaximum Drawdown، وturnover، وعدد الصفقات، وحساسية النتائج لزيادة الانزلاق والسبريد.
 - لا تعتبر درجة القواعد الحالية أو نسبة اتفاق النماذج احتمالًا إحصائيًا للربح قبل معايرتها خارج العينة.
 
+## تجربة التقييم التاريخي للمحركات الثمانية — المرحلة التالية
+
+- سكربت `backend/TSL_HISTORICAL_ENGINE_OPTIMIZER.py` هو تجربة بحثية مستقلة عن التداول الحي.
+- التشغيل الافتراضي يختبر إطار 5m أولاً لتقليل الحمل؛ يمكن تحديد `TSL_RESEARCH_TIMEFRAMES=1m,5m,15m,1h` بعد نجاح المرحلة الأولى.
+- يستخدم 12 نقطة rolling-origin لكل تقسيم زمني، ولا يقبل إعدادات من أقل من 10 عينات في أي تقسيم. تُستخدم بيانات tuning لاختيار الأوزان والعتبة، ثم validation، ثم holdout زمني لاحق.
+- بيانات HistData bid/ask مرجع تاريخي خارجي وليست أسعار Exness المنفذة أو سجل حساب المستخدم؛ لذلك يعلن التقرير `not_exness_live_calibration=true` ولا يرفع أهلية التداول الحي.
+- أدوات تنزيل البيانات تثبت في بيئة `data-tools` منفصلة تحت مجلد بيانات المشروع، ولا تعدّل Torch أو بيئات المحركات المحمية. لا يتم تنزيل أوزان النماذج أو تثبيتها، ولا توجد اتصالات تداول أو أوامر وسيط.
+- يختبر كل محرك بالتتابع وبنافذة سياق 512 شمعة؛ أي محرك يفشل أو لا يملك عينات كافية يستبعد من تكوين ensemble. لا تُفسر النتائج التاريخية كضمان ربح.
+- أمر التشغيل على Blitz بعد نشر هذا التغيير:
+
+```bash
+TSL_RESEARCH_TIMEFRAMES=5m TSL_RESEARCH_ORIGINS=12 python /app/backend/TSL_HISTORICAL_ENGINE_OPTIMIZER.py
+```
+
+- تُحفظ التقارير في `/app/data/tsl-ml-runtime/engine-state/historical-optimizer/` والإعدادات البحثية في `/app/data/tsl-ml-runtime/engine-state/optimized-engine-settings.json`. هذه الإعدادات موسومة `paper_only=true` و`live_trading_enabled=false`، ولا يقرأها مسار تنفيذ الأوامر.
+
 ## مراجع منهجية
 
 - Chronos-2 يدعم أطوال سياق وتنبؤ كبيرة، لكن حدود النموذج القصوى ليست توصية باستخدامها على خادم محدود الموارد: [AutoGluon Chronos documentation](https://auto.gluon.ai/dev/tutorials/timeseries/forecasting-chronos.html).
