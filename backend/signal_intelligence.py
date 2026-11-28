@@ -1,4 +1,4 @@
-"""Conservative, paper-only signal quality gate. Never upgrades a signal."""
+"""Conservative, research-only signal quality gate. Never upgrades a signal."""
 from __future__ import annotations
 
 
@@ -37,7 +37,7 @@ def evaluate_signal_intelligence(analysis, regime_info: dict, min_samples: int =
     return {
         "candidate_direction": direction,
         "direction": final_direction,
-        "decision": "WAIT" if blocked else "PAPER_SIGNAL",
+        "decision": "WAIT" if blocked else "RESEARCH_SIGNAL",
         "quality": "rejected" if blocked else "accepted",
         "confluence_score": max(0, min(score, 100)),
         "score_interpretation": "rule_confluence_not_probability",
@@ -45,6 +45,6 @@ def evaluate_signal_intelligence(analysis, regime_info: dict, min_samples: int =
         "regime_metrics": {k: regime_info.get(k) for k in ("atr_14", "atr_relative", "bollinger_width_20", "ema20_50_distance_atr")},
         "gate_reasons": reasons,
         "can_upgrade_base_signal": False,
-        "execution": "paper_only",
+        "execution": "research_only_no_orders_sent",
         "warning": "هذه بوابة بحثية محافظة وليست احتمال ربح أو ضمانًا. لا تنفذ صفقات.",
     }
