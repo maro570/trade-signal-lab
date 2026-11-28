@@ -23,9 +23,9 @@ services:
         value: 16777216
       - key: TSL_RATE_LIMIT_PER_MINUTE
         value: 120
-      # --- Live trading flags. Demo only by default; real stays locked. ---
+      # --- Real-only policy: Demo execution is permanently disabled. ---
       - key: LIVE_TRADING_DEMO_ENABLED
-        value: true
+        value: false
       - key: LIVE_TRADING_REAL_ENABLED
         value: false
       - key: LIVE_AUTO_REAL_ENABLED
