@@ -245,7 +245,7 @@ object TradeApiClient {
         raw.put("base_direction", direction)
         raw.put("direction", safety.optString("direction", "WAIT"))
         raw.put("execution", "analysis_only")
-        if (safety.optString("decision") == "PAPER_CANDIDATE") {
+        if (safety.optString("decision") == "RESEARCH_CANDIDATE") {
             prefs.edit().putString("last_safety_signal_fingerprint", safety.optString("signal_fingerprint")).apply()
         }
         return raw
