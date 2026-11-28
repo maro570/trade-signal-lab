@@ -25,7 +25,6 @@ from ai_advisors import provider_status as ai_provider_status, review_with_provi
 from model_registry import model_registry
 from ai_integration_audit import ai_integration_audit
 from security import install_security
-from csv_data_validation import validate_ohlc_csv
 from exness_api import ExnessReadOnlyClient, ExnessConfigError, ExnessAPIError, configuration_status
 from exness_universe import classify_instrument
 from exness_live import ExnessLiveClient
@@ -1056,7 +1055,6 @@ def exness_api_instruments():
 def exness_account_instrument_universe(
     account_mode: str,
     refresh: bool = False,
-    probe_historical_data: bool = False,
     cursor: int = 0,
     batch_size: int = 10,
 ):
@@ -1073,7 +1071,7 @@ def exness_account_instrument_universe(
         account_settings = account.get("settings") if isinstance(account.get("settings"), dict) else {}
         account_trade_mode = account_settings.get("trade_mode")
         account_status = account_settings.get("account_status")
-        cache_key = f"{account_mode}:{client.account_id}:{account_trade_mode}:{account_status}:{'history' if probe_historical_data else 'conditions'}:{cursor}:{batch_size}"
+        cache_key = f"{account_mode}:{client.account_id}:{account_trade_mode}:{account_status}:conditions:{cursor}:{batch_size}"
         cached = _EXNESS_UNIVERSE_AUDIT_CACHE.get(cache_key)
         if cached and not refresh and time.time() - cached[0] < 900:
             result = dict(cached[1])
@@ -1101,19 +1099,6 @@ def exness_account_instrument_universe(
                 elif account_status is not None and account_status != "active":
                     item["trade_supported_by_conditions"] = False
                     item["trade_reason"] = "account_status_not_active"
-                if probe_historical_data and item.get("trade_reason") != "instrument_category_not_supported_by_trader_api":
-                    probe_start = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
-                    try:
-                        candles = client.read_candles(symbol, "M1", probe_start, 1, "bid")
-                        rows = candles.get("candles", []) if isinstance(candles, dict) else []
-                        item["historical_data_supported"] = True if rows else None
-                        item["historical_data_probe"] = "success" if rows else "empty_response"
-                    except ExnessAPIError as probe_exc:
-                        item["historical_data_supported"] = None
-                        item["historical_data_probe"] = "request_failed"
-                        item["historical_data_error"] = str(probe_exc)
-                        if "HTTP 429" in str(probe_exc):
-                            rate_limited = True
                 instruments.append(item)
                 next_cursor = absolute_index if rate_limited else absolute_index + 1
             except ExnessAPIError as exc:
@@ -1122,7 +1107,7 @@ def exness_account_instrument_universe(
                     instruments.append({
                         "instrument": symbol, "category": "unknown",
                         "category_source": "not_checked_rate_limit",
-                        "market_data_supported": None, "historical_data_supported": None,
+                        "market_data_supported": None,
                         "trade_supported_by_conditions": False, "execution_eligible": False,
                         "trade_reason": "audit_deferred_api_rate_limit",
                     })
@@ -1169,8 +1154,7 @@ def exness_account_instrument_universe(
                 "indices": "not_supported_for_trading_or_market_data_by_current_Trader_API",
             },
             "execution": "read_only_audit_no_orders_sent",
-            "historical_data_probe_requested": probe_historical_data,
-            "important": "Instrument-list membership and conditions do not prove candle/tick access. Historical candles are probed only when requested; live tick/WebSocket support is not claimed by this report.",
+            "important": "Instrument-list membership and conditions do not prove live tick/WebSocket availability; verify the live tick stream separately.",
             "cache": "miss",
         }
         if not rate_limited:
@@ -1791,7 +1775,7 @@ def engine_info():
       "vision_endpoint":"POST /vision/reconstruct (calibrated candidate OHLC); POST /analyze-screen (explicit user-confirmed, unverified screenshot OHLC; paper-only)",
       "safety_endpoints":["POST /safety/evaluate-signal"],
       "research_endpoints":["POST /research/backtest","GET /research/fixed-time-economics","GET /research/methods","POST /research/ml-ensemble","POST /research/walk-forward","POST /research/optuna-tune","POST /research/chronos2-forecast","POST /research/ttm-forecast","POST /research/foundation-forecast","POST /research/foundation-compare","POST /research/model-comparison","POST /research/forecast-evaluation","POST /research/forecast-oos-validation","POST /research/signal-robustness","GET /research/model-runtime/status","GET /research/model-runtime/preflight","POST /research/model-benchmark","POST /research/holt-forecast","POST /research/forecast-observations","PUT /research/forecast-observations/{forecast_id}/actual","GET /research/forecast-performance","POST /analysis/payout-economics","POST /analysis/market-regime","POST /analysis/signal-intelligence","POST /analysis/multi-timeframe","POST /risk/check","POST /research/monte-carlo-risk","GET /ai/providers","GET /models/registry","GET /research/ai-integration-audit","POST /research/ai-runtime-validation","POST /ai/configure","POST /ai/test","POST /ai/review"],
-      "data_policy":"Exness Trader API read-only account verification, instruments, historical candles and signed live tick WebSocket proxy are implemented; live connection requires backend credentials and is not claimed verified until tested; trading execution is disabled",
+      "data_policy":"Exness account verification, instrument conditions and signed live tick/transaction WebSocket proxies are implemented; live feed availability requires credentialed verification; trading execution remains gated",
       "execution":"analysis_only"}
 
 
@@ -2715,28 +2699,6 @@ def model_runtime_preflight_endpoint(model_id: str, candle_count: int, timeframe
         return model_preflight(model_id, candle_count, timeframe)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-
-
-@app.post("/research/data-validation/csv")
-async def validate_market_data_csv(request: Request, symbol: str, timeframe: str,
-                                   source: str, timezone_name: str = "UTC"):
-    """Validate caller-supplied OHLC CSV; never treats it as a verified broker feed."""
-    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-    if content_type not in {"text/csv", "text/plain", "application/octet-stream"}:
-        raise HTTPException(status_code=415, detail="Send the CSV body with Content-Type: text/csv")
-    raw = await request.body()
-    if len(raw) > 8 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="CSV exceeds the 8 MiB validation limit")
-    try:
-        csv_text = raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        raise HTTPException(status_code=400, detail="CSV must be UTF-8 encoded")
-    try:
-        report = validate_ohlc_csv(csv_text, symbol=symbol, timeframe=timeframe,
-                                   source=source, timezone_name=timezone_name)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    return {"validation": report, "execution": "analysis_only"}
 
 
 @app.get("/research/methods")
