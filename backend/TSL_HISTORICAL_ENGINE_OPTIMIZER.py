@@ -14,7 +14,7 @@ ROOT=DATA/"tsl-ml-runtime"
 STATE=ROOT/"engine-state"
 MANIFEST=STATE/"prepared-engines.json"
 MODEL_ROOT=DATA/"models"
-SOURCE=APP/"backend"/"TSL_HISTORICAL_ENGINE_OPTIMIZER.py"
+SOURCE=APP/"TSL_HISTORICAL_ENGINE_OPTIMIZER.py"
 WORKER = r'''
 import os, sys, json, math, time, resource
 import torch
@@ -194,8 +194,8 @@ def download():
         disk_ok()
     from histdata_fetcher import fetch_data
     import pandas as pd
-    bid.write_text("timestamp,open,high,low,close\\n",encoding="utf-8")
-    ask.write_text("timestamp,open,high,low,close\\n",encoding="utf-8")
+    bid.write_text("timestamp,open,high,low,close\n",encoding="utf-8")
+    ask.write_text("timestamp,open,high,low,close\n",encoding="utf-8")
     month=start_date.replace(day=1)
     months_done=0
     while month<=end_date:
