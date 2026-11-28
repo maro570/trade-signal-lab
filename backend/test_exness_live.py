@@ -185,3 +185,76 @@ def test_demo_position_close_is_rejected_by_real_only_policy(monkeypatch):
         headers={"X-Idempotency-Key": "demo-close-denied-001"})
     assert response.status_code == 423
     assert "Real-only policy" in response.json()["detail"]
+
+def test_real_order_ack_reconciliation_and_close_lifecycle(monkeypatch, tmp_path):
+    """Exercise the full API lifecycle with a fake broker; never contacts Exness."""
+    import main
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("LIVE_TRADING_REAL_ENABLED", "true")
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "r" * 40)
+    monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "lifecycle.sqlite3"))
+
+    state = {"positions": [], "operations": {}}
+
+    class FakeExnessClient:
+        @classmethod
+        def from_profile(cls, mode):
+            assert mode == "real"
+            return cls()
+
+        def read_account(self):
+            return {"settings": {"trade_mode": "enabled", "account_status": "active"}}
+
+        def read_instrument_conditions(self, instrument):
+            return {"instrument": instrument, "trade_mode": "enabled", "category": "forex",
+                    "volume_min": "0.01", "volume_max": "2.00", "volume_step": "0.01",
+                    "point_digits": 5}
+
+        def read_snapshot(self):
+            return {"positions": list(state["positions"]), "account_state": {"equity": "500.00"}}
+
+        def open_position(self, instrument, side, volume, idem, stop_loss, take_profit):
+            state["operations"]["101"] = {"client_request_id": idem, "status": "confirmed"}
+            state["positions"] = [{"position_id": "9001", "instrument": instrument, "side": side,
+                                   "volume": volume, "stop_loss_price": stop_loss,
+                                   "take_profit_price": take_profit}]
+            return {"operation_id": "101", "status": "accepted", "client_request_id": idem}
+
+        def read_operation_status(self, operation_id):
+            return {"operation_id": operation_id, **state["operations"][operation_id]}
+
+        def close_position(self, position_id, idem):
+            assert position_id == "9001"
+            state["operations"]["102"] = {"client_request_id": idem, "status": "confirmed"}
+            state["positions"] = []
+            return {"operation_id": "102", "status": "accepted", "client_request_id": idem}
+
+    monkeypatch.setattr(main, "ExnessLiveClient", FakeExnessClient)
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeExnessClient)
+    client = TestClient(main.app)
+
+    opened = client.post("/exness/live/open-position?account_mode=real",
+        headers={"X-Live-Trade-Confirm": "r" * 40},
+        json={"instrument": "EURUSD", "side": "buy", "volume": "0.01",
+              "stop_loss_price": "1.09000", "take_profit_price": "1.12000",
+              "idempotency_key": "real-lifecycle-open-001"})
+    assert opened.status_code == 200, opened.text
+    assert opened.json()["request_accepted"] is True
+    assert opened.json()["final_execution_confirmed"] is False
+
+    opened_status = client.get("/exness/live/operations/101?account_mode=real")
+    assert opened_status.status_code == 200, opened_status.text
+    assert opened_status.json()["final_execution_confirmed"] is True
+
+    closed = client.delete("/exness/live/positions/9001?account_mode=real",
+        headers={"X-Live-Trade-Confirm": "r" * 40,
+                 "X-Idempotency-Key": "real-lifecycle-close-001"})
+    assert closed.status_code == 200, closed.text
+    assert closed.json()["close_request_accepted"] is True
+    assert closed.json()["final_close_confirmed"] is False
+
+    closed_status = client.get("/exness/live/operations/102?account_mode=real")
+    assert closed_status.status_code == 200, closed_status.text
+    assert closed_status.json()["final_execution_confirmed"] is True
+    assert state["positions"] == []
