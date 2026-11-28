@@ -33,8 +33,12 @@ def _connect() -> sqlite3.Connection:
         operation_id TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
-        detail TEXT
+        detail TEXT,
+        action TEXT NOT NULL DEFAULT 'open'
     )""")
+    columns = {row[1] for row in db.execute("PRAGMA table_info(live_requests)")}
+    if "action" not in columns:
+        db.execute("ALTER TABLE live_requests ADD COLUMN action TEXT NOT NULL DEFAULT 'open'")
     db.execute("CREATE INDEX IF NOT EXISTS idx_live_requests_created ON live_requests(created_at)")
     return db
 
@@ -55,13 +59,17 @@ def reserve_request(idempotency_key: str, payload: dict[str, Any], max_daily_tra
             if existing[0] != digest:
                 raise ValueError("Idempotency key already belongs to a different request")
             raise ValueError(f"Idempotency key has already been used (status={existing[1]}); reconcile, do not resend")
-        count = db.execute("SELECT COUNT(*) FROM live_requests WHERE substr(created_at,1,10)=? AND status!='rejected'",
+        action = str(payload.get("action", "open"))
+        if action not in {"open", "close"}:
+            db.execute("ROLLBACK")
+            raise ValueError("Unsupported live request action")
+        count = db.execute("SELECT COUNT(*) FROM live_requests WHERE substr(created_at,1,10)=? AND status!='rejected' AND action='open'",
                            (day,)).fetchone()[0]
         if count >= max_daily_trades:
             db.execute("ROLLBACK")
             raise ValueError("Daily live request limit reached")
-        db.execute("INSERT INTO live_requests(idempotency_key,request_hash,instrument,side,volume,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
-                   (idempotency_key, digest, payload["instrument"], payload["side"], payload["volume"], "reserved", now, now))
+        db.execute("INSERT INTO live_requests(idempotency_key,request_hash,instrument,side,volume,status,created_at,updated_at,action) VALUES(?,?,?,?,?,?,?,?,?)",
+                   (idempotency_key, digest, payload["instrument"], payload["side"], payload["volume"], "reserved", now, now, action))
         db.execute("COMMIT")
         return {"reserved": True, "daily_requests_used": count + 1, "daily_limit": max_daily_trades}
     except Exception:
@@ -87,9 +95,9 @@ def update_request(idempotency_key: str, status: str, operation_id: str | None =
 def recent_requests(limit: int = 20) -> list[dict[str, Any]]:
     db = _connect()
     try:
-        rows = db.execute("SELECT idempotency_key,instrument,side,volume,status,operation_id,created_at,updated_at,detail FROM live_requests ORDER BY created_at DESC LIMIT ?",
+        rows = db.execute("SELECT idempotency_key,instrument,side,volume,status,operation_id,created_at,updated_at,detail,action FROM live_requests ORDER BY created_at DESC LIMIT ?",
                           (max(1, min(int(limit), 100)),)).fetchall()
-        keys = ("idempotency_key", "instrument", "side", "volume", "status", "operation_id", "created_at", "updated_at", "detail")
+        keys = ("idempotency_key", "instrument", "side", "volume", "status", "operation_id", "created_at", "updated_at", "detail", "action")
         return [dict(zip(keys, row)) for row in rows]
     finally:
         db.close()
