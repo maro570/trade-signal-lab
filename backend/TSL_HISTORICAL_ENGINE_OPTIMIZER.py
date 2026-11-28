@@ -409,12 +409,12 @@ def main():
                 result.update({"net_pips":sum(pn),"win_rate_pct":100*wins/len(pn) if pn else 0.0,
                     "profit_factor":sum(x for x in pn if x>0)/losses if losses else (999.0 if wins else 0.0)})
                 return result
-            tune_members=[e for e in weights if engine_rows[e].get("splits",{}).get("tuning",{}).get("samples",0)>=3]
+            tune_members=[e for e in weights if engine_rows[e].get("splits",{}).get("tuning",{}).get("samples",0)>=MIN_SAMPLES]
             candidates=[(h,t,score_ensemble("tuning",tune_members,h,t)) for h in (1,2,3) for t in (0.0,0.05,0.10,0.20)]
             best_horizon,best_threshold,_=max(candidates,key=lambda z:(z[2].get("net_pips",-1e12),z[2].get("directional_accuracy_pct",0),-z[0])) if candidates else (3,0.0,{})
             val_eval=score_ensemble("validation",val_members,best_horizon,best_threshold)
             test_eval=score_ensemble("test",test_members,best_horizon,best_threshold)
-            accepted=bool(val_eval.get("samples",0)>=3 and test_eval.get("samples",0)>=3 and
+            accepted=bool(val_eval.get("samples",0)>=MIN_SAMPLES and test_eval.get("samples",0)>=MIN_SAMPLES and
                 val_eval.get("directional_accuracy_pct",0)>50 and test_eval.get("directional_accuracy_pct",0)>50 and
                 val_eval.get("net_pips",0)>0 and test_eval.get("net_pips",0)>0)
             tf_result={"bars":n,"split_indices":{"train_end":train_end,"validation_end":val_end},"engines":engine_rows,
