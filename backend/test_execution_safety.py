@@ -16,10 +16,10 @@ def base(**overrides):
     return evaluate_signal_safety(**args)
 
 
-def test_valid_candidate_is_paper_candidate_only():
+def test_valid_candidate_is_research_only():
     result=base()
-    assert result["decision"]=="PAPER_CANDIDATE"
-    assert result["execution"]=="paper_only"
+    assert result["decision"]=="RESEARCH_CANDIDATE"
+    assert result["execution"]=="research_only_no_orders_sent"
 
 
 def test_unverified_market_is_blocked():
