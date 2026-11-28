@@ -47,6 +47,8 @@ def test_live_status_reports_disabled(monkeypatch):
     data = TestClient(main.app).get('/exness/live/status').json()
     assert data['live_trading_enabled'] is False
     assert data['automatic_execution'] is False
+    assert data['automatic_execution_blocker']
+    assert data['execution'] == 'disabled'
 
 
 def test_instrument_volume_and_price_rules_are_checked():
