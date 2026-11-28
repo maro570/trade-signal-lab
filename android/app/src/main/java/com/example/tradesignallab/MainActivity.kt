@@ -234,7 +234,7 @@ private fun TradeDashboard() {
     var showAccountSettings by remember { mutableStateOf(false) }
     var showLiveTradingSettings by remember { mutableStateOf(false) }
     var showLiveActivationConfirm by remember { mutableStateOf(false) }
-    var liveAccountMode by remember { mutableStateOf(prefs.getString("live_account_mode", "demo") ?: "demo") }
+    var liveAccountMode by remember { mutableStateOf("real") }
     var liveConfirmToken by remember { mutableStateOf(SecureTokenStore.readAppConfigToken(context).ifBlank { SecureTokenStore.readTradeConfirmation(context) }) }
     var activeScreen by remember { mutableStateOf("home") }
     var liveInstrument by remember { mutableStateOf("EURUSD") }
@@ -255,73 +255,6 @@ private fun TradeDashboard() {
     var accountSaveStatus by remember { mutableStateOf("بيانات الحساب تُحفظ على الخادم المشفر.") }
     var realAccountSummary by remember { mutableStateOf("لم يتم تحميل رصيد الحساب الحقيقي بعد.") }
     var demoAccountSummary by remember { mutableStateOf("لم يتم تحميل رصيد الحساب التجريبي بعد.") }
-
-    // Start Demo directly from the home screen.
-    // Real trading still requires explicit confirmation.
-    fun startDemoEngineFromHome() {
-        if (liveBusy || liveArmed) return
-        if (backendApiToken.isBlank() || liveConfirmToken.length < 32) {
-            showLiveTradingSettings = true
-            startStopMessage = "أكمل Bearer Token ورمز تأكيد التداول في الإعدادات أولاً."
-            return
-        }
-        liveAccountMode = "demo"
-        prefs.edit().putString("live_account_mode", "demo").apply()
-        liveBusy = true
-        startStopMessage = "جارٍ فحص الخادم وحساب Exness Demo..."
-
-        scope.launch {
-            TradeApiClient.setApiToken(backendApiToken)
-            val initiallyReady = withContext(Dispatchers.IO) {
-                runCatching { TradeApiClient.checkServerHealth(baseUrl) }.isSuccess
-            }
-            if (!initiallyReady) {
-                startStopMessage = "جارٍ إيقاظ خادم Blitz..."
-                runCatching { TradeApiClient.openBlitzWakePage(context, baseUrl) }
-            }
-
-            val result = withContext(Dispatchers.IO) { runCatching {
-                if (!initiallyReady)
-                    TradeApiClient.waitForServerHealth(baseUrl, 120_000L)
-                else TradeApiClient.checkServerHealth(baseUrl)
-
-                val score = liveMinScore.toIntOrNull()?.coerceIn(50, 100)
-                    ?: error("أدخل حد إشارة بين 50 و100")
-                val volume = liveVolume.toBigDecimalOrNull()
-                    ?: error("أدخل قيمة صفقة صحيحة")
-                require(volume > java.math.BigDecimal.ZERO)
-
-                TradeApiClient.autoLiveStart(
-                    baseUrl, liveConfirmToken, "demo",
-                    liveInstrument, liveTimeframe, score, liveVolume,
-                    scanAllAssets = scanAllAssets,
-                    requireTradeApproval = false
-                )
-            } }
-
-            result.onSuccess { status ->
-                liveArmed = status.optBoolean("armed", false)
-                if (liveArmed) {
-                    SecureTokenStore.saveTradeConfirmation(context, liveConfirmToken)
-                    prefs.edit()
-                        .putBoolean("live_auto_monitor_enabled", true)
-                        .putBoolean("live_scan_all_assets", scanAllAssets).apply()
-                    TradeOpportunityService.start(context)
-                    startStopMessage = "تم تشغيل محرك Demo وبدء مراقبة فرص السوق."
-                    liveStatusText = "محرك Exness Demo يعمل."
-                    postLiveTradingNotification(
-                        context, "تم تشغيل Exness Demo",
-                        "بدأت مراقبة فرص التداول التجريبية."
-                    )
-                } else {
-                    startStopMessage = "الخادم لم يؤكد تشغيل المحرك."
-                }
-            }.onFailure { error ->
-                startStopMessage = "تعذر التشغيل: ${error.message ?: "خطأ اتصال"}"
-            }
-            liveBusy = false
-        }
-    }
 
     LaunchedEffect(baseUrl, backendApiToken, exnessAccountMode, exnessUniverseAuditTrigger) {
         TradeApiClient.setApiToken(backendApiToken)
@@ -540,7 +473,7 @@ private fun TradeDashboard() {
                 if (status != null) {
                     val orders = status.optInt("orders_sent", 0)
                     val previous = prefs.getInt("last_live_orders_sent", -1)
-                    val mode = status.optString("account_mode", "demo")
+                    val mode = status.optString("account_mode", "real")
 
                     liveArmed = status.optBoolean("armed", false)
                     liveAccountMode = mode
@@ -746,25 +679,10 @@ private fun TradeDashboard() {
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
                         FilterChip(
-                            selected = liveAccountMode == "demo",
-                            onClick = {
-                                liveAccountMode = "demo"
-                                prefs.edit().putString("live_account_mode", "demo").apply()
-                                startStopMessage = "تم اختيار حساب Exness Demo."
-                            },
+                            selected = true,
+                            onClick = { liveAccountMode = "real"; prefs.edit().putString("live_account_mode", "real").apply() },
                             enabled = !liveArmed && !liveBusy,
-                            label = { Text("Demo") },
-                            modifier = Modifier.weight(1f)
-                        )
-                        FilterChip(
-                            selected = liveAccountMode == "real",
-                            onClick = {
-                                liveAccountMode = "real"
-                                prefs.edit().putString("live_account_mode", "real").apply()
-                                startStopMessage = "تم اختيار حساب Exness Real. سيُطلب تأكيد التفعيل قبل التداول."
-                            },
-                            enabled = !liveArmed && !liveBusy,
-                            label = { Text("Real") },
+                            label = { Text("Exness Real فقط") },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -787,9 +705,9 @@ private fun TradeDashboard() {
                                     }.onFailure { startStopMessage = "تعذر تأكيد الإيقاف من الخادم: ${it.message ?: "خطأ اتصال"}" }
                                     liveBusy = false
                                 }
-                            } else if (liveAccountMode == "demo") {
-                                startDemoEngineFromHome()
                             } else {
+                                liveAccountMode = "real"
+                                prefs.edit().putString("live_account_mode", "real").apply()
                                 showLiveActivationConfirm = true
                                 startStopMessage = "راجع تأكيد تفعيل حساب Real قبل التشغيل."
                                 if (!serverConnected) serverProbeTrigger++
@@ -1157,8 +1075,7 @@ private fun TradeDashboard() {
                         Column(Modifier.fillMaxWidth().padding(12.dp)) {
                             Text("حساب التنفيذ", fontWeight = FontWeight.Bold, color = Color(0xFF35E6A7))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(selected = liveAccountMode == "demo", onClick = { liveAccountMode = "demo"; prefs.edit().putString("live_account_mode", "demo").apply() }, enabled = !liveArmed, label = { Text("Exness Demo") })
-                                FilterChip(selected = liveAccountMode == "real", onClick = { liveAccountMode = "real"; prefs.edit().putString("live_account_mode", "real").apply() }, enabled = !liveArmed, label = { Text("Exness Real") })
+                                FilterChip(selected = true, onClick = { liveAccountMode = "real"; prefs.edit().putString("live_account_mode", "real").apply() }, enabled = !liveArmed, label = { Text("Exness Real فقط") })
                             }
                             Text(if (liveAccountMode == "demo") "تنفيذ على حساب Exness التجريبي المحفوظ؛ يتطلب سماح LIVE_TRADING_DEMO_ENABLED على الخادم." else "تنفيذ بأموال حقيقية. يظل محظورًا حتى تفعيل قفلي LIVE_TRADING_REAL_ENABLED وLIVE_AUTO_REAL_ENABLED والتأكيد الأولي.", style = MaterialTheme.typography.bodySmall)
                         }
