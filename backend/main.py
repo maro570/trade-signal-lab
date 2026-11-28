@@ -1011,7 +1011,7 @@ def exness_live_close_position(position_id: str, account_mode: Optional[str] = N
         instrument = str(position.get("instrument", "")).strip().upper()
         side = str(position.get("side", "")).strip().lower()
         volume = str(position.get("volume", "")).strip()
-        if not instrument or side not in {"buy", "sell"} or not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?", volume):
+        if not instrument or side not in {"buy", "sell"} or not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.[0-9]+)?", volume):
             raise ValueError("Open position snapshot lacks valid instrument, side, or volume; close request refused")
         journal_key = _exness_journal_key(account_mode, idempotency_key)
         reserve_request(journal_key, {"action": "close", "position_id": position_id,
