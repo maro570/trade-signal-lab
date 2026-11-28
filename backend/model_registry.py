@@ -92,5 +92,5 @@ def model_registry(ai_providers: dict[str, Any] | None = None) -> dict[str, Any]
             "optional_packages_detected":sum(x["package_available"] for x in components),
         },
         "policy":"No model downloads or network calls occur during registry inspection. Adapter integration does not imply checkpoint presence or successful inference.",
-        "execution":"paper_only",
+        "execution":"research_only_no_orders_sent",
     }
