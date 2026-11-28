@@ -1,4 +1,4 @@
-"""Conservative pre-signal safety checks. Research/Paper Trading only.
+"""Conservative pre-signal safety checks. Research-only; never sends broker orders.
 
 This module deliberately does not fetch news, broker quotes, or execute trades.
 The caller supplies event-calendar observations and market classification.
@@ -107,7 +107,7 @@ def evaluate_signal_safety(*, symbol: str, timeframe: str, direction: str,
 
     blocked = bool(reasons) or direction == "WAIT"
     return {
-        "decision": "NO_TRADE" if blocked else "PAPER_CANDIDATE",
+        "decision": "NO_TRADE" if blocked else "RESEARCH_CANDIDATE",
         "direction": "WAIT" if blocked else direction,
         "blocked": blocked,
         "reasons": sorted(set(reasons)),
@@ -117,7 +117,7 @@ def evaluate_signal_safety(*, symbol: str, timeframe: str, direction: str,
         "signal_age_seconds": signal_age,
         "high_impact_events_in_blackout": matched_events,
         "signal_fingerprint": fingerprint,
-        "execution": "paper_only",
+        "execution": "research_only_no_orders_sent",
         "news_source": "user_supplied_calendar_only; no live news feed is connected",
         "broker_quote_verification": "not_available",
         "disclaimer": "Safety screening only. A pass does not establish predictive accuracy or profitability.",
