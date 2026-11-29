@@ -1930,6 +1930,32 @@ def _auto_live_cycle() -> dict:
             # execution; otherwise the approval endpoint cannot resolve the
             # real-only profile from the pending candidate.
             candidate["account_mode"] = mode
+            if mode == "demo" and not research_only:
+                strategy_signature = [
+                    {"strategy": str(item.get("strategy", "")),
+                     "direction": str(item.get("direction", "WAIT")),
+                     "strength": int(item.get("strength", 0))}
+                    for item in strategy_report.get("strategy_signals", [])
+                    if isinstance(item, dict)
+                ]
+                strategy_signature.sort(key=lambda item: item["strategy"])
+                strategy_digest = hashlib.sha256(json.dumps(
+                    {"pipeline": "eight_engine_six_strategy_v1",
+                     "timeframe": timeframe, "signals": strategy_signature},
+                    sort_keys=True, separators=(",", ":")
+                ).encode("utf-8")).hexdigest()[:16]
+                strategy_key = f"ens8six-v1-{timeframe}-{strategy_digest}"
+                candidate["strategy_key"] = strategy_key
+                try:
+                    ai_supervisor.record_candidate_attribution(
+                        candidate_id=str(candidate["candidate_id"]),
+                        client_request_id="tsl-" + str(candidate["candidate_id"]),
+                        strategy_key=strategy_key, instrument=instrument,
+                        timeframe=timeframe, direction=str(consensus["direction"]).lower(),
+                        candle_timestamp=candle_ts
+                    )
+                except Exception as exc:
+                    logging.warning("AI supervisor Demo attribution write failed: %s", type(exc).__name__)
             try:
                 ai_supervisor.record_event(
                     event_id=f"signal-candidate:{candidate['candidate_id']}",
