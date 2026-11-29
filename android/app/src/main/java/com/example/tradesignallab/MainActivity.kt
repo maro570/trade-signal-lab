@@ -470,7 +470,7 @@ private fun TradeDashboard() {
                 if (status != null) {
                     val orders = status.optInt("orders_sent", 0)
                     val previous = prefs.getInt("last_live_orders_sent", -1)
-                    val mode = status.optString("account_mode", "real")
+                    val mode = status.optString("account_mode", "demo")
 
                     liveArmed = status.optBoolean("armed", false)
                     if (liveArmed && mode in setOf("demo", "real")) {
