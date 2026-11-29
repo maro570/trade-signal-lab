@@ -42,6 +42,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Persistently schedule best-effort health probes even when the dashboard is not open.
+        BackendKeepAliveWorker.ensureScheduled(this)
         eventsNotificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
         // Fail-safe: every fresh app launch starts stopped; the user must press Start.
         if (getSharedPreferences("trade_signal_settings", MODE_PRIVATE).getBoolean("live_auto_monitor_enabled", false)) {
