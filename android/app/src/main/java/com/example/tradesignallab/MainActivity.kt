@@ -1025,6 +1025,41 @@ private fun TradeDashboard() {
                     OutlinedTextField(value = exnessGatewayInput, onValueChange = { exnessGatewayInput = it }, label = { Text("Exness Gateway") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Text(exnessUniverseAuditText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(value = appConfigToken, onValueChange = { appConfigToken = it; SecureTokenStore.saveAppConfigToken(context, it) }, label = { Text("APP_CONFIG_TOKEN (مختلف عن Bearer Token)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    Button(
+                        enabled = !accountSaveBusy && appConfigToken.isNotBlank() && exnessApiKeyInput.isNotBlank() &&
+                            exnessPrivateKeyInput.isNotBlank() && exnessAccountIdInput.isNotBlank() && exnessGatewayInput.isNotBlank(),
+                        onClick = {
+                            accountSaveBusy = true
+                            accountSaveStatus = "جارٍ حفظ واختبار ملف Exness ${exnessAccountMode.uppercase()}..."
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        TradeApiClient.configureExnessAccountProfile(
+                                            baseUrl, appConfigToken, exnessAccountMode,
+                                            exnessApiKeyInput, exnessPrivateKeyInput, exnessAccountIdInput, exnessGatewayInput
+                                        )
+                                        runCatching { TradeApiClient.testExnessAccountProfile(baseUrl, exnessAccountMode) }
+                                    }
+                                }
+                                result.onSuccess { connectionResult ->
+                                    exnessApiKeyInput = ""
+                                    exnessPrivateKeyInput = ""
+                                    exnessUniverseNextCursor = 0
+                                    prefs.edit().remove("exness_universe_cursor_${exnessAccountMode}").apply()
+                                    exnessUniverseAuditTrigger++
+                                    accountSaveStatus = if (connectionResult.isSuccess) {
+                                        "تم حفظ ملف ${if (exnessAccountMode == "demo") "Demo" else "Real"} ونجح اختبار الاتصال للقراءة فقط."
+                                    } else {
+                                        "تم حفظ ملف الحساب، لكن اختبار الاتصال لم ينجح: ${connectionResult.exceptionOrNull()?.message ?: "راجع إعدادات Exness"}"
+                                    }
+                                }.onFailure { error ->
+                                    accountSaveStatus = "تعذر حفظ ملف Exness: ${error.message ?: error.javaClass.simpleName}"
+                                }
+                                accountSaveBusy = false
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("حفظ واختبار ملف Exness ${exnessAccountMode.uppercase()}") }
                     Divider()
                     Text("مفاتيح خدمات الذكاء الاصطناعي (تُحفظ على الخادم)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     OutlinedTextField(value = openAiApiKey, onValueChange = { openAiApiKey = it }, label = { Text("OpenAI API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
@@ -1066,36 +1101,23 @@ private fun TradeDashboard() {
             },
             confirmButton = {
                 Button(enabled = !accountSaveBusy, onClick = {
-                    prefs.edit().putString("backend_url", baseUrl.trim()).putString("exness_account_mode", exnessAccountMode).apply()
-                    SecureTokenStore.saveApiToken(context, backendApiToken)
-                    TradeApiClient.setApiToken(backendApiToken)
-                    accountSaveBusy = true
-                    accountSaveStatus = "جارٍ حفظ وفحص بيانات الحساب…"
-                    scope.launch {
-                        val result = withContext(Dispatchers.IO) {
-                            runCatching {
-                                TradeApiClient.configureExnessAccountProfile(baseUrl, appConfigToken, exnessAccountMode,
-                                    exnessApiKeyInput, exnessPrivateKeyInput, exnessAccountIdInput, exnessGatewayInput)
-                                runCatching { TradeApiClient.testExnessAccountProfile(baseUrl, exnessAccountMode) }
-                            }
-                        }
-                        result.onSuccess { connectionResult ->
-                            exnessApiKeyInput = ""
-                            exnessPrivateKeyInput = ""
-                            exnessUniverseNextCursor = 0
-                            prefs.edit().remove("exness_universe_cursor_$exnessAccountMode").apply()
-                            exnessUniverseAuditTrigger++
-                            accountSaveStatus = if (connectionResult.isSuccess) {
-                                "تم حفظ ملف ${if (exnessAccountMode == "demo") "Demo" else "الحساب الحقيقي"} ونجح اختبار الاتصال للقراءة فقط."
-                            } else {
-                                "تم إرسال بيانات الحساب للحفظ، لكن اختبار الاتصال لم ينجح: ${connectionResult.exceptionOrNull()?.message ?: "راجع إعدادات Exness"}"
-                            }
-                        }.onFailure { error ->
-                            accountSaveStatus = "تعذر الحفظ: ${error.message ?: error.javaClass.simpleName}"
-                        }
-                        accountSaveBusy = false
+                    val cleanUrl = baseUrl.trim()
+                    if (!cleanUrl.startsWith("https://") &&
+                        !cleanUrl.startsWith("http://127.0.0.1") &&
+                        !cleanUrl.startsWith("http://localhost")) {
+                        accountSaveStatus = "عنوان الخادم يجب أن يبدأ بـ HTTPS."
+                    } else {
+                        baseUrl = cleanUrl
+                        prefs.edit()
+                            .putString("backend_url", cleanUrl)
+                            .putString("exness_account_mode", exnessAccountMode)
+                            .apply()
+                        SecureTokenStore.saveApiToken(context, backendApiToken)
+                        SecureTokenStore.saveAppConfigToken(context, appConfigToken)
+                        TradeApiClient.setApiToken(backendApiToken)
+                        accountSaveStatus = "تم حفظ عنوان الخادم ورموز الوصول محليًا بشكل مشفر. حفظ ملف Exness يتم من زر الملف المستقل."
                     }
-                }) { Text(if (accountSaveBusy) "جارٍ الحفظ…" else "حفظ الحساب") }
+                }) { Text("حفظ إعدادات الاتصال") }
             },
             dismissButton = { TextButton(onClick = { showAccountSettings = false }, enabled = !accountSaveBusy) { Text("إغلاق") } }
         )
