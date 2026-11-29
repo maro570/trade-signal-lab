@@ -52,3 +52,43 @@ def test_lifecycle_halts_when_open_position_has_no_broker_protection(tmp_path, m
     state = auto_live.get_state()
     assert state["armed"] == "0"
     assert state["lifecycle_status"] == "degraded"
+
+
+
+def test_lifecycle_halts_when_broker_protection_is_non_finite(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto.db"))
+    auto_live.set_state(armed="1", account_mode="real")
+    monkeypatch.setattr(main, "unresolved_requests", lambda limit=100: [])
+    class FakeReadClient:
+        @classmethod
+        def from_profile(cls, mode):
+            assert mode == "real"
+            return cls()
+        def read_snapshot(self):
+            return {"positions": [{"position_id": "9003", "stop_loss_price": "NaN",
+                                   "take_profit_price": "1.12000"}]}
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
+    import pytest
+    with pytest.raises(ValueError, match="open_position_missing_broker_side_sl_tp"):
+        main._reconcile_live_lifecycle()
+    state = auto_live.get_state()
+    assert state["armed"] == "0"
+    assert state["lifecycle_status"] == "degraded"
+
+
+def test_lifecycle_halts_when_stop_and_target_are_identical(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto.db"))
+    auto_live.set_state(armed="1", account_mode="real")
+    monkeypatch.setattr(main, "unresolved_requests", lambda limit=100: [])
+    class FakeReadClient:
+        @classmethod
+        def from_profile(cls, mode):
+            return cls()
+        def read_snapshot(self):
+            return {"positions": [{"position_id": "9004", "stop_loss_price": "1.10000",
+                                   "take_profit_price": "1.10000"}]}
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
+    import pytest
+    with pytest.raises(ValueError, match="open_position_missing_broker_side_sl_tp"):
+        main._reconcile_live_lifecycle()
+    assert auto_live.get_state()["armed"] == "0"
