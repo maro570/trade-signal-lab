@@ -21,6 +21,7 @@ from datetime import datetime, timezone, timedelta
 from indicators import calculate_indicators, calculate_indicator_series, detect_divergences
 from advanced import (classify_regime, risk_decision, monte_carlo_risk)
 from ai_advisors import provider_status as ai_provider_status, review_with_provider
+import ai_supervisor
 from model_registry import model_registry
 from ai_integration_audit import ai_integration_audit
 from security import install_security
@@ -28,7 +29,8 @@ from exness_api import ExnessReadOnlyClient, ExnessConfigError, ExnessAPIError, 
 from exness_universe import classify_instrument
 from exness_live import ExnessLiveClient
 from live_execution_store import (reserve_request, update_request, recent_requests, unresolved_requests,
-    record_execution_quote, record_execution_fill, execution_cost_observations)
+    record_execution_quote, record_execution_fill, execution_cost_observations,
+    execution_fill_for_position)
 from exness_profiles import save_profile as save_exness_profile, profile_status as exness_profile_status
 import auto_live
 
@@ -58,6 +60,9 @@ INTERVALS = {"1m": "1min", "5m": "5min", "15m": "15min", "1h": "1h"}
 MONITOR_AI_CACHE: Dict[str, tuple[float, dict]] = {}
 _AUTO_SCAN_UNIVERSE_CACHE: Dict[str, tuple[float, list[str]]] = {}
 _EXNESS_UNIVERSE_AUDIT_CACHE: Dict[str, tuple[float, dict]] = {}
+_ai_supervisor_task: Optional[asyncio.Task] = None
+_AI_DEMO_SYNC_LAST_AT: Optional[datetime] = None
+_AI_DEMO_SYNC_CURSOR: Optional[str] = None
 
 
 ENGINE_INDICATOR_SUPPORT = {
@@ -221,6 +226,23 @@ class AIProviderTestRequest(BaseModel):
     def validate_provider(self):
         if self.provider not in {"openai", "gemini", "anthropic"}:
             raise ValueError("provider must be openai, gemini, or anthropic")
+        return self
+
+
+class SupervisorEventRequest(BaseModel):
+    event_id: str = Field(min_length=1, max_length=180)
+    account_mode: str = "system"
+    event_type: str
+    occurred_at: Optional[str] = None
+    payload: Dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_event(self):
+        if self.account_mode not in {"system", "demo", "real"}:
+            raise ValueError("account_mode must be system, demo or real")
+        if self.event_type not in {"analysis", "ai_review", "server_health", "engine_health",
+                                  "execution_status", "risk_gate", "reconciliation", "exception"}:
+            raise ValueError("unsupported supervisor event_type")
         return self
 
 
@@ -800,6 +822,152 @@ def exness_execution_cost_diagnostics(
         raise HTTPException(status_code=502, detail=str(exc)) from None
 
 
+def _ingest_demo_closed_deals(items: list[dict[str, Any]]) -> dict[str, int]:
+    """Import only broker-confirmed Demo closes with a matching local strategy attribution."""
+    imported = 0
+    observed = 0
+    skipped = 0
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        deal = item.get("deal")
+        if not isinstance(deal, dict) or str(deal.get("type", "")).lower() != "close":
+            continue
+        deal_id = str(deal.get("deal_id", "")).strip()
+        position_id = str(deal.get("position_id", "")).strip()
+        if not deal_id or not position_id:
+            skipped += 1
+            continue
+        observed += 1
+        event_id = "demo-close-deal:" + deal_id
+        try:
+            fill = execution_fill_for_position("demo", position_id)
+            attribution = ai_supervisor.strategy_attribution_for_request(
+                fill["client_request_id"] if fill else ""
+            )
+            if not fill or not attribution:
+                ai_supervisor.record_event(
+                    event_id=event_id, account_mode="demo", event_type="execution_status",
+                    payload={"instrument": str(deal.get("instrument", "")),
+                             "status": "closed_unattributed",
+                             "reason": "no_correlated_demo_open_fill_or_strategy_attribution"}
+                )
+                skipped += 1
+                continue
+            profit = deal.get("profit")
+            if not isinstance(profit, dict) or profit.get("amount") in (None, ""):
+                raise ValueError("broker_profit_missing")
+            if deal.get("commission") in (None, "") or fill.get("commission") is None:
+                raise ValueError("broker_open_or_close_commission_missing")
+            # Require an explicit closing swap/storage field; silently assuming zero
+            # would make the strategy evidence incomplete for overnight positions.
+            swap_raw = deal.get("swap", deal.get("storage", deal.get("rollover")))
+            if swap_raw in (None, ""):
+                raise ValueError("broker_swap_cost_missing")
+            profit_amount = float(profit["amount"])
+            opening_commission = abs(float(fill["commission"]))
+            closing_commission = abs(float(deal["commission"]))
+            opening_fee = abs(float(fill.get("fee") or 0))
+            closing_fee = abs(float(deal.get("fee", 0) or 0))
+            opening_swap = float(fill.get("swap") or 0)
+            closing_swap = float(swap_raw)
+            # Exness commission/fee are cost magnitudes; swap is signed carry.
+            net_pnl = (profit_amount - opening_commission - closing_commission
+                       - opening_fee - closing_fee + opening_swap + closing_swap)
+            if not all(math.isfinite(x) for x in (
+                profit_amount, opening_commission, closing_commission,
+                opening_fee, closing_fee, opening_swap, closing_swap, net_pnl
+            )):
+                raise ValueError("broker_cost_values_not_finite")
+            currency = str(profit.get("currency", deal.get("currency", ""))).upper()
+            if not currency:
+                raise ValueError("broker_profit_currency_missing")
+            closed_at = str(item.get("event_time", deal.get("event_time", deal.get("close_time", ""))))
+            if not closed_at:
+                raise ValueError("broker_close_timestamp_missing")
+            result = ai_supervisor.record_demo_trade(
+                deal_id=deal_id, strategy_key=attribution["strategy_key"],
+                instrument=attribution["instrument"], timeframe=attribution["timeframe"],
+                direction=attribution["direction"], net_pnl=net_pnl, currency=currency,
+                closed_at=closed_at, execution_costs_included=True,
+                evidence={"details": {
+                    "source": "Exness Demo history",
+                    "position_id": position_id,
+                    "opening_deal_id": fill["deal_id"],
+                    "client_request_id": fill["client_request_id"],
+                    "gross_profit": str(profit_amount),
+                    "opening_commission": str(opening_commission),
+                    "closing_commission": str(closing_commission),
+                    "opening_fee": str(opening_fee), "closing_fee": str(closing_fee),
+                    "opening_swap": str(opening_swap), "closing_swap": str(closing_swap),
+                    "strategy_signature": json.dumps(
+                        attribution.get("strategy_signature", {}),
+                        ensure_ascii=False, sort_keys=True, separators=(",", ":")
+                    )[:900]
+                }}
+            )
+            ai_supervisor.record_event(
+                event_id=event_id, account_mode="demo", event_type="execution_status",
+                payload={"instrument": attribution["instrument"], "timeframe": attribution["timeframe"],
+                         "status": "demo_close_imported", "reason": "broker_verified_cost_inclusive_outcome",
+                         "details": {"strategy_key": attribution["strategy_key"],
+                                     "recorded_for_demo_journal": result["recorded_for_demo_journal"]}}
+            )
+            imported += 1 if result["recorded"] else 0
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            try:
+                ai_supervisor.record_event(
+                    event_id=event_id, account_mode="demo", event_type="execution_status",
+                    payload={"instrument": str(deal.get("instrument", "")),
+                             "status": "closed_not_learned",
+                             "reason": str(exc)[:180]}
+                )
+            except Exception:
+                pass
+            skipped += 1
+        except Exception as exc:
+            logging.warning("Demo outcome import failed: %s", type(exc).__name__)
+            skipped += 1
+    return {"closed_deals_observed": observed, "outcomes_imported": imported,
+            "outcomes_skipped": skipped}
+
+
+def _sync_demo_learning_history() -> dict[str, Any]:
+    """Read recent Demo deal history and import only correlated, cost-complete closes."""
+    global _AI_DEMO_SYNC_LAST_AT, _AI_DEMO_SYNC_CURSOR
+    if os.getenv("TSL_AI_DEMO_HISTORY_SYNC_ENABLED", "true").strip().lower() in {"0", "false", "no", "off"}:
+        return {"status": "disabled", "pages_read": 0, "outcomes_imported": 0}
+    if not exness_profile_status().get("demo", {}).get("configured"):
+        return {"status": "skipped_no_demo_profile", "pages_read": 0, "outcomes_imported": 0}
+    client = ExnessReadOnlyClient.from_profile("demo")
+    if _AI_DEMO_SYNC_CURSOR:
+        data = client.read_deals(cursor=_AI_DEMO_SYNC_CURSOR, limit=200)
+    else:
+        start = (_AI_DEMO_SYNC_LAST_AT - timedelta(minutes=5) if _AI_DEMO_SYNC_LAST_AT
+                 else datetime.now(timezone.utc) - timedelta(days=30))
+        data = client.read_deals(from_time=start.astimezone(timezone.utc).isoformat(), limit=200)
+    items = list(data.get("items", []))
+    pages_read = 1
+    cursor = data.get("next_cursor")
+    has_more = bool(data.get("has_more", False))
+    while has_more and cursor and pages_read < 10:
+        page = client.read_deals(cursor=cursor, limit=200)
+        items.extend(page.get("items", []))
+        pages_read += 1
+        cursor = page.get("next_cursor")
+        has_more = bool(page.get("has_more", False))
+    if has_more and not cursor:
+        raise ValueError("demo_history_pagination_cursor_missing")
+    sync = _ingest_demo_closed_deals(items)
+    if has_more and cursor:
+        _AI_DEMO_SYNC_CURSOR = cursor
+    else:
+        _AI_DEMO_SYNC_CURSOR = None
+        _AI_DEMO_SYNC_LAST_AT = datetime.now(timezone.utc)
+    return {"status": "synced", "pages_read": pages_read,
+            "items_scanned": len(items), **sync}
+
+
 @app.get("/exness/accounts/{account_mode}/deals")
 def exness_account_deals(account_mode: str, from_time: Optional[str] = None,
                          to_time: Optional[str] = None, cursor: Optional[str] = None,
@@ -820,6 +988,9 @@ def exness_account_deals(account_mode: str, from_time: Optional[str] = None,
             from_time=from_time, to_time=to_time, cursor=cursor,
             limit=limit, deal_type=deal_type, instrument=instrument
         )
+        learning_sync = _ingest_demo_closed_deals(data["items"]) if account_mode == "demo" else {
+            "closed_deals_observed": 0, "outcomes_imported": 0, "outcomes_skipped": 0
+        }
         return {
             "broker": "Exness",
             "account_mode": account_mode,
@@ -828,6 +999,7 @@ def exness_account_deals(account_mode: str, from_time: Optional[str] = None,
             "has_more": bool(data.get("has_more", False)),
             "range": data.get("range"),
             "execution": "read_only_history_no_orders_sent",
+            "demo_learning_sync": learning_sync if account_mode == "demo" else None,
         }
     except ExnessConfigError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
@@ -916,6 +1088,10 @@ def _reconcile_exness_transaction_event(account_mode: str, event: dict) -> bool:
                     fill_price=float(deal["price"]),
                     fill_timestamp=str(deal.get("create_time") or event.get("event_time") or ""),
                     volume=str(deal.get("volume", "")) or None,
+                    commission=float(deal["commission"]) if deal.get("commission") not in (None, "") else None,
+                    swap=float(deal["swap"]) if deal.get("swap") not in (None, "") else (
+                        float(deal["storage"]) if deal.get("storage") not in (None, "") else None),
+                    fee=float(deal["fee"]) if deal.get("fee") not in (None, "") else None,
                 )
             except (KeyError, TypeError, ValueError):
                 logging.warning("Exness confirmed deal could not be added to the execution-cost journal")
@@ -1032,7 +1208,7 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
             state = "unknown" if isinstance(exc, ExnessAPIError) and "outcome is unknown" in str(exc).lower() else "rejected"
             update_request(journal_key, state, detail=str(exc))
             raise
-        return {"broker": "Exness", "account_mode": account_mode, "request_accepted": True,
+        response_payload = {"broker": "Exness", "account_mode": account_mode, "request_accepted": True,
                 "final_execution_confirmed": False, "operation": result,
                 "preflight": {"instrument_trade_mode": conditions.get("trade_mode"),
                               "open_positions_before_request": len(positions),
@@ -1040,6 +1216,17 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
                               "daily_pnl": daily_risk,
                               "daily_request_reservation": reservation},
                 "warning": "ACK is not execution confirmation. Poll operation status or reconcile transaction events before any further order."}
+        try:
+            ai_supervisor.record_event(
+                event_id=f"exness-order-ack:{account_mode}:{req.idempotency_key}",
+                account_mode=account_mode or "system", event_type="execution_status",
+                payload={"instrument": req.instrument, "direction": req.side,
+                         "status": "acknowledged_pending_final_reconciliation",
+                         "reason": "broker_ack_is_not_execution_confirmation"}
+            )
+        except Exception as exc:
+            logging.warning("AI supervisor execution journal write failed: %s", type(exc).__name__)
+        return response_payload
     except (ExnessConfigError, ValueError) as exc:
         raise HTTPException(422, detail=str(exc)) from None
     except ExnessAPIError as exc:
@@ -1760,6 +1947,17 @@ def _auto_live_cycle() -> dict:
         auto_live.set_state(**fields)
         if advance:
             advance_scan(candle_ts)
+        try:
+            ai_supervisor.record_event(
+                event_id=f"auto-cycle:{time.time_ns()}",
+                account_mode=mode if mode in {"demo", "real"} else "system",
+                event_type="risk_gate" if decision in {"RISK_BLOCKED", "HALTED", "WAIT"} else "execution_status",
+                payload={"instrument": instrument, "timeframe": timeframe,
+                         "decision": decision, "reason": reason[:180],
+                         "status": "blocked_or_waiting" if decision in {"RISK_BLOCKED", "HALTED", "WAIT"} else "observed"}
+            )
+        except Exception as exc:
+            logging.warning("AI supervisor cycle journal write failed: %s", type(exc).__name__)
         return {"decision": decision, "reason": reason}
 
     if mode not in {"demo", "real"}:
@@ -1889,6 +2087,55 @@ def _auto_live_cycle() -> dict:
             # execution; otherwise the approval endpoint cannot resolve the
             # real-only profile from the pending candidate.
             candidate["account_mode"] = mode
+            if mode == "demo" and not research_only:
+                strategy_signature = [
+                    {"strategy": str(item.get("strategy", "")),
+                     "direction": str(item.get("direction", "WAIT")),
+                     "strength": int(item.get("strength", 0)),
+                     "reason": str(item.get("reason", ""))[:180]}
+                    for item in strategy_report.get("strategy_signals", [])
+                    if isinstance(item, dict)
+                ]
+                strategy_signature.sort(key=lambda item: item["strategy"])
+                strategy_digest = hashlib.sha256(json.dumps(
+                    {"pipeline": "eight_engine_six_strategy_v1",
+                     "timeframe": timeframe, "signals": strategy_signature},
+                    sort_keys=True, separators=(",", ":")
+                ).encode("utf-8")).hexdigest()[:16]
+                strategy_key = f"ens8six-v1-{timeframe}-{strategy_digest}"
+                candidate["strategy_key"] = strategy_key
+                try:
+                    ai_supervisor.record_candidate_attribution(
+                        candidate_id=str(candidate["candidate_id"]),
+                        client_request_id="tsl-" + str(candidate["candidate_id"]),
+                        strategy_key=strategy_key, instrument=instrument,
+                        timeframe=timeframe, direction=str(consensus["direction"]).lower(),
+                        candle_timestamp=candle_ts,
+                        strategy_signature={
+                            "pipeline": "eight_engine_six_strategy_v1",
+                            "timeframe": timeframe,
+                            "market_regime": strategy_report.get("market_regime"),
+                            "strategy_votes": strategy_report.get("votes"),
+                            "agreement_ratio": strategy_report.get("agreement_ratio"),
+                            "strategy_signals": strategy_signature,
+                            "engine_count": 8,
+                            "engine_consensus_direction": consensus.get("direction")
+                        }
+                    )
+                except Exception as exc:
+                    logging.warning("AI supervisor Demo attribution write failed: %s", type(exc).__name__)
+            try:
+                ai_supervisor.record_event(
+                    event_id=f"signal-candidate:{candidate['candidate_id']}",
+                    account_mode=mode, event_type="analysis",
+                    payload={"instrument": instrument, "timeframe": timeframe,
+                             "direction": consensus.get("direction", "WAIT"),
+                             "decision": "SIGNAL_CANDIDATE", "engine_count": 8,
+                             "strategy_count": len(strategy_report.get("strategy_signals", [])),
+                             "source": "eight_engine_strategy_consensus"}
+                )
+            except Exception as exc:
+                logging.warning("AI supervisor candidate journal write failed: %s", type(exc).__name__)
             reason = "aligned_eight_engine_and_strategy_signal_candidate"
             if not research_only:
                 try:
@@ -2433,6 +2680,101 @@ def _fail_closed_after_backend_restart() -> None:
     auto_live.set_state(pending_candidate="", pending_expires_at="0", pending_candidate_id="")
 
 
+
+@app.on_event("startup")
+async def _ai_supervisor_start_loop():
+    """Run periodic read-only OpenAI operations reviews when a server-side key exists."""
+    global _ai_supervisor_task
+    if _ai_supervisor_task is not None and not _ai_supervisor_task.done():
+        return
+    interval = _ai_supervisor_interval_seconds()
+
+    async def loop():
+        await asyncio.sleep(60)
+        while True:
+            try:
+                sync_result = await asyncio.to_thread(_sync_demo_learning_history)
+                ai_supervisor.record_event(
+                    event_id=f"demo-history-sync:{time.time_ns()}",
+                    account_mode="demo", event_type="execution_status",
+                    payload={"component": "demo_history_sync",
+                             "status": sync_result.get("status", "unknown"),
+                             "reason": "broker_read_only_history_poll",
+                             "details": {"pages_read": int(sync_result.get("pages_read", 0)),
+                                         "items_scanned": int(sync_result.get("items_scanned", 0)),
+                                         "outcomes_imported": int(sync_result.get("outcomes_imported", 0)),
+                                         "outcomes_skipped": int(sync_result.get("outcomes_skipped", 0))}}
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logging.warning("AI supervisor Demo history sync failed: %s", type(exc).__name__)
+                try:
+                    ai_supervisor.record_event(
+                        event_id=f"demo-history-sync-error:{time.time_ns()}",
+                        account_mode="demo", event_type="exception",
+                        payload={"component": "demo_history_sync",
+                                 "error_type": type(exc).__name__, "status": "sync_failed"}
+                    )
+                except Exception:
+                    pass
+
+            if os.getenv("OPENAI_API_KEY", "").strip():
+                try:
+                    snapshot = {
+                        "journal": ai_supervisor.status(),
+                        "strategies": ai_supervisor.list_strategies(),
+                        "recent_system_events": ai_supervisor.recent_events("system", 30),
+                        "recent_demo_events": ai_supervisor.recent_events("demo", 30),
+                        "recent_real_events": ai_supervisor.recent_events("real", 30),
+                        "providers": ai_provider_status()
+                    }
+                    result = await ai_supervisor.review_operational_snapshot(snapshot)
+                    review = result.get("review", {}) if isinstance(result, dict) else {}
+                    ai_supervisor.record_event(
+                        event_id=f"ai-supervisor-auto:{time.time_ns()}",
+                        account_mode="system", event_type="ai_review",
+                        payload={
+                            "status": result.get("status", "unknown"),
+                            "component": "openai_supervisor",
+                            "reason": review.get("severity", "unavailable"),
+                            "details": {
+                                "summary": str(review.get("summary", ""))[:160],
+                                "findings": " | ".join(review.get("findings", [])[:5])[:220],
+                                "recommended_checks": " | ".join(review.get("recommended_checks", [])[:5])[:220]
+                            }
+                        }
+                    )
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    logging.warning("AI supervisor scheduled review failed: %s", type(exc).__name__)
+                    try:
+                        ai_supervisor.record_event(
+                            event_id=f"ai-supervisor-error:{time.time_ns()}",
+                            account_mode="system", event_type="exception",
+                            payload={"component": "openai_supervisor",
+                                     "error_type": type(exc).__name__, "status": "review_failed"}
+                        )
+                    except Exception:
+                        pass
+            await asyncio.sleep(interval)
+
+    _ai_supervisor_task = asyncio.create_task(loop())
+
+
+@app.on_event("shutdown")
+async def _ai_supervisor_stop_loop():
+    global _ai_supervisor_task
+    if _ai_supervisor_task is not None:
+        _ai_supervisor_task.cancel()
+        try:
+            await _ai_supervisor_task
+        except asyncio.CancelledError:
+            pass
+        _ai_supervisor_task = None
+
+
 @app.on_event("startup")
 async def _auto_live_start_loop():
     # Persisted armed state must never silently resume broker execution.
@@ -2644,7 +2986,18 @@ def analyze_screen(payload: Dict[str, Any]):
 
 @app.post("/analyze", response_model=AnalysisResponse)
 def analyze_endpoint(req: AnalyzeRequest):
-    return analyze(req)
+    result = analyze(req)
+    try:
+        ai_supervisor.record_event(
+            event_id=f"analysis:{time.time_ns()}", account_mode="system", event_type="analysis",
+            payload={"symbol": result.symbol, "timeframe": result.timeframe,
+                     "direction": result.direction, "score": result.score,
+                     "quality": result.quality, "regime": result.regime,
+                     "source": result.data_source, "data_is_live": result.is_live_data}
+        )
+    except Exception as exc:
+        logging.warning("AI supervisor analysis journal write failed: %s", type(exc).__name__)
+    return result
 
 def _ai_review_blocks_direction(direction: str, review: dict) -> bool:
     """Conservative advisory gate: neutral/opposing bias, high risk or red flags block."""
@@ -3040,6 +3393,98 @@ def _persist_provider_key(provider: str, api_key: str, model: str | None = None)
             os.unlink(temp_name)
     os.environ[variable] = api_key
     os.environ[model_variable] = model or default_model
+
+
+
+def _ai_supervisor_interval_seconds() -> int:
+    try:
+        configured = int(os.getenv("TSL_AI_SUPERVISOR_INTERVAL_SECONDS", "900"))
+    except (TypeError, ValueError):
+        configured = 900
+    return min(3600, max(300, configured))
+
+
+def _require_supervisor_admin(token: str) -> None:
+    expected = os.getenv("APP_CONFIG_TOKEN", "").strip()
+    if len(expected) < 32 or not hmac.compare_digest(token, expected):
+        raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required")
+
+
+@app.get("/ai/supervisor/status")
+def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    return {"supervisor": ai_supervisor.status(),
+            "openai": ai_provider_status().get("openai", {}),
+            "automatic_review": {
+                "enabled": bool(os.getenv("OPENAI_API_KEY", "").strip()),
+                "interval_seconds": _ai_supervisor_interval_seconds(),
+                "mode": "scheduled_read_only_review"
+            },
+            "demo_history_sync": {
+                "enabled": os.getenv("TSL_AI_DEMO_HISTORY_SYNC_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"},
+                "demo_profile_configured": exness_profile_status().get("demo", {}).get("configured", False),
+                "mode": "read_only_broker_history"
+            },
+            "role": "read_only_system_supervisor",
+            "real_trading_enabled_by_ai": False}
+
+
+@app.get("/ai/supervisor/events")
+def ai_supervisor_events(account_mode: Optional[str] = None, limit: int = 50,
+                         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    try:
+        items = ai_supervisor.recent_events(account_mode, limit)
+        return {"items": items, "count": len(items)}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+@app.post("/ai/supervisor/events")
+def ai_supervisor_record_event(req: SupervisorEventRequest,
+                               x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    try:
+        inserted = ai_supervisor.record_event(
+            req.event_id, req.account_mode, req.event_type, req.payload, req.occurred_at
+        )
+        return {"recorded": inserted, "duplicate": not inserted,
+                "account_mode": req.account_mode, "event_type": req.event_type}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+@app.get("/ai/supervisor/strategies")
+def ai_supervisor_strategies(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    return {"items": ai_supervisor.list_strategies(),
+            "learning_policy": "Demo-only, closed outcomes with execution costs included",
+            "automatic_promotion": False}
+
+
+@app.post("/ai/supervisor/review")
+async def ai_supervisor_review(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    snapshot = {
+        "journal": ai_supervisor.status(),
+        "strategies": ai_supervisor.list_strategies(),
+        "recent_system_events": ai_supervisor.recent_events("system", 30),
+        "recent_demo_events": ai_supervisor.recent_events("demo", 30),
+        "recent_real_events": ai_supervisor.recent_events("real", 30),
+        "providers": ai_provider_status()
+    }
+    result = await ai_supervisor.review_operational_snapshot(snapshot)
+    try:
+        ai_supervisor.record_event(
+            event_id=f"ai-supervisor-review:{time.time_ns()}",
+            account_mode="system", event_type="ai_review",
+            payload={"status": result.get("status", "unknown"),
+                     "component": "openai_supervisor",
+                     "reason": result.get("review", {}).get("severity", "unavailable")}
+        )
+    except Exception as exc:
+        logging.warning("AI supervisor review journal write failed: %s", type(exc).__name__)
+    return result
 
 
 @app.get("/ai/providers")

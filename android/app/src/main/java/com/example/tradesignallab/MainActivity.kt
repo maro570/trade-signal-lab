@@ -166,6 +166,51 @@ private fun TradeDashboard() {
     var accountSaveStatus by remember { mutableStateOf("بيانات الحساب تُحفظ على الخادم المشفر.") }
     var realAccountSummary by remember { mutableStateOf("لم يتم تحميل رصيد الحساب الحقيقي بعد.") }
     var demoAccountSummary by remember { mutableStateOf("لم يتم تحميل رصيد الحساب التجريبي بعد.") }
+    var supervisorStatusText by remember { mutableStateOf("مراقبة الذكاء الاصطناعي لم تبدأ بعد.") }
+    var supervisorJournalText by remember { mutableStateOf("سجل التعلم لم يتم تحميله بعد.") }
+    var supervisorReviewText by remember { mutableStateOf("ستظهر هنا مراجعة OpenAI لحالة الخادم والمحركات والتجارب.") }
+    var supervisorReviewBusy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(baseUrl, backendApiToken, appConfigToken) {
+        while (true) {
+            if (appConfigToken.isBlank()) {
+                supervisorStatusText = "أدخل رمز إدارة الخادم في الإعدادات لتفعيل المراقبة."
+            } else {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        TradeApiClient.setApiToken(backendApiToken)
+                        TradeApiClient.aiSupervisorStatus(baseUrl, appConfigToken)
+                    }
+                }
+                result.onSuccess { payload ->
+                    val journal = payload.optJSONObject("supervisor") ?: JSONObject()
+                    val openAi = payload.optJSONObject("openai") ?: JSONObject()
+                    val automaticReview = payload.optJSONObject("automatic_review") ?: JSONObject()
+                    val demoSync = payload.optJSONObject("demo_history_sync") ?: JSONObject()
+                    val demoSyncLabel = if (demoSync.optBoolean("enabled", false) && demoSync.optBoolean("demo_profile_configured", false)) "مزامنة سجل Demo مفعلة" else "مزامنة Demo بانتظار إعداد الحساب"
+                    supervisorStatusText = if (openAi.optBoolean("configured", false) && automaticReview.optBoolean("enabled", false)) {
+                        "وكيل OpenAI يعمل • مراجعة آلية كل ${automaticReview.optInt("interval_seconds", 900) / 60} دقيقة • $demoSyncLabel"
+                    } else {
+                        "سجل المراقبة يعمل • لم يتم إعداد مفتاح OpenAI • $demoSyncLabel"
+                    }
+                    supervisorJournalText = "الأحداث: ${journal.optInt("events_recorded")} • إشارات Demo المرتبطة: ${journal.optInt("demo_candidate_attributions_recorded")} • صفقات Demo المغلقة: ${journal.optInt("demo_closed_trades_recorded")} • الاستراتيجيات: ${journal.optInt("strategies_tracked")} • التخزين الدائم: ${if (journal.optBoolean("durability_confirmed")) "مؤكد" else "غير مؤكد"}"
+                }
+                if (result.isSuccess) {
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            TradeApiClient.recordAISupervisorEvent(
+                                baseUrl, appConfigToken, "server-health:${System.currentTimeMillis()}",
+                                "system", "server_health", JSONObject().put("status", "ok")
+                            )
+                        }
+                    }
+                } else {
+                    supervisorStatusText = "تعذر تحميل حالة وكيل AI: ${result.exceptionOrNull()?.message ?: "خطأ اتصال"}"
+                }
+            }
+            delay(60_000L)
+        }
+    }
 
     LaunchedEffect(baseUrl, backendApiToken, exnessAccountMode, exnessUniverseAuditTrigger) {
         TradeApiClient.setApiToken(backendApiToken)
@@ -603,6 +648,44 @@ private fun TradeDashboard() {
                         Text(serverLatencyMs?.let { "زمن الاستجابة ${it} ms" } ?: "زمن الاستجابة —", style = MaterialTheme.typography.labelSmall)
                         Text(if (serverLastCheck.isBlank()) "لم يتم الاتصال بعد" else "آخر اتصال $serverLastCheck", style = MaterialTheme.typography.labelSmall)
                     }
+                }
+            }
+            Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF126052)), tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text("مراقب الذكاء الاصطناعي", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.weight(1f))
+                        Text("AI", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    }
+                    Text(supervisorStatusText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(supervisorJournalText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(
+                        enabled = !supervisorReviewBusy && appConfigToken.isNotBlank() && serverConnected,
+                        onClick = {
+                            supervisorReviewBusy = true
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        TradeApiClient.setApiToken(backendApiToken)
+                                        TradeApiClient.runAISupervisorReview(baseUrl, appConfigToken)
+                                    }
+                                }
+                                result.onSuccess { payload ->
+                                    val review = payload.optJSONObject("review")
+                                    supervisorReviewText = if (review != null) {
+                                        "${review.optString("severity", "info").uppercase()}: ${review.optString("summary", "اكتملت المراجعة")}\n" +
+                                            (review.optJSONArray("findings")?.let { arr -> (0 until arr.length()).joinToString(" • ") { arr.optString(it) } } ?: "")
+                                    } else {
+                                        "حالة المراجعة: ${payload.optString("status", "غير متاحة")} • ${payload.optString("message", "")}"
+                                    }
+                                }.onFailure { supervisorReviewText = "فشلت المراجعة: ${it.message ?: "خطأ اتصال"}" }
+                                supervisorReviewBusy = false
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (supervisorReviewBusy) "جارٍ فحص النظام..." else "راجع النظام الآن بواسطة OpenAI") }
+                    Text(supervisorReviewText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("الوكيل يراقب ويقدم توصيات فقط. لا يفتح صفقات ولا يغير إعدادات ولا يفعّل الحساب الحقيقي.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                 }
             }
             Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {

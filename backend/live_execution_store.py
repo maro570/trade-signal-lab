@@ -64,6 +64,10 @@ def _connect() -> sqlite3.Connection:
         volume TEXT,
         PRIMARY KEY(account_mode, deal_id)
     )""")
+    fill_columns = {row[1] for row in db.execute("PRAGMA table_info(execution_fills)")}
+    for column in ("commission", "swap", "fee"):
+        if column not in fill_columns:
+            db.execute(f"ALTER TABLE execution_fills ADD COLUMN {column} REAL")
     db.execute("CREATE INDEX IF NOT EXISTS idx_execution_fills_request ON execution_fills(account_mode,client_request_id)")
     return db
 
@@ -182,7 +186,8 @@ def record_execution_quote(*, account_mode: str, client_request_id: str,
 def record_execution_fill(*, account_mode: str, client_request_id: str,
                           deal_id: str, position_id: str | None, instrument: str,
                           direction: str, fill_price: float, fill_timestamp: str,
-                          volume: str | None = None) -> bool:
+                          volume: str | None = None, commission: float | None = None,
+                          swap: float | None = None, fee: float | None = None) -> bool:
     """Persist only a broker-reported, correlated execution deal."""
     from math import isfinite
     if account_mode not in {"demo", "real"} or not client_request_id:
@@ -191,6 +196,9 @@ def record_execution_fill(*, account_mode: str, client_request_id: str,
         raise ValueError("invalid_execution_fill_deal_id")
     if direction not in {"buy", "sell"} or not isfinite(float(fill_price)) or fill_price <= 0:
         raise ValueError("invalid_execution_fill_price_or_direction")
+    if any(value is not None and not isfinite(float(value))
+           for value in (commission, swap, fee)):
+        raise ValueError("invalid_execution_fill_cost")
     try:
         parsed = datetime.fromisoformat(str(fill_timestamp).replace("Z", "+00:00"))
         if parsed.tzinfo is None:
@@ -200,12 +208,15 @@ def record_execution_fill(*, account_mode: str, client_request_id: str,
     db = _connect()
     try:
         cur = db.execute("""INSERT OR IGNORE INTO execution_fills
-            (account_mode,client_request_id,deal_id,position_id,instrument,direction,fill_price,fill_timestamp,volume)
-            VALUES(?,?,?,?,?,?,?,?,?)""",
+            (account_mode,client_request_id,deal_id,position_id,instrument,direction,fill_price,fill_timestamp,volume,commission,swap,fee)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
             (account_mode, client_request_id, str(deal_id),
              str(position_id) if position_id is not None else None,
              instrument.upper(), direction, float(fill_price),
-             parsed.astimezone(timezone.utc).isoformat(), str(volume) if volume is not None else None))
+             parsed.astimezone(timezone.utc).isoformat(), str(volume) if volume is not None else None,
+             float(commission) if commission is not None else None,
+             float(swap) if swap is not None else None,
+             float(fee) if fee is not None else None))
         return cur.rowcount == 1
     finally:
         db.close()
@@ -231,5 +242,34 @@ def execution_cost_observations(account_mode: str, instrument: str | None = None
         keys = ("instrument","action","bid","ask","quote_timestamp","point_digits",
                 "deal_id","position_id","direction","fill_price","fill_timestamp","volume")
         return [dict(zip(keys, row)) for row in rows]
+    finally:
+        db.close()
+
+
+def execution_fill_for_position(account_mode: str, position_id: str) -> dict[str, Any] | None:
+    """Find the original opening fill linked to a position; never return close fills."""
+    if account_mode not in {"demo", "real"}:
+        raise ValueError("account_mode must be demo or real")
+    if not isinstance(position_id, str) or not position_id.strip() or len(position_id) > 100:
+        raise ValueError("invalid_position_id")
+    db = _connect()
+    try:
+        rows = db.execute(
+            """SELECT f.client_request_id,f.deal_id,f.position_id,f.instrument,
+                      f.direction,f.fill_price,f.fill_timestamp,f.volume,
+                      f.commission,f.swap,f.fee
+               FROM execution_fills f
+               JOIN execution_quotes q
+                 ON q.account_mode=f.account_mode
+                AND q.client_request_id=f.client_request_id
+               WHERE f.account_mode=? AND f.position_id=? AND q.action='open'
+               ORDER BY f.fill_timestamp ASC LIMIT 2""",
+            (account_mode, position_id)
+        ).fetchall()
+        if len(rows) != 1:
+            return None
+        keys = ("client_request_id","deal_id","position_id","instrument",
+                "direction","fill_price","fill_timestamp","volume","commission","swap","fee")
+        return dict(zip(keys, rows[0]))
     finally:
         db.close()
