@@ -186,10 +186,12 @@ private fun TradeDashboard() {
                     val journal = payload.optJSONObject("supervisor") ?: JSONObject()
                     val openAi = payload.optJSONObject("openai") ?: JSONObject()
                     val automaticReview = payload.optJSONObject("automatic_review") ?: JSONObject()
+                    val demoSync = payload.optJSONObject("demo_history_sync") ?: JSONObject()
+                    val demoSyncLabel = if (demoSync.optBoolean("enabled", false) && demoSync.optBoolean("demo_profile_configured", false)) "مزامنة سجل Demo مفعلة" else "مزامنة Demo بانتظار إعداد الحساب"
                     supervisorStatusText = if (openAi.optBoolean("configured", false) && automaticReview.optBoolean("enabled", false)) {
-                        "وكيل OpenAI يعمل • مراجعة آلية كل ${automaticReview.optInt("interval_seconds", 900) / 60} دقيقة"
+                        "وكيل OpenAI يعمل • مراجعة آلية كل ${automaticReview.optInt("interval_seconds", 900) / 60} دقيقة • $demoSyncLabel"
                     } else {
-                        "سجل المراقبة يعمل • لم يتم إعداد مفتاح OpenAI على الخادم"
+                        "سجل المراقبة يعمل • لم يتم إعداد مفتاح OpenAI • $demoSyncLabel"
                     }
                     supervisorJournalText = "الأحداث: ${journal.optInt("events_recorded")} • إشارات Demo المرتبطة: ${journal.optInt("demo_candidate_attributions_recorded")} • صفقات Demo المغلقة: ${journal.optInt("demo_closed_trades_recorded")} • الاستراتيجيات: ${journal.optInt("strategies_tracked")} • التخزين الدائم: ${if (journal.optBoolean("durability_confirmed")) "مؤكد" else "غير مؤكد"}"
                 }
