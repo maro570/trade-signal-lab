@@ -21,10 +21,11 @@ def test_lifecycle_recovers_pending_real_operation_and_snapshots_positions(tmp_p
         def read_operation_status(self, operation_id):
             return {"operation_id": operation_id, "client_request_id": "real:open-001", "status": "confirmed"}
         def read_snapshot(self):
-            return {"positions": [{
-                "position_id": "9001", "stop_loss_price": "1.09000",
-                "take_profit_price": "1.12000",
-            }]}
+            return {"orders": [{"order_type": "sltp", "state": "placed",
+                                  "position_id": "9001", "stop_loss_price": "1.09000",
+                                  "take_profit_price": "1.12000"}],
+                    "positions": [{"position_id": "9001", "direction": "buy",
+                                   "open_price": "1.10000", "volume": "0.01"}]}
     monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
     result = main._reconcile_live_lifecycle()
     assert result["status"] == "healthy"
@@ -43,8 +44,8 @@ def test_lifecycle_halts_when_open_position_has_no_broker_protection(tmp_path, m
         def from_profile(cls, mode):
             return cls()
         def read_snapshot(self):
-            return {"positions": [{"position_id": "9002", "stop_loss_price": None,
-                                   "take_profit_price": "1.12000"}]}
+            return {"orders": [], "positions": [{"position_id": "9002", "direction": "buy",
+                                   "open_price": "1.10000", "volume": "0.01"}]}
     monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
     import pytest
     with pytest.raises(ValueError, match="open_position_missing_broker_side_sl_tp"):
@@ -65,8 +66,11 @@ def test_lifecycle_halts_when_broker_protection_is_non_finite(tmp_path, monkeypa
             assert mode == "real"
             return cls()
         def read_snapshot(self):
-            return {"positions": [{"position_id": "9003", "stop_loss_price": "NaN",
-                                   "take_profit_price": "1.12000"}]}
+            return {"orders": [{"order_type": "sltp", "state": "placed",
+                                  "position_id": "9003", "stop_loss_price": "NaN",
+                                  "take_profit_price": "1.12000"}],
+                    "positions": [{"position_id": "9003", "direction": "buy",
+                                   "open_price": "1.10000"}]}
     monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
     import pytest
     with pytest.raises(ValueError, match="open_position_missing_broker_side_sl_tp"):
@@ -85,8 +89,11 @@ def test_lifecycle_halts_when_stop_and_target_are_identical(tmp_path, monkeypatc
         def from_profile(cls, mode):
             return cls()
         def read_snapshot(self):
-            return {"positions": [{"position_id": "9004", "stop_loss_price": "1.10000",
-                                   "take_profit_price": "1.10000"}]}
+            return {"orders": [{"order_type": "sltp", "state": "placed",
+                                  "position_id": "9004", "stop_loss_price": "1.10000",
+                                  "take_profit_price": "1.10000"}],
+                    "positions": [{"position_id": "9004", "direction": "buy",
+                                   "open_price": "1.10000"}]}
     monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
     import pytest
     with pytest.raises(ValueError, match="open_position_missing_broker_side_sl_tp"):
@@ -167,4 +174,26 @@ def test_lifecycle_rejects_client_request_id_correlation_mismatch(tmp_path, monk
     with pytest.raises(ValueError, match="broker_client_request_id_correlation_mismatch"):
         main._reconcile_live_lifecycle()
     assert updates[0][1] == "unknown"
+    assert auto_live.get_state()["armed"] == "0"
+
+
+
+def test_lifecycle_halts_when_sltp_levels_are_on_wrong_side(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto.db"))
+    auto_live.set_state(armed="1", account_mode="real")
+    monkeypatch.setattr(main, "unresolved_requests", lambda limit=100: [])
+    class FakeReadClient:
+        @classmethod
+        def from_profile(cls, mode):
+            return cls()
+        def read_snapshot(self):
+            return {"orders": [{"order_type": "sltp", "state": "placed",
+                                "position_id": "9008", "stop_loss_price": "1.11000",
+                                "take_profit_price": "1.09000"}],
+                    "positions": [{"position_id": "9008", "direction": "buy",
+                                   "open_price": "1.10000"}]}
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
+    import pytest
+    with pytest.raises(ValueError, match="open_position_missing_broker_side_sl_tp"):
+        main._reconcile_live_lifecycle()
     assert auto_live.get_state()["armed"] == "0"
