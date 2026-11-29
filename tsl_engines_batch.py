@@ -219,7 +219,7 @@ def process_engine(name, spec):
 
 STATE = {
     "state": "running",
-    "execution": "paper_only",
+    "execution": "research_only_no_broker_orders",
     "started_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
     "base_python": BASE_PY,
     "models": {},
@@ -237,7 +237,7 @@ STATE = {
 }
 
 LOG.write_text("", encoding="utf-8")
-log("Starting eight-engine worker; execution=paper_only")
+log("Starting eight-engine worker; execution=research_only_no_broker_orders")
 try:
     check = subprocess.run(
         [BASE_PY, "-c", "import torch; print(torch.__version__)"],
