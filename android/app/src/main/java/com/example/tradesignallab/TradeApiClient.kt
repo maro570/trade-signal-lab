@@ -185,15 +185,6 @@ object TradeApiClient {
     }
 
 
-    fun analyzeScreenCandidates(baseUrl: String, symbol: String, timeframe: String, mode: String, candlesJson: String): JSONObject {
-        val candles = JSONArray(candlesJson)
-        require(symbol.isNotBlank()) { "أدخل رمز الأصل قبل التحليل." }
-        require(candles.length() >= 60) { "يلزم مراجعة 60 شمعة مرشحة على الأقل." }
-        val payload = JSONObject().put("symbol", symbol.trim()).put("timeframe", timeframe)
-            .put("mode", mode).put("candles", candles).put("capture_confirmed", true)
-        return postJson(baseUrl, "/analyze-screen", payload)
-    }
-
     fun evaluateSignalSafety(baseUrl: String, symbol: String, timeframe: String, direction: String,
                              marketClass: String, candlesJson: String, lastCandleClosed: Boolean,
                              otcValidationConfirmed: Boolean = false, eventsJson: String = "[]",
@@ -214,12 +205,8 @@ object TradeApiClient {
     /** Applies the backend safety gate to every user-requested analysis before exposing a candidate. */
     fun analyzeWithSafetyGate(baseUrl: String, symbol: String, timeframe: String, mode: String,
                               candlesJson: String, marketClass: String, prefs: SharedPreferences,
-                              screenCandidates: Boolean = false, otcValidationConfirmed: Boolean = false): JSONObject {
-        val raw = if (screenCandidates) {
-            analyzeScreenCandidates(baseUrl, symbol, timeframe, mode, candlesJson)
-        } else {
-            analyze(baseUrl, symbol, timeframe, mode, candlesJson)
-        }
+                              otcValidationConfirmed: Boolean = false): JSONObject {
+        val raw = analyze(baseUrl, symbol, timeframe, mode, candlesJson)
         val now = System.currentTimeMillis() / 1000L
         val interval = mapOf("1m" to 60L, "5m" to 300L, "15m" to 900L, "1h" to 3600L)[timeframe]
             ?: throw IllegalArgumentException("الفريم غير مدعوم في فحص السلامة")
@@ -553,32 +540,4 @@ object TradeApiClient {
             .put("day_pnl", dayPnl).put("loss_streak", lossStreak).put("trades_today", tradesToday)
             .put("daily_loss_limit", 10.0).put("max_loss_streak", 3).put("max_trades", 20))
 
-    fun payoutEconomics(baseUrl: String, payoutRate: Double, observedWinRate: Double?): JSONObject {
-        val payload = JSONObject().put("payout_rate", payoutRate).put("stake", 1.0)
-        if (observedWinRate != null) payload.put("observed_win_rate", observedWinRate)
-        return postJson(baseUrl, "/analysis/payout-economics", payload)
-    }
-
-    fun reconstructVision(baseUrl: String, imageBase64: String, priceAtTop: Double,
-                          priceAtBottom: Double, timeframe: String, rightmostTimestamp: Long,
-                          bullishColor: String = "#00C878", bearishColor: String = "#FF5050"): JSONObject {
-        require(imageBase64.isNotBlank() && imageBase64.length <= 12_000_000) { "صورة المخطط فارغة أو أكبر من الحد المسموح." }
-        require(priceAtTop > priceAtBottom && rightmostTimestamp > 0) { "معايرة السعر أو وقت آخر شمعة غير صحيحة." }
-        return postJson(baseUrl, "/vision/reconstruct", JSONObject()
-            .put("capture_confirmed", true)
-            .put("image_base64", imageBase64)
-            .put("roi", JSONObject().put("x", 0.0).put("y", 0.0).put("width", 1.0).put("height", 1.0))
-            .put("price_at_top", priceAtTop).put("price_at_bottom", priceAtBottom)
-            .put("timeframe", timeframe).put("rightmost_timestamp", rightmostTimestamp)
-            .put("bullish_color", bullishColor).put("bearish_color", bearishColor)
-            .put("max_candles", 120).put("color_tolerance", 65.0))
-    }
-
-    fun sendOcrObservation(baseUrl: String, text: String): JSONObject {
-        require(text.isNotBlank()) { "لا يوجد نص OCR لإرساله." }
-        return postJson(baseUrl, "/screen/ocr-observation", JSONObject()
-            .put("capture_confirmed", true)
-            .put("ocr_text", text.take(12000))
-            .put("captured_at", System.currentTimeMillis() / 1000L))
-    }
 }
