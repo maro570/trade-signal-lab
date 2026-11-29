@@ -1236,6 +1236,7 @@ private fun TradeDashboard() {
                                     if (blockers != null && blockers.length() > 0) error("الحساب غير جاهز: ${blockers.toString()}")
                                 }
                                 // In all-assets mode the backend validates the selected account's first available instrument.
+                                if (!canPostTradeNotifications(context)) error("فعّل إذن إشعارات Android حتى تتمكن من قبول أو رفض فرص التداول؛ لم يتم تفعيل المحرك.")
                                 TradeApiClient.autoLiveStart(baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe, score, liveVolume, scanAllAssets = scanAllAssets, requireTradeApproval = if (liveAccountMode == "demo") true else !realAutoExecuteWithoutApproval)
                             } }
                             result.onSuccess { status ->
@@ -1295,6 +1296,7 @@ private fun TradeDashboard() {
                                     if (blockers != null && blockers.length() > 0) error("الحساب غير جاهز: ${blockers.toString()}")
                                 }
                                 // In all-assets mode the backend validates the selected account's first available instrument.
+                                if (!canPostTradeNotifications(context)) error("فعّل إذن إشعارات Android حتى تتمكن من قبول أو رفض فرص التداول؛ لم يتم تفعيل المحرك.")
                                 TradeApiClient.autoLiveStart(baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe, score, liveVolume, scanAllAssets = scanAllAssets, requireTradeApproval = if (liveAccountMode == "demo") true else !realAutoExecuteWithoutApproval)
                             } }
                             result.onSuccess { status ->
