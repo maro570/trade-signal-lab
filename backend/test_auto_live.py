@@ -291,3 +291,78 @@ def test_auto_execute_helper_revalidates_and_uses_selected_demo_profile(monkeypa
     result = main._auto_live_execute_candidate(candidate)
     assert result["request_accepted"] is True
     assert captured == {"mode": "demo", "token": "d" * 40, "instrument": "EURUSD", "side": "buy"}
+
+
+def test_opposite_signal_exit_is_disabled_by_default(monkeypatch):
+    import main
+    monkeypatch.delenv("LIVE_AUTO_EXIT_ON_OPPOSITE_SIGNAL", raising=False)
+    class NoSnapshot:
+        def read_snapshot(self):
+            raise AssertionError("disabled exit policy must not query or mutate broker state")
+    assert main._auto_live_close_opposite_position(
+        NoSnapshot(), "demo", "EURUSD", "5m", 123,
+        {"direction": "SELL", "live_eligible": True}) is None
+
+
+def test_opposite_signal_exit_requires_live_eligible_calibrated_consensus(monkeypatch):
+    import main
+    monkeypatch.setenv("LIVE_AUTO_EXIT_ON_OPPOSITE_SIGNAL", "true")
+    class NoSnapshot:
+        def read_snapshot(self):
+            raise AssertionError("ineligible consensus must not query broker positions")
+    assert main._auto_live_close_opposite_position(
+        NoSnapshot(), "demo", "EURUSD", "5m", 123,
+        {"direction": "SELL", "live_eligible": False}) is None
+    assert main._auto_live_close_opposite_position(
+        NoSnapshot(), "demo", "EURUSD", "5m", 123,
+        {"direction": "SELL", "live_eligible": True}, research_only=True) is None
+
+
+def test_opposite_signal_exit_closes_only_opposite_position_after_healthy_reconciliation(monkeypatch, tmp_path):
+    import main
+    from live_execution_store import recent_requests
+    monkeypatch.setenv("LIVE_AUTO_EXIT_ON_OPPOSITE_SIGNAL", "true")
+    monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "exit.sqlite3"))
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "not-used-by-close-helper-" + "x" * 32)
+    monkeypatch.setattr(main, "_reconcile_live_lifecycle", lambda mode: {
+        "status": "healthy", "positions": 1, "account_mode": mode})
+    class ReadClient:
+        account_id = "123456"
+        def read_snapshot(self):
+            return {"positions": [{"position_id": "9001", "instrument": "EURUSD",
+                "direction": "buy", "volume": "0.01"}]}
+    class LiveClient:
+        account_id = "123456"
+        @classmethod
+        def from_profile(cls, mode):
+            assert mode == "demo"
+            return cls()
+        def read_account(self):
+            return {"account_id": "123456", "settings": {"trade_mode": "enabled"}}
+        def close_position(self, position_id, request_id):
+            assert position_id == "9001"
+            assert request_id == "tsl-exit-demo-9001-1700000000"
+            return {"operation_id": "7654321", "status": "accepted"}
+    monkeypatch.setattr(main, "ExnessLiveClient", LiveClient)
+    result = main._auto_live_close_opposite_position(
+        ReadClient(), "demo", "EURUSD", "5m", 1700000000,
+        {"direction": "SELL", "live_eligible": True})
+    assert result["decision"] == "EXIT_REQUEST_ACCEPTED"
+    assert result["final_close_confirmed"] is False
+    row = next(row for row in recent_requests(10)
+               if row["idempotency_key"] == "demo:tsl-exit-demo-9001-1700000000")
+    assert row["action"] == "close"
+    assert row["status"] == "accepted"
+    assert row["operation_id"] == "7654321"
+
+
+def test_opposite_signal_exit_never_closes_same_direction_position(monkeypatch):
+    import main
+    monkeypatch.setenv("LIVE_AUTO_EXIT_ON_OPPOSITE_SIGNAL", "true")
+    class ReadClient:
+        def read_snapshot(self):
+            return {"positions": [{"position_id": "9001", "instrument": "EURUSD",
+                "direction": "sell", "volume": "0.01"}]}
+    assert main._auto_live_close_opposite_position(
+        ReadClient(), "demo", "EURUSD", "5m", 123,
+        {"direction": "SELL", "live_eligible": True}) is None
