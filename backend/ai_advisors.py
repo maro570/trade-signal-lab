@@ -188,7 +188,7 @@ async def chat_with_provider(name: str, messages: list[dict[str, str]]) -> dict[
     if name == "openai":
         headers["Authorization"] = "Bearer " + key
         body = {"model": model, "instructions": CHAT_SYSTEM,
-                "input": [{"role": m["role"], "content": [{"type": "input_text" if m["role"] == "user" else "output_text", "text": m["content"]}]} for m in safe_messages],
+                "input": [{"role": m["role"], "content": [{"type": "input_text", "text": m["content"]}]} for m in safe_messages],
                 "max_output_tokens": 900}
         endpoint = cfg["endpoint"]
     else:
