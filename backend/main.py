@@ -829,8 +829,9 @@ def exness_live_status():
             "account_execution": {"demo": demo_enabled, "real": real_enabled},
             "account_profiles_configured": configured,
             "credentials_configured": any(configured.values()) or configuration_status().get("configured", False),
-            "execution": "real_auto_ready" if auto_real_enabled else "disabled",
-            "automatic_execution": bool(auto_real_enabled),
+            "execution": "auto_ready" if (_auto_live_flags("demo") is None or auto_real_enabled) else "disabled",
+            "automatic_execution": bool(_auto_live_flags("demo") is None or auto_real_enabled),
+            "automatic_execution_by_account": {"demo": _auto_live_flags("demo") is None, "real": auto_real_enabled},
             "automatic_execution_blocker": auto_blocker,
             "required_api_scope": "Trading Full for the selected Exness profile; Demo and Real credentials remain separate",
             "live_controls": {"max_volume_hard_cap": "0.01", "max_open_positions_default": 1,
@@ -1267,9 +1268,9 @@ def _auto_live_flags(account_mode: str) -> Optional[str]:
         return "Eight-engine live ensemble is not integrated and approved; automatic orders are fail-closed"
     if not on("LIVE_AUTO_ENGINE_ENSEMBLE_READY"):
         return "LIVE_AUTO_ENGINE_ENSEMBLE_READY is not true on the backend"
-    if mode == "real" and not on("LIVE_AUTO_REAL_ENABLED"):
+    if account_mode == "real" and not on("LIVE_AUTO_REAL_ENABLED"):
         return "LIVE_AUTO_REAL_ENABLED is not true on the backend (real auto-trading is separately locked)"
-    if mode == "demo" and not on("LIVE_AUTO_DEMO_ENABLED"):
+    if account_mode == "demo" and not on("LIVE_AUTO_DEMO_ENABLED"):
         return "LIVE_AUTO_DEMO_ENABLED is not true on the backend"
     return None
 
