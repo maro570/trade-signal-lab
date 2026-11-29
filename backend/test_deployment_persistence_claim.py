@@ -14,7 +14,12 @@ def test_research_database_url_does_not_authorize_live_execution_journal(monkeyp
 
     monkeypatch.setenv("DATABASE_URL", "postgresql://user:secret@db.example:5432/research")
     monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
+    monkeypatch.setenv("LIVE_AUTO_DEMO_ENABLED", "true")
+    monkeypatch.setenv("LIVE_AUTO_ENGINE_ENSEMBLE_READY", "true")
     monkeypatch.setenv("TSL_JOURNAL_PERSISTENT", "false")
+    monkeypatch.setattr(main, "model_registry", lambda: {
+        "active_eight_engine_ensemble": {"ready_for_live_execution": True}
+    })
     assert main._live_execution_journal_persistent() is False
     assert "journal storage is not confirmed" in main._auto_live_flags("demo")
 
