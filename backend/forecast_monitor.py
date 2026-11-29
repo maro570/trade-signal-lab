@@ -43,12 +43,16 @@ def initialize_store() -> None:
             forecast_close REAL NOT NULL CHECK(forecast_close > 0),
             target_timestamp INTEGER,
             actual_close REAL CHECK(actual_close IS NULL OR actual_close > 0),
-            resolved_at INTEGER
+            resolved_at INTEGER,
+            source_key TEXT
         )""")
         # Additive migration: preserve existing v1.16+ observations in place.
         columns = {row[1] for row in conn.execute("PRAGMA table_info(forecast_observations)")}
         if "market_regime" not in columns:
             conn.execute("ALTER TABLE forecast_observations ADD COLUMN market_regime TEXT NOT NULL DEFAULT 'unknown'")
+        if "source_key" not in columns:
+            conn.execute("ALTER TABLE forecast_observations ADD COLUMN source_key TEXT")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_forecast_source_key ON forecast_observations(source_key) WHERE source_key IS NOT NULL")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_forecast_lookup ON forecast_observations(symbol, timeframe, model, created_at)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_forecast_pending ON forecast_observations(actual_close, target_timestamp)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_forecast_regime ON forecast_observations(market_regime, resolved_at)")
@@ -57,16 +61,18 @@ def initialize_store() -> None:
 def record_forecast(*, symbol: str, timeframe: str, model: str,
                     horizon_candles: int, origin_close: float,
                     forecast_close: float, target_timestamp: int | None = None,
-                    market_regime: str = "unknown") -> dict[str, Any]:
+                    market_regime: str = "unknown", source_key: str | None = None) -> dict[str, Any]:
     initialize_store()
     with _connect() as conn:
         cur = conn.execute("""INSERT INTO forecast_observations
-            (created_at,symbol,timeframe,model,horizon_candles,origin_close,forecast_close,target_timestamp,market_regime)
-            VALUES(?,?,?,?,?,?,?,?,?)""",
+            (created_at,symbol,timeframe,model,horizon_candles,origin_close,forecast_close,target_timestamp,market_regime,source_key)
+            VALUES(?,?,?,?,?,?,?,?,?,?)""",
             (int(time.time()), symbol.strip().upper(), timeframe, model.strip().lower(),
              horizon_candles, origin_close, forecast_close, target_timestamp,
-             (market_regime or "unknown").strip().lower()[:32]))
-        row = conn.execute("SELECT * FROM forecast_observations WHERE id=?", (cur.lastrowid,)).fetchone()
+             (market_regime or "unknown").strip().lower()[:32], source_key))
+        row = (conn.execute("SELECT * FROM forecast_observations WHERE source_key=?", (source_key,)).fetchone()
+               if source_key and cur.rowcount == 0 else
+               conn.execute("SELECT * FROM forecast_observations WHERE id=?", (cur.lastrowid,)).fetchone())
         return dict(row)
 
 
@@ -206,3 +212,83 @@ def performance_report(*, symbol: str | None = None, timeframe: str | None = Non
         "execution": "paper_only",
         "warning": "Metrics describe only recorded observations and are not proof of future performance or profitability. Daily/weekly buckets use UTC and may be statistically weak when sample counts are small."
     }
+
+
+_TIMEFRAME_SECONDS = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600}
+
+def _candle_value(candle: Any, key: str) -> Any:
+    return candle.get(key) if isinstance(candle, dict) else getattr(candle, key)
+
+def resolve_due_engine_forecasts(*, symbol: str, timeframe: str, candles: list[Any]) -> int:
+    """Resolve only forecasts whose exact target candle has subsequently arrived."""
+    if timeframe not in _TIMEFRAME_SECONDS:
+        raise ValueError("Unsupported timeframe")
+    actuals = {}
+    for candle in candles:
+        stamp = int(_candle_value(candle, "timestamp"))
+        if stamp > 10**12:
+            stamp //= 1000
+        close = float(_candle_value(candle, "close"))
+        if stamp > 0 and close > 0:
+            actuals[stamp] = close
+    if not actuals:
+        return 0
+    initialize_store()
+    resolved = 0
+    with _connect() as conn:
+        placeholders = ",".join("?" for _ in actuals)
+        rows = conn.execute(
+            f"SELECT id,target_timestamp FROM forecast_observations "
+            f"WHERE symbol=? AND timeframe=? AND actual_close IS NULL "
+            f"AND target_timestamp IN ({placeholders})",
+            [symbol.strip().upper(), timeframe, *actuals.keys()]).fetchall()
+        now = int(time.time())
+        for row in rows:
+            cur = conn.execute(
+                "UPDATE forecast_observations SET actual_close=?,resolved_at=? "
+                "WHERE id=? AND actual_close IS NULL",
+                (actuals[int(row["target_timestamp"])], now, int(row["id"])))
+            resolved += max(0, cur.rowcount)
+    return resolved
+
+def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
+                                     candles: list[Any], ensemble: dict[str, Any]) -> dict[str, int]:
+    """Journal each successful engine's horizon forecast once and resolve matured rows."""
+    if timeframe not in _TIMEFRAME_SECONDS:
+        raise ValueError("Unsupported timeframe")
+    if len(candles) < 512:
+        raise ValueError("Engine forecast journal requires 512 candles")
+    origin = candles[-1]
+    origin_timestamp = int(_candle_value(origin, "timestamp"))
+    if origin_timestamp > 10**12:
+        origin_timestamp //= 1000
+    origin_close = float(_candle_value(origin, "close"))
+    if origin_timestamp <= 0 or not math.isfinite(origin_close) or origin_close <= 0:
+        raise ValueError("Invalid forecast origin candle")
+    resolved = resolve_due_engine_forecasts(symbol=symbol, timeframe=timeframe, candles=candles)
+    rows = ensemble.get("engines", []) if isinstance(ensemble, dict) else []
+    recorded = duplicates = 0
+    for engine in rows:
+        if not isinstance(engine, dict):
+            continue
+        engine_id = str(engine.get("engine_id", "")).strip().lower()
+        values = engine.get("forecast_close")
+        if not engine_id or not isinstance(values, list) or not values:
+            continue
+        forecast_close = float(values[-1])
+        if not math.isfinite(forecast_close) or forecast_close <= 0:
+            continue
+        horizon = len(values)
+        if not 1 <= horizon <= 12:
+            continue
+        source_key = f"eight-engine:{symbol.strip().upper()}:{timeframe}:{engine_id}:{origin_timestamp}:{horizon}"
+        row = record_forecast(symbol=symbol, timeframe=timeframe, model=engine_id,
+            horizon_candles=horizon, origin_close=origin_close, forecast_close=forecast_close,
+            target_timestamp=origin_timestamp + _TIMEFRAME_SECONDS[timeframe] * horizon,
+            market_regime="unknown", source_key=source_key)
+        if row.get("source_key") == source_key and row.get("created_at", 0) < int(time.time()) - 2:
+            duplicates += 1
+        else:
+            recorded += 1
+    return {"recorded": recorded, "duplicates_or_existing": duplicates,
+            "resolved": resolved, "engines_seen": len(rows)}
