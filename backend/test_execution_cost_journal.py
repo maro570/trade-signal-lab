@@ -45,3 +45,25 @@ def test_execution_fill_without_matching_decision_quote_is_not_counted(tmp_path,
         fill_timestamp="2026-11-29T15:00:00+00:00", volume="0.01",
     )
     assert execution_cost_observations("real", "EURUSD") == []
+
+
+def test_confirmed_exness_transaction_event_records_correlated_deal_fill(monkeypatch):
+    import main
+    updates, fills = [], []
+    monkeypatch.setattr(main, "update_request",
+        lambda key, status, operation_id=None, detail=None: updates.append((key, status, operation_id)))
+    monkeypatch.setattr(main, "record_execution_fill", lambda **kwargs: fills.append(kwargs) or True)
+    accepted = main._reconcile_exness_transaction_event("demo", {
+        "event_type": "transaction_event", "client_request_id": "demo-open-002",
+        "operation_id": "7654321", "status": "success",
+        "event_time": "2026-11-29T15:01:00+00:00",
+        "payload": {"deal": {"deal_id": "55555", "position_id": "77777",
+            "type": "open", "instrument": "EURUSD", "direction": "buy",
+            "price": "1.10025", "volume": "0.01"}},
+    })
+    assert accepted is True
+    assert updates == [("demo:demo-open-002", "confirmed", "7654321")]
+    assert fills[0]["account_mode"] == "demo"
+    assert fills[0]["client_request_id"] == "demo-open-002"
+    assert fills[0]["fill_price"] == 1.10025
+    assert fills[0]["deal_id"] == "55555"
