@@ -515,6 +515,31 @@ object TradeApiClient {
         baseUrl, "/ai/test", JSONObject().put("provider", provider)
     )
 
+    fun aiSupervisorStatus(baseUrl: String, adminToken: String): JSONObject {
+        require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لعرض مراقبة الذكاء الاصطناعي." }
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/ai/supervisor/status")
+            .header("X-Admin-Token", adminToken.trim()).get().build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(300)}")
+            return JSONObject(body)
+        }
+    }
+
+    fun runAISupervisorReview(baseUrl: String, adminToken: String): JSONObject {
+        require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لتشغيل مراجعة الذكاء الاصطناعي." }
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/ai/supervisor/review")
+            .header("X-Admin-Token", adminToken.trim())
+            .post(JSONObject().toString().toRequestBody(jsonType)).build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(300)}")
+            return JSONObject(body)
+        }
+    }
+
     fun reviewWithAI(baseUrl: String, symbol: String, timeframe: String, mode: String, candlesJson: String,
                      providers: List<String> = listOf("gemini", "openai")): JSONObject {
         val candles = JSONArray(candlesJson)
