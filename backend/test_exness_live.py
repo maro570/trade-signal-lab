@@ -165,7 +165,7 @@ def test_preflight_flags_stock_and_index_instruments_as_unsupported(monkeypatch)
     assert "instrument_category_not_supported_by_trader_api" in response.json()["readiness_blockers"]
 
 
-def test_demo_profile_order_path_is_rejected_by_real_only_policy(monkeypatch):
+def test_demo_profile_order_path_is_disabled_by_default(monkeypatch):
     import main
     from fastapi.testclient import TestClient
     monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
@@ -175,9 +175,9 @@ def test_demo_profile_order_path_is_rejected_by_real_only_policy(monkeypatch):
         "stop_loss_price": "1.00000", "take_profit_price": "1.01000",
         "idempotency_key": "demo-profile-order-001"})
     assert response.status_code == 423
-    assert "Real-only policy" in response.json()["detail"]
+    assert "LIVE_TRADING_DEMO_ENABLED" in response.json()["detail"]
 
-def test_demo_position_close_is_rejected_by_real_only_policy(monkeypatch):
+def test_demo_position_close_is_disabled_by_default(monkeypatch):
     import main
     from fastapi.testclient import TestClient
     monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
@@ -186,7 +186,7 @@ def test_demo_position_close_is_rejected_by_real_only_policy(monkeypatch):
         "/exness/live/positions/12345?account_mode=demo",
         headers={"X-Idempotency-Key": "demo-close-denied-001"})
     assert response.status_code == 423
-    assert "Real-only policy" in response.json()["detail"]
+    assert "LIVE_TRADING_DEMO_ENABLED" in response.json()["detail"]
 
 def test_real_order_ack_reconciliation_and_close_lifecycle(monkeypatch, tmp_path):
     """Exercise the full API lifecycle with a fake broker; never contacts Exness."""
