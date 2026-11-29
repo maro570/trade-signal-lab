@@ -750,7 +750,24 @@ def exness_execution_cost_diagnostics(
         conditions = client.read_instrument_conditions(instrument)
         quotes = client.read_candles(instrument, timeframe_map[timeframe], from_time,
                                      count=candle_count, price_type="both")
-        deals = client.read_deals(from_time=from_time, limit=deal_limit, instrument=instrument)
+        deal_items = []
+        cursor = None
+        has_more = False
+        pages_read = 0
+        for page_index in range(10):
+            page = client.read_deals(
+                from_time=from_time if cursor is None else None,
+                cursor=cursor, limit=deal_limit,
+                instrument=instrument if cursor is None else None)
+            pages_read += 1
+            deal_items.extend(page.get("items", []))
+            has_more = bool(page.get("has_more", False))
+            if not has_more:
+                break
+            cursor = page.get("next_cursor")
+            if not isinstance(cursor, str) or not cursor:
+                break
+        deals = {"items": deal_items, "has_more": has_more}
         from execution_cost_monitor import build_execution_cost_report
         currency = account.get("currency") or account.get("account_currency")
         report = build_execution_cost_report(
@@ -758,7 +775,8 @@ def exness_execution_cost_diagnostics(
             point_digits=conditions.get("point_digits"),
             account_currency=str(currency) if currency else None)
         return {"broker":"Exness", "account_mode":account_mode, "instrument":instrument,
-                "timeframe":timeframe, "execution_costs":report}
+                "timeframe":timeframe, "deal_history_pages_read":pages_read,
+                "execution_costs":report}
     except ExnessConfigError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     except ValueError as exc:
