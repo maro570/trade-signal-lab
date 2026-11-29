@@ -399,3 +399,12 @@ def test_pretrade_order_builder_returns_daily_pnl_and_equity_after_clear_risk_ch
     assert result["daily_pnl"]["breached"] is False
     assert result["daily_pnl"]["realized_pnl"] == "0"
     assert result["status"] == "pretrade_checks_passed_waiting_for_explicit_approval"
+
+
+def test_history_missing_completion_flag_fails_closed():
+    class Client:
+        def read_deals(self, **kwargs):
+            return {"items": []}
+
+    with pytest.raises(ValueError, match="completion_unknown"):
+        fetch_today_deal_pages(Client(), NOW)
