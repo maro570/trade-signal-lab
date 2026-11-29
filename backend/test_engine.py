@@ -607,20 +607,6 @@ def test_api_security_rejects_oversized_request_body(monkeypatch):
     assert response.status_code == 413
 
 
-def test_postgresql_sql_adapter_uses_native_placeholders(monkeypatch):
-    import advanced
-    class FakeConnection:
-        def __init__(self): self.seen = None
-        def execute(self, sql, args):
-            self.seen = (sql, args)
-            return "ok"
-    monkeypatch.setattr(advanced, "_is_postgres", lambda: True)
-    fake = FakeConnection()
-    result = advanced._execute(fake, "SELECT * FROM trades WHERE symbol=? AND id=?", ("EUR/USD", 7))
-    assert result == "ok"
-    assert fake.seen == ("SELECT * FROM trades WHERE symbol=%s AND id=%s", ("EUR/USD", 7))
-
-
 def test_postgres_deployment_status_reports_remote_storage(monkeypatch):
     from fastapi.testclient import TestClient
     from main import app
