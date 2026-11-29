@@ -49,8 +49,16 @@ def fetch_today_deal_pages(client: Any, now: datetime | None = None,
         raise ValueError("daily_deal_history_response_invalid")
     pages = [first]
     seen_cursors: set[str] = set()
-    while pages[-1].get("has_more") is True:
+    while True:
+        has_more = pages[-1].get("has_more")
         cursor = pages[-1].get("next_cursor")
+        if has_more not in (True, False, None):
+            raise ValueError("daily_deal_history_completion_unknown")
+        should_continue = has_more is True or (has_more is None and cursor is not None)
+        if not should_continue:
+            if has_more is False and cursor is not None:
+                raise ValueError("daily_deal_history_cursor_state_conflict")
+            break
         if not isinstance(cursor, str) or not cursor.strip() or cursor in seen_cursors:
             raise ValueError("daily_deal_history_cursor_invalid")
         if len(pages) >= max_pages:
@@ -60,8 +68,6 @@ def fetch_today_deal_pages(client: Any, now: datetime | None = None,
         if not isinstance(page, dict) or not isinstance(page.get("items"), list):
             raise ValueError("daily_deal_history_page_invalid")
         pages.append(page)
-    if pages[-1].get("has_more") not in (False, None):
-        raise ValueError("daily_deal_history_completion_unknown")
     return pages
 
 
