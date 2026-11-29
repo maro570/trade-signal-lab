@@ -955,8 +955,8 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
     confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
     if len(confirmation) < 32 or not hmac.compare_digest(x_live_trade_confirm, confirmation):
         raise HTTPException(403, detail="Explicit live-trade confirmation is required")
-    # Conservative deployment cap; this is not a substitute for instrument conditions,
-    # margin checks, daily-loss accounting, or asynchronous operation reconciliation.
+    # Conservative deployment cap; this supplements instrument conditions,
+    # the finalized-deal daily-loss gate, and asynchronous operation reconciliation.
     try:
         volume = float(req.volume)
     except (TypeError, ValueError):
@@ -979,8 +979,22 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
         conditions = client.read_instrument_conditions(req.instrument)
         snapshot = client.read_snapshot()
         positions = snapshot.get("positions", [])
-        if not isinstance(positions, list):
-            raise ValueError("Exness snapshot did not return a valid positions list")
+        account_state = snapshot.get("account_state")
+        if not isinstance(positions, list) or not isinstance(account_state, dict):
+            raise ValueError("Exness snapshot did not return valid positions and account_state")
+        currency = str(account_settings.get("currency", "")).upper()
+        if not currency:
+            raise ValueError("account_currency_unavailable")
+        from daily_realized_risk import fetch_today_deal_pages, evaluate_daily_loss
+        daily_risk = evaluate_daily_loss(
+            fetch_today_deal_pages(client),
+            balance=account_state.get("balance"),
+            equity=account_state.get("equity"),
+            account_currency=currency,
+            max_loss_pct=os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"),
+        )
+        if daily_risk["breached"]:
+            raise ValueError("daily_realized_loss_limit_reached")
         if len(positions) >= max_positions:
             raise ValueError("Open-position safety limit reached; no new position sent")
         if conditions.get("trade_mode") != "enabled":
@@ -1015,6 +1029,7 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
                 "preflight": {"instrument_trade_mode": conditions.get("trade_mode"),
                               "open_positions_before_request": len(positions),
                               "max_open_positions": max_positions,
+                              "daily_pnl": daily_risk,
                               "daily_request_reservation": reservation},
                 "warning": "ACK is not execution confirmation. Poll operation status or reconcile transaction events before any further order."}
     except (ExnessConfigError, ValueError) as exc:
