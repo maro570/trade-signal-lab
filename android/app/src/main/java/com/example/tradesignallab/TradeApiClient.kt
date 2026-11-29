@@ -540,10 +540,4 @@ object TradeApiClient {
             .put("day_pnl", dayPnl).put("loss_streak", lossStreak).put("trades_today", tradesToday)
             .put("daily_loss_limit", 10.0).put("max_loss_streak", 3).put("max_trades", 20))
 
-    fun payoutEconomics(baseUrl: String, payoutRate: Double, observedWinRate: Double?): JSONObject {
-        val payload = JSONObject().put("payout_rate", payoutRate).put("stake", 1.0)
-        if (observedWinRate != null) payload.put("observed_win_rate", observedWinRate)
-        return postJson(baseUrl, "/analysis/payout-economics", payload)
-    }
-
 }
