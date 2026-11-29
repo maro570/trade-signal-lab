@@ -62,6 +62,7 @@ _AUTO_SCAN_UNIVERSE_CACHE: Dict[str, tuple[float, list[str]]] = {}
 _EXNESS_UNIVERSE_AUDIT_CACHE: Dict[str, tuple[float, dict]] = {}
 _ai_supervisor_task: Optional[asyncio.Task] = None
 _AI_DEMO_SYNC_LAST_AT: Optional[datetime] = None
+_AI_DEMO_SYNC_CURSOR: Optional[str] = None
 
 
 ENGINE_INDICATOR_SUPPORT = {
@@ -924,21 +925,28 @@ def _sync_demo_learning_history() -> dict[str, Any]:
     if not exness_profile_status().get("demo", {}).get("configured"):
         return {"status": "skipped_no_demo_profile", "pages_read": 0, "outcomes_imported": 0}
     client = ExnessReadOnlyClient.from_profile("demo")
-    start = (_AI_DEMO_SYNC_LAST_AT - timedelta(minutes=5) if _AI_DEMO_SYNC_LAST_AT
-             else datetime.now(timezone.utc) - timedelta(days=30))
-    data = client.read_deals(from_time=start.astimezone(timezone.utc).isoformat(), limit=200)
+    if _AI_DEMO_SYNC_CURSOR:
+        data = client.read_deals(cursor=_AI_DEMO_SYNC_CURSOR, limit=200)
+    else:
+        start = (_AI_DEMO_SYNC_LAST_AT - timedelta(minutes=5) if _AI_DEMO_SYNC_LAST_AT
+                 else datetime.now(timezone.utc) - timedelta(days=30))
+        data = client.read_deals(from_time=start.astimezone(timezone.utc).isoformat(), limit=200)
     items = list(data.get("items", []))
     pages_read = 1
     cursor = data.get("next_cursor")
-    while data.get("has_more") and cursor and pages_read < 10:
+    has_more = bool(data.get("has_more", False))
+    while has_more and cursor and pages_read < 10:
         page = client.read_deals(cursor=cursor, limit=200)
         items.extend(page.get("items", []))
         pages_read += 1
         cursor = page.get("next_cursor")
-        if not page.get("has_more"):
-            break
+        has_more = bool(page.get("has_more", False))
     sync = _ingest_demo_closed_deals(items)
-    _AI_DEMO_SYNC_LAST_AT = datetime.now(timezone.utc)
+    if has_more and cursor:
+        _AI_DEMO_SYNC_CURSOR = cursor
+    else:
+        _AI_DEMO_SYNC_CURSOR = None
+        _AI_DEMO_SYNC_LAST_AT = datetime.now(timezone.utc)
     return {"status": "synced", "pages_read": pages_read,
             "items_scanned": len(items), **sync}
 
