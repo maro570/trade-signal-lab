@@ -115,3 +115,70 @@ def test_supervisor_interval_is_bounded_and_invalid_values_fall_back(monkeypatch
     assert _ai_supervisor_interval_seconds() == 3600
     monkeypatch.setenv("TSL_AI_SUPERVISOR_INTERVAL_SECONDS", "invalid")
     assert _ai_supervisor_interval_seconds() == 900
+
+
+def test_broker_confirmed_demo_close_is_attributed_and_imported_once(tmp_path, monkeypatch):
+    import main
+    from live_execution_store import record_execution_quote, record_execution_fill
+
+    monkeypatch.setenv("TSL_AI_LEARNING_DB_PATH", str(tmp_path / "ai.sqlite3"))
+    monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "live.sqlite3"))
+    assert ai_supervisor.record_candidate_attribution(
+        "candidate-1", "tsl-candidate-1", "ens8six-v1-5m-a1b2c3d4",
+        "EURUSD", "5m", "buy", 1767225600
+    )
+    record_execution_quote(
+        account_mode="demo", client_request_id="tsl-candidate-1",
+        instrument="EURUSD", action="open", bid=1.1, ask=1.1001,
+        quote_timestamp="2026-01-01T00:00:00Z", point_digits=5
+    )
+    record_execution_fill(
+        account_mode="demo", client_request_id="tsl-candidate-1",
+        deal_id="10001", position_id="90001", instrument="EURUSD",
+        direction="buy", fill_price=1.1001,
+        fill_timestamp="2026-01-01T00:00:01Z", volume="0.01"
+    )
+    item = {"event_time": "2026-01-01T00:10:00Z", "deal": {
+        "deal_id": "10002", "position_id": "90001", "type": "close",
+        "instrument": "EURUSD", "profit": {"amount": "2.00", "currency": "USD"},
+        "commission": "-0.10", "swap": "0.00", "fee": "0.00"
+    }}
+    first = main._ingest_demo_closed_deals([item])
+    second = main._ingest_demo_closed_deals([item])
+    assert first["outcomes_imported"] == 1
+    assert second["outcomes_imported"] == 0
+    metrics = ai_supervisor.strategy_metrics("ens8six-v1-5m-a1b2c3d4")
+    assert metrics["closed_demo_trades"] == 1
+    assert metrics["net_profit"] == 1.9
+    assert metrics["eligible_for_real_review"] is False
+
+
+def test_demo_close_without_complete_broker_costs_is_not_learned(tmp_path, monkeypatch):
+    import main
+    from live_execution_store import record_execution_quote, record_execution_fill
+
+    monkeypatch.setenv("TSL_AI_LEARNING_DB_PATH", str(tmp_path / "ai.sqlite3"))
+    monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "live.sqlite3"))
+    ai_supervisor.record_candidate_attribution(
+        "candidate-2", "tsl-candidate-2", "ens8six-v1-5m-b2c3d4e5",
+        "GBPUSD", "5m", "sell", 1767225600
+    )
+    record_execution_quote(
+        account_mode="demo", client_request_id="tsl-candidate-2",
+        instrument="GBPUSD", action="open", bid=1.2, ask=1.2001,
+        quote_timestamp="2026-01-01T00:00:00Z", point_digits=5
+    )
+    record_execution_fill(
+        account_mode="demo", client_request_id="tsl-candidate-2",
+        deal_id="10003", position_id="90002", instrument="GBPUSD",
+        direction="sell", fill_price=1.2,
+        fill_timestamp="2026-01-01T00:00:01Z", volume="0.01"
+    )
+    item = {"event_time": "2026-01-01T00:10:00Z", "deal": {
+        "deal_id": "10004", "position_id": "90002", "type": "close",
+        "instrument": "GBPUSD", "profit": {"amount": "2.00", "currency": "USD"},
+        "commission": "-0.10"
+    }}
+    result = main._ingest_demo_closed_deals([item])
+    assert result["outcomes_imported"] == 0
+    assert ai_supervisor.strategy_metrics("ens8six-v1-5m-b2c3d4e5")["closed_demo_trades"] == 0
