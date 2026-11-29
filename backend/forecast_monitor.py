@@ -283,23 +283,24 @@ def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
         values = engine.get("forecast_close")
         if not engine_id or not isinstance(values, list) or not values:
             continue
-        forecast_close = float(values[-1])
-        if not math.isfinite(forecast_close) or forecast_close <= 0:
-            continue
-        horizon = len(values)
-        if not 1 <= horizon <= 12:
-            continue
-        source_key = f"eight-engine:{symbol.strip().upper()}:{timeframe}:{engine_id}:{origin_timestamp}:{horizon}"
-        initialize_store()
-        with _connect() as conn:
-            exists = conn.execute("SELECT 1 FROM forecast_observations WHERE source_key=?", (source_key,)).fetchone()
-        if exists:
-            duplicates += 1
-            continue
-        record_forecast(symbol=symbol, timeframe=timeframe, model=engine_id,
-            horizon_candles=horizon, origin_close=origin_close, forecast_close=forecast_close,
-            target_timestamp=origin_timestamp + _TIMEFRAME_SECONDS[timeframe] * horizon,
-            market_regime="unknown", source_key=source_key)
-        recorded += 1
+        for horizon, raw_forecast in enumerate(values[:12], start=1):
+            try:
+                forecast_close = float(raw_forecast)
+            except (TypeError, ValueError):
+                continue
+            if not math.isfinite(forecast_close) or forecast_close <= 0:
+                continue
+            source_key = f"eight-engine:{symbol.strip().upper()}:{timeframe}:{engine_id}:{origin_timestamp}:{horizon}"
+            initialize_store()
+            with _connect() as conn:
+                exists = conn.execute("SELECT 1 FROM forecast_observations WHERE source_key=?", (source_key,)).fetchone()
+            if exists:
+                duplicates += 1
+                continue
+            record_forecast(symbol=symbol, timeframe=timeframe, model=engine_id,
+                horizon_candles=horizon, origin_close=origin_close, forecast_close=forecast_close,
+                target_timestamp=origin_timestamp + _TIMEFRAME_SECONDS[timeframe] * horizon,
+                market_regime="unknown", source_key=source_key)
+            recorded += 1
     return {"recorded": recorded, "duplicates_or_existing": duplicates,
             "resolved": resolved, "engines_seen": len(rows)}
