@@ -412,3 +412,47 @@ def test_history_missing_completion_flag_fails_closed():
 
     with pytest.raises(ValueError, match="completion_unknown"):
         fetch_today_deal_pages(Client(), NOW)
+
+
+def test_auto_live_start_refuses_to_arm_when_daily_loss_is_already_breached(
+    tmp_path, monkeypatch
+):
+    import main
+    import auto_live
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "start-risk.db"))
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "s" * 40)
+    monkeypatch.setenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2")
+    monkeypatch.setattr(main, "_auto_live_flags", lambda mode: None)
+    monkeypatch.setattr(
+        main, "exness_profile_status",
+        lambda: {"demo": {"configured": True}, "real": {"configured": False}},
+    )
+
+    class FakeReadClient:
+        @classmethod
+        def from_profile(cls, mode):
+            assert mode == "demo"
+            return cls()
+
+        def read_account(self):
+            return {"settings": {"currency": "USD", "trade_mode": "enabled",
+                                 "account_status": "active"}}
+
+        def read_snapshot(self):
+            return {"account_state": {"balance": "978.50", "equity": "978.50"}}
+
+        def read_deals(self, **kwargs):
+            return {"items": [deal(61, "close", amount="-21.00", commission="-0.50")],
+                    "has_more": False}
+
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
+    response = TestClient(main.app).post(
+        "/exness/live/auto/start",
+        headers={"X-Live-Trade-Confirm": "s" * 40},
+        json={"account_mode": "demo", "instrument": "EURUSD", "timeframe": "5m"},
+    )
+    assert response.status_code == 423
+    assert "Daily realized-loss limit" in response.json()["detail"]
+    assert auto_live.get_state()["armed"] == "0"
