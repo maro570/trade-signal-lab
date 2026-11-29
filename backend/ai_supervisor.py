@@ -51,6 +51,17 @@ def _connect() -> sqlite3.Connection:
         evidence_json TEXT NOT NULL
     )""")
     db.execute("CREATE INDEX IF NOT EXISTS idx_demo_strategy_time ON demo_trade_outcomes(strategy_key,closed_at)")
+    db.execute("""CREATE TABLE IF NOT EXISTS demo_candidate_attributions (
+        candidate_id TEXT PRIMARY KEY,
+        client_request_id TEXT NOT NULL UNIQUE,
+        strategy_key TEXT NOT NULL,
+        instrument TEXT NOT NULL,
+        timeframe TEXT NOT NULL,
+        direction TEXT NOT NULL CHECK(direction IN ('buy','sell')),
+        candle_timestamp INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+    )""")
+    db.execute("CREATE INDEX IF NOT EXISTS idx_demo_attribution_request ON demo_candidate_attributions(client_request_id)")
     return db
 
 
@@ -117,6 +128,54 @@ def record_event(event_id: str, account_mode: str, event_type: str,
              json.dumps(safe, ensure_ascii=False, sort_keys=True, allow_nan=False))
         )
         return cur.rowcount == 1
+    finally:
+        db.close()
+
+
+
+
+def record_candidate_attribution(candidate_id: str, client_request_id: str,
+                                 strategy_key: str, instrument: str,
+                                 timeframe: str, direction: str,
+                                 candle_timestamp: int) -> bool:
+    """Bind a Demo signal recipe to its broker idempotency key before execution."""
+    for value, label, limit in (
+        (candidate_id, "candidate_id", 160),
+        (client_request_id, "client_request_id", 180),
+        (strategy_key, "strategy_key", 120),
+        (instrument, "instrument", 20),
+    ):
+        if not isinstance(value, str) or not 1 <= len(value) <= limit:
+            raise ValueError("invalid_" + label)
+    if timeframe not in {"1m", "5m", "15m", "1h"}:
+        raise ValueError("invalid_timeframe")
+    if direction not in {"buy", "sell"}:
+        raise ValueError("invalid_direction")
+    if not isinstance(candle_timestamp, int) or candle_timestamp <= 0:
+        raise ValueError("invalid_candle_timestamp")
+    db = _connect()
+    try:
+        cur = db.execute(
+            """INSERT OR IGNORE INTO demo_candidate_attributions
+            (candidate_id,client_request_id,strategy_key,instrument,timeframe,direction,candle_timestamp,created_at)
+            VALUES(?,?,?,?,?,?,?,?)""",
+            (candidate_id, client_request_id, strategy_key, instrument.upper(),
+             timeframe, direction, candle_timestamp, datetime.now(timezone.utc).isoformat())
+        )
+        return cur.rowcount == 1
+    finally:
+        db.close()
+
+
+def strategy_attribution_for_request(client_request_id: str) -> dict[str, Any] | None:
+    db = _connect()
+    try:
+        row = db.execute(
+            """SELECT candidate_id,client_request_id,strategy_key,instrument,timeframe,direction,candle_timestamp
+            FROM demo_candidate_attributions WHERE client_request_id=?""",
+            (client_request_id,)
+        ).fetchone()
+        return dict(row) if row else None
     finally:
         db.close()
 
