@@ -137,7 +137,6 @@ private fun TradeDashboard() {
     var autoLiveAiProvider by remember { mutableStateOf(prefs.getString("auto_live_ai_provider", "") ?: "") }
     var recordForecastObservation by remember { mutableStateOf(false) }
     var lastAnalysis by remember { mutableStateOf<JSONObject?>(null) }
-    var payoutInput by remember { mutableStateOf("0.80") }
     var connectionNotificationState by remember { mutableStateOf<Boolean?>(null) }
     var exnessDataConnected by remember { mutableStateOf(false) }
     var startStopMessage by remember { mutableStateOf("جاهز. اضغط تشغيل لتهيئة محرك التداول.") }
