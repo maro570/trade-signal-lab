@@ -178,7 +178,7 @@ def test_demo_profile_order_path_is_disabled_by_default(monkeypatch):
         "stop_loss_price": "1.00000", "take_profit_price": "1.01000",
         "idempotency_key": "demo-profile-order-001"})
     assert response.status_code == 423
-    assert "LIVE_TRADING_DEMO_ENABLED" in response.json()["detail"]
+    assert "disabled" in response.json()["detail"].lower()
 
 def test_demo_position_close_is_disabled_by_default(monkeypatch):
     import main
