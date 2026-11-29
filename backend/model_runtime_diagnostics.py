@@ -55,7 +55,7 @@ def _row(key: str, spec: dict[str, Any]) -> dict[str, Any]:
         "checkpoint_files_present":bool(weight_files),"checkpoint_file_count":len(weight_files),
         "weights_verified":False,"minimum_candles":spec["minimum_candles"],
         "device":os.getenv("TSL_FOUNDATION_DEVICE","cpu"),"requirements_file":spec["requirements_file"],
-        "inference_tested_here":False,"execution":"paper_only"}
+        "inference_tested_here":False,"execution":"research_only_no_broker_orders"}
 
 
 ACTIVE_EIGHT_ENGINE_ARTIFACTS = (
@@ -119,7 +119,7 @@ def model_runtime_status() -> dict[str, Any]:
         "models":[_row(k,v) for k,v in MODELS.items()],
         "active_eight_engines":_active_eight_engine_artifacts(),
         "active_eight_engine_policy":"Filesystem readiness only. Artifact presence does not prove inference, forecast quality, ensemble calibration, or Exness execution readiness.",
-        "policy":"Offline preflight only: no package installation, network request, model download, or inference. Checkpoint cache hints are not verification.","execution":"paper_only"}
+        "policy":"Offline preflight only: no package installation, network request, model download, or inference. Checkpoint cache hints are not verification.","execution":"research_only_no_broker_orders"}
 
 def model_preflight(model_id: str, candle_count: int, timeframe: str) -> dict[str, Any]:
     if model_id not in MODELS: raise ValueError(f"model_id must be one of: {', '.join(MODELS)}")
@@ -136,4 +136,4 @@ def model_preflight(model_id: str, candle_count: int, timeframe: str) -> dict[st
         "weights_verified":False,"requirements_file":spec["requirements_file"],"device":row["device"],
         "next_step":"Install the model-specific optional requirements, explicitly fetch the exact licensed checkpoint, then run real inference and chronological out-of-sample validation.",
         "readiness_note":"Ready means packages and likely checkpoint files are present; it does not verify checkpoint integrity or prove inference works.",
-        "execution":"paper_only","disclaimer":"Preflight is not an inference test. A cache-folder hint does not verify checkpoint integrity, provenance, license compliance, or forecast quality."}
+        "execution":"research_only_no_broker_orders","disclaimer":"Preflight is not an inference test. A cache-folder hint does not verify checkpoint integrity, provenance, license compliance, or forecast quality."}
