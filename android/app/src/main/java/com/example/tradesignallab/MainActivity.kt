@@ -1103,7 +1103,7 @@ private fun TradeDashboard() {
                             })
                         }
                     } else {
-                        Text("حساب Demo: تنفيذ تلقائي دون طلب تأكيد لكل صفقة. يمكنك التبديل إلى Real لاختيار طريقة الموافقة الخاصة به.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        Text("حساب Demo: يستخدم الرصيد الافتراضي. يظل إرسال الأوامر الآلي متوقفًا حتى يجتاز الخادم اختبارات المحركات ودورة التنفيذ وإدارة المراكز.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     }
                     Surface(shape = MaterialTheme.shapes.large, color = Color(0xFF082A2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF12C995))) {
                         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -1233,12 +1233,12 @@ private fun TradeDashboard() {
                             } }
                             result.onSuccess { status ->
                                 liveArmed = status.optBoolean("armed", false)
-                                liveStatusText = if (liveArmed) "تم تفعيل محرك Real. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص اليدوي مفعّل"}. ${if (realAutoExecuteWithoutApproval) "التنفيذ التلقائي مفعّل." else "سيطلب موافقتك قبل كل صفقة حقيقية."}" else "لم يؤكد الخادم تفعيل المحرك."
+                                liveStatusText = if (liveArmed) "تم تفعيل محرك ${liveAccountMode.uppercase()}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص اليدوي مفعّل"}." else "لم يؤكد الخادم تفعيل المحرك."
                                 if (liveArmed) {
                                     SecureTokenStore.saveTradeConfirmation(context, liveConfirmToken)
                                     prefs.edit().putBoolean("live_auto_monitor_enabled", true).putBoolean("live_scan_all_assets", scanAllAssets).apply()
                                     TradeOpportunityService.start(context)
-                                    postLiveTradingNotification(context, "تم تفعيل محرك Real", if (realAutoExecuteWithoutApproval) "التنفيذ التلقائي مفعّل وفق حدود الحماية." else "سيطلب التطبيق موافقتك قبل كل صفقة حقيقية.")
+                                    postLiveTradingNotification(context, "تم تفعيل محرك ${liveAccountMode.uppercase()}", "تم تفعيل جلسة الحساب المختار بعد موافقة الخادم.")
                                 }
                             }.onFailure { liveStatusText = "لم يتم التفعيل: ${it.message ?: "راجع إعدادات الخادم"}. لم نرسل أمر صفقة من شاشة الإعداد." }
                             liveBusy = false
