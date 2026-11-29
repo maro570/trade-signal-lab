@@ -104,3 +104,14 @@ def test_supervisor_event_endpoint_validates_and_deduplicates(tmp_path, monkeypa
     events = client.get("/ai/supervisor/events?account_mode=system", headers=headers).json()["items"]
     assert len(events) == 1
     assert "secret" not in json.dumps(events)
+
+
+def test_supervisor_interval_is_bounded_and_invalid_values_fall_back(monkeypatch):
+    from main import _ai_supervisor_interval_seconds
+
+    monkeypatch.setenv("TSL_AI_SUPERVISOR_INTERVAL_SECONDS", "1")
+    assert _ai_supervisor_interval_seconds() == 300
+    monkeypatch.setenv("TSL_AI_SUPERVISOR_INTERVAL_SECONDS", "99999")
+    assert _ai_supervisor_interval_seconds() == 3600
+    monkeypatch.setenv("TSL_AI_SUPERVISOR_INTERVAL_SECONDS", "invalid")
+    assert _ai_supervisor_interval_seconds() == 900
