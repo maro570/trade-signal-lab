@@ -56,11 +56,10 @@ def fetch_today_deal_pages(client: Any, now: datetime | None = None,
     while True:
         has_more = pages[-1].get("has_more")
         cursor = pages[-1].get("next_cursor")
-        if has_more is not True and has_more is not False and has_more is not None:
+        if not isinstance(has_more, bool):
             raise ValueError("daily_deal_history_completion_unknown")
-        should_continue = has_more is True or (has_more is None and cursor is not None)
-        if not should_continue:
-            if has_more is False and cursor is not None:
+        if not has_more:
+            if cursor is not None:
                 raise ValueError("daily_deal_history_cursor_state_conflict")
             break
         if not isinstance(cursor, str) or not cursor.strip() or cursor in seen_cursors:
