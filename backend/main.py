@@ -1525,6 +1525,112 @@ def _auto_live_execute_candidate(candidate: dict) -> dict:
     return exness_live_open_position(order, mode, confirmation)
 
 
+def _auto_live_strategy_exit_cycle(account_mode: str, state: dict[str, str]) -> dict:
+    """Close an armed position only after a fresh, complete opposite eight-engine/strategy consensus.
+
+    Disabled by default. This is an exit-only path: it never opens or reverses exposure.
+    """
+    if os.getenv("LIVE_AUTO_STRATEGY_EXITS_ENABLED", "false").strip().lower() != "true":
+        return {"status": "disabled"}
+    if state.get("armed") != "1" or state.get("research_only", "0") == "1":
+        return {"status": "disabled"}
+    if account_mode not in {"demo", "real"}:
+        raise ValueError("strategy_exit_account_mode_invalid")
+    blocked = _auto_live_flags(account_mode)
+    if blocked:
+        raise ValueError("strategy_exit_gate:" + blocked)
+    if state.get("lifecycle_status") != "healthy":
+        raise ValueError("strategy_exit_requires_healthy_lifecycle")
+    client = ExnessReadOnlyClient.from_profile(account_mode)
+    snapshot = client.read_snapshot()
+    positions = snapshot.get("positions")
+    if not isinstance(positions, list):
+        raise ValueError("strategy_exit_position_snapshot_unavailable")
+    if not positions:
+        return {"status": "no_positions"}
+    if len(positions) > 1:
+        auto_live.halt("strategy_exit_multiple_positions_requires_manual_review")
+        raise ValueError("strategy_exit_multiple_positions_requires_manual_review")
+    position = positions[0]
+    if not isinstance(position, dict):
+        raise ValueError("strategy_exit_invalid_position_record")
+    position_id = str(position.get("position_id", ""))
+    instrument = str(position.get("instrument", "")).strip().upper()
+    side = str(position.get("direction", position.get("side", ""))).strip().lower()
+    volume = str(position.get("volume", "")).strip()
+    if (not re.fullmatch(r"[0-9]{1,20}", position_id)
+            or not re.fullmatch(r"[A-Za-z0-9._-]{1,11}", instrument)
+            or side not in {"buy", "sell"}
+            or not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.[0-9]+)?", volume)):
+        raise ValueError("strategy_exit_position_identity_invalid")
+    timeframe = state.get("timeframe", "")
+    if timeframe not in auto_live.INTERVALS:
+        raise ValueError("strategy_exit_timeframe_invalid")
+    from eight_engine_runtime import memory_headroom_mb, run_eight_engine_ensemble
+    minimum_headroom = max(256, int(os.getenv("TSL_ENGINE_MIN_HEADROOM_MB", "450")))
+    headroom = memory_headroom_mb()
+    if headroom is None or headroom < minimum_headroom:
+        raise ValueError("strategy_exit_engine_memory_headroom_unavailable_or_low")
+    candles = _auto_live_candles(client, instrument, timeframe, count=513)
+    interval = auto_live.INTERVALS[timeframe]
+    now_epoch = int(time.time())
+    closed = [row for row in candles if now_epoch - int(row.timestamp) >= interval]
+    if len(closed) < 512:
+        return {"status": "hold", "reason": "strategy_exit_insufficient_closed_candles"}
+    closed = closed[-512:]
+    latest = closed[-1]
+    candle_ts = int(latest.timestamp)
+    age = now_epoch - candle_ts
+    if age < interval or age > interval * 2:
+        return {"status": "hold", "reason": "strategy_exit_market_data_stale"}
+    try:
+        cursors = json.loads(state.get("exit_candle_cursors", "{}"))
+        if not isinstance(cursors, dict):
+            cursors = {}
+    except (TypeError, ValueError):
+        cursors = {}
+    cursor_key = f"{account_mode}|{position_id}|{instrument}|{timeframe}"
+    if candle_ts <= int(cursors.get(cursor_key, 0)):
+        return {"status": "hold", "reason": "strategy_exit_no_new_closed_candle"}
+    from strategy_engine import evaluate_strategies
+    from decision_fusion import fuse_research_decisions
+    strategy_report = evaluate_strategies(closed, timeframe)
+    engine_report = run_eight_engine_ensemble(closed, timeframe, prediction_length=3)
+    consensus = fuse_research_decisions(engine_report, strategy_report)
+    cursors[cursor_key] = candle_ts
+    if len(cursors) > 500:
+        cursors = dict(list(cursors.items())[-400:])
+    auto_live.set_state(exit_candle_cursors=json.dumps(cursors, separators=(",", ":")))
+    expected_exit = "SELL" if side == "buy" else "BUY"
+    if consensus.get("direction") != expected_exit:
+        return {"status": "hold", "reason": "no_confirmed_opposite_consensus",
+                "consensus": consensus.get("direction", "WAIT")}
+    request_id = f"autoexit-{position_id}-{candle_ts}"
+    journal_key = _exness_journal_key(account_mode, request_id)
+    if any(str(row.get("idempotency_key", "")) == journal_key
+           for row in unresolved_requests(200)):
+        return {"status": "pending", "reason": "strategy_exit_request_already_unresolved"}
+    reserve_request(journal_key, {
+        "action": "close", "position_id": position_id, "instrument": instrument,
+        "side": side, "volume": volume, "exit_reason": "opposite_eight_engine_strategy_consensus",
+        "candle_timestamp": candle_ts,
+    }, 3)
+    try:
+        live_client = ExnessLiveClient.from_profile(account_mode)
+        result = live_client.close_position(position_id, request_id)
+        update_request(journal_key, "accepted", str(result["operation_id"]),
+                       "Strategy exit ACK accepted; final close confirmation pending")
+    except (ExnessAPIError, ValueError) as exc:
+        outcome = "unknown" if isinstance(exc, ExnessAPIError) and "outcome is unknown" in str(exc).lower() else "rejected"
+        update_request(journal_key, outcome, detail=str(exc))
+        raise
+    auto_live.set_state(last_decision="EXIT_REQUEST_ACCEPTED",
+                        last_reason="opposite_eight_engine_strategy_consensus",
+                        last_run_at=datetime.now(timezone.utc).isoformat())
+    return {"status": "accepted", "reason": "opposite_eight_engine_strategy_consensus",
+            "operation_id": str(result["operation_id"]), "position_id": position_id}
+
+
 def _auto_live_cycle() -> dict:
     """One evaluation pass. Safe to call repeatedly; acts at most once per closed candle."""
     st = auto_live.get_state()
@@ -1591,6 +1697,10 @@ def _auto_live_cycle() -> dict:
     # This scanner may emit non-executable candidates; order authorization and
     # broker submission remain separate, fail-closed lifecycle stages.
     try:
+        exit_result = _auto_live_strategy_exit_cycle(mode, st)
+        if exit_result.get("status") not in {"disabled", "no_positions"}:
+            return done("EXIT_REQUEST_ACCEPTED" if exit_result["status"] == "accepted" else "WAIT",
+                        str(exit_result.get("reason", exit_result.get("status", "strategy_exit_wait"))))
         from eight_engine_runtime import memory_headroom_mb
         minimum_headroom = max(256, int(os.getenv("TSL_ENGINE_MIN_HEADROOM_MB", "450")))
         available_headroom = memory_headroom_mb()
