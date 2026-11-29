@@ -53,6 +53,6 @@ def run_holt_forecast(candles, timeframe: str, prediction_length: int = 3) -> di
         "forecast_bias": "up" if change_pct > 0 else "down" if change_pct < 0 else "flat",
         "selected_parameters": {"alpha": alpha, "beta": beta, "phi": phi},
         "parameter_selection": "minimum in-sample one-step SSE over fixed small grid; history only",
-        "execution": "paper_only",
+        "execution": "research_only_no_broker_orders",
         "warning": "Statistical research forecast only; not a calibrated probability or entry signal. No live order or engine decision is changed.",
     }

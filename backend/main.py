@@ -19,7 +19,7 @@ import math
 import re
 from datetime import datetime, timezone, timedelta
 from indicators import calculate_indicators, calculate_indicator_series, detect_divergences
-from advanced import (payout_economics, classify_regime, risk_decision, monte_carlo_risk)
+from advanced import (classify_regime, risk_decision, monte_carlo_risk)
 from ai_advisors import provider_status as ai_provider_status, review_with_provider
 from model_registry import model_registry
 from ai_integration_audit import ai_integration_audit
@@ -165,20 +165,6 @@ class MonteCarloRiskRequest(BaseModel):
     simulations: int = Field(default=1000, ge=100, le=10000)
     trades_per_path: Optional[int] = Field(default=None, ge=1, le=10000)
     seed: int = 42
-
-
-class OcrObservationRequest(BaseModel):
-    capture_confirmed: bool
-    ocr_text: str = Field(min_length=1, max_length=12000)
-    captured_at: Optional[int] = None
-
-    @model_validator(mode="after")
-    def validate_ocr_observation(self):
-        if not self.ocr_text.strip():
-            raise ValueError("OCR text cannot be blank")
-        if self.captured_at is not None and self.captured_at <= 0:
-            raise ValueError("captured_at must be a positive Unix timestamp")
-        return self
 
 
 class VisionReconstructionRequest(BaseModel):
@@ -653,15 +639,37 @@ def exness_account_profile_snapshot(account_mode: str):
         snapshot = client.read_snapshot()
         settings = account.get("settings", {}) if isinstance(account.get("settings"), dict) else {}
         state = snapshot.get("account_state", {}) if isinstance(snapshot.get("account_state"), dict) else {}
+        positions = snapshot.get("positions", [])
         required = ("balance", "equity", "used_margin")
         if any(state.get(key) is None for key in required):
             raise ValueError("Exness account snapshot is missing balance/equity/margin fields")
+        if not isinstance(positions, list):
+            raise ValueError("Exness account snapshot positions are invalid")
+        open_positions = []
+        for position in positions:
+            if not isinstance(position, dict):
+                raise ValueError("Exness account snapshot contains an invalid position")
+            if position.get("state", "open") != "open":
+                continue
+            open_positions.append({
+                "position_id": position.get("position_id"),
+                "instrument": position.get("instrument"),
+                "direction": position.get("direction"),
+                "volume": position.get("volume"),
+                "initial_volume": position.get("initial_volume"),
+                "open_price": position.get("open_price"),
+                "commission": position.get("commission"),
+                "swap": position.get("swap"),
+                "create_time": position.get("create_time"),
+                "state": position.get("state", "open"),
+            })
         return {"broker": "Exness", "account_mode": account_mode,
                 "account_name": account.get("account_name", "Exness"),
                 "account_id_suffix": client.account_id[-4:],
                 "currency": settings.get("currency"), "leverage": settings.get("leverage"),
                 "balance": state.get("balance"), "equity": state.get("equity"),
                 "used_margin": state.get("used_margin"), "free_margin": state.get("free_margin"),
+                "open_positions_count": len(open_positions), "open_positions": open_positions,
                 "connection_verified": True, "read_only": True}
     except ExnessConfigError as exc:
         raise HTTPException(503, detail=str(exc)) from None
@@ -936,7 +944,7 @@ def exness_live_status():
             "live_controls": {"max_volume_hard_cap": "0.01", "max_open_positions_default": 1,
                               "max_daily_requests_default": 3, "stop_loss_required": True,
                               "take_profit_required": True, "duplicate_request_blocking": True},
-            "known_gaps": ["realized daily PnL lock is currently based on equity snapshots; finalized deal reconciliation remains separate",
+            "known_gaps": ["daily realized-loss accounting requires complete Exness deal-history pagination and live account validation before any execution gate can be approved",
                            "Android background delivery depends on OS notification and battery policies"],
             "safety_note": "Demo and Real execution are independently disabled by default and require their own selected saved profile and backend enable flag."}
 
@@ -955,8 +963,8 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
     confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
     if len(confirmation) < 32 or not hmac.compare_digest(x_live_trade_confirm, confirmation):
         raise HTTPException(403, detail="Explicit live-trade confirmation is required")
-    # Conservative deployment cap; this is not a substitute for instrument conditions,
-    # margin checks, daily-loss accounting, or asynchronous operation reconciliation.
+    # Conservative deployment cap; this supplements instrument conditions,
+    # the finalized-deal daily-loss gate, and asynchronous operation reconciliation.
     try:
         volume = float(req.volume)
     except (TypeError, ValueError):
@@ -979,8 +987,22 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
         conditions = client.read_instrument_conditions(req.instrument)
         snapshot = client.read_snapshot()
         positions = snapshot.get("positions", [])
-        if not isinstance(positions, list):
-            raise ValueError("Exness snapshot did not return a valid positions list")
+        account_state = snapshot.get("account_state")
+        if not isinstance(positions, list) or not isinstance(account_state, dict):
+            raise ValueError("Exness snapshot did not return valid positions and account_state")
+        currency = str(account_settings.get("currency", "")).upper()
+        if not currency:
+            raise ValueError("account_currency_unavailable")
+        from daily_realized_risk import fetch_today_deal_pages, evaluate_daily_loss
+        daily_risk = evaluate_daily_loss(
+            fetch_today_deal_pages(client),
+            balance=account_state.get("balance"),
+            equity=account_state.get("equity"),
+            account_currency=currency,
+            max_loss_pct=os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"),
+        )
+        if daily_risk["breached"]:
+            raise ValueError("daily_realized_loss_limit_reached")
         if len(positions) >= max_positions:
             raise ValueError("Open-position safety limit reached; no new position sent")
         if conditions.get("trade_mode") != "enabled":
@@ -1015,6 +1037,7 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
                 "preflight": {"instrument_trade_mode": conditions.get("trade_mode"),
                               "open_positions_before_request": len(positions),
                               "max_open_positions": max_positions,
+                              "daily_pnl": daily_risk,
                               "daily_request_reservation": reservation},
                 "warning": "ACK is not execution confirmation. Poll operation status or reconcile transaction events before any further order."}
     except (ExnessConfigError, ValueError) as exc:
@@ -1038,7 +1061,28 @@ def exness_live_preflight(instrument: str, account_mode: Optional[str] = None):
         snapshot = client.read_snapshot()
         limits = client.read_limits()
         positions = snapshot.get("positions", [])
+        account_state = snapshot.get("account_state")
         blockers = []
+        daily_pnl_check = {"available": False, "blocker": "daily_realized_pnl_unavailable"}
+        try:
+            from daily_realized_risk import fetch_today_deal_pages, evaluate_daily_loss
+            if not isinstance(account_state, dict):
+                raise ValueError("account_state_unavailable")
+            currency = str(account_settings.get("currency", "")).upper()
+            if not currency:
+                raise ValueError("account_currency_unavailable")
+            daily_risk = evaluate_daily_loss(
+                fetch_today_deal_pages(client),
+                balance=account_state.get("balance"),
+                equity=account_state.get("equity"),
+                account_currency=currency,
+                max_loss_pct=os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"),
+            )
+            daily_pnl_check = {"available": True, "result": daily_risk}
+            if daily_risk["breached"]:
+                blockers.append("daily_realized_loss_limit_reached")
+        except Exception:
+            blockers.append("daily_realized_pnl_unavailable")
         if not _live_execution_journal_persistent(): blockers.append("execution_journal_storage_not_confirmed")
         if account_settings.get("trade_mode") != "enabled": blockers.append("account_trading_disabled")
         if account_settings.get("account_status") != "active": blockers.append("account_not_active_for_opening")
@@ -1053,7 +1097,8 @@ def exness_live_preflight(instrument: str, account_mode: Optional[str] = None):
                                           "account_status": account_settings.get("account_status")},
                 "instrument_conditions": conditions,
                 "open_positions_count": len(positions) if isinstance(positions, list) else None,
-                "account_state_fields": sorted(snapshot.get("account_state", {}).keys()) if isinstance(snapshot.get("account_state"), dict) else [],
+                "account_state_fields": sorted(account_state.keys()) if isinstance(account_state, dict) else [],
+                "daily_pnl_check": daily_pnl_check,
                 "api_limits_fields": sorted(limits.keys()),
                 "live_trading_enabled": os.getenv("LIVE_TRADING_ENABLED", "false").strip().lower() == "true",
                 "readiness_blockers": blockers,
@@ -1481,19 +1526,25 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
         raise ValueError("account_snapshot_incomplete")
     if positions:
         raise ValueError("open_position_limit_reached")
+    from daily_realized_risk import fetch_today_deal_pages, evaluate_daily_loss
+    max_loss = os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2")
     try:
-        equity = float(account_state["equity"])
-    except (KeyError, TypeError, ValueError):
-        raise ValueError("account_equity_unavailable") from None
-    max_loss = float(os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"))
-    if not math.isfinite(max_loss) or not 0 < max_loss <= 5:
-        raise ValueError("daily_loss_limit_configuration_invalid")
-    breached, updates = auto_live.daily_loss_breached(state, equity, max_loss)
-    if updates:
-        auto_live.set_state(**updates)
-    if breached:
-        auto_live.halt("daily_equity_loss_limit_reached")
-        raise ValueError("daily_equity_loss_limit_reached")
+        deal_pages = fetch_today_deal_pages(client)
+        daily_risk = evaluate_daily_loss(
+            deal_pages,
+            balance=account_state["balance"],
+            equity=account_state["equity"],
+            account_currency=currency,
+            max_loss_pct=max_loss,
+        )
+    except Exception as exc:
+        auto_live.halt("daily_realized_pnl_unavailable")
+        raise ValueError(
+            "daily_realized_pnl_unavailable:" + type(exc).__name__ + ":" + str(exc)[:160]
+        ) from None
+    if daily_risk["breached"]:
+        auto_live.halt("daily_realized_loss_limit_reached")
+        raise ValueError("daily_realized_loss_limit_reached")
 
     conditions = client.read_instrument_conditions(candidate["instrument"])
     if conditions.get("trade_mode") != "enabled":
@@ -1529,9 +1580,10 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
         "entry": levels["entry"], "stop_loss": levels["stop_loss"],
         "take_profit": levels["take_profit"], "volume": volume,
         "notional": notional, "account_currency": currency,
-        "equity_snapshot": format(Decimal(str(equity)), "f"),
+        "equity_snapshot": format(Decimal(str(account_state["equity"])), "f"),
         "risk_reward": round(risk_reward, 4),
-        "max_daily_equity_loss_pct": max_loss,
+        "daily_pnl": daily_risk,
+        "max_daily_loss_pct": daily_risk["max_loss_pct"],
         "open_positions_before_order": len(positions),
         "status": "pretrade_checks_passed_waiting_for_explicit_approval",
     }
@@ -1960,7 +2012,7 @@ def exness_live_auto_status():
             "automatic_opposite_signal_exit_enabled": os.getenv("LIVE_AUTO_EXIT_ON_OPPOSITE_SIGNAL", "false").strip().lower() == "true",
             "pending_candidate": (json.loads(st["pending_candidate"]) if st.get("pending_candidate") else None),
             "limits": {"max_volume": "0.01", "max_open_positions": 1, "max_daily_orders": 3,
-                       "max_daily_equity_loss_pct": float(os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"))},
+                       "max_daily_loss_pct": float(os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"))},
             "demo_auto_allowed": _auto_live_flags("demo") is None,
             "real_auto_allowed": _auto_live_flags("real") is None,
             "note": "Positions are protected by exchange-side SL/TP. Stopping auto-trading does not close open positions."}
@@ -1988,6 +2040,30 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
         if not requested_value.is_finite() or requested_value <= 0:
             raise HTTPException(422, "position_value must be a positive account-currency amount")
         profile_client = ExnessReadOnlyClient.from_profile(req.account_mode)
+        try:
+            account = profile_client.read_account()
+            account_settings = account.get("settings", {}) if isinstance(account.get("settings"), dict) else {}
+            if account_settings.get("trade_mode") != "enabled" or account_settings.get("account_status") != "active":
+                raise HTTPException(423, "Selected Exness account is not enabled for opening positions; auto-trading was not armed.")
+            snapshot = profile_client.read_snapshot()
+            account_state = snapshot.get("account_state") if isinstance(snapshot, dict) else None
+            currency = str(account_settings.get("currency", "")).upper()
+            if not isinstance(account_state, dict) or not currency:
+                raise ValueError("account_snapshot_or_currency_unavailable")
+            from daily_realized_risk import fetch_today_deal_pages, evaluate_daily_loss
+            daily_risk = evaluate_daily_loss(
+                fetch_today_deal_pages(profile_client),
+                balance=account_state.get("balance"),
+                equity=account_state.get("equity"),
+                account_currency=currency,
+                max_loss_pct=os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"),
+            )
+            if daily_risk["breached"]:
+                raise HTTPException(423, "Daily realized-loss limit is already reached; auto-trading was not armed.")
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(423, "Daily Exness PnL could not be verified; auto-trading was not armed.") from None
         scan_total = 0
         if req.scan_all_assets:
             universe = _auto_scan_universe(profile_client, req.account_mode)
@@ -2010,7 +2086,9 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
                         scan_candle_cursors="{}", scan_recent_candidates="[]",
                         require_trade_approval="1" if req.require_trade_approval else "0",
                         pending_candidate="", pending_expires_at="0", pending_candidate_id="")
-    return exness_live_auto_status()
+    status = exness_live_auto_status()
+    status["daily_pnl_check"] = {"available": True, "result": daily_risk}
+    return status
 
 
 @app.post("/exness/live/auto/research/start")
@@ -2505,33 +2583,6 @@ def engine_info():
 
 
 
-@app.post("/screen/ocr-observation")
-def screen_ocr_observation(payload: OcrObservationRequest):
-    """Inspect user-approved OCR text only; never treats OCR text as OHLC candles."""
-    if payload.capture_confirmed is not True:
-        raise HTTPException(403, "User screen-capture consent is required")
-    text = payload.ocr_text
-    symbol_candidates = sorted(set(re.findall(r"\b[A-Z]{3}\s*/\s*[A-Z]{3}(?:\s*\(?OTC\)?)?\b", text, re.I)))
-    timeframe_candidates = sorted(set(re.findall(r"(?i)\b(?:1m|5m|15m|1h|1\s*min(?:ute)?s?|5\s*min(?:ute)?s?|15\s*min(?:ute)?s?|1\s*hour)\b", text)))
-    numeric_tokens = re.findall(r"(?<![A-Za-z])[-+]?\d{1,7}(?:[.,]\d{1,10})?(?![A-Za-z])", text)
-    return {
-        "status": "ocr_observation_received",
-        "capture_confirmed": True,
-        "captured_at": payload.captured_at,
-        "text_characters": len(text),
-        "text_lines": sum(1 for line in text.splitlines() if line.strip()),
-        "numeric_token_count": len(numeric_tokens),
-        "symbol_candidates": symbol_candidates[:10],
-        "timeframe_candidates": timeframe_candidates[:10],
-        "analysis_ready": False,
-        "entry_signal": None,
-        "market_classification": "otc" if re.search(r"\bOTC\b", text, re.I) else ("composite_or_synthetic" if re.search(r"quickler|boom|crash|composite|asia composite|europe composite", text, re.I) else "unverified_real_asset"),
-        "required_next_step": "Provide at least 60 validated OHLC candles with strictly increasing timestamps from an authorized source; OCR text alone is not a candle feed. No entry alert may be generated from OCR text alone.",
-        "privacy": "The API does not persist OCR text or return raw text. The Android client should send it only after an explicit user action.",
-        "execution": "analysis_only"
-    }
-
-
 @app.post("/vision/reconstruct")
 def vision_reconstruct_endpoint(payload: VisionReconstructionRequest):
     """Reconstruct candidate OHLC from an explicitly consented and calibrated image.
@@ -2601,11 +2652,6 @@ def _ai_review_blocks_direction(direction: str, review: dict) -> bool:
     return (review.get("bias") != expected_bias or review.get("risk_level") == "high"
             or bool(review.get("red_flags")))
 
-
-@app.post("/analysis/payout-economics")
-def payout_economics_endpoint(payload: Dict[str, Any]):
-    try: return payout_economics(float(payload.get("payout_rate", 0.80)), payload.get("observed_win_rate"), float(payload.get("fee_rate", 0.0)), float(payload.get("stake", 1.0)))
-    except (ValueError, TypeError) as exc: raise HTTPException(422, str(exc))
 
 @app.post("/analysis/market-regime")
 def market_regime_endpoint(req: AnalyzeRequest):
@@ -2845,7 +2891,7 @@ class ScreenshotCandleRequest(BaseModel):
 
 @app.post("/vision/reconstruct-candles")
 def reconstruct_screen_candles(req: ScreenshotCandleRequest):
-    """Reconstruct candidate OHLC from a user-calibrated screenshot; paper-only."""
+    """Reconstruct candidate OHLC from a user-calibrated screenshot for research only; no broker orders."""
     try:
         from candle_vision import reconstruct_candles
         return reconstruct_candles(**req.model_dump())

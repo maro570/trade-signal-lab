@@ -67,6 +67,6 @@ def ai_integration_audit() -> dict[str, Any]:
             "API provider configuration does not prove valid credentials, quota, billing, or a successful live response.",
             "Research/catalog entries are not runtime integrations; model license terms must be checked per checkpoint.",
         ],
-        "execution": "paper_only",
+        "execution": "research_only_no_broker_orders",
         "secrets_exposed": False,
     }

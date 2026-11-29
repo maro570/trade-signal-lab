@@ -81,7 +81,7 @@ def test_chronos2_adapter_reads_list_of_quantile_tensors(monkeypatch):
     assert [row["median"] for row in result["forecast"]] == pytest.approx(
         [1.1, 1.11, 1.12]
     )
-    assert result["execution"] == "paper_only"
+    assert result["execution"] == "research_only_no_broker_orders"
 
 
 def test_tirex_local_loader_passes_model_checkpoint_file(monkeypatch, tmp_path):
