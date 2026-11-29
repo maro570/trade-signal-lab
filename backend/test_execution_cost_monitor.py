@@ -64,6 +64,13 @@ def test_exness_cost_endpoint_is_admin_protected_and_read_only(monkeypatch):
             assert price_type == "both"
             return {"candles": []}
         def read_deals(self, **kwargs):
+            if kwargs.get("cursor") is None:
+                assert kwargs.get("from_time") == "2026-01-01T00:00:00Z"
+                assert kwargs.get("instrument") == "EURUSD"
+                return {"items": [], "has_more": True, "next_cursor": "opaque-next"}
+            assert kwargs.get("cursor") == "opaque-next"
+            assert kwargs.get("from_time") is None
+            assert kwargs.get("instrument") is None
             return {"items": [], "has_more": False}
 
     monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
@@ -78,7 +85,10 @@ def test_exness_cost_endpoint_is_admin_protected_and_read_only(monkeypatch):
             "account_mode": "demo", "instrument": "EURUSD",
             "from_time": "2026-01-01T00:00:00Z"})
     assert allowed.status_code == 200, allowed.text
-    report = allowed.json()["execution_costs"]
+    payload = allowed.json()
+    report = payload["execution_costs"]
+    assert payload["deal_history_pages_read"] == 2
+    assert report["deal_history_complete"] is True
     assert report["execution"] == "read_only_cost_diagnostics_no_orders_sent"
     assert report["slippage"]["validated"] is False
     assert report["cost_model_validated"] is False
