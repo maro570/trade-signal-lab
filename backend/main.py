@@ -20,7 +20,7 @@ import re
 from datetime import datetime, timezone, timedelta
 from indicators import calculate_indicators, calculate_indicator_series, detect_divergences
 from advanced import (classify_regime, risk_decision, monte_carlo_risk)
-from ai_advisors import provider_status as ai_provider_status, review_with_provider
+from ai_advisors import provider_status as ai_provider_status, review_with_provider, SUPERVISOR_SYSTEM
 from model_registry import model_registry
 from ai_integration_audit import ai_integration_audit
 from ai_supervisor import (journal_status as ai_journal_status, record_event as ai_record_event, recent_events as ai_recent_events, record_unverified_observation as ai_record_unverified_observation, learning_summary as ai_learning_summary)
@@ -220,6 +220,16 @@ class AIProviderTestRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_provider(self):
+        if self.provider not in {"openai", "gemini", "anthropic"}:
+            raise ValueError("provider must be openai, gemini, or anthropic")
+        return self
+
+
+class AISupervisorReviewRequest(BaseModel):
+    provider: str = "openai"
+
+    @model_validator(mode="after")
+    def validate_supervisor_provider(self):
         if self.provider not in {"openai", "gemini", "anthropic"}:
             raise ValueError("provider must be openai, gemini, or anthropic")
         return self
@@ -3222,6 +3232,49 @@ def ai_supervisor_observe_endpoint(
         },
     )
     return {"status": status, "event": event, "execution": "read_only_no_broker_orders"}
+
+
+@app.post("/ai/supervisor/review")
+async def ai_supervisor_review_endpoint(
+    req: AISupervisorReviewRequest,
+    x_admin_token: str = Header(default="", alias="X-Admin-Token"),
+):
+    """Ask the configured LLM to diagnose a sanitized system snapshot; never authorizes trades."""
+    expected = os.getenv("APP_CONFIG_TOKEN", "").strip()
+    if len(expected) < 32 or not hmac.compare_digest(x_admin_token, expected):
+        raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required")
+    status = ai_supervisor_status_endpoint()
+    snapshot = {
+        "service": "Trade Signal Lab",
+        "mode": status["mode"],
+        "ai_providers": status["ai_providers"],
+        "exness_profiles": status["exness_profiles"],
+        "engine_catalog": status["engine_catalog"],
+        "unresolved_execution_requests": status["unresolved_execution_requests"],
+        "learning_journal": status["learning_journal"],
+        "live_trading_enabled": status["live_trading_enabled"],
+        "broker": "Exness",
+    }
+    try:
+        result = await review_with_provider(req.provider, snapshot, system_prompt=SUPERVISOR_SYSTEM)
+    except (ValueError, httpx.HTTPError, json.JSONDecodeError):
+        result = {"provider": req.provider, "status": "unavailable_or_invalid_response"}
+    review = result.get("review") if result.get("status") == "ok" else None
+    if review:
+        severity = "critical" if review.get("risk_level") == "high" else "warning" if review.get("risk_level") == "medium" else "info"
+        ai_record_event(
+            "ai_supervisor_review", severity, str(review.get("summary", "AI supervisor review"))[:600],
+            {"provider": req.provider, "risk_level": review.get("risk_level"),
+             "red_flags": review.get("red_flags", [])[:10],
+             "missing_data": review.get("missing_data", [])[:10]},
+        )
+    return {
+        "provider_result": result,
+        "snapshot_scope": "sanitized_operational_metadata_only",
+        "raw_market_data_sent": False,
+        "secrets_sent": False,
+        "execution": "diagnostic_only_no_broker_orders",
+    }
 
 
 @app.get("/ai/supervisor/events")
