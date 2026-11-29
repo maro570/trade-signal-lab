@@ -38,7 +38,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
-    private lateinit var notificationPermissionLauncher: ActivityResultLauncher<String>
     private lateinit var eventsNotificationPermissionLauncher: ActivityResultLauncher<String>
 
     override fun onCreate(savedInstanceState: Bundle?) {
