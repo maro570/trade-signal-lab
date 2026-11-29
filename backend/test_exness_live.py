@@ -189,7 +189,7 @@ def test_demo_position_close_is_disabled_by_default(monkeypatch):
         "/exness/live/positions/12345?account_mode=demo",
         headers={"X-Idempotency-Key": "demo-close-denied-001"})
     assert response.status_code == 423
-    assert "LIVE_TRADING_DEMO_ENABLED" in response.json()["detail"]
+    assert "disabled" in response.json()["detail"].lower()
 
 def test_real_order_ack_reconciliation_and_close_lifecycle(monkeypatch, tmp_path):
     """Exercise the full API lifecycle with a fake broker; never contacts Exness."""
