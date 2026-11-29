@@ -20,7 +20,7 @@
 - OPENAI_API_KEY: مفتاح OpenAI الخاص بالخادم.
 - OPENAI_SUPERVISOR_MODEL: اسم نموذج متاح لحساب API. الافتراضي يتبع OPENAI_MODEL.
 - APP_CONFIG_TOKEN: رمز إدارة الخادم الحالي، بطول 32 حرفاً على الأقل.
-- TSL_AI_LEARNING_DB_PATH: مسار قاعدة التعلم، الافتراضي ./data/ai_learning.sqlite3.
+- TSL_AI_LEARNING_DB_PATH: مسار قاعدة التعلم، الافتراضي TSL_DATA_DIR/ai_learning.sqlite3 (أو backend/data محلياً). يمكن ضبطه صراحةً على /app/data/ai_learning.sqlite3 إذا كانت وحدة /app/data الدائمة مؤكدة على الخادم.
 - TSL_AI_LEARNING_PERSISTENT=true: لا تفعّله إلا بعد التحقق فعلياً من أن المسار يقع على وحدة تخزين دائمة مركبة.
 
 وجود SQLite أو نجاح الكتابة لا يثبت أن البيانات ستبقى بعد حذف الحاوية أو إعادة النشر. إذا لم يؤكد المشغّل التخزين الدائم، سيعرض النظام durability_confirmed=false وتحذيراً واضحاً.
