@@ -132,7 +132,8 @@ def main():
                 if not path.is_file():
                     raise RuntimeError("required_backend_file_missing:"+str(path))
             runtime_ast = ast.parse(runtime_file.read_text(encoding="utf-8"))
-            worker_ast = ast.parse(worker_file.read_text(encoding="utf-8"))
+            worker_source = worker_file.read_text(encoding="utf-8")
+            worker_ast = ast.parse(worker_source)
             strategy_ast = ast.parse(strategy_file.read_text(encoding="utf-8"))
             fusion_ast = ast.parse(fusion_file.read_text(encoding="utf-8"))
             report["checks"]["backend_python_syntax"] = "PASS"
@@ -149,6 +150,10 @@ def main():
                 raise RuntimeError("six_strategy_contract_mismatch")
             if contract["runtime_engines"] != expected_ids or contract["fusion_engines"] != sorted(expected_ids):
                 raise RuntimeError("engine_runtime_worker_fusion_inventory_mismatch")
+            worker_dispatch = all(("\"" + engine_id + "\"") in worker_source for engine_id in expected_ids)
+            report["checks"]["worker_dispatch_inventory"] = "PASS" if worker_dispatch else "FAIL"
+            if not worker_dispatch:
+                raise RuntimeError("worker_dispatch_missing_one_or_more_approved_engines")
             report["checks"]["runtime_worker_fusion_inventory"] = "PASS"
 
             manifest_path = STATE/"eight-engine-manifest.json"
