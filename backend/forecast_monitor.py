@@ -64,7 +64,7 @@ def record_forecast(*, symbol: str, timeframe: str, model: str,
                     market_regime: str = "unknown", source_key: str | None = None) -> dict[str, Any]:
     initialize_store()
     with _connect() as conn:
-        cur = conn.execute("""INSERT INTO forecast_observations
+        cur = conn.execute("""INSERT OR IGNORE INTO forecast_observations
             (created_at,symbol,timeframe,model,horizon_candles,origin_close,forecast_close,target_timestamp,market_regime,source_key)
             VALUES(?,?,?,?,?,?,?,?,?,?)""",
             (int(time.time()), symbol.strip().upper(), timeframe, model.strip().lower(),
@@ -282,13 +282,16 @@ def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
         if not 1 <= horizon <= 12:
             continue
         source_key = f"eight-engine:{symbol.strip().upper()}:{timeframe}:{engine_id}:{origin_timestamp}:{horizon}"
-        row = record_forecast(symbol=symbol, timeframe=timeframe, model=engine_id,
+        initialize_store()
+        with _connect() as conn:
+            exists = conn.execute("SELECT 1 FROM forecast_observations WHERE source_key=?", (source_key,)).fetchone()
+        if exists:
+            duplicates += 1
+            continue
+        record_forecast(symbol=symbol, timeframe=timeframe, model=engine_id,
             horizon_candles=horizon, origin_close=origin_close, forecast_close=forecast_close,
             target_timestamp=origin_timestamp + _TIMEFRAME_SECONDS[timeframe] * horizon,
             market_regime="unknown", source_key=source_key)
-        if row.get("source_key") == source_key and row.get("created_at", 0) < int(time.time()) - 2:
-            duplicates += 1
-        else:
-            recorded += 1
+        recorded += 1
     return {"recorded": recorded, "duplicates_or_existing": duplicates,
             "resolved": resolved, "engines_seen": len(rows)}
