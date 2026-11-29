@@ -190,7 +190,7 @@ private fun TradeDashboard() {
                     } else {
                         "سجل المراقبة يعمل • لم يتم إعداد مفتاح OpenAI على الخادم"
                     }
-                    supervisorJournalText = "الأحداث المسجلة: ${journal.optInt("events_recorded")} • صفقات Demo المغلقة: ${journal.optInt("demo_closed_trades_recorded")} • الاستراتيجيات: ${journal.optInt("strategies_tracked")} • التخزين الدائم: ${if (journal.optBoolean("durability_confirmed")) "مؤكد" else "غير مؤكد"}"
+                    supervisorJournalText = "الأحداث: ${journal.optInt("events_recorded")} • إشارات Demo المرتبطة: ${journal.optInt("demo_candidate_attributions_recorded")} • صفقات Demo المغلقة: ${journal.optInt("demo_closed_trades_recorded")} • الاستراتيجيات: ${journal.optInt("strategies_tracked")} • التخزين الدائم: ${if (journal.optBoolean("durability_confirmed")) "مؤكد" else "غير مؤكد"}"
                 }
                 if (result.isSuccess) {
                     withContext(Dispatchers.IO) {
