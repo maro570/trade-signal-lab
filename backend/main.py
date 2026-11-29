@@ -2682,7 +2682,7 @@ class ForecastActualRequest(BaseModel):
 
 @app.post("/research/forecast-observations")
 def create_forecast_observation(req: ForecastObservationRequest):
-    """Persist a paper forecast for later scoring against its observed close."""
+    """Persist a forward forecast for later scoring against its observed close."""
     try:
         from forecast_monitor import record_forecast
         row = record_forecast(**req.model_dump())
