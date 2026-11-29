@@ -304,3 +304,46 @@ def test_history_pagination_rejects_non_boolean_has_more():
 
     with pytest.raises(ValueError, match="completion_unknown"):
         fetch_today_deal_pages(Client(), NOW)
+
+
+def test_exness_preflight_reports_daily_realized_loss_blocker(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2")
+
+    class FakeReadClient:
+        @classmethod
+        def from_profile(cls, mode):
+            assert mode == "demo"
+            return cls()
+
+        def read_account(self):
+            return {"settings": {"currency": "USD", "trade_mode": "enabled",
+                                 "account_status": "active"}}
+
+        def read_instrument_conditions(self, instrument):
+            return {"instrument": instrument, "trade_mode": "enabled",
+                    "category": "forex", "point_digits": 5}
+
+        def read_snapshot(self):
+            return {"positions": [], "account_state": {"balance": "978.50",
+                                                        "equity": "978.50"}}
+
+        def read_limits(self):
+            return {"limits": {}}
+
+        def read_deals(self, **kwargs):
+            return {"items": [deal(51, "close", amount="-21.00", commission="-0.50")],
+                    "has_more": False}
+
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
+    response = TestClient(main.app).get(
+        "/exness/live/preflight",
+        params={"instrument": "EURUSD", "account_mode": "demo"},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["daily_pnl_check"]["available"] is True
+    assert data["daily_pnl_check"]["result"]["breached"] is True
+    assert "daily_realized_loss_limit_reached" in data["readiness_blockers"]
