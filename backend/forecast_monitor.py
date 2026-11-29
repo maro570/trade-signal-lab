@@ -1,4 +1,4 @@
-"""Persistent paper-only forecast outcome journal and accuracy monitor.
+"""Persistent forward-only forecast outcome journal and accuracy monitor.
 
 SQLite is used locally by default. This module never reads market data, creates
 signals, places orders, or promotes models. Callers must provide the observed
@@ -210,7 +210,7 @@ def performance_report(*, symbol: str | None = None, timeframe: str | None = Non
         "model_diagnostics": _model_diagnostics(completed, minimum_samples=minimum_samples,
                                                 recent_window=recent_window),
         "pending_observations": pending, "records": completed,
-        "execution": "paper_only",
+        "execution": "forward_calibration_only",
         "warning": "Metrics describe only recorded observations and are not proof of future performance or profitability. Daily/weekly buckets use UTC and may be statistically weak when sample counts are small."
     }
 
