@@ -40,6 +40,23 @@ def test_state_roundtrip(tmp_path, monkeypatch):
     al.halt("kill_switch")
     s = al.get_state(); assert s["armed"] == "0" and s["halted_reason"] == "kill_switch"
 
+def test_backend_restart_disarms_engine_and_clears_pending_candidate(tmp_path, monkeypatch):
+    import main
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "restart.db"))
+    al.set_state(
+        armed="1", account_mode="real",
+        pending_candidate="stale-candidate",
+        pending_candidate_id="real-EURUSD-5m-123-BUY", pending_expires_at="9999999999",
+    )
+    main._fail_closed_after_backend_restart()
+    state = al.get_state()
+    assert state["armed"] == "0"
+    assert state["halted_reason"] == "backend_restart_requires_manual_rearm"
+    assert state["pending_candidate"] == ""
+    assert state["pending_candidate_id"] == ""
+    assert state["pending_expires_at"] == "0"
+
+
 def test_notional_conversion_uses_contract_size_and_rounds_down():
     conditions = {
         "quote_currency": "USD", "contract_size": "100000",
