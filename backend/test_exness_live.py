@@ -265,3 +265,67 @@ def test_real_order_ack_reconciliation_and_close_lifecycle(monkeypatch, tmp_path
     assert close_row["status"] == "confirmed"
     assert close_row["operation_id"] == "102"
     assert state["positions"] == []
+
+
+def test_demo_profile_can_submit_confirmed_order_when_demo_gate_is_enabled(monkeypatch, tmp_path):
+    import main
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "d" * 40)
+    monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "demo-live.sqlite3"))
+    captured = {}
+    class FakeLiveClient:
+        @classmethod
+        def from_profile(cls, mode):
+            captured["mode"] = mode
+            return cls()
+        def read_account(self):
+            return {"settings": {"trade_mode": "enabled", "account_status": "active"}}
+        def read_instrument_conditions(self, instrument):
+            return {"trade_mode": "enabled", "category": "forex"}
+        def read_snapshot(self):
+            return {"positions": []}
+        def open_position(self, instrument, side, volume, idem, sl, tp):
+            captured["order"] = (instrument, side, volume, idem, sl, tp)
+            return {"operation_id": "12345", "status": "accepted"}
+    monkeypatch.setattr(main, "ExnessLiveClient", FakeLiveClient)
+    response = TestClient(main.app).post(
+        "/exness/live/open-position?account_mode=demo",
+        headers={"X-Live-Trade-Confirm": "d" * 40},
+        json={"instrument": "EURUSD", "side": "buy", "volume": "0.01",
+              "stop_loss_price": "1.00000", "take_profit_price": "1.01000",
+              "idempotency_key": "demo-order-001"})
+    assert response.status_code == 200, response.text
+    assert response.json()["account_mode"] == "demo"
+    assert captured["mode"] == "demo"
+    assert captured["order"][0:3] == ("EURUSD", "buy", "0.01")
+
+
+def test_demo_profile_can_close_confirmed_position_when_demo_gate_is_enabled(monkeypatch, tmp_path):
+    import main
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "d" * 40)
+    monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "demo-close.sqlite3"))
+    captured = {}
+    class FakeLiveClient:
+        @classmethod
+        def from_profile(cls, mode):
+            captured["mode"] = mode
+            return cls()
+        def read_account(self):
+            return {"settings": {"trade_mode": "enabled", "account_status": "active"}}
+        def read_snapshot(self):
+            return {"positions": [{"position_id": "777", "instrument": "EURUSD",
+                                   "direction": "buy", "volume": "0.01"}]}
+        def close_position(self, position_id, idem):
+            captured["close"] = (position_id, idem)
+            return {"operation_id": "12346", "status": "accepted"}
+    monkeypatch.setattr(main, "ExnessLiveClient", FakeLiveClient)
+    response = TestClient(main.app).delete(
+        "/exness/live/positions/777?account_mode=demo",
+        headers={"X-Idempotency-Key": "demo-close-001",
+                 "X-Live-Trade-Confirm": "d" * 40})
+    assert response.status_code == 200, response.text
+    assert response.json()["account_mode"] == "demo"
+    assert captured == {"mode": "demo", "close": ("777", "demo-close-001")}
