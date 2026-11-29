@@ -723,7 +723,7 @@ def exness_account_profile_preflight(account_mode: str, instrument: str):
 def exness_execution_cost_diagnostics(
     account_mode: str,
     instrument: str,
-    timeframe: str = "M1",
+    timeframe: str = "1m",
     from_time: str = "",
     candle_count: int = 500,
     deal_limit: int = 200,
