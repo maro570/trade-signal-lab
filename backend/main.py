@@ -2837,8 +2837,12 @@ def eight_engine_ensemble_endpoint(
     try:
         from eight_engine_runtime import run_eight_engine_ensemble
         report = run_eight_engine_ensemble(req.candles, req.timeframe, prediction_length=3)
+        from forecast_monitor import record_engine_ensemble_forecasts
+        calibration_journal = record_engine_ensemble_forecasts(
+            symbol=req.symbol, timeframe=req.timeframe, candles=req.candles, ensemble=report)
         return {"symbol": req.symbol, "timeframe": req.timeframe,
-                "execution": "research_only_no_orders_sent", "ensemble": report}
+                "execution": "research_only_no_orders_sent", "ensemble": report,
+                "forward_calibration_journal": calibration_journal}
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     except RuntimeError as exc:
@@ -2862,6 +2866,9 @@ def eight_engine_strategy_consensus_endpoint(
         from decision_fusion import fuse_research_decisions
 
         engine_report = run_eight_engine_ensemble(req.candles, req.timeframe, prediction_length=3)
+        from forecast_monitor import record_engine_ensemble_forecasts
+        calibration_journal = record_engine_ensemble_forecasts(
+            symbol=req.symbol, timeframe=req.timeframe, candles=req.candles, ensemble=engine_report)
         strategy_report = evaluate_strategies(req.candles[-512:], req.timeframe)
         consensus = fuse_research_decisions(engine_report, strategy_report)
         return {
@@ -2871,6 +2878,7 @@ def eight_engine_strategy_consensus_endpoint(
             "consensus": consensus,
             "eight_engine_ensemble": engine_report,
             "six_strategy_ensemble": strategy_report,
+            "forward_calibration_journal": calibration_journal,
         }
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
