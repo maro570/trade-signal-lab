@@ -117,7 +117,7 @@ def test_auto_live_cycle_is_blocked_until_ensemble_is_approved(tmp_path, monkeyp
     al.set_state(armed="1", account_mode="demo")
     result = main._auto_live_cycle()
     assert result["decision"] == "HALTED"
-    assert "Eight-engine" in result["reason"]
+    assert "LIVE_TRADING_DEMO_ENABLED" in result["reason"]
 
 def test_environment_flag_cannot_fake_eight_engine_readiness(monkeypatch):
     import main
