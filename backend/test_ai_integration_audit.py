@@ -6,7 +6,7 @@ def test_ai_integration_audit_is_honest_and_secret_free():
     report = TestClient(app).get("/research/ai-integration-audit")
     assert report.status_code == 200
     data = report.json()
-    assert data["execution"] == "paper_only"
+    assert data["execution"] == "research_only_no_broker_orders"
     assert data["secrets_exposed"] is False
     assert data["counts"]["foundation_models_with_verified_weights"] == 0
     assert data["counts"]["foundation_models_inference_tested_by_this_audit"] == 0
