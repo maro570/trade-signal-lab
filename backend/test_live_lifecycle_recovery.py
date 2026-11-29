@@ -223,3 +223,32 @@ def test_lifecycle_rejects_missing_client_request_id(tmp_path, monkeypatch):
         main._reconcile_live_lifecycle()
     assert updates[0][1] == "unknown"
     assert auto_live.get_state()["armed"] == "0"
+
+
+
+def test_lifecycle_reports_pending_operation_without_calling_it_reconciled(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto.db"))
+    auto_live.set_state(armed="1", account_mode="real")
+    monkeypatch.setattr(main, "unresolved_requests", lambda limit=100: [{
+        "idempotency_key": "real:open-009", "operation_id": "12353",
+        "status": "pending", "action": "open",
+    }])
+    updates = []
+    monkeypatch.setattr(main, "update_request",
+                        lambda key, status, operation_id=None, detail=None:
+                        updates.append((key, status, operation_id)))
+    class FakeReadClient:
+        @classmethod
+        def from_profile(cls, mode):
+            return cls()
+        def read_operation_status(self, operation_id):
+            return {"operation_id": operation_id, "client_request_id": "open-009", "status": "pending"}
+        def read_snapshot(self):
+            return {"orders": [], "positions": []}
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
+    result = main._reconcile_live_lifecycle()
+    assert result["status"] == "pending"
+    assert result["operations_reconciled"] == 0
+    assert result["pending_operations"] == 1
+    assert auto_live.get_state()["lifecycle_status"] == "pending"
+    assert auto_live.get_state()["armed"] == "1"
