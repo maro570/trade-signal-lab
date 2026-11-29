@@ -14,9 +14,9 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
 /**
- * Periodic best-effort health probe. It helps prevent idle sleep when Android
- * grants the work window, and retries after transient failures. It cannot
- * override a hosting provider's sleep gate or execute remote shell commands.
+ * Periodic best-effort health probe while the dashboard is closed.
+ * It detects sleep/connectivity changes and retries; Blitz Free does not count
+ * programmatic requests as visits, so this worker cannot wake or keep that app awake.
  */
 class BackendKeepAliveWorker(
     appContext: Context,
