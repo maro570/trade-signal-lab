@@ -1366,7 +1366,7 @@ def exness_api_analyze(instrument: str, timeframe: str, start: str,
 # lock (fail-closed), 3-failure halt, and a kill switch.
 # ---------------------------------------------------------------------------
 class AutoLiveStartRequest(BaseModel):
-    account_mode: str = "real"
+    account_mode: str = "demo"
     instrument: str = Field(default="EURUSD", min_length=1, max_length=11, pattern=r"^[A-Za-z0-9._-]+$")
     timeframe: str = "5m"
     min_score: int = Field(default=90, ge=50, le=100)
@@ -1387,7 +1387,7 @@ def _live_execution_journal_persistent() -> bool:
 
 
 def _auto_live_flags(account_mode: str) -> Optional[str]:
-    """Real-only auto-live gate; Demo profiles are read-only."""
+    """Apply independent opt-in execution gates for Demo and Real profiles."""
     if account_mode not in {"demo", "real"}:
         return "account_mode must be demo or real"
     on = lambda name: os.getenv(name, "false").strip().lower() == "true"

@@ -35,5 +35,5 @@ def test_openapi_and_version_are_updated():
     assert "/vision/reconstruct-candles" in schema["paths"]
 
 
-def test_auto_live_start_defaults_to_real_account():
-    assert AutoLiveStartRequest().account_mode == "real"
+def test_auto_live_start_defaults_to_demo_account():
+    assert AutoLiveStartRequest().account_mode == "demo"
