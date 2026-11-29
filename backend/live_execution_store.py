@@ -40,6 +40,31 @@ def _connect() -> sqlite3.Connection:
     if "action" not in columns:
         db.execute("ALTER TABLE live_requests ADD COLUMN action TEXT NOT NULL DEFAULT 'open'")
     db.execute("CREATE INDEX IF NOT EXISTS idx_live_requests_created ON live_requests(created_at)")
+    db.execute("""CREATE TABLE IF NOT EXISTS execution_quotes (
+        account_mode TEXT NOT NULL,
+        client_request_id TEXT NOT NULL,
+        instrument TEXT NOT NULL,
+        action TEXT NOT NULL CHECK(action IN ('open','close')),
+        bid REAL NOT NULL CHECK(bid > 0),
+        ask REAL NOT NULL CHECK(ask >= bid),
+        quote_timestamp TEXT NOT NULL,
+        point_digits INTEGER NOT NULL CHECK(point_digits BETWEEN 0 AND 12),
+        created_at TEXT NOT NULL,
+        PRIMARY KEY(account_mode, client_request_id)
+    )""")
+    db.execute("""CREATE TABLE IF NOT EXISTS execution_fills (
+        account_mode TEXT NOT NULL,
+        client_request_id TEXT NOT NULL,
+        deal_id TEXT NOT NULL,
+        position_id TEXT,
+        instrument TEXT NOT NULL,
+        direction TEXT NOT NULL CHECK(direction IN ('buy','sell')),
+        fill_price REAL NOT NULL CHECK(fill_price > 0),
+        fill_timestamp TEXT NOT NULL,
+        volume TEXT,
+        PRIMARY KEY(account_mode, deal_id)
+    )""")
+    db.execute("CREATE INDEX IF NOT EXISTS idx_execution_fills_request ON execution_fills(account_mode,client_request_id)")
     return db
 
 
@@ -116,6 +141,95 @@ def unresolved_requests(limit: int = 100) -> list[dict[str, Any]]:
         ).fetchall()
         keys = ("idempotency_key", "instrument", "side", "volume", "status",
                 "operation_id", "created_at", "updated_at", "detail", "action")
+        return [dict(zip(keys, row)) for row in rows]
+    finally:
+        db.close()
+
+
+def record_execution_quote(*, account_mode: str, client_request_id: str,
+                           instrument: str, action: str, bid: float, ask: float,
+                           quote_timestamp: str, point_digits: int) -> bool:
+    """Persist the executable decision-time quote before an order mutation."""
+    from math import isfinite
+    if account_mode not in {"demo", "real"} or action not in {"open", "close"}:
+        raise ValueError("invalid_execution_quote_scope")
+    if not client_request_id or len(client_request_id) > 128:
+        raise ValueError("invalid_execution_quote_request_id")
+    if not instrument or len(instrument) > 11:
+        raise ValueError("invalid_execution_quote_instrument")
+    if not all(isfinite(float(x)) for x in (bid, ask)) or bid <= 0 or ask < bid:
+        raise ValueError("invalid_execution_quote_prices")
+    if not isinstance(point_digits, int) or not 0 <= point_digits <= 12:
+        raise ValueError("invalid_execution_quote_precision")
+    try:
+        parsed = datetime.fromisoformat(str(quote_timestamp).replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            raise ValueError
+    except (TypeError, ValueError):
+        raise ValueError("invalid_execution_quote_timestamp") from None
+    db = _connect()
+    try:
+        cur = db.execute("""INSERT OR IGNORE INTO execution_quotes
+            (account_mode,client_request_id,instrument,action,bid,ask,quote_timestamp,point_digits,created_at)
+            VALUES(?,?,?,?,?,?,?,?,?)""",
+            (account_mode, client_request_id, instrument.upper(), action, float(bid), float(ask),
+             parsed.astimezone(timezone.utc).isoformat(), point_digits, datetime.now(timezone.utc).isoformat()))
+        return cur.rowcount == 1
+    finally:
+        db.close()
+
+
+def record_execution_fill(*, account_mode: str, client_request_id: str,
+                          deal_id: str, position_id: str | None, instrument: str,
+                          direction: str, fill_price: float, fill_timestamp: str,
+                          volume: str | None = None) -> bool:
+    """Persist only a broker-reported, correlated execution deal."""
+    from math import isfinite
+    if account_mode not in {"demo", "real"} or not client_request_id:
+        raise ValueError("invalid_execution_fill_scope")
+    if not deal_id or not str(deal_id).isdigit() or len(str(deal_id)) > 20:
+        raise ValueError("invalid_execution_fill_deal_id")
+    if direction not in {"buy", "sell"} or not isfinite(float(fill_price)) or fill_price <= 0:
+        raise ValueError("invalid_execution_fill_price_or_direction")
+    try:
+        parsed = datetime.fromisoformat(str(fill_timestamp).replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            raise ValueError
+    except (TypeError, ValueError):
+        raise ValueError("invalid_execution_fill_timestamp") from None
+    db = _connect()
+    try:
+        cur = db.execute("""INSERT OR IGNORE INTO execution_fills
+            (account_mode,client_request_id,deal_id,position_id,instrument,direction,fill_price,fill_timestamp,volume)
+            VALUES(?,?,?,?,?,?,?,?,?)""",
+            (account_mode, client_request_id, str(deal_id),
+             str(position_id) if position_id is not None else None,
+             instrument.upper(), direction, float(fill_price),
+             parsed.astimezone(timezone.utc).isoformat(), str(volume) if volume is not None else None))
+        return cur.rowcount == 1
+    finally:
+        db.close()
+
+
+def execution_cost_observations(account_mode: str, instrument: str | None = None) -> list[dict[str, Any]]:
+    """Return only fills correlated to a persisted decision-time executable quote."""
+    if account_mode not in {"demo", "real"}:
+        raise ValueError("account_mode must be demo or real")
+    db = _connect()
+    try:
+        sql = """SELECT q.instrument,q.action,q.bid,q.ask,q.quote_timestamp,q.point_digits,
+                        f.deal_id,f.position_id,f.direction,f.fill_price,f.fill_timestamp,f.volume
+                 FROM execution_quotes q JOIN execution_fills f
+                   ON f.account_mode=q.account_mode AND f.client_request_id=q.client_request_id
+                 WHERE q.account_mode=? AND q.instrument=f.instrument"""
+        params: list[Any] = [account_mode]
+        if instrument:
+            sql += " AND q.instrument=?"
+            params.append(instrument.strip().upper())
+        sql += " ORDER BY f.fill_timestamp ASC"
+        rows = db.execute(sql, params).fetchall()
+        keys = ("instrument","action","bid","ask","quote_timestamp","point_digits",
+                "deal_id","position_id","direction","fill_price","fill_timestamp","volume")
         return [dict(zip(keys, row)) for row in rows]
     finally:
         db.close()

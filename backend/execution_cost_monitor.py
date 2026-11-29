@@ -32,7 +32,8 @@ def _percentile(values: list[float], percentile: float) -> float | None:
 def build_execution_cost_report(*, candle_payload: dict[str, Any],
                                 deal_payload: dict[str, Any],
                                 point_digits: int | None,
-                                account_currency: str | None = None) -> dict[str, Any]:
+                                account_currency: str | None = None,
+                                slippage_observations: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Summarize observed spread and deal commissions without inventing slippage."""
     candles = candle_payload.get("candles") if isinstance(candle_payload, dict) else None
     deals = deal_payload.get("items") if isinstance(deal_payload, dict) else None
@@ -105,11 +106,37 @@ def build_execution_cost_report(*, candle_payload: dict[str, Any],
         "source": "Exness Trader API deal history",
     }
     pagination_complete = isinstance(deal_payload, dict) and deal_payload.get("has_more") is False
+    slippage_points: list[float] = []
+    invalid_slippage_rows = 0
+    for observation in slippage_observations or []:
+        if not isinstance(observation, dict):
+            invalid_slippage_rows += 1
+            continue
+        bid, ask = _number(observation.get("bid")), _number(observation.get("ask"))
+        fill = _number(observation.get("fill_price"))
+        digits = observation.get("point_digits")
+        direction = str(observation.get("direction", "")).lower()
+        if (bid is None or ask is None or fill is None or bid <= 0 or ask < bid
+                or fill <= 0 or direction not in {"buy", "sell"}
+                or not isinstance(digits, int) or not 0 <= digits <= 12):
+            invalid_slippage_rows += 1
+            continue
+        # Positive values are adverse execution; negative values are price improvement.
+        adverse_price = (fill - ask) if direction == "buy" else (bid - fill)
+        slippage_points.append(adverse_price * (10 ** digits))
+    slippage_samples = len(slippage_points)
     slippage_report = {
-        "samples": 0,
-        "validated": False,
-        "status": "not_measurable",
-        "reason": "Matched decision-time bid/ask quotes and broker-confirmed fill prices are not yet journaled together",
+        "samples": slippage_samples,
+        "mean_adverse_points": round(statistics.fmean(slippage_points), 4) if slippage_points else None,
+        "median_adverse_points": round(statistics.median(slippage_points), 4) if slippage_points else None,
+        "p95_adverse_points": round(_percentile(slippage_points, 0.95), 4) if slippage_points else None,
+        "adverse_fill_rate_pct": round(100 * sum(value > 0 for value in slippage_points) / slippage_samples, 4)
+            if slippage_points else None,
+        "invalid_rows": invalid_slippage_rows,
+        "validated": slippage_samples >= 30 and invalid_slippage_rows == 0,
+        "status": "observed" if slippage_samples else "not_measurable",
+        "source": "Matched decision-time Exness bid/ask ticks and broker-confirmed deal prices",
+        "definition": "buy: fill minus decision ask; sell: decision bid minus fill; positive means adverse",
     }
     return {
         "spread": spread_report,

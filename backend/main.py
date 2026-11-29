@@ -27,7 +27,8 @@ from security import install_security
 from exness_api import ExnessReadOnlyClient, ExnessConfigError, ExnessAPIError, configuration_status
 from exness_universe import classify_instrument
 from exness_live import ExnessLiveClient
-from live_execution_store import reserve_request, update_request, recent_requests, unresolved_requests
+from live_execution_store import (reserve_request, update_request, recent_requests, unresolved_requests,
+    record_execution_quote, record_execution_fill, execution_cost_observations)
 from exness_profiles import save_profile as save_exness_profile, profile_status as exness_profile_status
 import auto_live
 
@@ -778,7 +779,8 @@ def exness_execution_cost_diagnostics(
         report = build_execution_cost_report(
             candle_payload=quotes, deal_payload=deals,
             point_digits=conditions.get("point_digits"),
-            account_currency=str(currency) if currency else None)
+            account_currency=str(currency) if currency else None,
+            slippage_observations=execution_cost_observations(account_mode, instrument))
         return {"broker":"Exness", "account_mode":account_mode, "instrument":instrument,
                 "timeframe":timeframe, "deal_history_pages_read":pages_read,
                 "execution_costs":report}
@@ -880,9 +882,35 @@ def _reconcile_exness_transaction_event(account_mode: str, event: dict) -> bool:
     final_status = {"success": "confirmed", "rejected": "rejected", "failed": "failed"}.get(event.get("status"))
     if not isinstance(request_id, str) or not request_id or not final_status:
         return False
-    update_request(_exness_journal_key(account_mode, request_id), final_status,
+    journal_key = _exness_journal_key(account_mode, request_id)
+    update_request(journal_key, final_status,
                    str(event.get("operation_id", "")) or None,
                    str(event.get("error_message", event.get("status", ""))))
+    if final_status == "confirmed":
+        payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
+        deals = payload.get("deals")
+        if not isinstance(deals, list):
+            singular = payload.get("deal")
+            deals = [singular] if isinstance(singular, dict) else []
+        for deal in deals:
+            if not isinstance(deal, dict):
+                continue
+            if (deal.get("type") not in {"open", "close"} or not deal.get("deal_id")
+                    or not deal.get("instrument") or deal.get("direction") not in {"buy", "sell"}):
+                continue
+            try:
+                record_execution_fill(
+                    account_mode=account_mode, client_request_id=request_id,
+                    deal_id=str(deal["deal_id"]),
+                    position_id=str(deal.get("position_id", "")) or None,
+                    instrument=str(deal["instrument"]),
+                    direction=str(deal["direction"]),
+                    fill_price=float(deal["price"]),
+                    fill_timestamp=str(deal.get("create_time") or event.get("event_time") or ""),
+                    volume=str(deal.get("volume", "")) or None,
+                )
+            except (KeyError, TypeError, ValueError):
+                logging.warning("Exness confirmed deal could not be added to the execution-cost journal")
     return True
 
 
@@ -965,6 +993,15 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
             {"account_mode": account_mode or "legacy", "instrument": req.instrument, "side": req.side, "volume": req.volume,
              "stop_loss_price": req.stop_loss_price, "take_profit_price": req.take_profit_price}, max_daily)
         try:
+            tick = client.read_tick(req.instrument)
+            point_digits = conditions.get("point_digits")
+            if not isinstance(point_digits, int):
+                raise ValueError("instrument_price_precision_unavailable_for_execution_quote")
+            record_execution_quote(
+                account_mode=account_mode, client_request_id=req.idempotency_key,
+                instrument=req.instrument, action="open", bid=tick["bid"], ask=tick["ask"],
+                quote_timestamp=tick["timestamp"], point_digits=point_digits,
+            )
             result = client.open_position(req.instrument, req.side, req.volume,
                                           req.idempotency_key, req.stop_loss_price,
                                           req.take_profit_price)
@@ -1087,6 +1124,16 @@ def exness_live_close_position(position_id: str, account_mode: Optional[str] = N
         journal_key = _exness_journal_key(account_mode, idempotency_key)
         reserve_request(journal_key, {"action": "close", "position_id": position_id,
             "instrument": instrument, "side": side, "volume": volume}, 3)
+        try:
+            conditions = client.read_instrument_conditions(instrument)
+            tick = client.read_tick(instrument)
+            digits = conditions.get("point_digits")
+            if isinstance(digits, int):
+                record_execution_quote(account_mode=account_mode, client_request_id=idempotency_key,
+                    instrument=instrument, action="close", bid=tick["bid"], ask=tick["ask"],
+                    quote_timestamp=tick["timestamp"], point_digits=digits)
+        except Exception as quote_exc:
+            logging.warning("Could not record pre-close quote for slippage analysis: %s", type(quote_exc).__name__)
         try:
             result = client.close_position(position_id, idempotency_key)
             update_request(journal_key, "accepted", str(result["operation_id"]), "Close ACK accepted; final close confirmation pending")
@@ -1525,6 +1572,92 @@ def _auto_live_execute_candidate(candidate: dict) -> dict:
     return exness_live_open_position(order, mode, confirmation)
 
 
+def _auto_live_close_opposite_position(client, account_mode: str, instrument: str,
+                                       timeframe: str, candle_timestamp: int,
+                                       consensus: dict, research_only: bool = False) -> Optional[dict]:
+    """Close an existing same-instrument position only on a calibrated opposite signal.
+
+    This is a risk-reducing action, but remains separately disabled by default.
+    It never opens or reverses a position and requires a healthy, protected,
+    fully reconciled broker lifecycle before submitting an idempotent close.
+    """
+    if research_only or os.getenv("LIVE_AUTO_EXIT_ON_OPPOSITE_SIGNAL", "false").strip().lower() != "true":
+        return None
+    if not isinstance(consensus, dict) or consensus.get("live_eligible") is not True:
+        return None
+    if account_mode not in {"demo", "real"} or not re.fullmatch(r"[A-Za-z0-9._-]{1,11}", instrument):
+        return None
+    market_direction = str(consensus.get("direction", "")).upper()
+    if market_direction not in {"BUY", "SELL"}:
+        return None
+
+    snapshot = client.read_snapshot()
+    positions = snapshot.get("positions")
+    if not isinstance(positions, list):
+        raise ValueError("exit_position_snapshot_unavailable")
+    matching = [p for p in positions if isinstance(p, dict)
+                and str(p.get("instrument", "")).strip().upper() == instrument.upper()]
+    if not matching:
+        return None
+    if len(matching) != 1:
+        raise ValueError("exit_refused_multiple_positions_for_instrument")
+    position = matching[0]
+    position_id = str(position.get("position_id", "")).strip()
+    side = str(position.get("direction", position.get("side", ""))).strip().lower()
+    volume = str(position.get("volume", "")).strip()
+    if not re.fullmatch(r"[0-9]{1,20}", position_id):
+        raise ValueError("exit_refused_invalid_position_id")
+    if side not in {"buy", "sell"} or not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.[0-9]+)?", volume):
+        raise ValueError("exit_refused_invalid_position_side_or_volume")
+    if (market_direction == "BUY" and side != "sell") or (market_direction == "SELL" and side != "buy"):
+        return None
+
+    lifecycle = _reconcile_live_lifecycle(account_mode)
+    if lifecycle.get("status") != "healthy" or lifecycle.get("positions") is None:
+        raise ValueError("exit_refused_account_lifecycle_not_healthy")
+    if int(lifecycle.get("positions", -1)) < 1:
+        return None
+
+    live_client = ExnessLiveClient.from_profile(account_mode)
+    account = live_client.read_account()
+    if str(account.get("account_id", "")) != str(live_client.account_id):
+        raise ValueError("exit_refused_account_identity_mismatch")
+    settings = account.get("settings", {}) if isinstance(account.get("settings"), dict) else {}
+    if settings.get("trade_mode") != "enabled":
+        raise ValueError("exit_refused_account_trade_mode_not_enabled")
+
+    request_id = f"tsl-exit-{account_mode}-{position_id}-{int(candle_timestamp)}"
+    journal_key = _exness_journal_key(account_mode, request_id)
+    reserve_request(journal_key, {"action": "close", "position_id": position_id,
+        "instrument": instrument.upper(), "side": side, "volume": volume,
+        "reason": "calibrated_opposite_consensus", "timeframe": timeframe,
+        "signal_candle_timestamp": int(candle_timestamp)}, 3)
+    try:
+        conditions = live_client.read_instrument_conditions(instrument)
+        tick = live_client.read_tick(instrument)
+        digits = conditions.get("point_digits")
+        if isinstance(digits, int):
+            record_execution_quote(account_mode=account_mode, client_request_id=request_id,
+                instrument=instrument, action="close", bid=tick["bid"], ask=tick["ask"],
+                quote_timestamp=tick["timestamp"], point_digits=digits)
+    except Exception as quote_exc:
+        logging.warning("Could not record pre-close quote for slippage analysis: %s", type(quote_exc).__name__)
+    try:
+        result = live_client.close_position(position_id, request_id)
+        update_request(journal_key, "accepted", str(result["operation_id"]),
+                       "Automatic opposite-signal close accepted; final broker confirmation pending")
+    except (ExnessAPIError, ValueError, KeyError) as exc:
+        state = "unknown" if isinstance(exc, ExnessAPIError) and "outcome is unknown" in str(exc).lower() else "rejected"
+        update_request(journal_key, state, detail=str(exc)[:300])
+        raise
+    return {"decision": "EXIT_REQUEST_ACCEPTED", "account_mode": account_mode,
+            "instrument": instrument.upper(), "position_id": position_id,
+            "operation_id": str(result["operation_id"]),
+            "final_close_confirmed": False,
+            "reason": "calibrated_opposite_consensus",
+            "execution": "close_only_idempotent_request_pending_reconciliation"}
+
+
 def _auto_live_cycle() -> dict:
     """One evaluation pass. Safe to call repeatedly; acts at most once per closed candle."""
     st = auto_live.get_state()
@@ -1668,6 +1801,21 @@ def _auto_live_cycle() -> dict:
         calibration_journal = record_engine_ensemble_forecasts(
             symbol=instrument, timeframe=timeframe, candles=candles[-512:], ensemble=engine_report)
         consensus = fuse_research_decisions(engine_report, strategy_report)
+        exit_result = _auto_live_close_opposite_position(
+            client, mode, instrument, timeframe, candle_ts, consensus, research_only
+        )
+        if exit_result is not None:
+            if scan_context:
+                advance_scan(candle_ts)
+            else:
+                auto_live.set_state(last_candle_ts=candle_ts)
+            auto_live.set_state(
+                last_decision="EXIT_REQUEST_ACCEPTED",
+                last_reason="calibrated_opposite_signal_close:" + str(exit_result.get("position_id", "")),
+                last_run_at=now,
+            )
+            return {**exit_result, "consensus": consensus,
+                    "candidate_created": False, "orders_sent": False}
         # Per-market candle cursors prevent one symbol from suppressing another.
         if scan_context:
             advance_scan(candle_ts)
@@ -1802,7 +1950,8 @@ def exness_live_auto_status():
                           "last_check_at": st.get("lifecycle_last_check_at", ""),
                           "open_positions_observed": int(st.get("lifecycle_positions_count", "0")),
                           "last_error": st.get("lifecycle_last_error", ""),
-                          "monitoring": "read_only_restart_reconciliation_and_broker_sl_tp_verification"},
+                          "monitoring": "restart_reconciliation_broker_sl_tp_verification_and_opt_in_opposite_signal_exit"},
+            "automatic_opposite_signal_exit_enabled": os.getenv("LIVE_AUTO_EXIT_ON_OPPOSITE_SIGNAL", "false").strip().lower() == "true",
             "pending_candidate": (json.loads(st["pending_candidate"]) if st.get("pending_candidate") else None),
             "limits": {"max_volume": "0.01", "max_open_positions": 1, "max_daily_orders": 3,
                        "max_daily_equity_loss_pct": float(os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"))},
@@ -2030,10 +2179,11 @@ def exness_live_auto_step():
 
 
 def _reconcile_live_lifecycle(account_mode: Optional[str] = None) -> dict:
-    """Recover unresolved Exness operations and monitor protected positions after restarts.
+    """Recover unresolved Exness operations and verify protected positions after restarts.
 
-    This is read-only: it never opens or closes a position. Exchange-side SL/TP
-    remains responsible for protective exits; missing protection halts auto mode.
+    This routine is read-only. A separate, opt-in close-only policy may request
+    an opposite-signal exit after this reconciliation reports a healthy lifecycle.
+    Exchange-side SL/TP remains responsible for protective exits in all cases.
     """
     st = auto_live.get_state()
     if account_mode is None:

@@ -92,3 +92,76 @@ def test_exness_cost_endpoint_is_admin_protected_and_read_only(monkeypatch):
     assert report["execution"] == "read_only_cost_diagnostics_no_orders_sent"
     assert report["slippage"]["validated"] is False
     assert report["cost_model_validated"] is False
+
+
+def test_slippage_is_measured_only_from_correlated_decision_quote_and_fill_pairs():
+    observations = [{
+        "bid": 1.10000, "ask": 1.10020, "fill_price": 1.10025,
+        "direction": "buy", "point_digits": 5
+    } for _ in range(30)]
+    report = build_execution_cost_report(
+        candle_payload={"candles": []}, deal_payload={"items": [], "has_more": False},
+        point_digits=5, account_currency="USD", slippage_observations=observations)
+    assert report["slippage"]["samples"] == 30
+    assert report["slippage"]["mean_adverse_points"] == 5.0
+    assert report["slippage"]["adverse_fill_rate_pct"] == 100.0
+    assert report["slippage"]["validated"] is True
+    assert report["cost_model_validated"] is False  # spread/commission evidence is still absent
+
+
+def test_sell_slippage_uses_decision_bid_and_preserves_price_improvement():
+    observations = [{
+        "bid": 1.10020, "ask": 1.10040, "fill_price": 1.10015,
+        "direction": "sell", "point_digits": 5
+    } for _ in range(30)]
+    report = build_execution_cost_report(
+        candle_payload={"candles": []}, deal_payload={"items": [], "has_more": False},
+        point_digits=5, slippage_observations=observations)
+    assert report["slippage"]["mean_adverse_points"] == 5.0
+    assert report["slippage"]["validated"] is True
+
+
+def test_execution_quote_and_fill_journal_matches_by_account_and_request(tmp_path, monkeypatch):
+    from live_execution_store import (
+        record_execution_quote, record_execution_fill, execution_cost_observations,
+    )
+    monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "execution-cost.sqlite3"))
+    assert record_execution_quote(
+        account_mode="demo", client_request_id="open-demo-001",
+        instrument="EURUSD", action="open", bid=1.1000, ask=1.1002,
+        quote_timestamp="2026-11-29T15:00:00Z", point_digits=5) is True
+    assert record_execution_quote(
+        account_mode="demo", client_request_id="open-demo-001",
+        instrument="EURUSD", action="open", bid=1.1000, ask=1.1002,
+        quote_timestamp="2026-11-29T15:00:00Z", point_digits=5) is False
+    assert record_execution_fill(
+        account_mode="demo", client_request_id="open-demo-001",
+        deal_id="1001", position_id="9001", instrument="EURUSD",
+        direction="buy", fill_price=1.1003,
+        fill_timestamp="2026-11-29T15:00:00.100Z", volume="0.01") is True
+    assert record_execution_fill(
+        account_mode="demo", client_request_id="open-demo-001",
+        deal_id="1001", position_id="9001", instrument="EURUSD",
+        direction="buy", fill_price=1.1003,
+        fill_timestamp="2026-11-29T15:00:00.100Z", volume="0.01") is False
+    observations = execution_cost_observations("demo", "EURUSD")
+    assert len(observations) == 1
+    assert observations[0]["action"] == "open"
+    assert observations[0]["fill_price"] == 1.1003
+    assert execution_cost_observations("real", "EURUSD") == []
+
+
+def test_execution_cost_report_calculates_slippage_only_from_matched_fill_quotes():
+    report = build_execution_cost_report(
+        candle_payload={"candles": []}, deal_payload={"items": [], "has_more": False},
+        point_digits=5, slippage_observations=[
+            {"bid": 1.1000, "ask": 1.1002, "fill_price": 1.1003,
+             "point_digits": 5, "direction": "buy"},
+            {"bid": 1.1000, "ask": 1.1002, "fill_price": 1.0999,
+             "point_digits": 5, "direction": "sell"},
+        ])
+    assert report["slippage"]["samples"] == 2
+    assert report["slippage"]["mean_adverse_points"] == 10.0
+    assert report["slippage"]["adverse_fill_rate_pct"] == 100.0
+    assert report["slippage"]["validated"] is False
+    assert report["cost_model_validated"] is False

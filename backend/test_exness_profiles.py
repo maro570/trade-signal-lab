@@ -266,3 +266,29 @@ def test_account_snapshot_endpoint_returns_only_safe_account_summary(monkeypatch
     assert payload["equity"] == "1490.00"
     assert payload["account_id_suffix"] == "6789"
     assert "api_key" not in payload and "private_key" not in payload
+
+
+def test_transaction_event_records_all_correlated_deals_from_payload_array(monkeypatch):
+    import main
+    fills = []
+    monkeypatch.setattr(main, "update_request", lambda *a, **k: None)
+    monkeypatch.setattr(main, "record_execution_fill", lambda **kwargs: fills.append(kwargs) or True)
+    event = {
+        "event_type": "transaction_event", "client_request_id": "open-key",
+        "operation_id": "456", "status": "success",
+        "event_time": "2026-11-29T15:00:00Z",
+        "payload": {"deals": [
+            {"deal_id": "101", "type": "open", "instrument": "EURUSD",
+             "direction": "buy", "price": "1.1002", "volume": "0.01",
+             "position_id": "9001"},
+            {"deal_id": "102", "type": "balance", "profit": {"amount": "10"}},
+            {"deal_id": "103", "type": "close", "instrument": "EURUSD",
+             "direction": "sell", "price": "1.1010", "volume": "0.01",
+             "position_id": "9001"},
+        ]},
+    }
+    assert main._reconcile_exness_transaction_event("demo", event) is True
+    assert [row["deal_id"] for row in fills] == ["101", "103"]
+    assert all(row["account_mode"] == "demo" and row["client_request_id"] == "open-key"
+               for row in fills)
+    assert [row["direction"] for row in fills] == ["buy", "sell"]
