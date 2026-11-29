@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import math
 import os
 import re
 import time
@@ -272,6 +273,60 @@ class ExnessReadOnlyClient:
         if not isinstance(result.get("items"), list):
             raise ExnessAPIError("Exness deals response did not include an items array")
         return result
+
+    def read_tick(self, instrument: str, timeout: float = 8.0,
+                  max_age_seconds: float = 5.0) -> dict[str, Any]:
+        """Read one fresh broker bid/ask tick through the dedicated ticks stream."""
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,11}", instrument):
+            raise ExnessConfigError("Invalid Exness instrument symbol")
+        if not 1.0 <= float(timeout) <= 20.0 or not 0.5 <= float(max_age_seconds) <= 30.0:
+            raise ExnessConfigError("Invalid live tick timeout or freshness limit")
+        import websockets.sync.client
+        access_point = self.access_point or self.discover_access_point()
+        path = f"/v1/server-events/accounts/{self.account_id}/ws/ticks"
+        ws_url = "wss://" + access_point.removeprefix("https://") + path
+        try:
+            with websockets.sync.client.connect(
+                ws_url, additional_headers=self.signed_websocket_headers(path),
+                open_timeout=min(float(timeout), 12.0), close_timeout=3,
+                proxy=None, max_size=1_048_576
+            ) as websocket:
+                websocket.send(json.dumps({"id": "tsl-entry-quote",
+                    "subscribe": {"event": "ticks", "instruments": [instrument.upper()]}},
+                    separators=(",", ":")))
+                deadline = time.monotonic() + float(timeout)
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError("live_tick_timeout")
+                    raw = websocket.recv(timeout=remaining)
+                    try:
+                        event = json.loads(raw)
+                    except (TypeError, ValueError):
+                        continue
+                    if not isinstance(event, dict):
+                        continue
+                    if event.get("instrument", "").upper() != instrument.upper():
+                        if "error_message" in event:
+                            raise ExnessAPIError("Exness tick stream error: " + str(event["error_message"])[:120])
+                        continue
+                    try:
+                        bid, ask = float(event["bid"]), float(event["ask"])
+                        stamp = datetime.fromisoformat(str(event["timestamp"]).replace("Z", "+00:00"))
+                        if stamp.tzinfo is None:
+                            raise ValueError
+                        age = time.time() - stamp.timestamp()
+                    except (KeyError, TypeError, ValueError, OverflowError):
+                        raise ExnessAPIError("Exness returned an invalid live tick") from None
+                    if not all(map(math.isfinite, (bid, ask, age))) or bid <= 0 or ask < bid:
+                        raise ExnessAPIError("Exness returned invalid bid/ask values")
+                    if age < -2 or age > float(max_age_seconds):
+                        raise ExnessAPIError("Exness live tick is stale")
+                    return {"instrument": instrument.upper(), "bid": bid, "ask": ask,
+                            "timestamp": stamp.astimezone(timezone.utc).isoformat(),
+                            "age_seconds": round(max(0.0, age), 3)}
+        except (TimeoutError, OSError) as exc:
+            raise ExnessAPIError("Could not obtain a fresh Exness tick: " + type(exc).__name__) from None
 
     def signed_websocket_headers(self, path: str) -> dict[str, str]:
         """Sign the WebSocket GET handshake using its exact path and query."""
