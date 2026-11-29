@@ -906,7 +906,7 @@ def _reconcile_exness_transaction_event(account_mode: str, event: dict) -> bool:
                     instrument=str(deal["instrument"]),
                     direction=str(deal["direction"]),
                     fill_price=float(deal["price"]),
-                    fill_timestamp=str(event.get("event_time") or deal.get("create_time") or ""),
+                    fill_timestamp=str(deal.get("create_time") or event.get("event_time") or ""),
                     volume=str(deal.get("volume", "")) or None,
                 )
             except (KeyError, TypeError, ValueError):
