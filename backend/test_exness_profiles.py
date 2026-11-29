@@ -256,7 +256,16 @@ def test_account_snapshot_endpoint_returns_only_safe_account_summary(monkeypatch
         def read_account(self):
             return {"account_name": "Pro", "settings": {"currency": "USD", "leverage": "1:1000"}}
         def read_snapshot(self):
-            return {"account_state": {"balance": "1500.00", "equity": "1490.00", "used_margin": "25.00", "free_margin": "1465.00"}}
+            return {
+                "account_state": {"balance": "1500.00", "equity": "1490.00",
+                                  "used_margin": "25.00", "free_margin": "1465.00"},
+                "positions": [{
+                    "position_id": "98765", "instrument": "EURUSD", "direction": "buy",
+                    "volume": "0.01", "initial_volume": "0.01", "open_price": "1.10000",
+                    "commission": "-0.25", "swap": "0", "create_time": "2026-11-29T12:00:00Z",
+                    "state": "open",
+                }],
+            }
 
     monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeSnapshotClient)
     response = TestClient(main.app).get("/exness/accounts/real/snapshot")
@@ -265,6 +274,9 @@ def test_account_snapshot_endpoint_returns_only_safe_account_summary(monkeypatch
     assert payload["balance"] == "1500.00"
     assert payload["equity"] == "1490.00"
     assert payload["account_id_suffix"] == "6789"
+    assert payload["open_positions_count"] == 1
+    assert payload["open_positions"][0]["position_id"] == "98765"
+    assert payload["open_positions"][0]["instrument"] == "EURUSD"
     assert "api_key" not in payload and "private_key" not in payload
 
 
