@@ -2136,9 +2136,6 @@ def _reconcile_live_lifecycle(account_mode: Optional[str] = None) -> dict:
 
     try:
         client = ExnessReadOnlyClient.from_profile(account_mode)
-        account = client.read_account()
-        if str(account.get("account_id", "")) != str(client.account_id):
-            raise ValueError("exness_account_identity_mismatch_during_lifecycle_reconciliation")
         reconciled = 0
         pending_operations = 0
         for row in account_rows:
