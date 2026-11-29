@@ -936,7 +936,7 @@ def exness_live_status():
             "live_controls": {"max_volume_hard_cap": "0.01", "max_open_positions_default": 1,
                               "max_daily_requests_default": 3, "stop_loss_required": True,
                               "take_profit_required": True, "duplicate_request_blocking": True},
-            "known_gaps": ["realized daily PnL lock is currently based on equity snapshots; finalized deal reconciliation remains separate",
+            "known_gaps": ["daily realized-loss accounting requires complete Exness deal-history pagination and live account validation before any execution gate can be approved",
                            "Android background delivery depends on OS notification and battery policies"],
             "safety_note": "Demo and Real execution are independently disabled by default and require their own selected saved profile and backend enable flag."}
 
@@ -1481,19 +1481,24 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
         raise ValueError("account_snapshot_incomplete")
     if positions:
         raise ValueError("open_position_limit_reached")
+    from daily_realized_risk import fetch_today_deal_pages, evaluate_daily_loss
+    max_loss = os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2")
     try:
-        equity = float(account_state["equity"])
-    except (KeyError, TypeError, ValueError):
-        raise ValueError("account_equity_unavailable") from None
-    max_loss = float(os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"))
-    if not math.isfinite(max_loss) or not 0 < max_loss <= 5:
-        raise ValueError("daily_loss_limit_configuration_invalid")
-    breached, updates = auto_live.daily_loss_breached(state, equity, max_loss)
-    if updates:
-        auto_live.set_state(**updates)
-    if breached:
-        auto_live.halt("daily_equity_loss_limit_reached")
-        raise ValueError("daily_equity_loss_limit_reached")
+        deal_pages = fetch_today_deal_pages(client)
+        daily_risk = evaluate_daily_loss(
+            deal_pages,
+            balance=account_state["balance"],
+            equity=account_state["equity"],
+            account_currency=currency,
+            max_loss_pct=max_loss,
+        )
+    except Exception as exc:
+        raise ValueError(
+            "daily_realized_pnl_unavailable:" + type(exc).__name__ + ":" + str(exc)[:160]
+        ) from None
+    if daily_risk["breached"]:
+        auto_live.halt("daily_realized_loss_limit_reached")
+        raise ValueError("daily_realized_loss_limit_reached")
 
     conditions = client.read_instrument_conditions(candidate["instrument"])
     if conditions.get("trade_mode") != "enabled":
@@ -1531,7 +1536,8 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
         "notional": notional, "account_currency": currency,
         "equity_snapshot": format(Decimal(str(equity)), "f"),
         "risk_reward": round(risk_reward, 4),
-        "max_daily_equity_loss_pct": max_loss,
+        "daily_pnl": daily_risk,
+        "max_daily_loss_pct": daily_risk["max_loss_pct"],
         "open_positions_before_order": len(positions),
         "status": "pretrade_checks_passed_waiting_for_explicit_approval",
     }
