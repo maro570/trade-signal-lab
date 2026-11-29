@@ -20,7 +20,7 @@
 3. أدخل API Key وPrivate Signing Key وAccount ID وGateway في شاشة إعداد Demo داخل التطبيق، مع رمز إدارة الخادم. لا تلصق أيًا منها في هذه المحادثة.
 4. اختبر `POST /exness/accounts/demo/test-connection`. هذا يثبت قراءة الحساب وتطابق رقم الحساب، لكنه **لا يثبت صلاحية Trading Full**.
 5. اختبر `GET /exness/accounts/demo/preflight?instrument=EURUSD` لأداة متاحة في حسابك. لا يرسل أوامر.
-6. اختبر قراءة الشموع والتحليل وPaper Trading من Demo.
+6. اختبر قراءة الشموع والتحليل وبيانات الحساب من Demo فقط. لا ترسل أمرًا قبل اكتمال مراجعة دورة تنفيذ Demo المستقلة في القسم التالي.
 
 ## اختبار بث الأحداث
 
