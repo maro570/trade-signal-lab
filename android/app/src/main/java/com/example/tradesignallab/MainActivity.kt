@@ -1195,7 +1195,7 @@ private fun TradeDashboard() {
     if (showLiveActivationConfirm) {
         AlertDialog(
             onDismissRequest = { if (!liveBusy) showLiveActivationConfirm = false },
-            title = { Text("تأكيد تفعيل حساب Exness Real") },
+            title = { Text("تأكيد تفعيل حساب Exness ${liveAccountMode.uppercase()}") },
             text = {
                 Text(
                     "أنت على وشك تفعيل محرك حساب Exness ${liveAccountMode.uppercase()}. لن يبدأ أي تنفيذ إلا بعد تحقق الخادم من الحساب وبيانات السوق والمحركات والمخاطر. لا يتم فتح صفقة بمجرد ظهور هذه النافذة."
@@ -1244,7 +1244,7 @@ private fun TradeDashboard() {
                             liveBusy = false
                         }
 
-                }) { Text("أؤكد تفعيل Real") }
+                }) { Text("أؤكد تفعيل ${liveAccountMode.uppercase()}") }
             },
             dismissButton = {
                 TextButton(onClick = { showLiveActivationConfirm = false }, enabled = !liveBusy) {
