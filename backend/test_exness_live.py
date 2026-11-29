@@ -95,11 +95,14 @@ def test_live_preflight_is_read_only_and_returns_instrument_rules(monkeypatch):
     class FakeReadClient:
         @classmethod
         def from_env(cls): return cls()
-        def read_account(self): return {"balance": "500.00", "currency": "USD"}
+        def read_account(self):
+            return {"settings": {"currency": "USD", "trade_mode": "enabled", "account_status": "active"}}
         def read_instrument_conditions(self, instrument):
             return {"instrument": instrument, "trade_mode": "enabled", "volume_min": "0.01",
                     "volume_max": "200", "volume_step": "0.01", "point_digits": 5}
-        def read_snapshot(self): return {"positions": [], "account_state": {"equity": "500.00"}}
+        def read_snapshot(self):
+            return {"positions": [], "account_state": {"balance": "500.00", "equity": "500.00"}}
+        def read_deals(self, **kwargs): return {"items": [], "has_more": False}
         def read_limits(self): return {"rest": {"limit": 10}}
     monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
     response = TestClient(main.app).get("/exness/live/preflight", params={"instrument": "EURUSD"})
@@ -108,6 +111,8 @@ def test_live_preflight_is_read_only_and_returns_instrument_rules(monkeypatch):
     assert data["execution"] == "read_only_preflight_no_orders_sent"
     assert data["instrument_conditions"]["volume_step"] == "0.01"
     assert data["open_positions_count"] == 0
+    assert data["daily_pnl_check"]["available"] is True
+    assert "daily_realized_pnl_unavailable" not in data["readiness_blockers"]
 
 
 def test_live_operation_status_reconciles_local_journal(monkeypatch, tmp_path):
