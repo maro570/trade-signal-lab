@@ -771,10 +771,46 @@ private fun TradeDashboard() {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Text("الصفقات", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    Text("Exness Real • تنفيذ آلي", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                                    Text("Exness ${liveAccountMode.uppercase()} • ${if (liveArmed) "المحرك مفعّل" else "المحرك متوقف"}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
                     }
                     Text(liveStatusText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("تصلك إشعارات الاتصال والصفقات وفرص التداول التي تنتظر موافقتك.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (liveJournalItems.isEmpty()) {
+                        Text("لا توجد صفقات مسجلة حتى الآن.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        liveJournalItems.take(3).forEach { item ->
+                            val journalStatus = item.optString("status", "unknown").lowercase()
+                            val journalStatusLabel = when (journalStatus) {
+                                "confirmed" -> "تم التنفيذ"
+                                "closed" -> "مغلقة"
+                                "pending", "accepted", "reserved" -> "قيد المعالجة"
+                                "rejected" -> "مرفوضة"
+                                "failed" -> "فشلت"
+                                else -> "غير محسومة"
+                            }
+                            val journalAccount = if (item.optString("idempotency_key").startsWith("real:")) "Real" else if (item.optString("idempotency_key").startsWith("demo:")) "Demo" else "Exness"
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("${item.optString("instrument", "—")} • ${item.optString("side", "—").uppercase()}", fontWeight = FontWeight.SemiBold)
+                                    Text(journalAccount, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text(
+                                    journalStatusLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = when (journalStatus) {
+                                        "confirmed", "closed" -> MaterialTheme.colorScheme.primary
+                                        "failed", "rejected" -> MaterialTheme.colorScheme.error
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                            HorizontalDivider()
+                        }
+                    }
+                    Text("آخر 3 عمليات من سجل Exness. التفاصيل الكاملة في شاشة الصفقات؛ الحالات غير المؤكدة لا تُعرض كتنفيذ ناجح.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Text("SMART ANALYSIS  •  EXNESS CONNECTIVITY  •  CONTROLLED EXECUTION", style = MaterialTheme.typography.labelSmall, color = Color(0xFF42CDAA), letterSpacing = .5.sp)                }
@@ -989,6 +1025,41 @@ private fun TradeDashboard() {
                     OutlinedTextField(value = exnessGatewayInput, onValueChange = { exnessGatewayInput = it }, label = { Text("Exness Gateway") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Text(exnessUniverseAuditText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(value = appConfigToken, onValueChange = { appConfigToken = it; SecureTokenStore.saveAppConfigToken(context, it) }, label = { Text("APP_CONFIG_TOKEN (مختلف عن Bearer Token)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    Button(
+                        enabled = !accountSaveBusy && appConfigToken.isNotBlank() && exnessApiKeyInput.isNotBlank() &&
+                            exnessPrivateKeyInput.isNotBlank() && exnessAccountIdInput.isNotBlank() && exnessGatewayInput.isNotBlank(),
+                        onClick = {
+                            accountSaveBusy = true
+                            accountSaveStatus = "جارٍ حفظ واختبار ملف Exness ${exnessAccountMode.uppercase()}..."
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        TradeApiClient.configureExnessAccountProfile(
+                                            baseUrl, appConfigToken, exnessAccountMode,
+                                            exnessApiKeyInput, exnessPrivateKeyInput, exnessAccountIdInput, exnessGatewayInput
+                                        )
+                                        runCatching { TradeApiClient.testExnessAccountProfile(baseUrl, exnessAccountMode) }
+                                    }
+                                }
+                                result.onSuccess { connectionResult ->
+                                    exnessApiKeyInput = ""
+                                    exnessPrivateKeyInput = ""
+                                    exnessUniverseNextCursor = 0
+                                    prefs.edit().remove("exness_universe_cursor_${exnessAccountMode}").apply()
+                                    exnessUniverseAuditTrigger++
+                                    accountSaveStatus = if (connectionResult.isSuccess) {
+                                        "تم حفظ ملف ${if (exnessAccountMode == "demo") "Demo" else "Real"} ونجح اختبار الاتصال للقراءة فقط."
+                                    } else {
+                                        "تم حفظ ملف الحساب، لكن اختبار الاتصال لم ينجح: ${connectionResult.exceptionOrNull()?.message ?: "راجع إعدادات Exness"}"
+                                    }
+                                }.onFailure { error ->
+                                    accountSaveStatus = "تعذر حفظ ملف Exness: ${error.message ?: error.javaClass.simpleName}"
+                                }
+                                accountSaveBusy = false
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("حفظ واختبار ملف Exness ${exnessAccountMode.uppercase()}") }
                     Divider()
                     Text("مفاتيح خدمات الذكاء الاصطناعي (تُحفظ على الخادم)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     OutlinedTextField(value = openAiApiKey, onValueChange = { openAiApiKey = it }, label = { Text("OpenAI API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
@@ -1030,36 +1101,23 @@ private fun TradeDashboard() {
             },
             confirmButton = {
                 Button(enabled = !accountSaveBusy, onClick = {
-                    prefs.edit().putString("backend_url", baseUrl.trim()).putString("exness_account_mode", exnessAccountMode).apply()
-                    SecureTokenStore.saveApiToken(context, backendApiToken)
-                    TradeApiClient.setApiToken(backendApiToken)
-                    accountSaveBusy = true
-                    accountSaveStatus = "جارٍ حفظ وفحص بيانات الحساب…"
-                    scope.launch {
-                        val result = withContext(Dispatchers.IO) {
-                            runCatching {
-                                TradeApiClient.configureExnessAccountProfile(baseUrl, appConfigToken, exnessAccountMode,
-                                    exnessApiKeyInput, exnessPrivateKeyInput, exnessAccountIdInput, exnessGatewayInput)
-                                runCatching { TradeApiClient.testExnessAccountProfile(baseUrl, exnessAccountMode) }
-                            }
-                        }
-                        result.onSuccess { connectionResult ->
-                            exnessApiKeyInput = ""
-                            exnessPrivateKeyInput = ""
-                            exnessUniverseNextCursor = 0
-                            prefs.edit().remove("exness_universe_cursor_$exnessAccountMode").apply()
-                            exnessUniverseAuditTrigger++
-                            accountSaveStatus = if (connectionResult.isSuccess) {
-                                "تم حفظ ملف ${if (exnessAccountMode == "demo") "Demo" else "الحساب الحقيقي"} ونجح اختبار الاتصال للقراءة فقط."
-                            } else {
-                                "تم إرسال بيانات الحساب للحفظ، لكن اختبار الاتصال لم ينجح: ${connectionResult.exceptionOrNull()?.message ?: "راجع إعدادات Exness"}"
-                            }
-                        }.onFailure { error ->
-                            accountSaveStatus = "تعذر الحفظ: ${error.message ?: error.javaClass.simpleName}"
-                        }
-                        accountSaveBusy = false
+                    val cleanUrl = baseUrl.trim()
+                    if (!cleanUrl.startsWith("https://") &&
+                        !cleanUrl.startsWith("http://127.0.0.1") &&
+                        !cleanUrl.startsWith("http://localhost")) {
+                        accountSaveStatus = "عنوان الخادم يجب أن يبدأ بـ HTTPS."
+                    } else {
+                        baseUrl = cleanUrl
+                        prefs.edit()
+                            .putString("backend_url", cleanUrl)
+                            .putString("exness_account_mode", exnessAccountMode)
+                            .apply()
+                        SecureTokenStore.saveApiToken(context, backendApiToken)
+                        SecureTokenStore.saveAppConfigToken(context, appConfigToken)
+                        TradeApiClient.setApiToken(backendApiToken)
+                        accountSaveStatus = "تم حفظ عنوان الخادم ورموز الوصول محليًا بشكل مشفر. حفظ ملف Exness يتم من زر الملف المستقل."
                     }
-                }) { Text(if (accountSaveBusy) "جارٍ الحفظ…" else "حفظ الحساب") }
+                }) { Text("حفظ إعدادات الاتصال") }
             },
             dismissButton = { TextButton(onClick = { showAccountSettings = false }, enabled = !accountSaveBusy) { Text("إغلاق") } }
         )
@@ -1178,7 +1236,8 @@ private fun TradeDashboard() {
                                     if (blockers != null && blockers.length() > 0) error("الحساب غير جاهز: ${blockers.toString()}")
                                 }
                                 // In all-assets mode the backend validates the selected account's first available instrument.
-                                TradeApiClient.autoLiveStart(baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe, score, liveVolume, scanAllAssets = scanAllAssets, requireTradeApproval = if (liveAccountMode == "demo") false else !realAutoExecuteWithoutApproval)
+                                if (!canPostTradeNotifications(context)) error("فعّل إذن إشعارات Android حتى تتمكن من قبول أو رفض فرص التداول؛ لم يتم تفعيل المحرك.")
+                                TradeApiClient.autoLiveStart(baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe, score, liveVolume, scanAllAssets = scanAllAssets, requireTradeApproval = if (liveAccountMode == "demo") true else !realAutoExecuteWithoutApproval)
                             } }
                             result.onSuccess { status ->
                                 liveArmed = status.optBoolean("armed", false)
@@ -1237,7 +1296,8 @@ private fun TradeDashboard() {
                                     if (blockers != null && blockers.length() > 0) error("الحساب غير جاهز: ${blockers.toString()}")
                                 }
                                 // In all-assets mode the backend validates the selected account's first available instrument.
-                                TradeApiClient.autoLiveStart(baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe, score, liveVolume, scanAllAssets = scanAllAssets, requireTradeApproval = if (liveAccountMode == "demo") false else !realAutoExecuteWithoutApproval)
+                                if (!canPostTradeNotifications(context)) error("فعّل إذن إشعارات Android حتى تتمكن من قبول أو رفض فرص التداول؛ لم يتم تفعيل المحرك.")
+                                TradeApiClient.autoLiveStart(baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe, score, liveVolume, scanAllAssets = scanAllAssets, requireTradeApproval = if (liveAccountMode == "demo") true else !realAutoExecuteWithoutApproval)
                             } }
                             result.onSuccess { status ->
                                 liveArmed = status.optBoolean("armed", false)
