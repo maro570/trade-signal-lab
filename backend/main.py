@@ -1117,6 +1117,16 @@ def exness_live_close_position(position_id: str, account_mode: Optional[str] = N
         reserve_request(journal_key, {"action": "close", "position_id": position_id,
             "instrument": instrument, "side": side, "volume": volume}, 3)
         try:
+            conditions = client.read_instrument_conditions(instrument)
+            tick = client.read_tick(instrument)
+            digits = conditions.get("point_digits")
+            if isinstance(digits, int):
+                record_execution_quote(account_mode=account_mode, client_request_id=idempotency_key,
+                    instrument=instrument, action="close", bid=tick["bid"], ask=tick["ask"],
+                    quote_timestamp=tick["timestamp"], point_digits=digits)
+        except Exception as quote_exc:
+            logging.warning("Could not record pre-close quote for slippage analysis: %s", type(quote_exc).__name__)
+        try:
             result = client.close_position(position_id, idempotency_key)
             update_request(journal_key, "accepted", str(result["operation_id"]), "Close ACK accepted; final close confirmation pending")
         except (ExnessAPIError, ValueError) as exc:
@@ -1614,6 +1624,16 @@ def _auto_live_close_opposite_position(client, account_mode: str, instrument: st
         "instrument": instrument.upper(), "side": side, "volume": volume,
         "reason": "calibrated_opposite_consensus", "timeframe": timeframe,
         "signal_candle_timestamp": int(candle_timestamp)}, 3)
+    try:
+        conditions = live_client.read_instrument_conditions(instrument)
+        tick = live_client.read_tick(instrument)
+        digits = conditions.get("point_digits")
+        if isinstance(digits, int):
+            record_execution_quote(account_mode=account_mode, client_request_id=request_id,
+                instrument=instrument, action="close", bid=tick["bid"], ask=tick["ask"],
+                quote_timestamp=tick["timestamp"], point_digits=digits)
+    except Exception as quote_exc:
+        logging.warning("Could not record pre-close quote for slippage analysis: %s", type(quote_exc).__name__)
     try:
         result = live_client.close_position(position_id, request_id)
         update_request(journal_key, "accepted", str(result["operation_id"]),
