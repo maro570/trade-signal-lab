@@ -297,7 +297,7 @@ def test_demo_profile_can_submit_confirmed_order_when_demo_gate_is_enabled(monke
             captured["mode"] = mode
             return cls()
         def read_account(self):
-            return {"settings": {"trade_mode": "enabled", "account_status": "active"}}
+            return {"settings": {"currency": "USD", "trade_mode": "enabled", "account_status": "active"}}
         def read_instrument_conditions(self, instrument):
             return {"trade_mode": "enabled", "category": "forex", "point_digits": 5}
         def read_tick(self, instrument):
