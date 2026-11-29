@@ -498,6 +498,26 @@ object TradeApiClient {
 
     fun aiProviderStatus(baseUrl: String): JSONObject = getJson(baseUrl, "/ai/providers")
 
+    fun aiSupervisorStatus(baseUrl: String): JSONObject =
+        getJson(baseUrl, "/ai/supervisor/status")
+
+    fun aiSupervisorObserve(baseUrl: String, adminToken: String): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لفحص الوكيل." }
+        val req = request(baseUrl, "/ai/supervisor/observe")
+            .header("X-Admin-Token", adminToken.trim())
+            .post(JSONObject().toString().toRequestBody(jsonType)).build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(300)}")
+            return JSONObject(body)
+        }
+    }
+
+    fun aiLearningSummary(baseUrl: String, accountMode: String): JSONObject {
+        require(accountMode in setOf("demo", "real"))
+        return getJson(baseUrl, "/ai/learning/summary?account_mode=$accountMode")
+    }
+
     fun configureAIProvider(baseUrl: String, provider: String, apiKey: String, adminToken: String, model: String): JSONObject {
         require(apiKey.isNotBlank() && adminToken.isNotBlank() && model.isNotBlank()) { "أدخل مفتاح المزود ورمز إدارة الخادم واسم النموذج." }
         val payload = JSONObject().put("provider", provider).put("api_key", apiKey.trim()).put("model", model.trim())
