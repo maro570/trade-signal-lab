@@ -125,7 +125,11 @@ def test_broker_confirmed_demo_close_is_attributed_and_imported_once(tmp_path, m
     monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "live.sqlite3"))
     assert ai_supervisor.record_candidate_attribution(
         "candidate-1", "tsl-candidate-1", "ens8six-v1-5m-a1b2c3d4",
-        "EURUSD", "5m", "buy", 1767225600
+        "EURUSD", "5m", "buy", 1767225600,
+        {"pipeline": "eight_engine_six_strategy_v1",
+         "market_regime": "trend",
+         "strategy_signals": [{"strategy": "ema_directional_efficiency_trend",
+                               "direction": "BUY", "strength": 2}]}
     )
     record_execution_quote(
         account_mode="demo", client_request_id="tsl-candidate-1",
@@ -151,6 +155,8 @@ def test_broker_confirmed_demo_close_is_attributed_and_imported_once(tmp_path, m
     assert metrics["closed_demo_trades"] == 1
     assert metrics["net_profit"] == 1.9
     assert metrics["eligible_for_real_review"] is False
+    assert metrics["strategy_signatures"][0]["market_regime"] == "trend"
+    assert metrics["strategy_signatures"][0]["strategy_signals"][0]["strategy"] == "ema_directional_efficiency_trend"
 
 
 def test_demo_close_without_complete_broker_costs_is_not_learned(tmp_path, monkeypatch):
