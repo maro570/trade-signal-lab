@@ -118,7 +118,7 @@ def test_lifecycle_rejects_unrecognized_success_status(tmp_path, monkeypatch):
         def from_profile(cls, mode):
             return cls()
         def read_operation_status(self, operation_id):
-            return {"operation_id": operation_id, "status": "success"}
+            return {"operation_id": operation_id, "client_request_id": "open-005", "status": "success"}
     monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
     import pytest
     with pytest.raises(ValueError, match="broker_operation_status_unrecognized"):
