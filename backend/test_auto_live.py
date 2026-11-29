@@ -81,7 +81,7 @@ def test_auto_live_start_demo_is_blocked_until_ensemble_is_approved(tmp_path, mo
     response = client.post("/exness/live/auto/start", json={"account_mode": "demo"},
                            headers={"X-Live-Trade-Confirm": "z" * 40})
     assert response.status_code == 423
-    assert "Real-only policy" in response.json()["detail"]
+    assert "Eight-engine" in response.json()["detail"]
     assert al.get_state()["armed"] == "0"
 def test_auto_live_start_stays_blocked_even_when_demo_flag_is_enabled(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
@@ -95,7 +95,7 @@ def test_auto_live_start_stays_blocked_even_when_demo_flag_is_enabled(tmp_path, 
         headers={"X-Live-Trade-Confirm": "d" * 40},
         json={"account_mode": "demo", "instrument": "EURUSD", "timeframe": "5m"})
     assert response.status_code == 423
-    assert "Real-only policy" in response.json()["detail"]
+    assert "Eight-engine" in response.json()["detail"]
     assert al.get_state()["armed"] == "0"
 def test_auto_live_real_start_is_blocked_until_ensemble_is_approved(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
@@ -117,7 +117,7 @@ def test_auto_live_cycle_is_blocked_until_ensemble_is_approved(tmp_path, monkeyp
     al.set_state(armed="1", account_mode="demo")
     result = main._auto_live_cycle()
     assert result["decision"] == "HALTED"
-    assert "Real-only policy" in result["reason"]
+    assert "LIVE_TRADING_DEMO_ENABLED" in result["reason"]
 
 def test_environment_flag_cannot_fake_eight_engine_readiness(monkeypatch):
     import main
@@ -125,7 +125,7 @@ def test_environment_flag_cannot_fake_eight_engine_readiness(monkeypatch):
     monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
     reason = main._auto_live_flags("demo")
     assert reason is not None
-    assert "Real-only policy" in reason
+    assert "Eight-engine" in reason
 
 
 def test_auto_live_cycle_never_falls_back_to_traditional_analyzer(tmp_path, monkeypatch):
@@ -137,12 +137,13 @@ def test_auto_live_cycle_never_falls_back_to_traditional_analyzer(tmp_path, monk
     al.set_state(armed="1", account_mode="demo")
     result = main._auto_live_cycle()
     assert result["decision"] == "HALTED"
-    assert "Real-only policy" in result["reason"]
+    assert "Eight-engine" in result["reason"]
 def test_approval_mode_cannot_disable_confirmation_before_live_lifecycle_is_ready(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     import main
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "approval-mode.db"))
     monkeypatch.setenv("APP_CONFIG_TOKEN", "a" * 40)
+    monkeypatch.setattr(main, "_auto_live_flags", lambda mode: None)
     al.set_state(armed="1", account_mode="real", require_trade_approval="1",
                  pending_candidate='{"candidate_id":"real-EURUSD-5m-123-buy"}',
                  pending_candidate_id="real-EURUSD-5m-123-buy")
@@ -150,7 +151,143 @@ def test_approval_mode_cannot_disable_confirmation_before_live_lifecycle_is_read
         headers={"X-Live-Trade-Confirm": "a" * 40},
         json={"require_trade_approval": False})
     assert response.status_code == 423
-    assert "lifecycle is still research-only" in response.json()["detail"]
+    assert "healthy account lifecycle reconciliation first" in response.json()["detail"]
     state = al.get_state()
     assert state["require_trade_approval"] == "1"
     assert state["pending_candidate"] == '{"candidate_id":"real-EURUSD-5m-123-buy"}'
+
+
+def _patch_auto_pipeline(monkeypatch, tmp_path, *, strategy_direction="WAIT"):
+    import time
+    from types import SimpleNamespace
+    import main
+    import eight_engine_runtime
+    import strategy_engine
+    import decision_fusion
+
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "pipeline.db"))
+    monkeypatch.setattr(main, "_auto_live_flags", lambda mode: None)
+    monkeypatch.setattr(eight_engine_runtime, "memory_headroom_mb", lambda: 2048)
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", type("FakeClient", (), {
+        "from_profile": classmethod(lambda cls, mode: cls())
+    }))
+    now = int(time.time())
+    candles = [SimpleNamespace(timestamp=now - 400 - (511-i)*300,
+                               open=1.1, high=1.101, low=1.099, close=1.1)
+               for i in range(512)]
+    monkeypatch.setattr(main, "_auto_live_candles", lambda *a, **k: candles)
+    engine_report = {"complete": True, "engines_expected": 8,
+                     "engines_succeeded": 8, "engines": [{}] * 8,
+                     "failures": [], "research_direction": "BUY",
+                     "median_return_pct": 0.1}
+    calls = {"engine": 0}
+    def run_engine(*args, **kwargs):
+        calls["engine"] += 1
+        return engine_report
+    monkeypatch.setattr(eight_engine_runtime, "run_eight_engine_ensemble", run_engine)
+    strategy_report = {"direction": strategy_direction, "market_regime": "trend",
+                       "atr": 0.001, "votes": {"BUY": 4, "SELL": 0},
+                       "strategy_signals": [], "agreement_ratio": 1.0, "score": 4}
+    monkeypatch.setattr(strategy_engine, "evaluate_strategies", lambda *a, **k: strategy_report)
+    consensus = {"direction": strategy_direction, "live_eligible": False,
+                 "strategy_agreement_ratio": 1.0, "strategy_score": 4,
+                 "blockers": [] if strategy_direction == "BUY" else ["strategy_direction_not_actionable"]}
+    monkeypatch.setattr(decision_fusion, "fuse_research_decisions",
+                        lambda *a, **k: consensus)
+    return main, calls
+
+
+def test_auto_cycle_runs_all_eight_engines_even_when_strategy_direction_is_wait(tmp_path, monkeypatch):
+    main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="WAIT")
+    al.set_state(armed="1", account_mode="real", instrument="EURUSD", timeframe="5m")
+    result = main._auto_live_cycle()
+    assert calls["engine"] == 1
+    assert result["decision"] == "WAIT"
+
+
+def test_auto_cycle_preserves_real_account_mode_in_pending_candidate(tmp_path, monkeypatch):
+    main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
+    monkeypatch.setattr(main, "_auto_live_prepare_order", lambda *a, **k: {
+        "entry": "1.10000", "stop_loss": "1.09850", "take_profit": "1.10200",
+        "volume": "0.01", "notional": "1100.00", "account_currency": "USD",
+        "risk_reward": 1.33, "status": "pretrade_checks_passed_waiting_for_explicit_approval",
+    })
+    al.set_state(armed="1", account_mode="real", instrument="EURUSD", timeframe="5m",
+                 position_value="1100")
+    result = main._auto_live_cycle()
+    assert calls["engine"] == 1
+    assert result["decision"] == "AWAITING_APPROVAL"
+    assert result["candidate"]["account_mode"] == "real"
+    pending = al.get_state()["pending_candidate"]
+    assert '"account_mode":"real"' in pending
+
+
+def test_auto_cycle_submits_candidate_only_when_automatic_mode_is_armed_and_gates_pass(tmp_path, monkeypatch):
+    import main
+    main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
+    submitted = []
+    monkeypatch.setattr(main, "_auto_live_prepare_order", lambda *a, **k: {
+        "entry": "1.10000", "stop_loss": "1.09850", "take_profit": "1.10200",
+        "volume": "0.01", "notional": "1100.00", "account_currency": "USD",
+        "risk_reward": 1.33, "status": "pretrade_checks_passed_waiting_for_explicit_approval",
+    })
+    monkeypatch.setattr(main, "_auto_live_execute_candidate",
+                        lambda candidate: submitted.append(candidate.copy()) or {
+                            "request_accepted": True, "final_execution_confirmed": False})
+    al.set_state(armed="1", account_mode="demo", instrument="EURUSD", timeframe="5m",
+                 position_value="1100", require_trade_approval="0")
+    result = main._auto_live_cycle()
+    assert calls["engine"] == 1
+    assert result["decision"] == "ORDER_ACCEPTED"
+    assert result["orders_sent"] is True
+    assert submitted and submitted[0]["account_mode"] == "demo"
+    assert al.get_state()["pending_candidate"] == ""
+    assert al.get_state()["orders_sent"] == "1"
+
+
+def test_automatic_mode_can_be_enabled_after_fresh_healthy_demo_lifecycle(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    from fastapi.testclient import TestClient
+    import main
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto-demo-mode.db"))
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "m" * 40)
+    monkeypatch.setattr(main, "_auto_live_flags", lambda mode: None)
+    al.set_state(armed="1", account_mode="demo", lifecycle_status="healthy",
+                 lifecycle_last_check_at=datetime.now(timezone.utc).isoformat(),
+                 require_trade_approval="1")
+    response = TestClient(main.app).post("/exness/live/auto/approval-mode",
+        headers={"X-Live-Trade-Confirm": "m" * 40},
+        json={"require_trade_approval": False})
+    assert response.status_code == 200, response.text
+    assert response.json()["next_opportunity_policy"] == "automatic_execution"
+    assert al.get_state()["require_trade_approval"] == "0"
+
+
+def test_auto_execute_helper_revalidates_and_uses_selected_demo_profile(monkeypatch, tmp_path):
+    import main
+    from types import SimpleNamespace
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "d" * 40)
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "helper.db"))
+    monkeypatch.setattr(main, "_auto_live_flags", lambda mode: None)
+    al.set_state(armed="1", account_mode="demo", lifecycle_status="healthy")
+    class FakeReadClient:
+        @classmethod
+        def from_profile(cls, mode):
+            assert mode == "demo"
+            return cls()
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
+    stamp = int(__import__("time").time()) - 310
+    monkeypatch.setattr(main, "_auto_live_candles", lambda *a, **k: [
+        SimpleNamespace(timestamp=stamp, open=1.1, high=1.101, low=1.099, close=1.1)
+    ])
+    monkeypatch.setattr(main, "_auto_live_prepare_order", lambda *a, **k: {
+        "volume": "0.01", "stop_loss": "1.09850", "take_profit": "1.10200"})
+    captured = {}
+    monkeypatch.setattr(main, "exness_live_open_position",
+                        lambda order, mode, token: captured.update(mode=mode, token=token,
+                            instrument=order.instrument, side=order.side) or {"request_accepted": True})
+    candidate = {"account_mode": "demo", "instrument": "EURUSD", "timeframe": "5m",
+                 "candle_timestamp": stamp, "direction": "BUY", "idempotency_key": "tsl-auto-demo-001"}
+    result = main._auto_live_execute_candidate(candidate)
+    assert result["request_accepted"] is True
+    assert captured == {"mode": "demo", "token": "d" * 40, "instrument": "EURUSD", "side": "buy"}

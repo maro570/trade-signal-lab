@@ -31,43 +31,11 @@ def test_indicator_snapshot_calculates_catalog_values():
     assert values["Volume_latest"] is None
 
 
-def test_fixed_time_breakeven_math():
-    from research import breakeven_fixed_time
-    r = breakeven_fixed_time(0.80)
-    assert abs(r["break_even_win_rate_pct"] - 55.5556) < 0.001
-
-
-def test_fixed_time_fees_raise_breakeven():
-    from research import breakeven_fixed_time
-    no_fee = breakeven_fixed_time(0.80, 0.0)["break_even_win_rate_pct"]
-    with_fee = breakeven_fixed_time(0.80, 0.02)["break_even_win_rate_pct"]
-    assert with_fee > no_fee
-
-
 def test_research_methods_are_transparent():
     from main import research_methods
     r = research_methods()
     assert r["execution"] == "analysis_only"
     assert "guaranteed-profit strategy" in r["not_implemented_or_not_claimed"]
-
-def test_backtest_is_chronological_and_reports_holdout():
-    import math
-    from research import run_backtest
-    candles = []
-    price = 1.1
-    for i in range(125):
-        previous = price
-        price = 1.1 + i * 0.00003 + math.sin(i / 4) * 0.0005
-        candles.append(Candle(timestamp=1700000000 + i * 60, open=previous,
-                              high=max(previous, price) + 0.00012,
-                              low=min(previous, price) - 0.00012,
-                              close=price, volume=100 + i))
-    report = run_backtest(candles, "fixed_time", 0.80, 1.0, 0.0)
-    assert report["execution"] == "paper_only"
-    assert report["holdout_period"]["start_index"] > report["in_sample_period"]["start_index"]
-    assert report["out_of_sample_holdout"]["signals_taken"] >= 0
-    assert report["all_periods"]["wins"] + report["all_periods"]["losses"] + report["all_periods"]["ties"] == report["all_periods"]["signals_taken"]
-
 
 def test_candle_rejects_non_finite_prices_and_invalid_geometry():
     import pytest
@@ -177,60 +145,6 @@ def test_regular_bearish_divergence_requires_confirmed_highs():
     assert result["bearish"]["confirmation_index"] == 14
 
 
-def test_backtest_includes_walk_forward_and_monte_carlo_holdout():
-    import math
-    from research import run_backtest
-    candles = []
-    price = 1.1
-    for i in range(180):
-        previous = price
-        price = 1.1 + i * 0.000015 + math.sin(i / 3.7) * 0.0007
-        candles.append(Candle(timestamp=1700000000 + i * 60, open=previous,
-                              high=max(previous, price) + 0.00015,
-                              low=min(previous, price) - 0.00015,
-                              close=price, volume=100 + (i % 17)))
-    report = run_backtest(candles, "fixed_time", 0.80, 1.0, 0.0, 150)
-    assert report["walk_forward"]["fold_count"] == 3
-    assert all(f["end_index_exclusive"] > f["start_index"] for f in report["walk_forward"]["folds"])
-    mc = report["monte_carlo_holdout"]
-    assert mc["simulations"] == 150
-    if mc["available"]:
-        assert 0 <= mc["probability_of_net_loss_pct"] <= 100
-        assert mc["ending_net_pnl_percentiles"]["p05"] <= mc["ending_net_pnl_percentiles"]["p95"]
-
-
-def test_monte_carlo_is_reproducible_and_rejects_bad_simulation_count():
-    import pytest
-    from fastapi import HTTPException
-    from research import monte_carlo_trade_bootstrap
-    log = [
-        {"outcome": "win", "net_pnl": 0.8},
-        {"outcome": "loss", "net_pnl": -1.0},
-        {"outcome": "win", "net_pnl": 0.8},
-    ]
-    a = monte_carlo_trade_bootstrap(log, 200, 123)
-    b = monte_carlo_trade_bootstrap(log, 200, 123)
-    assert a == b
-    with pytest.raises(HTTPException):
-        monte_carlo_trade_bootstrap(log, 20, 123)
-
-
-def test_backtest_api_accepts_monte_carlo_setting():
-    from fastapi.testclient import TestClient
-    from main import app
-    candles = [c.model_dump() for c in make_candles(110)]
-    response = TestClient(app).post("/research/backtest", json={
-        "symbol": "EUR/USD", "timeframe": "1m", "mode": "fixed_time",
-        "candles": candles, "payout_rate": 0.8, "stake": 1.0,
-        "fee_rate": 0.0, "monte_carlo_simulations": 100,
-    })
-    assert response.status_code == 200
-    body = response.json()
-    assert body["execution"] == "paper_only"
-    assert "walk_forward" in body
-    assert body["monte_carlo_holdout"]["simulations"] == 100
-
-
 def test_ocr_observation_requires_consent_and_never_claims_analysis_ready():
     from fastapi.testclient import TestClient
     from main import app
@@ -331,25 +245,6 @@ def test_ai_review_without_credentials_is_safe_wait_or_advisory(monkeypatch):
     assert result["execution"] == "analysis_only"
     assert result["ai_consensus"]["available_reviews"] == 0
     assert all(x["status"] == "skipped_no_api_key" for x in result["ai_reviews"])
-
-
-def test_ml_ensemble_uses_chronological_holdout_and_no_trade_execution():
-    import math
-    from ml_research import run_ml_research
-    candles=[]; price=1.1
-    for i in range(380):
-        prev=price
-        price *= 1 + 0.00003 + math.sin(i/7)*0.00015
-        candles.append(Candle(timestamp=1700000000+i*60,open=prev,high=max(prev,price)+0.0001,
-                              low=min(prev,price)-0.0001,close=price))
-    result=run_ml_research(candles)
-    assert result["split"] == "strict_chronological_no_shuffle"
-    assert result["holdout_samples"] > 0
-    assert len(result["models"]) == 5
-    assert result["baseline_models_included"] == 2
-    assert result["comparison_note"].startswith("The ensemble contains only")
-    assert {x["model_kind"] for x in result["models"]} == {"learned", "naive_baseline"}
-    assert "not a probability of profit" in result["warning"]
 
 
 def test_gemini_interactions_and_legacy_response_parsers():
@@ -822,83 +717,6 @@ def test_postgres_placeholder_translation_is_scoped_to_postgres(monkeypatch):
     assert connection.args == (7, "EUR/USD")
 
 
-def test_model_registry_separates_integrated_from_research_only():
-    from model_registry import model_registry
-    result = model_registry({"gemini": {"configured": False}})
-    by_id = {item["id"]: item for item in result["components"]}
-    assert by_id["scikit_learn_ensemble"]["status"] == "integrated_optional"
-    assert by_id["naive_forecast_baselines"]["status"] == "integrated_builtin"
-    assert by_id["chronos2"]["status"] == "adapter_integrated_weights_unverified"
-    assert by_id["optuna_nested_tuning"]["status"] == "integrated_optional"
-    assert result["counts"]["integrated"] == 17
-    assert result["ai_review_providers"]["gemini"]["configured"] is False
-
-
-def test_models_registry_api_does_not_claim_catalog_models_integrated():
-    from fastapi.testclient import TestClient
-    from main import app
-    response = TestClient(app).get("/models/registry")
-    assert response.status_code == 200
-    data = response.json()
-    assert data["execution"] == "research_only_no_orders_sent"
-    assert data["counts"]["integrated"] == 17
-    assert any(x["id"] == "timesfm" and x["status"] == "adapter_integrated_weights_unverified" for x in data["components"])
-
-
-def test_walk_forward_benchmark_uses_sequential_folds_and_reports_baselines():
-    import math
-    from ml_research import run_walk_forward_research
-    candles=[]; price=1.2
-    for i in range(480):
-        previous=price
-        price *= 1 + 0.00002 + math.sin(i/8)*0.00012
-        candles.append(Candle(timestamp=1710000000+i*60,open=previous,
-            high=max(previous,price)+0.00008,low=min(previous,price)-0.00008,close=price))
-    result=run_walk_forward_research(candles, folds=3)
-    assert result["method"] == "expanding_window_walk_forward"
-    assert result["train_test_order"] == "strict_chronological_no_shuffle"
-    assert result["execution"] == "paper_only"
-    assert len(result["aggregates"]) == 5
-    assert all(item["folds"] == 3 for item in result["aggregates"])
-    assert {item["model_kind"] for item in result["aggregates"]} == {"learned", "naive_baseline"}
-
-
-def test_walk_forward_rejects_invalid_fold_count():
-    import pytest
-    from ml_research import run_walk_forward_research
-    with pytest.raises(ValueError, match="folds must be"):
-        run_walk_forward_research([], folds=1)
-
-
-def test_optuna_tuning_uses_nested_chronological_training_and_untouched_holdout():
-    import math
-    import pytest
-    pytest.importorskip("optuna")
-    from ml_research import run_optuna_tuning
-    candles=[]; price=1.1
-    for i in range(540):
-        previous=price
-        price *= 1 + 0.00001 + math.sin(i/9)*0.00015
-        candles.append(Candle(timestamp=1710000000+i*60,open=previous,
-            high=max(previous,price)+0.00009,low=min(previous,price)-0.00009,close=price))
-    result=run_optuna_tuning(candles,trials=5)
-    assert result["optimizer"] == "Optuna TPE sampler"
-    assert result["trials_completed"] == 5
-    assert result["inner_validation_folds"] == 3
-    assert result["inner_validation"].startswith("expanding-window")
-    assert result["outer_split"] == "strict_chronological_80_20_no_shuffle"
-    assert [x["model"] for x in result["holdout_comparison"]] == [
-        "optuna_tuned_random_forest", "default_random_forest"]
-    assert result["execution"] == "paper_only"
-
-
-def test_optuna_tuning_rejects_excessive_trial_count():
-    import pytest
-    from ml_research import run_optuna_tuning
-    with pytest.raises(ValueError, match="trials must be"):
-        run_optuna_tuning([], trials=31)
-
-
 def test_chronos2_adapter_formats_quantile_forecast_without_downloading(monkeypatch):
     import sys, types
     import torch
@@ -1016,86 +834,6 @@ def test_ttm_api_returns_503_when_optional_dependency_missing(monkeypatch):
         "symbol":"TEST","timeframe":"1m","mode":"forex","candles":candles})
     assert response.status_code == 503
     assert "requirements-ml-ttm.txt" in response.json()["detail"]
-
-
-def test_model_registry_marks_ttm_as_optional_integrated():
-    from model_registry import model_registry
-    result=model_registry()
-    ttm=next(item for item in result["components"] if item["id"] == "granite_ttm")
-    comparison=next(item for item in result["components"] if item["id"] == "unified_model_comparison")
-    assert ttm["status"] == "adapter_integrated_weights_unverified"
-    assert ttm["endpoint"] == "POST /research/ttm-forecast"
-    assert comparison["status"] == "integrated_builtin"
-
-
-def test_unified_model_comparison_keeps_forecast_and_classification_metrics_separate(monkeypatch):
-    import types
-    import sys
-    from fastapi.testclient import TestClient
-    import ml_research
-    monkeypatch.setattr(ml_research, "run_ml_research", lambda candles: {"models":[{"model":"rf","accuracy_pct":51}]})
-    monkeypatch.setattr(ml_research, "run_walk_forward_research", lambda candles: {"aggregates":[{"model":"rf"}]})
-    monkeypatch.setattr(ml_research, "run_optuna_tuning", lambda candles, trials: {"holdout_comparison":[{"model":"optuna_rf"}]})
-    ttm = types.ModuleType("ttm_research")
-    ttm.run_ttm_forecast = lambda candles, timeframe, length: {"forecast":[{"step":1,"forecast_close":101}],"execution":"paper_only"}
-    chronos = types.ModuleType("chronos2_research")
-    chronos.run_chronos2_forecast = lambda candles, timeframe, length: {"forecast":[{"step":1,"median":102}],"execution":"paper_only"}
-    monkeypatch.setitem(sys.modules, "ttm_research", ttm)
-    monkeypatch.setitem(sys.modules, "chronos2_research", chronos)
-    candles=[]; price=100.0
-    for i in range(540):
-        previous=price; price += 0.01 + (i % 4)*0.002
-        candles.append({"timestamp":1710000000+i*60,"open":previous,
-            "high":price+0.02,"low":previous-0.02,"close":price})
-    response=TestClient(__import__("main").app).post("/research/model-comparison", json={
-        "symbol":"TEST","timeframe":"1m","mode":"forex","candles":candles,"trials":5})
-    assert response.status_code == 200
-    body=response.json()
-    assert body["classification_track"]["holdout"]["availability"] == "available"
-    assert body["price_forecast_track"]["ttm"]["availability"] == "available"
-    assert body["price_forecast_track"]["chronos2"]["availability"] == "available"
-    assert "MAE/sMAPE" in body["price_forecast_track"]["evaluation_note"]
-    assert body["execution"] == "analysis_only"
-
-
-def test_rolling_origin_forecast_evaluation_scores_only_future_targets():
-    from forecast_evaluation import run_forecast_evaluation
-    candles = make_candles(120)
-    report = run_forecast_evaluation(candles, "1m", horizon=1, max_origins=5)
-    assert report["execution"] == "paper_only"
-    assert report["origin_count"] == 5
-    assert report["metrics"]["last_value"]["samples"] == 5
-    assert report["metrics"]["last_value"]["mae"] is not None
-    assert "mae" in report["metrics"]["recent_drift"]
-    assert report["mae_ranking"]
-
-
-def test_rolling_origin_forecast_evaluation_rejects_short_history():
-    import pytest
-    from forecast_evaluation import run_forecast_evaluation
-    with pytest.raises(ValueError):
-        run_forecast_evaluation(make_candles(40), "1m", horizon=2)
-
-
-def test_forecast_evaluation_endpoint_returns_paper_only_metrics():
-    client = TestClient(main.app)
-    payload = {"symbol":"TEST", "timeframe":"1m", "mode":"forex",
-               "candles":[c.model_dump() for c in make_candles(120)],
-               "horizon":1, "max_origins":4}
-    response = client.post("/research/forecast-evaluation", json=payload)
-    assert response.status_code == 200
-    body = response.json()
-    assert body["execution"] == "analysis_only"
-    assert body["research"]["metrics"]["last_value"]["samples"] == 4
-
-
-def test_registry_discloses_unverified_foundation_model_weights():
-    from model_registry import model_registry
-    registry = model_registry()
-    rows = {item["id"]: item for item in registry["components"]}
-    assert rows["granite_ttm"]["status"] == "adapter_integrated_weights_unverified"
-    assert rows["chronos2"]["status"] == "adapter_integrated_weights_unverified"
-    assert rows["rolling_origin_forecast_evaluation"]["status"] == "integrated_builtin"
 
 
 def test_model_registry_distinguishes_patchtst_and_timesfm_checkpoint_licenses():

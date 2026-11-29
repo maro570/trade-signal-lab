@@ -159,7 +159,7 @@ def test_live_status_exposes_independent_demo_and_real_gates(monkeypatch):
     monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
     monkeypatch.delenv("LIVE_TRADING_REAL_ENABLED", raising=False)
     result = TestClient(main.app).get("/exness/live/status").json()
-    assert result["account_execution"] == {"demo": False, "real": False}
+    assert result["account_execution"] == {"demo": True, "real": False}
     assert result["automatic_execution"] is False
 
 

@@ -13,7 +13,7 @@ DEFAULTS = {"armed": "0", "account_mode": "real", "instrument": "EURUSD", "timef
             "halted_reason": "", "last_decision": "", "last_reason": "", "last_run_at": "",
             "day": "", "day_equity": "", "orders_sent": "0", "ai_provider": "",
             "pending_candidate": "", "pending_expires_at": "0", "pending_candidate_id": "",
-            "require_trade_approval": "1", "scan_all": "0", "scan_cursor": "0", "scan_total": "0", "last_scan_key": "", "research_only": "0"}
+            "require_trade_approval": "1", "scan_all": "0", "scan_cursor": "0", "scan_total": "0", "last_scan_key": "", "scan_processed": "0", "scan_skipped": "0", "scan_last_instrument": "", "scan_last_timeframe": "", "scan_candle_cursors": "{}", "scan_recent_candidates": "[]", "research_only": "0", "lifecycle_last_check_at": "", "lifecycle_status": "not_checked", "lifecycle_positions_count": "0", "lifecycle_last_error": ""}
 
 
 def _db() -> sqlite3.Connection:

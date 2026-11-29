@@ -378,7 +378,7 @@ object TradeApiClient {
                       timeframe: String, minScore: Int, positionValue: String = "100.00", aiProvider: String = "",
                       scanAllAssets: Boolean = false, requireTradeApproval: Boolean = true): JSONObject {
         require(confirmToken.isNotBlank()) { "أدخل APP_CONFIG_TOKEN لتأكيد التشغيل." }
-        require(accountMode == "real") { "التنفيذ الآلي متاح لحساب Exness Real فقط." }
+        require(accountMode in setOf("demo", "real")) { "اختر حساب Exness Demo أو Real." }
         val payload = JSONObject().put("account_mode", accountMode).put("instrument", instrument.trim())
             .put("timeframe", timeframe).put("min_score", minScore).put("position_value", positionValue).put("ai_provider", aiProvider)
             .put("scan_all_assets", scanAllAssets).put("require_trade_approval", requireTradeApproval)

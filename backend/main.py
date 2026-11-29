@@ -19,17 +19,15 @@ import math
 import re
 from datetime import datetime, timezone, timedelta
 from indicators import calculate_indicators, calculate_indicator_series, detect_divergences
-from research import run_backtest, breakeven_fixed_time
 from advanced import (payout_economics, classify_regime, risk_decision, monte_carlo_risk)
 from ai_advisors import provider_status as ai_provider_status, review_with_provider
 from model_registry import model_registry
 from ai_integration_audit import ai_integration_audit
 from security import install_security
-from csv_data_validation import validate_ohlc_csv
 from exness_api import ExnessReadOnlyClient, ExnessConfigError, ExnessAPIError, configuration_status
 from exness_universe import classify_instrument
 from exness_live import ExnessLiveClient
-from live_execution_store import reserve_request, update_request, recent_requests
+from live_execution_store import reserve_request, update_request, recent_requests, unresolved_requests
 from exness_profiles import save_profile as save_exness_profile, profile_status as exness_profile_status
 import auto_live
 
@@ -721,6 +719,72 @@ def exness_account_profile_preflight(account_mode: str, instrument: str):
 
 
 
+@app.get("/exness/research/execution-costs")
+def exness_execution_cost_diagnostics(
+    account_mode: str,
+    instrument: str,
+    timeframe: str = "1m",
+    from_time: str = "",
+    candle_count: int = 500,
+    deal_limit: int = 200,
+    x_admin_token: str = Header(default="", alias="X-Admin-Token"),
+):
+    """Read-only observed spread/commission audit; never estimates missing slippage."""
+    expected = os.getenv("APP_CONFIG_TOKEN", "").strip()
+    if len(expected) < 32 or not hmac.compare_digest(x_admin_token, expected):
+        raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required for execution-cost diagnostics")
+    if account_mode not in {"demo", "real"}:
+        raise HTTPException(status_code=422, detail="account_mode must be demo or real")
+    timeframe_map = {"1m":"M1", "5m":"M5", "15m":"M15", "1h":"H1"}
+    if timeframe not in timeframe_map:
+        raise HTTPException(status_code=422, detail="timeframe must be 1m, 5m, 15m or 1h")
+    if not 120 <= candle_count <= 1000 or not 1 <= deal_limit <= 200:
+        raise HTTPException(status_code=422, detail="candle_count must be 120..1000 and deal_limit 1..200")
+    if not from_time:
+        raise HTTPException(status_code=422, detail="from_time is required")
+    try:
+        client = ExnessReadOnlyClient.from_profile(account_mode)
+        account = client.read_account()
+        if str(account.get("account_id", "")) != client.account_id:
+            raise ValueError("Exness account identity did not match the selected profile")
+        conditions = client.read_instrument_conditions(instrument)
+        quotes = client.read_candles(instrument, timeframe_map[timeframe], from_time,
+                                     count=candle_count, price_type="both")
+        deal_items = []
+        cursor = None
+        has_more = False
+        pages_read = 0
+        for page_index in range(10):
+            page = client.read_deals(
+                from_time=from_time if cursor is None else None,
+                cursor=cursor, limit=deal_limit,
+                instrument=instrument if cursor is None else None)
+            pages_read += 1
+            deal_items.extend(page.get("items", []))
+            has_more = bool(page.get("has_more", False))
+            if not has_more:
+                break
+            cursor = page.get("next_cursor")
+            if not isinstance(cursor, str) or not cursor:
+                break
+        deals = {"items": deal_items, "has_more": has_more}
+        from execution_cost_monitor import build_execution_cost_report
+        currency = account.get("currency") or account.get("account_currency")
+        report = build_execution_cost_report(
+            candle_payload=quotes, deal_payload=deals,
+            point_digits=conditions.get("point_digits"),
+            account_currency=str(currency) if currency else None)
+        return {"broker":"Exness", "account_mode":account_mode, "instrument":instrument,
+                "timeframe":timeframe, "deal_history_pages_read":pages_read,
+                "execution_costs":report}
+    except ExnessConfigError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except ExnessAPIError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+
+
 @app.get("/exness/accounts/{account_mode}/deals")
 def exness_account_deals(account_mode: str, from_time: Optional[str] = None,
                          to_time: Optional[str] = None, cursor: Optional[str] = None,
@@ -821,18 +885,19 @@ def _reconcile_exness_transaction_event(account_mode: str, event: dict) -> bool:
 def exness_live_status():
     """Live trading is opt-in at deployment and remains off by default."""
     enabled = os.getenv("LIVE_TRADING_ENABLED", "false").strip().lower() == "true"
-    demo_enabled = False  # Real-only execution policy; Demo remains read-only.
+    demo_enabled = os.getenv("LIVE_TRADING_DEMO_ENABLED", "false").strip().lower() == "true"
     real_enabled = os.getenv("LIVE_TRADING_REAL_ENABLED", "false").strip().lower() == "true"
     profiles = exness_profile_status()
     configured = {mode: bool(profiles.get(mode, {}).get("configured")) for mode in ("demo", "real")}
     auto_real_enabled = _auto_live_flags("real") is None
     auto_blocker = _auto_live_flags("real")
     return {"broker": "Exness", "live_trading_enabled": enabled,
-            "account_execution": {"demo": False, "real": real_enabled},
+            "account_execution": {"demo": demo_enabled, "real": real_enabled},
             "account_profiles_configured": configured,
             "credentials_configured": any(configured.values()) or configuration_status().get("configured", False),
-            "execution": "real_auto_ready" if auto_real_enabled else "disabled",
-            "automatic_execution": bool(auto_real_enabled),
+            "execution": "auto_ready" if (_auto_live_flags("demo") is None or auto_real_enabled) else "disabled",
+            "automatic_execution": bool(_auto_live_flags("demo") is None or auto_real_enabled),
+            "automatic_execution_by_account": {"demo": _auto_live_flags("demo") is None, "real": auto_real_enabled},
             "automatic_execution_blocker": auto_blocker,
             "required_api_scope": "Trading Full for the selected Exness profile; Demo and Real credentials remain separate",
             "live_controls": {"max_volume_hard_cap": "0.01", "max_open_positions_default": 1,
@@ -840,20 +905,16 @@ def exness_live_status():
                               "take_profit_required": True, "duplicate_request_blocking": True},
             "known_gaps": ["realized daily PnL lock is currently based on equity snapshots; finalized deal reconciliation remains separate",
                            "Android background delivery depends on OS notification and battery policies"],
-            "safety_note": "Real-only execution. Demo profiles are read-only; no order is sent by this status endpoint."}
+            "safety_note": "Demo and Real execution are independently disabled by default and require their own selected saved profile and backend enable flag."}
 
 
 @app.post("/exness/live/open-position")
 def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optional[str] = None,
                               x_live_trade_confirm: str = Header(default="", alias="X-Live-Trade-Confirm")):
     """Explicit manual order path. It is disabled unless separately armed on the backend."""
-    if account_mode is None:
-        raise HTTPException(423, detail="Legacy execution is disabled; select a saved Exness Real account profile")
     if account_mode not in {"demo", "real"}:
-        raise HTTPException(422, detail="Select a saved Exness Real account profile")
-    if account_mode != "real":
-        raise HTTPException(423, detail="Real-only policy: Exness Demo is read-only; no order was sent.")
-    live_flag = "LIVE_TRADING_REAL_ENABLED"
+        raise HTTPException(422, detail="Select a saved Exness Demo or Real account profile")
+    live_flag = "LIVE_TRADING_DEMO_ENABLED" if account_mode == "demo" else "LIVE_TRADING_REAL_ENABLED"
     if os.getenv(live_flag, "false").strip().lower() != "true":
         raise HTTPException(423, detail=f"Live trading for {account_mode or 'legacy'} profile is disabled on the backend. No order was sent.")
     confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
@@ -981,10 +1042,10 @@ def exness_live_operation_status(operation_id: str, account_mode: Optional[str] 
 def exness_live_close_position(position_id: str, account_mode: Optional[str] = None,
                                idempotency_key: str = Header(default="", alias="X-Idempotency-Key"),
                                x_live_trade_confirm: str = Header(default="", alias="X-Live-Trade-Confirm")):
-    """Explicitly confirmed Exness Real-only manual close; Demo is read-only."""
-    if account_mode != "real":
-        raise HTTPException(423, detail="Real-only policy: closing positions is available only for the saved Exness Real profile.")
-    live_flag = "LIVE_TRADING_REAL_ENABLED"
+    """Explicitly confirmed close for the selected saved Exness Demo or Real profile."""
+    if account_mode not in {"demo", "real"}:
+        raise HTTPException(422, detail="Select a saved Exness Demo or Real account profile")
+    live_flag = "LIVE_TRADING_DEMO_ENABLED" if account_mode == "demo" else "LIVE_TRADING_REAL_ENABLED"
     if os.getenv(live_flag, "false").strip().lower() != "true":
         raise HTTPException(423, detail=f"Live trading for {account_mode or 'legacy'} profile is disabled on the backend")
     confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
@@ -1011,7 +1072,7 @@ def exness_live_close_position(position_id: str, account_mode: Optional[str] = N
         if position is None:
             raise ValueError("Position was not found in the current Exness account snapshot")
         instrument = str(position.get("instrument", "")).strip().upper()
-        side = str(position.get("side", "")).strip().lower()
+        side = str(position.get("direction", position.get("side", ""))).strip().lower()
         volume = str(position.get("volume", "")).strip()
         if not instrument or side not in {"buy", "sell"} or not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.[0-9]+)?", volume):
             raise ValueError("Open position snapshot lacks valid instrument, side, or volume; close request refused")
@@ -1056,7 +1117,6 @@ def exness_api_instruments():
 def exness_account_instrument_universe(
     account_mode: str,
     refresh: bool = False,
-    probe_historical_data: bool = False,
     cursor: int = 0,
     batch_size: int = 10,
 ):
@@ -1073,7 +1133,7 @@ def exness_account_instrument_universe(
         account_settings = account.get("settings") if isinstance(account.get("settings"), dict) else {}
         account_trade_mode = account_settings.get("trade_mode")
         account_status = account_settings.get("account_status")
-        cache_key = f"{account_mode}:{client.account_id}:{account_trade_mode}:{account_status}:{'history' if probe_historical_data else 'conditions'}:{cursor}:{batch_size}"
+        cache_key = f"{account_mode}:{client.account_id}:{account_trade_mode}:{account_status}:conditions:{cursor}:{batch_size}"
         cached = _EXNESS_UNIVERSE_AUDIT_CACHE.get(cache_key)
         if cached and not refresh and time.time() - cached[0] < 900:
             result = dict(cached[1])
@@ -1101,19 +1161,6 @@ def exness_account_instrument_universe(
                 elif account_status is not None and account_status != "active":
                     item["trade_supported_by_conditions"] = False
                     item["trade_reason"] = "account_status_not_active"
-                if probe_historical_data and item.get("trade_reason") != "instrument_category_not_supported_by_trader_api":
-                    probe_start = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
-                    try:
-                        candles = client.read_candles(symbol, "M1", probe_start, 1, "bid")
-                        rows = candles.get("candles", []) if isinstance(candles, dict) else []
-                        item["historical_data_supported"] = True if rows else None
-                        item["historical_data_probe"] = "success" if rows else "empty_response"
-                    except ExnessAPIError as probe_exc:
-                        item["historical_data_supported"] = None
-                        item["historical_data_probe"] = "request_failed"
-                        item["historical_data_error"] = str(probe_exc)
-                        if "HTTP 429" in str(probe_exc):
-                            rate_limited = True
                 instruments.append(item)
                 next_cursor = absolute_index if rate_limited else absolute_index + 1
             except ExnessAPIError as exc:
@@ -1122,7 +1169,7 @@ def exness_account_instrument_universe(
                     instruments.append({
                         "instrument": symbol, "category": "unknown",
                         "category_source": "not_checked_rate_limit",
-                        "market_data_supported": None, "historical_data_supported": None,
+                        "market_data_supported": None,
                         "trade_supported_by_conditions": False, "execution_eligible": False,
                         "trade_reason": "audit_deferred_api_rate_limit",
                     })
@@ -1169,8 +1216,7 @@ def exness_account_instrument_universe(
                 "indices": "not_supported_for_trading_or_market_data_by_current_Trader_API",
             },
             "execution": "read_only_audit_no_orders_sent",
-            "historical_data_probe_requested": probe_historical_data,
-            "important": "Instrument-list membership and conditions do not prove candle/tick access. Historical candles are probed only when requested; live tick/WebSocket support is not claimed by this report.",
+            "important": "Instrument-list membership and conditions do not prove live tick/WebSocket availability; verify the live tick stream separately.",
             "cache": "miss",
         }
         if not rate_limited:
@@ -1277,16 +1323,21 @@ class AutoLiveStartRequest(BaseModel):
 
 def _auto_live_flags(account_mode: str) -> Optional[str]:
     """Real-only auto-live gate; Demo profiles are read-only."""
-    if account_mode != "real":
-        return "Real-only policy: Exness Demo is read-only and cannot execute orders"
+    if account_mode not in {"demo", "real"}:
+        return "account_mode must be demo or real"
     on = lambda name: os.getenv(name, "false").strip().lower() == "true"
+    account_flag = "LIVE_TRADING_DEMO_ENABLED" if account_mode == "demo" else "LIVE_TRADING_REAL_ENABLED"
+    if not on(account_flag):
+        return account_flag + " is not true on the backend"
     ensemble = model_registry().get("active_eight_engine_ensemble", {})
     if not ensemble.get("ready_for_live_execution", False):
         return "Eight-engine live ensemble is not integrated and approved; automatic orders are fail-closed"
     if not on("LIVE_AUTO_ENGINE_ENSEMBLE_READY"):
         return "LIVE_AUTO_ENGINE_ENSEMBLE_READY is not true on the backend"
-    if not on("LIVE_TRADING_REAL_ENABLED"): return "LIVE_TRADING_REAL_ENABLED is not true on the backend"
-    if not on("LIVE_AUTO_REAL_ENABLED"): return "LIVE_AUTO_REAL_ENABLED is not true on the backend (real auto-trading is separately locked)"
+    if account_mode == "real" and not on("LIVE_AUTO_REAL_ENABLED"):
+        return "LIVE_AUTO_REAL_ENABLED is not true on the backend (real auto-trading is separately locked)"
+    if account_mode == "demo" and not on("LIVE_AUTO_DEMO_ENABLED"):
+        return "LIVE_AUTO_DEMO_ENABLED is not true on the backend"
     return None
 
 
@@ -1343,6 +1394,117 @@ def _auto_scan_universe(client, account_mode: str) -> list[str]:
     return universe
 
 
+def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict) -> dict:
+    """Build a bounded, broker-rule-compliant order proposal; never submits it."""
+    from decimal import Decimal
+    from exness_live import validate_instrument_volume, validate_price_precision
+
+    account = client.read_account()
+    settings = account.get("settings", {}) if isinstance(account.get("settings"), dict) else {}
+    if settings.get("trade_mode") != "enabled" or settings.get("account_status") != "active":
+        raise ValueError("account_not_enabled_for_new_positions")
+    currency = str(settings.get("currency", "")).upper()
+    if not currency:
+        raise ValueError("account_currency_unavailable")
+
+    snapshot = client.read_snapshot()
+    positions = snapshot.get("positions")
+    account_state = snapshot.get("account_state")
+    if not isinstance(positions, list) or not isinstance(account_state, dict):
+        raise ValueError("account_snapshot_incomplete")
+    if positions:
+        raise ValueError("open_position_limit_reached")
+    try:
+        equity = float(account_state["equity"])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("account_equity_unavailable") from None
+    max_loss = float(os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"))
+    if not math.isfinite(max_loss) or not 0 < max_loss <= 5:
+        raise ValueError("daily_loss_limit_configuration_invalid")
+    breached, updates = auto_live.daily_loss_breached(state, equity, max_loss)
+    if updates:
+        auto_live.set_state(**updates)
+    if breached:
+        auto_live.halt("daily_equity_loss_limit_reached")
+        raise ValueError("daily_equity_loss_limit_reached")
+
+    conditions = client.read_instrument_conditions(candidate["instrument"])
+    if conditions.get("trade_mode") != "enabled":
+        raise ValueError("instrument_trading_disabled")
+    category = str(conditions.get("category", "")).lower()
+    if "stock" in category or category in {"index", "indices"}:
+        raise ValueError("instrument_category_not_supported_by_trader_api")
+    digits = conditions.get("point_digits")
+    if not isinstance(digits, int):
+        raise ValueError("instrument_price_precision_unavailable")
+
+    candle_rows = [
+        {"open": float(row.open), "high": float(row.high), "low": float(row.low), "close": float(row.close)}
+        for row in candles[-512:]
+    ]
+    levels = auto_live.compute_levels(candidate["direction"], candle_rows, digits)
+    if abs(float(levels["entry"]) - float(candidate["reference_price"])) > max(float(candidate["strategy_atr"]) * 0.25, 10 ** (-digits)):
+        raise ValueError("candidate_reference_price_mismatch")
+    configured_cap = Decimal(os.getenv("LIVE_TRADING_MAX_VOLUME", "0.01"))
+    if not configured_cap.is_finite() or configured_cap <= 0:
+        raise ValueError("configured_volume_cap_invalid")
+    volume, notional = auto_live.volume_for_notional(
+        state.get("position_value", ""), levels["entry"], conditions, currency,
+        hard_cap=str(min(configured_cap, Decimal("0.01"))),
+    )
+    validate_instrument_volume(volume, conditions)
+    validate_price_precision("stop_loss_price", levels["stop_loss"], conditions)
+    validate_price_precision("take_profit_price", levels["take_profit"], conditions)
+    risk_reward = abs(float(levels["take_profit"]) - float(levels["entry"])) / abs(float(levels["entry"]) - float(levels["stop_loss"]))
+    if not math.isfinite(risk_reward) or risk_reward < 1.25:
+        raise ValueError("risk_reward_below_minimum")
+    return {
+        "entry": levels["entry"], "stop_loss": levels["stop_loss"],
+        "take_profit": levels["take_profit"], "volume": volume,
+        "notional": notional, "account_currency": currency,
+        "equity_snapshot": format(Decimal(str(equity)), "f"),
+        "risk_reward": round(risk_reward, 4),
+        "max_daily_equity_loss_pct": max_loss,
+        "open_positions_before_order": len(positions),
+        "status": "pretrade_checks_passed_waiting_for_explicit_approval",
+    }
+
+
+def _auto_live_execute_candidate(candidate: dict) -> dict:
+    """Revalidate and submit one pre-authorized automatic candidate for its selected account."""
+    mode = candidate.get("account_mode")
+    if mode not in {"demo", "real"}:
+        raise ValueError("automatic_candidate_account_mode_invalid")
+    blocked = _auto_live_flags(mode)
+    if blocked:
+        raise ValueError("automatic_execution_gate:" + blocked)
+    lifecycle = auto_live.get_state()
+    if lifecycle.get("lifecycle_status") != "healthy" or lifecycle.get("account_mode") != mode:
+        raise ValueError("automatic_execution_requires_healthy_selected_account_lifecycle")
+    confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
+    if len(confirmation) < 32:
+        raise ValueError("automatic_execution_confirmation_secret_unavailable")
+    client = ExnessReadOnlyClient.from_profile(mode)
+    candles = _auto_live_candles(client, candidate["instrument"], candidate["timeframe"], count=513)
+    latest = candles[-1]
+    interval = auto_live.INTERVALS[candidate["timeframe"]]
+    age = int(time.time()) - int(latest.timestamp)
+    if age < interval or age > interval * 2:
+        raise ValueError("automatic_execution_market_data_stale")
+    if int(latest.timestamp) != int(candidate["candle_timestamp"]):
+        raise ValueError("automatic_execution_signal_candle_superseded")
+    prepared = _auto_live_prepare_order(client, candidate, candles, auto_live.get_state())
+    order = ExnessLiveOrderRequest(
+        instrument=candidate["instrument"],
+        side=str(candidate["direction"]).lower(),
+        volume=prepared["volume"],
+        stop_loss_price=prepared["stop_loss"],
+        take_profit_price=prepared["take_profit"],
+        idempotency_key=candidate["idempotency_key"],
+    )
+    return exness_live_open_position(order, mode, confirmation)
+
+
 def _auto_live_cycle() -> dict:
     """One evaluation pass. Safe to call repeatedly; acts at most once per closed candle."""
     st = auto_live.get_state()
@@ -1359,11 +1521,40 @@ def _auto_live_cycle() -> dict:
         except (TypeError, ValueError):
             auto_live.set_state(pending_candidate="", pending_expires_at="0", pending_candidate_id="")
     now = datetime.now(timezone.utc).isoformat()
+    scan_context: dict[str, Any] = {}
 
-    def done(decision: str, reason: str, candle_ts: Optional[int] = None):
+    def advance_scan(candle_ts: Optional[int] = None):
+        if not scan_context:
+            return
+        cursor = int(scan_context["cursor"])
+        total = int(scan_context["total"])
+        updates: dict[str, Any] = {
+            "scan_cursor": (cursor + 1) % total,
+            "scan_processed": int(st.get("scan_processed", "0")) + 1,
+            "scan_last_instrument": instrument,
+            "scan_last_timeframe": timeframe,
+        }
+        if candle_ts is not None:
+            try:
+                seen = json.loads(st.get("scan_candle_cursors", "{}"))
+                if not isinstance(seen, dict):
+                    seen = {}
+            except (TypeError, ValueError):
+                seen = {}
+            seen[f"{instrument}|{timeframe}"] = int(candle_ts)
+            if len(seen) > 3000:
+                seen = dict(list(seen.items())[-2500:])
+            updates["scan_candle_cursors"] = json.dumps(seen, separators=(",", ":"))
+        auto_live.set_state(**updates)
+
+    def done(decision: str, reason: str, candle_ts: Optional[int] = None,
+             advance: bool = False):
         fields = {"last_decision": decision, "last_reason": reason[:200], "last_run_at": now}
-        if candle_ts is not None: fields["last_candle_ts"] = candle_ts
+        if candle_ts is not None and not scan_context:
+            fields["last_candle_ts"] = candle_ts
         auto_live.set_state(**fields)
+        if advance:
+            advance_scan(candle_ts)
         return {"decision": decision, "reason": reason}
 
     if mode not in {"demo", "real"}:
@@ -1375,9 +1566,10 @@ def _auto_live_cycle() -> dict:
         if blocked:
             auto_live.halt(blocked); return {"decision": "HALTED", "reason": blocked}
 
-    # Unified research-only cycle: the eight model forecasts and six OHLC strategy
-    # families must use the same 512 closed candles. This path never creates a
-    # candidate, never calls an order endpoint, and cannot authorize live trading.
+    # Unified fresh-market signal cycle: the eight model forecasts and six OHLC
+    # strategy families use the same rolling window of recently closed candles.
+    # This scanner may emit non-executable candidates; order authorization and
+    # broker submission remain separate, fail-closed lifecycle stages.
     try:
         from eight_engine_runtime import memory_headroom_mb
         minimum_headroom = max(256, int(os.getenv("TSL_ENGINE_MIN_HEADROOM_MB", "450")))
@@ -1388,7 +1580,33 @@ def _auto_live_cycle() -> dict:
             return done("WAIT", f"engine_memory_headroom_low:{available_headroom}MB_below_{minimum_headroom}MB")
 
         client = ExnessReadOnlyClient.from_profile(mode)
-        candles = _auto_live_candles(client, instrument, timeframe, count=513)
+        if st.get("scan_all", "0") == "1":
+            universe = _auto_scan_universe(client, mode)
+            if not universe:
+                return done("WAIT", "exness_instrument_universe_empty")
+            cursor = int(st.get("scan_cursor", "0"))
+            if cursor >= len(universe):
+                cursor = 0
+            instrument = universe[cursor]
+            scan_context.update({"cursor": cursor, "total": len(universe)})
+            auto_live.set_state(scan_total=len(universe), scan_cursor=cursor)
+        try:
+            candles = _auto_live_candles(client, instrument, timeframe, count=513)
+        except ExnessAPIError as exc:
+            message = str(exc)
+            if "HTTP 429" in message:
+                return done("WAIT", "exness_market_data_rate_limited")
+            if scan_context and any(code in message for code in ("HTTP 400", "HTTP 403", "HTTP 404", "HTTP 422")):
+                auto_live.set_state(scan_skipped=int(st.get("scan_skipped", "0")) + 1)
+                advance_scan()
+                return done("SKIPPED", "market_data_unavailable_for_instrument")
+            raise
+        except (ValueError, KeyError, TypeError) as exc:
+            if scan_context:
+                auto_live.set_state(scan_skipped=int(st.get("scan_skipped", "0")) + 1)
+                advance_scan()
+                return done("SKIPPED", "invalid_market_candle_payload:" + type(exc).__name__)
+            raise
         interval = auto_live.INTERVALS[timeframe]
         now_epoch = int(time.time())
         closed_candles = [
@@ -1396,36 +1614,148 @@ def _auto_live_cycle() -> dict:
             if now_epoch - int(candle.timestamp) >= interval
         ]
         if len(closed_candles) < 512:
-            return done("WAIT", "insufficient_closed_candles_for_eight_engine_pipeline")
+            return done("WAIT", "insufficient_closed_candles_for_eight_engine_pipeline",
+                        advance=bool(scan_context))
         candles = closed_candles[-512:]
         latest = candles[-1]
         candle_ts = int(latest.timestamp)
         age = now_epoch - candle_ts
         if age > interval * 2:
-            return done("WAIT", "market_data_stale")
-        if candle_ts <= int(st.get("last_candle_ts", "0")):
+            return done("WAIT", "market_data_stale", advance=bool(scan_context))
+        if scan_context:
+            try:
+                seen = json.loads(st.get("scan_candle_cursors", "{}"))
+                if not isinstance(seen, dict):
+                    seen = {}
+            except (TypeError, ValueError):
+                seen = {}
+            if candle_ts <= int(seen.get(f"{instrument}|{timeframe}", 0)):
+                return done("WAIT", "no_new_closed_candle_for_scanned_market",
+                            candle_ts, advance=True)
+        elif candle_ts <= int(st.get("last_candle_ts", "0")):
             return done("WAIT", "no_new_closed_candle", candle_ts)
 
         from eight_engine_runtime import run_eight_engine_ensemble
         from strategy_engine import evaluate_strategies
-        from decision_fusion import fuse_research_decisions
+        from decision_fusion import fuse_research_decisions, build_signal_candidate
 
-        engine_report = run_eight_engine_ensemble(candles[-512:], timeframe, prediction_length=3)
+        # Always execute the full eight-engine batch and all six strategies on the
+        # same closed-candle window. A strategy WAIT is evidence for fusion, not
+        # permission to skip the independent model ensemble.
         strategy_report = evaluate_strategies(candles[-512:], timeframe)
+        engine_report = run_eight_engine_ensemble(candles[-512:], timeframe, prediction_length=3)
+        from forecast_monitor import record_engine_ensemble_forecasts
+        calibration_journal = record_engine_ensemble_forecasts(
+            symbol=instrument, timeframe=timeframe, candles=candles[-512:], ensemble=engine_report)
         consensus = fuse_research_decisions(engine_report, strategy_report)
-        # Record the candle only after all layers completed. Failed batches can be retried.
-        auto_live.set_state(last_candle_ts=candle_ts)
+        # Per-market candle cursors prevent one symbol from suppressing another.
+        if scan_context:
+            advance_scan(candle_ts)
+        else:
+            auto_live.set_state(last_candle_ts=candle_ts)
         if consensus.get("direction") in {"BUY", "SELL"}:
-            reason = "research_consensus_" + consensus["direction"] + "_execution_not_authorized"
-            auto_live.set_state(last_decision="RESEARCH_ONLY", last_reason=reason,
-                                last_run_at=now)
-            return {"decision":"RESEARCH_ONLY","reason":reason,
-                    "consensus":consensus,"execution":"research_only_no_orders_sent",
-                    "candidate_created":False,"orders_sent":False}
-        reason = "research_consensus_wait:" + ",".join(consensus.get("blockers", []))
+            candidate = build_signal_candidate(
+                consensus,
+                instrument=instrument,
+                timeframe=timeframe,
+                candle_timestamp=candle_ts,
+                reference_price=float(latest.close),
+                engine_median_return_pct=engine_report.get("median_return_pct"),
+                strategy_atr=strategy_report.get("atr"),
+                strategy_votes=strategy_report.get("votes"),
+                strategy_signals=strategy_report.get("strategy_signals"),
+            )
+            # Preserve the exact saved account profile through approval and
+            # execution; otherwise the approval endpoint cannot resolve the
+            # real-only profile from the pending candidate.
+            candidate["account_mode"] = mode
+            reason = "aligned_eight_engine_and_strategy_signal_candidate"
+            if not research_only:
+                try:
+                    prepared = _auto_live_prepare_order(client, candidate, candles, st)
+                except (ExnessConfigError, ExnessAPIError, ValueError, KeyError, TypeError) as exc:
+                    return done("RISK_BLOCKED", "pretrade_gate:" + str(exc)[:160],
+                                candle_ts, advance=bool(scan_context))
+                candidate.update({
+                    "entry": prepared["entry"], "stop_loss": prepared["stop_loss"],
+                    "take_profit": prepared["take_profit"], "volume": prepared["volume"],
+                    "notional": prepared["notional"], "account_currency": prepared["account_currency"],
+                    "risk_reward": prepared["risk_reward"],
+                    "idempotency_key": "tsl-" + candidate["candidate_id"],
+                    "risk_gate": prepared["status"],
+                    "broker_execution": "awaiting_explicit_trade_approval",
+                    "expires_at": int(time.time()) + interval * 2,
+                })
+                if st.get("require_trade_approval", "1") == "1":
+                    auto_live.set_state(
+                        pending_candidate=json.dumps(candidate, separators=(",", ":"), ensure_ascii=False),
+                        pending_expires_at=candidate["expires_at"],
+                        pending_candidate_id=candidate["candidate_id"],
+                    )
+                else:
+                    auto_live.set_state(
+                        pending_candidate="", pending_expires_at="0", pending_candidate_id=""
+                    )
+            try:
+                recent = json.loads(st.get("scan_recent_candidates", "[]"))
+                if not isinstance(recent, list):
+                    recent = []
+            except (TypeError, ValueError):
+                recent = []
+            if not any(isinstance(row, dict) and row.get("candidate_id") == candidate["candidate_id"] for row in recent):
+                recent.insert(0, candidate)
+            auto_live.set_state(
+                scan_recent_candidates=json.dumps(recent[:100], separators=(",", ":"), ensure_ascii=False),
+                last_decision="SIGNAL_CANDIDATE", last_reason=reason, last_run_at=now,
+            )
+            if not research_only and st.get("require_trade_approval", "1") == "0":
+                try:
+                    broker_result = _auto_live_execute_candidate(candidate)
+                except Exception as exc:
+                    auto_live.set_state(
+                        last_decision="EXECUTION_BLOCKED",
+                        last_reason=("automatic_execution:" + type(exc).__name__ + ":" + str(exc))[:200],
+                        last_run_at=now,
+                    )
+                    return {
+                        "decision": "EXECUTION_BLOCKED",
+                        "reason": str(exc)[:200],
+                        "candidate": candidate,
+                        "consensus": consensus,
+                        "execution": "automatic_submission_blocked_or_rejected",
+                        "candidate_created": True,
+                        "orders_sent": False,
+                    }
+                current = auto_live.get_state()
+                auto_live.set_state(
+                    orders_sent=int(current.get("orders_sent", "0")) + 1,
+                    failures=0, last_decision="ORDER_ACCEPTED",
+                    last_reason="automatic_order_ack:" + candidate["candidate_id"],
+                    last_run_at=now,
+                )
+                return {
+                    "decision": "ORDER_ACCEPTED",
+                    "reason": "automatic_candidate_passed_rechecks_and_exness_acknowledged_request",
+                    "candidate": candidate,
+                    "consensus": consensus,
+                    "broker": broker_result,
+                    "execution": "acknowledged_pending_final_transaction_reconciliation",
+                    "candidate_created": True,
+                    "orders_sent": True,
+                }
+            return {
+                "decision": "AWAITING_APPROVAL" if not research_only else "SIGNAL_CANDIDATE",
+                "reason": reason,
+                "candidate": candidate,
+                "consensus": consensus,
+                "execution": "pretrade_checks_passed_waiting_for_explicit_approval" if not research_only else "research_only_no_order_submitted",
+                "candidate_created": True,
+                "orders_sent": False,
+            }
+        reason = "consensus_wait:" + ",".join(consensus.get("blockers", []))
         auto_live.set_state(last_decision="WAIT", last_reason=reason[:200], last_run_at=now)
         return {"decision":"WAIT","reason":reason,"consensus":consensus,
-                "execution":"research_only_no_orders_sent","candidate_created":False,
+                "execution":"no_order_submitted","candidate_created":False,
                 "orders_sent":False}
     except Exception as exc:
         logging.exception("Unified Exness research cycle failed closed")
@@ -1438,11 +1768,21 @@ def exness_live_auto_status():
             "account_mode": st["account_mode"], "instrument": st["instrument"],
             "timeframe": st["timeframe"], "scan_all_assets": st.get("scan_all", "0") == "1",
             "scan_cursor": int(st.get("scan_cursor", "0")), "scan_total": int(st.get("scan_total", "0")),
+            "scan_progress": {"processed": int(st.get("scan_processed", "0")),
+                              "skipped": int(st.get("scan_skipped", "0")),
+                              "last_instrument": st.get("scan_last_instrument", ""),
+                              "last_timeframe": st.get("scan_last_timeframe", ""),
+                              "recent_candidates": json.loads(st.get("scan_recent_candidates", "[]"))},
             "min_score": int(st["min_score"]), "position_value": st.get("position_value", "100.00"),
             "ai_provider": st["ai_provider"], "require_trade_approval": st.get("require_trade_approval", "1") == "1",
             "last_decision": st["last_decision"], "last_reason": st["last_reason"], "last_run_at": st["last_run_at"],
             "orders_sent": int(st["orders_sent"]), "consecutive_failures": int(st["failures"]),
             "halted_reason": st["halted_reason"],
+            "lifecycle": {"status": st.get("lifecycle_status", "not_checked"),
+                          "last_check_at": st.get("lifecycle_last_check_at", ""),
+                          "open_positions_observed": int(st.get("lifecycle_positions_count", "0")),
+                          "last_error": st.get("lifecycle_last_error", ""),
+                          "monitoring": "read_only_restart_reconciliation_and_broker_sl_tp_verification"},
             "pending_candidate": (json.loads(st["pending_candidate"]) if st.get("pending_candidate") else None),
             "limits": {"max_volume": "0.01", "max_open_positions": 1, "max_daily_orders": 3,
                        "max_daily_equity_loss_pct": float(os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"))},
@@ -1455,7 +1795,7 @@ def exness_live_auto_status():
 def exness_live_auto_start(req: AutoLiveStartRequest,
                            x_live_trade_confirm: str = Header(default="", alias="X-Live-Trade-Confirm")):
     if req.account_mode not in {"demo", "real"}:
-        raise HTTPException(422, "Select the saved Exness Real account profile")
+        raise HTTPException(422, "Select the saved Exness Demo or Real account profile")
     if req.timeframe not in auto_live.INTERVALS: raise HTTPException(422, "Supported timeframes: 1m, 5m, 15m, 1h")
     confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
     if len(confirmation) < 32 or not hmac.compare_digest(x_live_trade_confirm, confirmation):
@@ -1491,6 +1831,8 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
                         timeframe=req.timeframe, min_score=req.min_score, position_value=req.position_value,
                         ai_provider=req.ai_provider, failures=0, halted_reason="", last_candle_ts=0, day="", day_equity="",
                         scan_all="1" if req.scan_all_assets else "0", scan_cursor=0, scan_total=scan_total, last_scan_key="",
+                        scan_processed=0, scan_skipped=0, scan_last_instrument="", scan_last_timeframe="",
+                        scan_candle_cursors="{}", scan_recent_candidates="[]",
                         require_trade_approval="1" if req.require_trade_approval else "0",
                         pending_candidate="", pending_expires_at="0", pending_candidate_id="")
     return exness_live_auto_status()
@@ -1516,6 +1858,9 @@ def exness_live_auto_research_start(
         instrument=req.instrument.upper(), timeframe=req.timeframe,
         last_candle_ts="0", failures=0, halted_reason="", pending_candidate="",
         pending_expires_at="0", pending_candidate_id="", last_decision="",
+        scan_all="1" if req.scan_all_assets else "0", scan_cursor=0, scan_total=0,
+        scan_processed=0, scan_skipped=0, scan_last_instrument="", scan_last_timeframe="",
+        scan_candle_cursors="{}", scan_recent_candidates="[]",
         last_reason="read_only_research_cycle_armed",
     )
     return exness_live_auto_status()
@@ -1540,15 +1885,27 @@ def exness_live_auto_approval_mode(req: AutoLiveApprovalModeRequest,
     if st.get("armed") != "1":
         raise HTTPException(423, "Start the Real auto-trading engine before changing its live confirmation policy")
     if not req.require_trade_approval:
-        raise HTTPException(
-            423,
-            "Automatic order execution is unavailable: the live lifecycle is still research-only "
-            "and has no validated entry, position-monitoring, and restart-recovery pipeline. "
-            "Per-trade approval cannot be disabled.",
-        )
-    # Approval may be required at all times; automatic execution is not enabled by this route.
-    auto_live.set_state(require_trade_approval="1",
-                        pending_candidate="", pending_expires_at="0", pending_candidate_id="")
+        mode = st.get("account_mode")
+        if mode not in {"demo", "real"}:
+            raise HTTPException(423, "Select a saved Exness Demo or Real profile before enabling automatic execution")
+        blocked = _auto_live_flags(mode)
+        if blocked:
+            raise HTTPException(423, f"Automatic execution is not ready for {mode}: {blocked}")
+        if st.get("lifecycle_status") != "healthy" or not st.get("lifecycle_last_check_at"):
+            raise HTTPException(423, "Automatic execution requires a healthy account lifecycle reconciliation first")
+        try:
+            checked_at = datetime.fromisoformat(st["lifecycle_last_check_at"].replace("Z", "+00:00"))
+            if checked_at.tzinfo is None:
+                checked_at = checked_at.replace(tzinfo=timezone.utc)
+            max_age = max(120, int(os.getenv("LIVE_AUTO_POLL_SECONDS", "30")) * 3)
+            if (datetime.now(timezone.utc) - checked_at).total_seconds() > max_age:
+                raise ValueError("stale")
+        except (TypeError, ValueError):
+            raise HTTPException(423, "Automatic execution requires a fresh lifecycle reconciliation") from None
+    auto_live.set_state(
+        require_trade_approval="1" if req.require_trade_approval else "0",
+        pending_candidate="", pending_expires_at="", pending_candidate_id=""
+    )
     return {"updated": True, "require_trade_approval": req.require_trade_approval,
             "next_opportunity_policy": "approval_required" if req.require_trade_approval else "automatic_execution",
             "pending_candidate_cleared": True}
@@ -1602,21 +1959,17 @@ def exness_live_auto_approve(req: AutoLiveCandidateDecision,
         age = int(time.time()) - int(latest.timestamp)
         if age < auto_live.INTERVALS[candidate["timeframe"]] or age > auto_live.INTERVALS[candidate["timeframe"]] * 2:
             raise HTTPException(409, "Market data is no longer fresh; no order was sent")
-        snapshot = client.read_snapshot()
-        if snapshot.get("positions"):
-            raise HTTPException(409, "An open position already exists; no order was sent")
-        conditions = client.read_instrument_conditions(candidate["instrument"])
-        from exness_live import validate_instrument_volume, validate_price_precision
-        validate_instrument_volume(candidate["volume"], conditions)
-        validate_price_precision("stop_loss_price", candidate["stop_loss"], conditions)
-        validate_price_precision("take_profit_price", candidate["take_profit"], conditions)
+        if int(latest.timestamp) != int(candidate["candle_timestamp"]):
+            raise HTTPException(409, "The signal candle is no longer the latest closed candle; no order was sent")
+        prepared = _auto_live_prepare_order(client, candidate, candles, auto_live.get_state())
     except HTTPException:
         raise
     except (ExnessConfigError, ExnessAPIError, ValueError, KeyError, TypeError) as exc:
         raise HTTPException(502, f"Pre-trade recheck failed; no order was sent: {exc}") from None
     order = ExnessLiveOrderRequest(
-        instrument=candidate["instrument"], side=candidate["side"], volume=candidate["volume"],
-        stop_loss_price=candidate["stop_loss"], take_profit_price=candidate["take_profit"],
+        instrument=candidate["instrument"], side=str(candidate["direction"]).lower(),
+        volume=prepared["volume"], stop_loss_price=prepared["stop_loss"],
+        take_profit_price=prepared["take_profit"],
         idempotency_key=candidate["idempotency_key"])
     try:
         result = exness_live_open_position(order, mode, confirmation)
@@ -1655,6 +2008,145 @@ def exness_live_auto_step():
     return _auto_live_cycle()
 
 
+
+def _reconcile_live_lifecycle(account_mode: Optional[str] = None) -> dict:
+    """Recover unresolved Exness operations and monitor protected positions after restarts.
+
+    This is read-only: it never opens or closes a position. Exchange-side SL/TP
+    remains responsible for protective exits; missing protection halts auto mode.
+    """
+    st = auto_live.get_state()
+    if account_mode is None:
+        account_mode = st.get("account_mode") if st.get("account_mode") in {"demo", "real"} else None
+    if account_mode not in {"demo", "real"}:
+        return {"status": "idle", "unresolved": 0, "positions": None}
+    rows = unresolved_requests(200)
+    account_rows = [row for row in rows if str(row.get("idempotency_key", "")).startswith(account_mode + ":")]
+    account_armed = st.get("armed") == "1" and st.get("account_mode") == account_mode
+    if not account_rows and not account_armed and not (st.get("account_mode") == account_mode and int(st.get("lifecycle_positions_count", "0")) > 0):
+        return {"status": "idle", "unresolved": 0, "positions": None, "account_mode": account_mode}
+
+    try:
+        client = ExnessReadOnlyClient.from_profile(account_mode)
+        reconciled = 0
+        pending_operations = 0
+        for row in account_rows:
+            operation_id = str(row.get("operation_id") or "")
+            if not re.fullmatch(r"[0-9]{1,20}", operation_id):
+                update_request(row["idempotency_key"], "unknown", detail="restart_recovery_missing_operation_id_manual_reconciliation_required")
+                auto_live.halt("unresolved_live_request_missing_operation_id")
+                raise ValueError("unresolved_live_request_missing_operation_id")
+            result = client.read_operation_status(operation_id)
+            if str(result.get("operation_id", "")) != operation_id:
+                update_request(row["idempotency_key"], "unknown", operation_id,
+                               "broker_operation_id_correlation_mismatch")
+                auto_live.halt("broker_operation_id_correlation_mismatch")
+                raise ValueError("broker_operation_id_correlation_mismatch")
+            # The journal key is namespaced locally as real:<client key>;
+            # Exness receives and echoes only the original client key.
+            expected_request_id = str(row["idempotency_key"]).removeprefix(account_mode + ":")
+            returned_request_id = result.get("client_request_id")
+            if not expected_request_id or returned_request_id != expected_request_id:
+                update_request(row["idempotency_key"], "unknown", operation_id,
+                               "broker_client_request_id_correlation_mismatch")
+                auto_live.halt("broker_client_request_id_correlation_mismatch")
+                raise ValueError("broker_client_request_id_correlation_mismatch")
+            status = str(result.get("status", "")).strip().lower()
+            if status in {"confirmed", "rejected", "failed", "pending"}:
+                update_request(row["idempotency_key"], status, operation_id,
+                               str(result.get("error_message", "")))
+                if status == "pending":
+                    pending_operations += 1
+                else:
+                    reconciled += 1
+            else:
+                update_request(row["idempotency_key"], "unknown", operation_id,
+                               "broker_returned_unrecognized_operation_status")
+                auto_live.halt("broker_operation_status_unrecognized")
+                raise ValueError("broker_operation_status_unrecognized")
+
+        snapshot = client.read_snapshot()
+        positions = snapshot.get("positions")
+        orders = snapshot.get("orders")
+        if not isinstance(positions, list):
+            raise ValueError("exness_position_snapshot_unavailable")
+        if not isinstance(orders, list):
+            raise ValueError("exness_order_snapshot_unavailable")
+        # Exness exposes position SL/TP through linked active SLTP orders in the
+        # trading snapshot; they are not guaranteed to be fields on Position.
+        protection_orders: dict[str, dict[str, list[Any]]] = {}
+        for order in orders:
+            if not isinstance(order, dict) or str(order.get("order_type", "")).lower() != "sltp":
+                continue
+            if str(order.get("state", "")).lower() != "placed":
+                continue
+            position_id = str(order.get("position_id", "")).strip()
+            if not position_id:
+                continue
+            levels = protection_orders.setdefault(position_id, {"sl": [], "tp": []})
+            if order.get("stop_loss_price") not in (None, ""):
+                levels["sl"].append(order.get("stop_loss_price"))
+            if order.get("take_profit_price") not in (None, ""):
+                levels["tp"].append(order.get("take_profit_price"))
+        unprotected = []
+        for position in positions:
+            if not isinstance(position, dict):
+                unprotected.append("invalid_position_record")
+                continue
+            position_id = str(position.get("position_id", "unknown"))
+            levels = protection_orders.get(position_id, {"sl": [], "tp": []})
+            # Direct fields are accepted only as a compatibility fallback; the
+            # documented snapshot normally carries protection in linked SLTP orders.
+            sl_raw = levels["sl"] or [position.get("stop_loss_price", position.get("stop_loss"))]
+            tp_raw = levels["tp"] or [position.get("take_profit_price", position.get("take_profit"))]
+            try:
+                sl_values = {float(value) for value in sl_raw if value not in (None, "")}
+                tp_values = {float(value) for value in tp_raw if value not in (None, "")}
+                entry = float(position.get("open_price"))
+                if (len(sl_values) != 1 or len(tp_values) != 1
+                        or not all(math.isfinite(value) and value > 0 for value in sl_values | tp_values)
+                        or not math.isfinite(entry) or entry <= 0):
+                    unprotected.append(position_id)
+                    continue
+                sl_value = next(iter(sl_values))
+                tp_value = next(iter(tp_values))
+                direction = str(position.get("direction", position.get("side", ""))).lower()
+                correctly_placed = (
+                    direction == "buy" and sl_value < entry < tp_value
+                ) or (
+                    direction == "sell" and tp_value < entry < sl_value
+                )
+                if not correctly_placed:
+                    unprotected.append(position_id)
+            except (TypeError, ValueError, OverflowError):
+                unprotected.append(position_id)
+        if unprotected:
+            auto_live.halt("open_position_missing_broker_side_sl_tp")
+            raise ValueError("open_position_missing_broker_side_sl_tp:" + ",".join(unprotected[:5]))
+        lifecycle_status = "pending" if pending_operations else "healthy"
+        auto_live.set_state(
+            lifecycle_last_check_at=datetime.now(timezone.utc).isoformat(),
+            lifecycle_status=lifecycle_status,
+            lifecycle_positions_count=len(positions),
+            lifecycle_last_error="",
+        )
+        return {"status": lifecycle_status, "unresolved": len(account_rows),
+                "account_mode": account_mode,
+                "operations_reconciled": reconciled,
+                "pending_operations": pending_operations,
+                "positions": len(positions),
+                "execution": "read_only_reconciliation_no_orders_sent"}
+    except Exception as exc:
+        auto_live.set_state(
+            lifecycle_last_check_at=datetime.now(timezone.utc).isoformat(),
+            lifecycle_status="degraded",
+            lifecycle_last_error=type(exc).__name__ + ":" + str(exc)[:180],
+        )
+        if account_armed:
+            auto_live.halt(account_mode + "_lifecycle_reconciliation_failed")
+        raise
+
+
 _auto_live_task = None
 
 
@@ -1668,6 +2160,23 @@ async def _auto_live_start_loop():
         while True:
             await asyncio.sleep(poll if failure_count == 0 else retry_delay)
             try:
+                lifecycle_state = auto_live.get_state()
+                profiles = exness_profile_status()
+                unresolved = unresolved_requests(200)
+                for account_mode in ("demo", "real"):
+                    has_account_requests = any(
+                        str(row.get("idempotency_key", "")).startswith(account_mode + ":")
+                        for row in unresolved
+                    )
+                    account_active = (
+                        lifecycle_state.get("account_mode") == account_mode
+                        and (
+                            lifecycle_state.get("armed") == "1"
+                            or int(lifecycle_state.get("lifecycle_positions_count", "0")) > 0
+                        )
+                    )
+                    if profiles.get(account_mode, {}).get("configured") and (account_active or has_account_requests):
+                        await asyncio.to_thread(_reconcile_live_lifecycle, account_mode)
                 await asyncio.to_thread(_auto_live_cycle)
                 # A completed cycle means the worker recovered.
                 failure_count = 0
@@ -1788,10 +2297,10 @@ def engine_info():
       "modes":["forex"],"risk_profile":"low",
             "strategies":["EMA trend","MACD momentum","RSI filter","Bollinger mean context","Stochastic filter","Pin Bar","Engulfing","Breakout/Retest context","Liquidity sweep heuristic","ADX regime filter","Supertrend","Ichimoku context","CCI momentum","Williams %R filter","Aroon trend","Donchian breakout","Keltner breakout","DeMarker pressure","Bulls/Bears Power","ROC momentum","Awesome Oscillator"],
       "indicator_calculation_endpoint":"indicator_values is included in POST /analyze responses",
-      "vision_endpoint":"POST /vision/reconstruct (calibrated candidate OHLC); POST /analyze-screen (explicit user-confirmed, unverified screenshot OHLC; paper-only)",
+      "vision_endpoint":"POST /vision/reconstruct (calibrated candidate OHLC); POST /analyze-screen (explicit user-confirmed, unverified screenshot OHLC; analysis-only)",
       "safety_endpoints":["POST /safety/evaluate-signal"],
-      "research_endpoints":["POST /research/backtest","GET /research/fixed-time-economics","GET /research/methods","POST /research/ml-ensemble","POST /research/walk-forward","POST /research/optuna-tune","POST /research/chronos2-forecast","POST /research/ttm-forecast","POST /research/foundation-forecast","POST /research/foundation-compare","POST /research/model-comparison","POST /research/forecast-evaluation","POST /research/forecast-oos-validation","POST /research/signal-robustness","GET /research/model-runtime/status","GET /research/model-runtime/preflight","POST /research/model-benchmark","POST /research/holt-forecast","POST /research/forecast-observations","PUT /research/forecast-observations/{forecast_id}/actual","GET /research/forecast-performance","POST /analysis/payout-economics","POST /analysis/market-regime","POST /analysis/signal-intelligence","POST /analysis/multi-timeframe","POST /risk/check","POST /research/monte-carlo-risk","GET /ai/providers","GET /models/registry","GET /research/ai-integration-audit","POST /research/ai-runtime-validation","POST /ai/configure","POST /ai/test","POST /ai/review"],
-      "data_policy":"Exness Trader API read-only account verification, instruments, historical candles and signed live tick WebSocket proxy are implemented; live connection requires backend credentials and is not claimed verified until tested; trading execution is disabled",
+      "research_endpoints":["GET /research/methods","POST /research/eight-engine-ensemble","POST /research/eight-engine-strategy-consensus","POST /research/forecast-observations","PUT /research/forecast-observations/{forecast_id}/actual","GET /research/forecast-performance","GET /exness/research/execution-costs","GET /exness/accounts/{account_mode}/deals","GET /research/model-runtime/status","GET /research/model-runtime/preflight","POST /research/chronos2-forecast","POST /research/ttm-forecast","POST /research/foundation-forecast","POST /research/foundation-compare","POST /research/holt-forecast","POST /analysis/payout-economics","POST /analysis/market-regime","POST /analysis/signal-intelligence","POST /analysis/multi-timeframe","POST /risk/check","GET /ai/providers","GET /models/registry","GET /research/ai-integration-audit","POST /research/ai-runtime-validation","POST /ai/configure","POST /ai/test","POST /ai/review"],
+      "data_policy":"Exness account verification, instrument conditions and signed live tick/transaction WebSocket proxies are implemented; live feed availability requires credentialed verification; trading execution remains gated",
       "execution":"analysis_only"}
 
 
@@ -1893,84 +2402,6 @@ def _ai_review_blocks_direction(direction: str, review: dict) -> bool:
             or bool(review.get("red_flags")))
 
 
-class SignalRobustnessRequest(BaseModel):
-    symbol: str = "UNKNOWN"
-    timeframe: str = "1m"
-    mode: str = "fixed_time"
-    candles: List[Candle] = Field(min_length=100, max_length=2000)
-    horizons: List[int] = Field(default_factory=lambda: [1, 2, 3, 5], min_length=1, max_length=6)
-    max_origins: int = Field(default=120, ge=10, le=400)
-    minimum_samples: int = Field(default=20, ge=5, le=200)
-
-    @model_validator(mode="after")
-    def validate_request(self):
-        if self.timeframe not in INTERVALS:
-            raise ValueError("Supported timeframes: 1m, 5m, 15m, 1h")
-        if self.mode not in {"forex", "fixed_time"}:
-            raise ValueError("mode must be forex or fixed_time")
-        if not self.symbol.strip():
-            raise ValueError("symbol cannot be blank")
-        if any(type(h) is not int or not 1 <= h <= 12 for h in self.horizons) or len(set(self.horizons)) != len(self.horizons):
-            raise ValueError("horizons must be unique integers from 1 to 12")
-        _validate_request_candles(self.candles)
-        return self
-
-
-@app.post("/research/signal-robustness")
-def research_signal_robustness(req: SignalRobustnessRequest):
-    from signal_robustness import evaluate_signal_robustness
-    try:
-        return evaluate_signal_robustness(req.candles, req.symbol, req.timeframe, req.mode,
-                                          req.horizons, req.max_origins, req.minimum_samples)
-    except HTTPException:
-        raise
-    except ValueError as exc:
-        raise HTTPException(422, str(exc))
-
-
-class BacktestRequest(BaseModel):
-    symbol: str = "UNKNOWN"
-    timeframe: str = "1m"
-    mode: str = "fixed_time"
-    candles: List[Candle] = Field(min_length=100, max_length=2000)
-    payout_rate: float = 0.80
-    stake: float = 1.0
-    fee_rate: float = 0.0
-    monte_carlo_simulations: int = Field(default=500, ge=100, le=5000)
-
-    @model_validator(mode="after")
-    def validate_request(self):
-        if self.timeframe not in INTERVALS:
-            raise ValueError("Supported timeframes: 1m, 5m, 15m, 1h")
-        if self.mode not in {"forex", "fixed_time"}:
-            raise ValueError("mode must be forex or fixed_time")
-        if not self.symbol.strip():
-            raise ValueError("symbol cannot be blank")
-        _validate_request_candles(self.candles)
-        if not math.isfinite(self.payout_rate) or not math.isfinite(self.stake) or not math.isfinite(self.fee_rate):
-            raise ValueError("Backtest economics must be finite numbers")
-        return self
-
-@app.post("/research/backtest")
-def research_backtest(req: BacktestRequest):
-    if req.timeframe not in INTERVALS:
-        raise HTTPException(400, "Supported timeframes: 1m, 5m, 15m, 1h")
-    # Enforce valid OHLC and strictly increasing timestamps before simulation.
-    for c in req.candles:
-        if c.high < max(c.open, c.close, c.low) or c.low > min(c.open, c.close, c.high):
-            raise HTTPException(422, "Invalid OHLC candle geometry")
-    ts = [c.timestamp for c in req.candles if c.timestamp is not None]
-    if len(ts) > 1 and any(b <= a for a, b in zip(ts, ts[1:])):
-        raise HTTPException(422, "Candle timestamps must be strictly increasing")
-    report = run_backtest(req.candles, req.mode, req.payout_rate, req.stake, req.fee_rate, req.monte_carlo_simulations)
-    report["symbol"] = req.symbol
-    report["timeframe"] = req.timeframe
-    return report
-
-@app.get("/research/fixed-time-economics")
-def research_fixed_time_economics(payout_rate: float = 0.80, fee_rate: float = 0.0):
-    return breakeven_fixed_time(payout_rate, fee_rate)
-
 @app.post("/analysis/payout-economics")
 def payout_economics_endpoint(payload: Dict[str, Any]):
     try: return payout_economics(float(payload.get("payout_rate", 0.80)), payload.get("observed_win_rate"), float(payload.get("fee_rate", 0.0)), float(payload.get("stake", 1.0)))
@@ -2023,52 +2454,6 @@ def ai_runtime_validation_endpoint():
     """Run local smoke tests using synthetic candles and cached weights only; no downloads."""
     from ai_runtime_validation import run_ai_runtime_validation
     return run_ai_runtime_validation()
-
-
-@app.post("/research/ml-ensemble")
-def ml_ensemble_endpoint(req: AnalyzeRequest):
-    """Optional local ML experiment with a strict chronological holdout; never emits a trade order."""
-    try:
-        from ml_research import run_ml_research
-        report=run_ml_research(req.candles)
-        return {"symbol":req.symbol,"timeframe":req.timeframe,"mode":req.mode,
-                "execution":"analysis_only","research":report}
-    except RuntimeError as exc:
-        raise HTTPException(503,str(exc))
-    except ValueError as exc:
-        raise HTTPException(422,str(exc))
-
-
-@app.post("/research/walk-forward")
-def walk_forward_research_endpoint(req: AnalyzeRequest):
-    """Expanding-window model benchmark; informational only and paper-only."""
-    try:
-        from ml_research import run_walk_forward_research
-        report=run_walk_forward_research(req.candles)
-        return {"symbol":req.symbol,"timeframe":req.timeframe,"mode":req.mode,
-                "execution":"analysis_only","research":report}
-    except RuntimeError as exc:
-        raise HTTPException(503,str(exc))
-    except ValueError as exc:
-        raise HTTPException(422,str(exc))
-
-
-class OptunaTuneRequest(AnalyzeRequest):
-    trials: int = Field(default=12, ge=5, le=30)
-
-
-@app.post("/research/optuna-tune")
-def optuna_tune_endpoint(req: OptunaTuneRequest):
-    """Nested chronological hyperparameter tuning; research-only and paper-only."""
-    try:
-        from ml_research import run_optuna_tuning
-        report=run_optuna_tuning(req.candles, trials=req.trials)
-        return {"symbol":req.symbol,"timeframe":req.timeframe,"mode":req.mode,
-                "execution":"analysis_only","research":report}
-    except RuntimeError as exc:
-        raise HTTPException(503,str(exc))
-    except ValueError as exc:
-        raise HTTPException(422,str(exc))
 
 
 def _maybe_record_forecast(req, report: dict, horizon: int):
@@ -2270,44 +2655,6 @@ def reconstruct_screen_candles(req: ScreenshotCandleRequest):
         raise HTTPException(503, "Screenshot vision dependencies are unavailable") from exc
 
 
-class ForecastEvaluationRequest(AnalyzeRequest):
-    horizon: int = Field(default=1, ge=1, le=12)
-    max_origins: int = Field(default=8, ge=3, le=20)
-    include_foundation_models: bool = False
-
-    @model_validator(mode="after")
-    def validate_evaluation_history(self):
-        minimum = 512 if self.include_foundation_models else 40
-        if len(self.candles) < minimum + self.horizon + 3:
-            raise ValueError(f"At least {minimum + self.horizon + 3} candles are required")
-        return self
-
-
-class OOSValidationRequest(AnalyzeRequest):
-    horizon: int = Field(default=1, ge=1, le=12)
-    train_fraction: float = Field(default=0.70, ge=0.60, le=0.85)
-    max_origins: int = Field(default=20, ge=3, le=30)
-
-    @model_validator(mode="after")
-    def validate_oos_history(self):
-        if len(self.candles) < 60 + self.horizon:
-            raise ValueError(f"At least {60 + self.horizon} candles are required")
-        return self
-
-
-@app.post("/research/forecast-oos-validation")
-def forecast_oos_validation_endpoint(req: OOSValidationRequest):
-    """Chronological untouched-holdout validation; never promotes or executes models."""
-    try:
-        from oos_validation import run_oos_validation
-        report = run_oos_validation(req.candles, req.timeframe, req.horizon,
-                                    req.train_fraction, req.max_origins)
-        return {"symbol": req.symbol, "timeframe": req.timeframe, "mode": req.mode,
-                "execution": "analysis_only", "research": report}
-    except ValueError as exc:
-        raise HTTPException(422, str(exc))
-
-
 @app.post("/research/strategy-ensemble")
 def strategy_ensemble_endpoint(req: AnalyzeRequest):
     """Run the independent six-family strategy research layer; never executes trades."""
@@ -2316,21 +2663,6 @@ def strategy_ensemble_endpoint(req: AnalyzeRequest):
         report = evaluate_strategies(req.candles, req.timeframe)
         return {"symbol": req.symbol, "timeframe": req.timeframe,
                 "execution": "analysis_only", "research": report}
-    except ValueError as exc:
-        raise HTTPException(422, str(exc))
-
-
-@app.post("/research/forecast-evaluation")
-def forecast_evaluation_endpoint(req: ForecastEvaluationRequest):
-    """Score rolling-origin forecasts against subsequently observed candles."""
-    try:
-        from forecast_evaluation import run_forecast_evaluation
-        report = run_forecast_evaluation(req.candles, req.timeframe, req.horizon,
-                                         req.max_origins, req.include_foundation_models)
-        return {"symbol": req.symbol, "timeframe": req.timeframe, "mode": req.mode,
-                "execution": "analysis_only", "research": report}
-    except RuntimeError as exc:
-        raise HTTPException(503, str(exc))
     except ValueError as exc:
         raise HTTPException(422, str(exc))
 
@@ -2368,7 +2700,7 @@ class ForecastActualRequest(BaseModel):
 
 @app.post("/research/forecast-observations")
 def create_forecast_observation(req: ForecastObservationRequest):
-    """Persist a paper forecast for later scoring against its observed close."""
+    """Persist a forward forecast for later scoring against its observed close."""
     try:
         from forecast_monitor import record_forecast
         row = record_forecast(**req.model_dump())
@@ -2418,70 +2750,6 @@ def forecast_performance(symbol: Optional[str] = None, timeframe: Optional[str] 
                                   minimum_samples=minimum_samples, recent_window=recent_window)
     except (ValueError, OSError) as exc:
         raise HTTPException(503, str(exc))
-
-
-class UnifiedModelComparisonRequest(AnalyzeRequest):
-    trials: int = Field(default=5, ge=5, le=10)
-    prediction_length: int = Field(default=3, ge=1, le=12)
-
-    @model_validator(mode="after")
-    def validate_comparison_history(self):
-        if len(self.candles) < 520:
-            raise ValueError("Unified comparison requires at least 520 chronological candles")
-        return self
-
-
-@app.post("/research/model-comparison")
-def unified_model_comparison_endpoint(req: UnifiedModelComparisonRequest):
-    """Run chronological classification research and optional price forecasts side by side.
-
-    Classification scores and price forecast errors are different tasks and are
-    intentionally reported in separate sections rather than ranked together.
-    """
-    from ml_research import run_ml_research, run_walk_forward_research, run_optuna_tuning
-    result = {"symbol":req.symbol,"timeframe":req.timeframe,"mode":req.mode,
-              "execution":"analysis_only","classification_track":{},"price_forecast_track":{},
-              "comparison_policy":"Never rank classification probabilities against price-forecast errors; no live model promotion."}
-    for key, runner in (
-        ("holdout", lambda: run_ml_research(req.candles)),
-        ("walk_forward", lambda: run_walk_forward_research(req.candles)),
-        ("optuna", lambda: run_optuna_tuning(req.candles, trials=req.trials)),
-    ):
-        try:
-            result["classification_track"][key] = {"availability":"available", "report":runner()}
-        except RuntimeError as exc:
-            result["classification_track"][key] = {"availability":"not_available", "reason":str(exc)}
-        except ValueError as exc:
-            result["classification_track"][key] = {"availability":"not_evaluated", "reason":str(exc)}
-
-    forecast = result["price_forecast_track"]
-    forecast["naive_baselines"] = {
-        "last_value": {"method":"repeat_last_close","forecast":float(req.candles[-1].close)},
-        "recent_drift": {"method":"repeat_last_one_candle_change",
-            "forecast":float(req.candles[-1].close + (req.candles[-1].close-req.candles[-2].close)*req.prediction_length)},
-        "note":"Snapshot baselines only; true out-of-sample error needs future observed candles."}
-    for key, module_name, function_name in (
-        ("damped_holt", "holt_forecast", "run_holt_forecast"),
-        ("ttm", "ttm_research", "run_ttm_forecast"),
-        ("chronos2", "chronos2_research", "run_chronos2_forecast"),
-    ):
-        try:
-            module = __import__(module_name, fromlist=[function_name])
-            forecast[key] = getattr(module, function_name)(req.candles, req.timeframe, req.prediction_length)
-            forecast[key]["availability"] = "available"
-        except RuntimeError as exc:
-            forecast[key] = {"availability":"not_available", "reason":str(exc), "execution":"analysis_only"}
-        except ValueError as exc:
-            forecast[key] = {"availability":"not_evaluated", "reason":str(exc), "execution":"analysis_only"}
-    forecast["dependency_free_baselines"] = {
-        "last_value": float(req.candles[-1].close),
-        "recent_drift": float(req.candles[-1].close + (req.candles[-1].close-req.candles[-2].close)*req.prediction_length),
-        "median_return_drift": "available_in_rolling_origin_evaluation",
-        "damped_trend": "available_in_rolling_origin_evaluation",
-        "ema_momentum": "available_in_rolling_origin_evaluation",
-    }
-    forecast["evaluation_note"] = "Forecast model outputs are snapshots, not scored forecasts. Score MAE/sMAPE/directional accuracy only after future candles arrive; no fabricated ground truth is used."
-    return result
 
 
 def _persist_provider_key(provider: str, api_key: str, model: str | None = None) -> None:
@@ -2624,27 +2892,6 @@ async def ai_review_endpoint(req: AIReviewRequest):
             "disclaimer":"LLMs can hallucinate and are not calibrated trading predictors. AI output is advisory, not a probability of profit."}
 
 
-class ModelBenchmarkRequest(AnalyzeRequest):
-    horizon: int = Field(default=1, ge=1, le=12)
-    windows: int = Field(default=5, ge=1, le=20)
-    enable_foundation_models: bool = False
-
-
-@app.post("/research/model-benchmark")
-def model_benchmark_endpoint(req: ModelBenchmarkRequest):
-    """Leakage-aware rolling-origin benchmark; foundation models require explicit opt-in."""
-    try:
-        from model_benchmark import run_rolling_origin_benchmark
-        report = run_rolling_origin_benchmark(
-            req.candles, req.timeframe, req.horizon, req.windows, req.enable_foundation_models)
-        return {"symbol": req.symbol, "timeframe": req.timeframe, "mode": req.mode,
-                "execution": "analysis_only", "research": report}
-    except RuntimeError as exc:
-        raise HTTPException(503, str(exc))
-    except ValueError as exc:
-        raise HTTPException(422, str(exc))
-
-
 @app.post("/research/eight-engine-ensemble")
 def eight_engine_ensemble_endpoint(
     req: AnalyzeRequest,
@@ -2659,8 +2906,12 @@ def eight_engine_ensemble_endpoint(
     try:
         from eight_engine_runtime import run_eight_engine_ensemble
         report = run_eight_engine_ensemble(req.candles, req.timeframe, prediction_length=3)
+        from forecast_monitor import record_engine_ensemble_forecasts
+        calibration_journal = record_engine_ensemble_forecasts(
+            symbol=req.symbol, timeframe=req.timeframe, candles=req.candles, ensemble=report)
         return {"symbol": req.symbol, "timeframe": req.timeframe,
-                "execution": "research_only_no_orders_sent", "ensemble": report}
+                "execution": "research_only_no_orders_sent", "ensemble": report,
+                "forward_calibration_journal": calibration_journal}
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     except RuntimeError as exc:
@@ -2684,6 +2935,9 @@ def eight_engine_strategy_consensus_endpoint(
         from decision_fusion import fuse_research_decisions
 
         engine_report = run_eight_engine_ensemble(req.candles, req.timeframe, prediction_length=3)
+        from forecast_monitor import record_engine_ensemble_forecasts
+        calibration_journal = record_engine_ensemble_forecasts(
+            symbol=req.symbol, timeframe=req.timeframe, candles=req.candles, ensemble=engine_report)
         strategy_report = evaluate_strategies(req.candles[-512:], req.timeframe)
         consensus = fuse_research_decisions(engine_report, strategy_report)
         return {
@@ -2693,6 +2947,7 @@ def eight_engine_strategy_consensus_endpoint(
             "consensus": consensus,
             "eight_engine_ensemble": engine_report,
             "six_strategy_ensemble": strategy_report,
+            "forward_calibration_journal": calibration_journal,
         }
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
@@ -2717,46 +2972,32 @@ def model_runtime_preflight_endpoint(model_id: str, candle_count: int, timeframe
         raise HTTPException(status_code=400, detail=str(exc))
 
 
-@app.post("/research/data-validation/csv")
-async def validate_market_data_csv(request: Request, symbol: str, timeframe: str,
-                                   source: str, timezone_name: str = "UTC"):
-    """Validate caller-supplied OHLC CSV; never treats it as a verified broker feed."""
-    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-    if content_type not in {"text/csv", "text/plain", "application/octet-stream"}:
-        raise HTTPException(status_code=415, detail="Send the CSV body with Content-Type: text/csv")
-    raw = await request.body()
-    if len(raw) > 8 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="CSV exceeds the 8 MiB validation limit")
-    try:
-        csv_text = raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        raise HTTPException(status_code=400, detail="CSV must be UTF-8 encoded")
-    try:
-        report = validate_ohlc_csv(csv_text, symbol=symbol, timeframe=timeframe,
-                                   source=source, timezone_name=timezone_name)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    return {"validation": report, "execution": "analysis_only"}
-
-
 @app.get("/research/methods")
 def research_methods():
     return {
-        "implemented_signal_families": [
-            "EMA/SMA/WMA trend alignment", "MACD momentum", "RSI and Stochastic oscillators",
-            "Bollinger mean context", "ADX regime filter", "ATR volatility filter",
-            "Pin Bar and Engulfing candle patterns", "20-candle breakout and liquidity-sweep heuristics",
-            "Ichimoku cloud context", "Supertrend approximation", "Aroon trend",
-            "CCI, ROC, Momentum, DeMarker and Williams %R", "Awesome Oscillator",
-            "Donchian and Keltner channel breakouts", "Bulls/Bears Power", "volume confirmation when supplied"
+        "implemented_live_data_workflows": [
+            "Exness account-scoped closed-candle acquisition",
+            "Sequential isolated CPU inference for the eight approved forecasting engines",
+            "Six OHLC strategy families evaluated on the same closed-candle window",
+            "Fail-closed fusion requiring a complete engine ensemble and strategy agreement",
+            "Forward-only forecast journaling with idempotent origin keys",
+            "Automatic resolution against the exact subsequent closed target candle",
+            "MAE, sMAPE, directional accuracy, sample counts and model drift diagnostics",
+            "Read-only Exness bid/ask spread and deal-commission observations",
+            "Risk staging, daily-loss limits, position checks and broker-rule validation",
+            "Restart reconciliation of broker operations and attached stop-loss/take-profit protection",
         ],
-        "research_methods": ["chronological expanding-window backtest", "70/30 chronological holdout", "three-fold walk-forward replay", "nested Optuna chronological tuning", "Chronos-2 zero-shot price forecasting (optional research-only)", "IBM Granite TinyTimeMixer zero-shot forecasting (optional research-only)", "unified classification/forecast research comparison", "rolling-origin forecast evaluation with MAE/sMAPE/directional accuracy", "chronological untouched-holdout forecast validation with directional bias diagnostics", "multi-horizon signal robustness with regime, false/late signal and abstention diagnostics", "holdout trade bootstrap Monte Carlo for Fixed Time", "payout break-even and expectancy", "market regime classification", "multi-timeframe conflict gate", "daily loss, loss-streak and max-trades stop", "local SQLite paper journal", "CSV journal export", "OHLC CSV provenance and data-quality validation", "multi-expiry signal robustness and market-regime stress diagnostics", "Monte Carlo return-path stress test", "fixed-stake paper PnL for Fixed Time", "drawdown, consecutive-loss and profit-factor reporting"],
         "not_implemented_or_not_claimed": [
-            "guaranteed-profit strategy", "martingale or loss-doubling", "unverified arbitrage", 
-            "Moon Phase as predictive edge", "confirmed ZigZag signals", "verified broker OTC feed", "automated news blackout without a licensed, timestamped news feed", "chart-image OHLC reconstruction without calibrated chart geometry",
-            "broker account automation or order placement"
+            "guaranteed-profit strategy",
+            "Historical backtesting, archived-data optimization or retrospective model tuning",
+            "Guaranteed-profit strategy or calibrated probability of profit",
+            "Validated execution-cost model before matched slippage evidence exists",
+            "Automatic promotion of a model or threshold based on its own evaluation data",
+            "Order-book liquidity inference from OHLC-only liquidity-sweep heuristics",
+            "Live trading readiness before current Blitz inference, forward calibration and broker reconciliation are verified",
         ],
-        "execution": "analysis_only"
+        "execution": "analysis_only",
+        "live_eligible": False,
     }
 
 

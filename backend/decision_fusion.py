@@ -82,3 +82,70 @@ def fuse_research_decisions(engine_report: dict[str, Any],
             "they are not calibrated probabilities or proof of profitability."
         ),
     }
+
+
+def build_signal_candidate(consensus: dict[str, Any], *, instrument: str,
+                           timeframe: str, candle_timestamp: int,
+                           reference_price: float,
+                           engine_median_return_pct: Any,
+                           strategy_atr: Any,
+                           strategy_votes: Any,
+                           strategy_signals: Any) -> dict[str, Any]:
+    """Build a deterministic, non-executable signal record from an aligned live pass.
+
+    This deliberately does not calculate position size, stop/target, risk approval,
+    broker payloads, or an execution authorization.
+    """
+    import hashlib
+    import math
+    import re
+
+    direction = str(consensus.get("direction", "WAIT")).upper()
+    if direction not in DIRECTIONS or consensus.get("live_eligible") is not False:
+        raise ValueError("candidate_requires_aligned_non_executable_consensus")
+    if not isinstance(instrument, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,11}", instrument):
+        raise ValueError("invalid_candidate_instrument")
+    if timeframe not in {"1m", "5m", "15m", "1h"}:
+        raise ValueError("invalid_candidate_timeframe")
+    if not isinstance(candle_timestamp, int) or candle_timestamp <= 0:
+        raise ValueError("invalid_candidate_candle_timestamp")
+    price = float(reference_price)
+    atr = float(strategy_atr)
+    median = float(engine_median_return_pct)
+    if not all(math.isfinite(value) and value > 0 for value in (price, atr)):
+        raise ValueError("invalid_candidate_market_values")
+    if not math.isfinite(median):
+        raise ValueError("invalid_candidate_engine_consensus")
+    if not isinstance(strategy_votes, dict) or not isinstance(strategy_signals, list):
+        raise ValueError("invalid_candidate_strategy_evidence")
+    identity = "|".join((instrument.upper(), timeframe, str(candle_timestamp),
+                         direction, format(price, ".12g"), format(median, ".8g")))
+    candidate_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:32]
+    return {
+        "candidate_id": candidate_id,
+        "instrument": instrument.upper(),
+        "timeframe": timeframe,
+        "candle_timestamp": candle_timestamp,
+        "direction": direction,
+        "reference_price": price,
+        "engine_median_return_pct": median,
+        "strategy_atr": atr,
+        "strategy_votes": {
+            "BUY": int(strategy_votes.get("BUY", 0)),
+            "SELL": int(strategy_votes.get("SELL", 0)),
+        },
+        "strategy_signals": [
+            {
+                "strategy": str(row.get("strategy", "")),
+                "direction": str(row.get("direction", "WAIT")),
+                "strength": int(row.get("strength", 0)),
+            }
+            for row in strategy_signals if isinstance(row, dict)
+        ],
+        "strategy_agreement_ratio": consensus.get("strategy_agreement_ratio"),
+        "strategy_score": consensus.get("strategy_score"),
+        "status": "signal_only_not_an_order",
+        "risk_gate": "deferred",
+        "broker_execution": "deferred",
+        "orders_sent": False,
+    }

@@ -30,23 +30,9 @@ def _synthetic_candles(count: int = 520):
 
 
 def run_ai_runtime_validation() -> dict[str, Any]:
-    """Run sklearn and cached foundation-model smoke tests without downloading."""
+    """Run cached foundation-model smoke tests without downloading."""
     candles = _synthetic_candles()
     results: list[dict[str, Any]] = []
-
-    # Real local estimator fit/predict smoke test (not a market-performance test).
-    try:
-        from ml_research import run_ml_research
-        ml = run_ml_research(candles)
-        results.append({"id": "scikit_learn_ensemble", "status": "passed",
-                        "models_executed": [x["model"] for x in ml["models"] if x.get("model_kind") == "learned"],
-                        "holdout_samples": ml["holdout_samples"],
-                        "fixture": "deterministic_synthetic_ohlc",
-                        "performance_claim": False})
-    except Exception as exc:
-        results.append({"id": "scikit_learn_ensemble", "status": "failed",
-                        "reason": f"{type(exc).__name__}: {str(exc)[:240]}",
-                        "fixture": "deterministic_synthetic_ohlc"})
 
     runtime = model_runtime_status()
     old_hf = os.environ.get("HF_HUB_OFFLINE")

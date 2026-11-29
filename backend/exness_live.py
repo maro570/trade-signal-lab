@@ -1,4 +1,4 @@
-"""Explicitly gated Exness Real-only order transport; Demo profiles cannot execute."""
+"""Explicitly gated Exness order transport for separately selected Demo and Real profiles."""
 from __future__ import annotations
 import hashlib, json, re, time
 from decimal import Decimal, InvalidOperation
