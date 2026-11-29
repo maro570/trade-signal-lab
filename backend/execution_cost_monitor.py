@@ -31,7 +31,8 @@ def _percentile(values: list[float], percentile: float) -> float | None:
 
 def build_execution_cost_report(*, candle_payload: dict[str, Any],
                                 deal_payload: dict[str, Any],
-                                point_digits: int | None) -> dict[str, Any]:
+                                point_digits: int | None,
+                                account_currency: str | None = None) -> dict[str, Any]:
     """Summarize observed spread and deal commissions without inventing slippage."""
     candles = candle_payload.get("candles") if isinstance(candle_payload, dict) else None
     deals = deal_payload.get("items") if isinstance(deal_payload, dict) else None
@@ -80,7 +81,7 @@ def build_execution_cost_report(*, candle_payload: dict[str, Any],
                 missing_commission += 1
                 continue
             raw = deal.get("commission")
-            currency = str(deal.get("commission_currency") or "").upper()
+            currency = str(deal.get("commission_currency") or account_currency or "").upper()
             if isinstance(raw, dict):
                 currency = str(raw.get("currency") or currency).upper()
                 raw = raw.get("amount")
