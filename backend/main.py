@@ -1863,6 +1863,7 @@ def _reconcile_live_lifecycle() -> dict:
     try:
         client = ExnessReadOnlyClient.from_profile("real")
         reconciled = 0
+        pending_operations = 0
         for row in real_rows:
             operation_id = str(row.get("operation_id") or "")
             if not re.fullmatch(r"[0-9]{1,20}", operation_id):
@@ -1888,7 +1889,10 @@ def _reconcile_live_lifecycle() -> dict:
             if status in {"confirmed", "rejected", "failed", "pending"}:
                 update_request(row["idempotency_key"], status, operation_id,
                                str(result.get("error_message", "")))
-                reconciled += 1
+                if status == "pending":
+                    pending_operations += 1
+                else:
+                    reconciled += 1
             else:
                 update_request(row["idempotency_key"], "unknown", operation_id,
                                "broker_returned_unrecognized_operation_status")
@@ -1953,14 +1957,17 @@ def _reconcile_live_lifecycle() -> dict:
         if unprotected:
             auto_live.halt("open_position_missing_broker_side_sl_tp")
             raise ValueError("open_position_missing_broker_side_sl_tp:" + ",".join(unprotected[:5]))
+        lifecycle_status = "pending" if pending_operations else "healthy"
         auto_live.set_state(
             lifecycle_last_check_at=datetime.now(timezone.utc).isoformat(),
-            lifecycle_status="healthy",
+            lifecycle_status=lifecycle_status,
             lifecycle_positions_count=len(positions),
             lifecycle_last_error="",
         )
-        return {"status": "healthy", "unresolved": len(real_rows),
-                "operations_reconciled": reconciled, "positions": len(positions),
+        return {"status": lifecycle_status, "unresolved": len(real_rows),
+                "operations_reconciled": reconciled,
+                "pending_operations": pending_operations,
+                "positions": len(positions),
                 "execution": "read_only_reconciliation_no_orders_sent"}
     except Exception as exc:
         auto_live.set_state(
