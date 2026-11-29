@@ -771,10 +771,46 @@ private fun TradeDashboard() {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Text("الصفقات", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    Text("Exness Real • تنفيذ آلي", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                                    Text("Exness ${liveAccountMode.uppercase()} • ${if (liveArmed) "المحرك مفعّل" else "المحرك متوقف"}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
                     }
                     Text(liveStatusText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("تصلك إشعارات الاتصال والصفقات وفرص التداول التي تنتظر موافقتك.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (liveJournalItems.isEmpty()) {
+                        Text("لا توجد صفقات مسجلة حتى الآن.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        liveJournalItems.take(3).forEach { item ->
+                            val journalStatus = item.optString("status", "unknown").lowercase()
+                            val journalStatusLabel = when (journalStatus) {
+                                "confirmed" -> "تم التنفيذ"
+                                "closed" -> "مغلقة"
+                                "pending", "accepted", "reserved" -> "قيد المعالجة"
+                                "rejected" -> "مرفوضة"
+                                "failed" -> "فشلت"
+                                else -> "غير محسومة"
+                            }
+                            val journalAccount = if (item.optString("idempotency_key").startsWith("real:")) "Real" else if (item.optString("idempotency_key").startsWith("demo:")) "Demo" else "Exness"
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("${item.optString("instrument", "—")} • ${item.optString("side", "—").uppercase()}", fontWeight = FontWeight.SemiBold)
+                                    Text(journalAccount, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text(
+                                    journalStatusLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = when (journalStatus) {
+                                        "confirmed", "closed" -> MaterialTheme.colorScheme.primary
+                                        "failed", "rejected" -> MaterialTheme.colorScheme.error
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                            HorizontalDivider()
+                        }
+                    }
+                    Text("آخر 3 عمليات من سجل Exness. التفاصيل الكاملة في شاشة الصفقات؛ الحالات غير المؤكدة لا تُعرض كتنفيذ ناجح.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Text("SMART ANALYSIS  •  EXNESS CONNECTIVITY  •  CONTROLLED EXECUTION", style = MaterialTheme.typography.labelSmall, color = Color(0xFF42CDAA), letterSpacing = .5.sp)                }
