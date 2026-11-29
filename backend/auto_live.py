@@ -133,7 +133,7 @@ def signal_blockers(analysis: dict[str, Any], min_score: int) -> list[str]:
 
 
 def daily_loss_breached(state: dict[str, str], equity: float, max_loss_pct: float, now: datetime | None = None) -> tuple[bool, dict[str, str]]:
-    """Fail closed: needs a finite positive equity. Returns (breached, state_updates)."""
+    """Legacy equity-only helper; production order gates use daily_realized_risk.py."""
     if not math.isfinite(equity) or equity <= 0:
         raise ValueError("equity_unavailable")
     today = (now or datetime.now(timezone.utc)).date().isoformat()
