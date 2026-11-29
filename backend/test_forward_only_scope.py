@@ -19,6 +19,14 @@ def test_historical_backtest_and_optimizer_routes_are_not_exposed():
 
 def test_historical_optimizer_modules_and_dependency_manifest_are_absent():
     backend = Path(__file__).resolve().parent
-    assert not (backend / "TSL_HISTORICAL_ENGINE_OPTIMIZER.py").exists()
-    assert not (backend / "ml_research.py").exists()
-    assert not (backend / "requirements-ml-optuna.txt").exists()
+    retired = (
+        "TSL_HISTORICAL_ENGINE_OPTIMIZER.py",
+        "TSL_AUDIT_NINE_ENGINES_READONLY.py",
+        "TSL_READONLY_AUDIT.py",
+        "TSL_TEST_EIGHT_ENGINES.py",
+        "ml_research.py",
+        "requirements-ml-optuna.txt",
+    )
+    assert all(not (backend / name).exists() for name in retired)
+    assert (backend / "TSL_PREPARE_EIGHT_ENGINES.py").is_file()
+    assert (backend / "TSL_SERVER_READINESS_AUDIT.py").is_file()
