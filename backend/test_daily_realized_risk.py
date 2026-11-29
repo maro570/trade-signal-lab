@@ -214,6 +214,7 @@ def test_pretrade_order_builder_fails_closed_when_deal_history_is_unavailable(
     import auto_live
 
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "history-error.db"))
+    auto_live.set_state(armed="1", halted_reason="")
 
     class Client:
         def read_account(self):
@@ -237,6 +238,9 @@ def test_pretrade_order_builder_fails_closed_when_deal_history_is_unavailable(
             candles,
             {"position_value": "1100"},
         )
+    state = auto_live.get_state()
+    assert state["armed"] == "0"
+    assert state["halted_reason"] == "daily_realized_pnl_unavailable"
 
 
 def test_manual_exness_entry_uses_the_same_daily_realized_loss_gate(monkeypatch, tmp_path):
