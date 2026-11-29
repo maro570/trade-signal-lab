@@ -63,3 +63,44 @@ def test_status_never_claims_unconfirmed_persistence(tmp_path, monkeypatch):
     report = ai_supervisor.status()
     assert report["durability_confirmed"] is False
     assert report["real_account_data_used_for_learning"] is False
+
+
+def test_supervisor_endpoints_require_admin_and_never_enable_execution(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from main import app
+
+    monkeypatch.setenv("TSL_AI_LEARNING_DB_PATH", str(tmp_path / "journal.sqlite3"))
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "x" * 40)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    client = TestClient(app)
+
+    assert client.get("/ai/supervisor/status").status_code == 403
+    response = client.get("/ai/supervisor/status", headers={"X-Admin-Token": "x" * 40})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["real_trading_enabled_by_ai"] is False
+    assert data["supervisor"]["real_account_data_used_for_learning"] is False
+
+    review = client.post("/ai/supervisor/review", headers={"X-Admin-Token": "x" * 40})
+    assert review.status_code == 200
+    assert review.json()["status"] == "skipped_no_api_key"
+    assert review.json()["execution"] == "advisory_only"
+
+
+def test_supervisor_event_endpoint_validates_and_deduplicates(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from main import app
+
+    monkeypatch.setenv("TSL_AI_LEARNING_DB_PATH", str(tmp_path / "journal.sqlite3"))
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "y" * 40)
+    client = TestClient(app)
+    headers = {"X-Admin-Token": "y" * 40}
+    payload = {"event_id": "server-health-test", "account_mode": "system",
+               "event_type": "server_health", "payload": {"status": "ok", "token": "secret"}}
+    first = client.post("/ai/supervisor/events", headers=headers, json=payload)
+    second = client.post("/ai/supervisor/events", headers=headers, json=payload)
+    assert first.status_code == 200 and first.json()["recorded"] is True
+    assert second.status_code == 200 and second.json()["duplicate"] is True
+    events = client.get("/ai/supervisor/events?account_mode=system", headers=headers).json()["items"]
+    assert len(events) == 1
+    assert "secret" not in json.dumps(events)
