@@ -182,3 +182,54 @@ def test_demo_close_without_complete_broker_costs_is_not_learned(tmp_path, monke
     result = main._ingest_demo_closed_deals([item])
     assert result["outcomes_imported"] == 0
     assert ai_supervisor.strategy_metrics("ens8six-v1-5m-b2c3d4e5")["closed_demo_trades"] == 0
+
+
+def test_demo_history_sync_reads_demo_only_and_resumes_pages(monkeypatch):
+    import main
+
+    calls = []
+    monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": True}})
+    class FakeClient:
+        @classmethod
+        def from_profile(cls, mode):
+            assert mode == "demo"
+            return cls()
+        def read_deals(self, from_time=None, cursor=None, limit=200):
+            calls.append({"from_time": from_time, "cursor": cursor, "limit": limit})
+            if cursor is None:
+                return {"items": [{"deal": {"deal_id": "1"}}], "has_more": True, "next_cursor": "next-1"}
+            assert cursor == "next-1"
+            return {"items": [{"deal": {"deal_id": "2"}}], "has_more": False}
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeClient)
+    imported = {}
+    def fake_ingest(items):
+        imported["items"] = items
+        return {"closed_deals_observed": 0, "outcomes_imported": 0, "outcomes_skipped": 0}
+    monkeypatch.setattr(main, "_ingest_demo_closed_deals", fake_ingest)
+    monkeypatch.setattr(main, "_AI_DEMO_SYNC_LAST_AT", None)
+    monkeypatch.setattr(main, "_AI_DEMO_SYNC_CURSOR", None)
+
+    result = main._sync_demo_learning_history()
+    assert result["pages_read"] == 2
+    assert result["items_scanned"] == 2
+    assert len(calls) == 2
+    assert calls[0]["from_time"] is not None
+    assert calls[1]["cursor"] == "next-1"
+    assert len(imported["items"]) == 2
+
+
+def test_demo_history_sync_rejects_missing_pagination_cursor(monkeypatch):
+    import main
+
+    monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": True}})
+    class FakeClient:
+        @classmethod
+        def from_profile(cls, mode):
+            return cls()
+        def read_deals(self, from_time=None, cursor=None, limit=200):
+            return {"items": [], "has_more": True, "next_cursor": None}
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeClient)
+    monkeypatch.setattr(main, "_AI_DEMO_SYNC_LAST_AT", None)
+    monkeypatch.setattr(main, "_AI_DEMO_SYNC_CURSOR", None)
+    with pytest.raises(ValueError, match="pagination_cursor_missing"):
+        main._sync_demo_learning_history()
