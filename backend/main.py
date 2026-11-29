@@ -3475,6 +3475,10 @@ def ai_supervisor_strategies(x_admin_token: str = Header(default="", alias="X-Ad
 @app.post("/ai/supervisor/review")
 async def ai_supervisor_review(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
+    if not any(os.getenv(name, "").strip() for name in ("OPENAI_API_KEY", "GEMINI_API_KEY")):
+        return {"status": "skipped_no_api_key", "execution": "advisory_only",
+                "can_execute_orders": False, "can_change_settings": False,
+                "can_enable_real_trading": False}
     snapshot = {
         "journal": ai_supervisor.status(),
         "strategies": ai_supervisor.list_strategies(),
