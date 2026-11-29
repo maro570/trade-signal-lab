@@ -1929,8 +1929,11 @@ async def _auto_live_start_loop():
             await asyncio.sleep(poll if failure_count == 0 else retry_delay)
             try:
                 lifecycle_state = auto_live.get_state()
-                if lifecycle_state.get("account_mode") == "real" and (
-                    lifecycle_state.get("armed") == "1" or unresolved_requests(1)
+                if exness_profile_status().get("real", {}).get("configured") and (
+                    lifecycle_state.get("account_mode") == "real"
+                    or lifecycle_state.get("armed") == "1"
+                    or int(lifecycle_state.get("lifecycle_positions_count", "0")) > 0
+                    or unresolved_requests(1)
                 ):
                     await asyncio.to_thread(_reconcile_live_lifecycle)
                 await asyncio.to_thread(_auto_live_cycle)
