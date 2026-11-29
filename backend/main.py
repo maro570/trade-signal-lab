@@ -919,7 +919,7 @@ def _ingest_demo_closed_deals(items: list[dict[str, Any]]) -> dict[str, int]:
 
 def _sync_demo_learning_history() -> dict[str, Any]:
     """Read recent Demo deal history and import only correlated, cost-complete closes."""
-    global _AI_DEMO_SYNC_LAST_AT
+    global _AI_DEMO_SYNC_LAST_AT, _AI_DEMO_SYNC_CURSOR
     if os.getenv("TSL_AI_DEMO_HISTORY_SYNC_ENABLED", "true").strip().lower() in {"0", "false", "no", "off"}:
         return {"status": "disabled", "pages_read": 0, "outcomes_imported": 0}
     if not exness_profile_status().get("demo", {}).get("configured"):
