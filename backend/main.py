@@ -61,6 +61,7 @@ MONITOR_AI_CACHE: Dict[str, tuple[float, dict]] = {}
 _AUTO_SCAN_UNIVERSE_CACHE: Dict[str, tuple[float, list[str]]] = {}
 _EXNESS_UNIVERSE_AUDIT_CACHE: Dict[str, tuple[float, dict]] = {}
 _ai_supervisor_task: Optional[asyncio.Task] = None
+_AI_DEMO_SYNC_LAST_AT: Optional[datetime] = None
 
 
 ENGINE_INDICATOR_SUPPORT = {
@@ -913,6 +914,33 @@ def _ingest_demo_closed_deals(items: list[dict[str, Any]]) -> dict[str, int]:
             skipped += 1
     return {"closed_deals_observed": observed, "outcomes_imported": imported,
             "outcomes_skipped": skipped}
+
+
+def _sync_demo_learning_history() -> dict[str, Any]:
+    """Read recent Demo deal history and import only correlated, cost-complete closes."""
+    global _AI_DEMO_SYNC_LAST_AT
+    if os.getenv("TSL_AI_DEMO_HISTORY_SYNC_ENABLED", "true").strip().lower() in {"0", "false", "no", "off"}:
+        return {"status": "disabled", "pages_read": 0, "outcomes_imported": 0}
+    if not exness_profile_status().get("demo", {}).get("configured"):
+        return {"status": "skipped_no_demo_profile", "pages_read": 0, "outcomes_imported": 0}
+    client = ExnessReadOnlyClient.from_profile("demo")
+    start = (_AI_DEMO_SYNC_LAST_AT - timedelta(minutes=5) if _AI_DEMO_SYNC_LAST_AT
+             else datetime.now(timezone.utc) - timedelta(days=30))
+    data = client.read_deals(from_time=start.astimezone(timezone.utc).isoformat(), limit=200)
+    items = list(data.get("items", []))
+    pages_read = 1
+    cursor = data.get("next_cursor")
+    while data.get("has_more") and cursor and pages_read < 10:
+        page = client.read_deals(cursor=cursor, limit=200)
+        items.extend(page.get("items", []))
+        pages_read += 1
+        cursor = page.get("next_cursor")
+        if not page.get("has_more"):
+            break
+    sync = _ingest_demo_closed_deals(items)
+    _AI_DEMO_SYNC_LAST_AT = datetime.now(timezone.utc)
+    return {"status": "synced", "pages_read": pages_read,
+            "items_scanned": len(items), **sync}
 
 
 @app.get("/exness/accounts/{account_mode}/deals")
@@ -2625,6 +2653,18 @@ async def _ai_supervisor_start_loop():
         await asyncio.sleep(60)
         while True:
             try:
+                sync_result = await asyncio.to_thread(_sync_demo_learning_history)
+                ai_supervisor.record_event(
+                    event_id=f"demo-history-sync:{time.time_ns()}",
+                    account_mode="demo", event_type="execution_status",
+                    payload={"component": "demo_history_sync",
+                             "status": sync_result.get("status", "unknown"),
+                             "reason": "broker_read_only_history_poll",
+                             "details": {"pages_read": int(sync_result.get("pages_read", 0)),
+                                         "items_scanned": int(sync_result.get("items_scanned", 0)),
+                                         "outcomes_imported": int(sync_result.get("outcomes_imported", 0)),
+                                         "outcomes_skipped": int(sync_result.get("outcomes_skipped", 0))}}
+                )
                 if os.getenv("OPENAI_API_KEY", "").strip():
                     snapshot = {
                         "journal": ai_supervisor.status(),
