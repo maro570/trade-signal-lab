@@ -167,20 +167,6 @@ class MonteCarloRiskRequest(BaseModel):
     seed: int = 42
 
 
-class OcrObservationRequest(BaseModel):
-    capture_confirmed: bool
-    ocr_text: str = Field(min_length=1, max_length=12000)
-    captured_at: Optional[int] = None
-
-    @model_validator(mode="after")
-    def validate_ocr_observation(self):
-        if not self.ocr_text.strip():
-            raise ValueError("OCR text cannot be blank")
-        if self.captured_at is not None and self.captured_at <= 0:
-            raise ValueError("captured_at must be a positive Unix timestamp")
-        return self
-
-
 class VisionReconstructionRequest(BaseModel):
     capture_confirmed: bool
     image_base64: str = Field(min_length=100, max_length=12000000)
@@ -2595,33 +2581,6 @@ def engine_info():
       "data_policy":"Exness account verification, instrument conditions and signed live tick/transaction WebSocket proxies are implemented; live feed availability requires credentialed verification; trading execution remains gated",
       "execution":"analysis_only"}
 
-
-
-@app.post("/screen/ocr-observation")
-def screen_ocr_observation(payload: OcrObservationRequest):
-    """Inspect user-approved OCR text only; never treats OCR text as OHLC candles."""
-    if payload.capture_confirmed is not True:
-        raise HTTPException(403, "User screen-capture consent is required")
-    text = payload.ocr_text
-    symbol_candidates = sorted(set(re.findall(r"\b[A-Z]{3}\s*/\s*[A-Z]{3}(?:\s*\(?OTC\)?)?\b", text, re.I)))
-    timeframe_candidates = sorted(set(re.findall(r"(?i)\b(?:1m|5m|15m|1h|1\s*min(?:ute)?s?|5\s*min(?:ute)?s?|15\s*min(?:ute)?s?|1\s*hour)\b", text)))
-    numeric_tokens = re.findall(r"(?<![A-Za-z])[-+]?\d{1,7}(?:[.,]\d{1,10})?(?![A-Za-z])", text)
-    return {
-        "status": "ocr_observation_received",
-        "capture_confirmed": True,
-        "captured_at": payload.captured_at,
-        "text_characters": len(text),
-        "text_lines": sum(1 for line in text.splitlines() if line.strip()),
-        "numeric_token_count": len(numeric_tokens),
-        "symbol_candidates": symbol_candidates[:10],
-        "timeframe_candidates": timeframe_candidates[:10],
-        "analysis_ready": False,
-        "entry_signal": None,
-        "market_classification": "otc" if re.search(r"\bOTC\b", text, re.I) else ("composite_or_synthetic" if re.search(r"quickler|boom|crash|composite|asia composite|europe composite", text, re.I) else "unverified_real_asset"),
-        "required_next_step": "Provide at least 60 validated OHLC candles with strictly increasing timestamps from an authorized source; OCR text alone is not a candle feed. No entry alert may be generated from OCR text alone.",
-        "privacy": "The API does not persist OCR text or return raw text. The Android client should send it only after an explicit user action.",
-        "execution": "analysis_only"
-    }
 
 
 @app.post("/vision/reconstruct")
