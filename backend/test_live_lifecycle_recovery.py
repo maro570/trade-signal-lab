@@ -252,3 +252,37 @@ def test_lifecycle_reports_pending_operation_without_calling_it_reconciled(tmp_p
     assert result["pending_operations"] == 1
     assert auto_live.get_state()["lifecycle_status"] == "pending"
     assert auto_live.get_state()["armed"] == "1"
+
+
+def test_demo_lifecycle_reconciles_demo_operations_and_positions(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "demo-auto.db"))
+    auto_live.set_state(armed="1", account_mode="demo")
+    monkeypatch.setattr(main, "unresolved_requests", lambda limit=100: [{
+        "idempotency_key": "demo:demo-open-001", "operation_id": "22345",
+        "status": "accepted", "action": "open",
+    }])
+    updates = []
+    monkeypatch.setattr(main, "update_request",
+                        lambda key, status, operation_id=None, detail=None:
+                        updates.append((key, status, operation_id)))
+    class FakeReadClient:
+        @classmethod
+        def from_profile(cls, mode):
+            assert mode == "demo"
+            return cls()
+        def read_operation_status(self, operation_id):
+            return {"operation_id": operation_id, "client_request_id": "demo-open-001",
+                    "status": "confirmed"}
+        def read_snapshot(self):
+            return {"orders": [{"order_type": "sltp", "state": "placed",
+                                "position_id": "9901", "stop_loss_price": "1.09000",
+                                "take_profit_price": "1.12000"}],
+                    "positions": [{"position_id": "9901", "direction": "buy",
+                                   "open_price": "1.10000", "volume": "0.01"}]}
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
+    result = main._reconcile_live_lifecycle("demo")
+    assert result["status"] == "healthy"
+    assert result["account_mode"] == "demo"
+    assert result["operations_reconciled"] == 1
+    assert updates == [("demo:demo-open-001", "confirmed", "22345")]
+    assert auto_live.get_state()["lifecycle_status"] == "healthy"
