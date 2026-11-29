@@ -160,7 +160,7 @@ def test_preflight_flags_stock_and_index_instruments_as_unsupported(monkeypatch)
     class FakeReadClient:
         @classmethod
         def from_env(cls): return cls()
-        def read_account(self): return {"settings": {"trade_mode": "enabled", "account_status": "active"}}
+        def read_account(self): return {"settings": {"currency": "USD", "trade_mode": "enabled", "account_status": "active"}}
         def read_instrument_conditions(self, instrument):
             return {"instrument": instrument, "category": "Indices", "trade_mode": "enabled"}
         def read_snapshot(self): return {"positions": [], "account_state": {}}
@@ -295,7 +295,7 @@ def test_demo_profile_can_submit_confirmed_order_when_demo_gate_is_enabled(monke
             captured["mode"] = mode
             return cls()
         def read_account(self):
-            return {"settings": {"trade_mode": "enabled", "account_status": "active"}}
+            return {"settings": {"currency": "USD", "trade_mode": "enabled", "account_status": "active"}}
         def read_instrument_conditions(self, instrument):
             return {"trade_mode": "enabled", "category": "forex", "point_digits": 5}
         def read_tick(self, instrument):
@@ -334,7 +334,7 @@ def test_demo_profile_can_close_confirmed_position_when_demo_gate_is_enabled(mon
             captured["mode"] = mode
             return cls()
         def read_account(self):
-            return {"settings": {"trade_mode": "enabled", "account_status": "active"}}
+            return {"settings": {"currency": "USD", "trade_mode": "enabled", "account_status": "active"}}
         def read_snapshot(self):
             return {"positions": [{"position_id": "777", "instrument": "EURUSD",
                                    "direction": "buy", "volume": "0.01"}]}
