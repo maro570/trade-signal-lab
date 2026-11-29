@@ -42,3 +42,43 @@ def test_missing_quote_or_commission_fields_remain_unknown_not_zero():
     assert report["deal_history_complete"] is False
     assert report["slippage"]["status"] == "not_measurable"
     assert report["cost_model_validated"] is False
+
+
+def test_exness_cost_endpoint_is_admin_protected_and_read_only(monkeypatch):
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "c" * 40)
+
+    class FakeReadClient:
+        account_id = "123456"
+        @classmethod
+        def from_profile(cls, mode):
+            assert mode == "demo"
+            return cls()
+        def read_account(self):
+            return {"account_id": "123456", "currency": "USD"}
+        def read_instrument_conditions(self, instrument):
+            return {"instrument": instrument, "point_digits": 5}
+        def read_candles(self, instrument, timeframe, start, count, price_type):
+            assert price_type == "both"
+            return {"candles": []}
+        def read_deals(self, **kwargs):
+            return {"items": [], "has_more": False}
+
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
+    client = TestClient(main.app)
+    denied = client.get("/exness/research/execution-costs", params={
+        "account_mode": "demo", "instrument": "EURUSD",
+        "from_time": "2026-01-01T00:00:00Z"})
+    assert denied.status_code == 403
+
+    allowed = client.get("/exness/research/execution-costs",
+        headers={"X-Admin-Token": "c" * 40}, params={
+            "account_mode": "demo", "instrument": "EURUSD",
+            "from_time": "2026-01-01T00:00:00Z"})
+    assert allowed.status_code == 200, allowed.text
+    report = allowed.json()["execution_costs"]
+    assert report["execution"] == "read_only_cost_diagnostics_no_orders_sent"
+    assert report["slippage"]["validated"] is False
+    assert report["cost_model_validated"] is False
