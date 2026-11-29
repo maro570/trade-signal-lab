@@ -653,15 +653,37 @@ def exness_account_profile_snapshot(account_mode: str):
         snapshot = client.read_snapshot()
         settings = account.get("settings", {}) if isinstance(account.get("settings"), dict) else {}
         state = snapshot.get("account_state", {}) if isinstance(snapshot.get("account_state"), dict) else {}
+        positions = snapshot.get("positions", [])
         required = ("balance", "equity", "used_margin")
         if any(state.get(key) is None for key in required):
             raise ValueError("Exness account snapshot is missing balance/equity/margin fields")
+        if not isinstance(positions, list):
+            raise ValueError("Exness account snapshot positions are invalid")
+        open_positions = []
+        for position in positions:
+            if not isinstance(position, dict):
+                raise ValueError("Exness account snapshot contains an invalid position")
+            if position.get("state", "open") != "open":
+                continue
+            open_positions.append({
+                "position_id": position.get("position_id"),
+                "instrument": position.get("instrument"),
+                "direction": position.get("direction"),
+                "volume": position.get("volume"),
+                "initial_volume": position.get("initial_volume"),
+                "open_price": position.get("open_price"),
+                "commission": position.get("commission"),
+                "swap": position.get("swap"),
+                "create_time": position.get("create_time"),
+                "state": position.get("state", "open"),
+            })
         return {"broker": "Exness", "account_mode": account_mode,
                 "account_name": account.get("account_name", "Exness"),
                 "account_id_suffix": client.account_id[-4:],
                 "currency": settings.get("currency"), "leverage": settings.get("leverage"),
                 "balance": state.get("balance"), "equity": state.get("equity"),
                 "used_margin": state.get("used_margin"), "free_margin": state.get("free_margin"),
+                "open_positions_count": len(open_positions), "open_positions": open_positions,
                 "connection_verified": True, "read_only": True}
     except ExnessConfigError as exc:
         raise HTTPException(503, detail=str(exc)) from None
