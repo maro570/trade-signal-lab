@@ -1377,9 +1377,12 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
     levels = auto_live.compute_levels(candidate["direction"], candle_rows, digits)
     if abs(float(levels["entry"]) - float(candidate["reference_price"])) > max(float(candidate["strategy_atr"]) * 0.25, 10 ** (-digits)):
         raise ValueError("candidate_reference_price_mismatch")
+    configured_cap = Decimal(os.getenv("LIVE_TRADING_MAX_VOLUME", "0.01"))
+    if not configured_cap.is_finite() or configured_cap <= 0:
+        raise ValueError("configured_volume_cap_invalid")
     volume, notional = auto_live.volume_for_notional(
         state.get("position_value", ""), levels["entry"], conditions, currency,
-        hard_cap=min(os.getenv("LIVE_TRADING_MAX_VOLUME", "0.01"), "0.01"),
+        hard_cap=str(min(configured_cap, Decimal("0.01"))),
     )
     validate_instrument_volume(volume, conditions)
     validate_price_precision("stop_loss_price", levels["stop_loss"], conditions)
@@ -1789,21 +1792,17 @@ def exness_live_auto_approve(req: AutoLiveCandidateDecision,
         age = int(time.time()) - int(latest.timestamp)
         if age < auto_live.INTERVALS[candidate["timeframe"]] or age > auto_live.INTERVALS[candidate["timeframe"]] * 2:
             raise HTTPException(409, "Market data is no longer fresh; no order was sent")
-        snapshot = client.read_snapshot()
-        if snapshot.get("positions"):
-            raise HTTPException(409, "An open position already exists; no order was sent")
-        conditions = client.read_instrument_conditions(candidate["instrument"])
-        from exness_live import validate_instrument_volume, validate_price_precision
-        validate_instrument_volume(candidate["volume"], conditions)
-        validate_price_precision("stop_loss_price", candidate["stop_loss"], conditions)
-        validate_price_precision("take_profit_price", candidate["take_profit"], conditions)
+        if int(latest.timestamp) != int(candidate["candle_timestamp"]):
+            raise HTTPException(409, "The signal candle is no longer the latest closed candle; no order was sent")
+        prepared = _auto_live_prepare_order(client, candidate, candles, auto_live.get_state())
     except HTTPException:
         raise
     except (ExnessConfigError, ExnessAPIError, ValueError, KeyError, TypeError) as exc:
         raise HTTPException(502, f"Pre-trade recheck failed; no order was sent: {exc}") from None
     order = ExnessLiveOrderRequest(
-        instrument=candidate["instrument"], side=candidate["side"], volume=candidate["volume"],
-        stop_loss_price=candidate["stop_loss"], take_profit_price=candidate["take_profit"],
+        instrument=candidate["instrument"], side=str(candidate["direction"]).lower(),
+        volume=prepared["volume"], stop_loss_price=prepared["stop_loss"],
+        take_profit_price=prepared["take_profit"],
         idempotency_key=candidate["idempotency_key"])
     try:
         result = exness_live_open_position(order, mode, confirmation)
