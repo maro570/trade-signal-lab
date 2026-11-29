@@ -27,7 +27,8 @@ from security import install_security
 from exness_api import ExnessReadOnlyClient, ExnessConfigError, ExnessAPIError, configuration_status
 from exness_universe import classify_instrument
 from exness_live import ExnessLiveClient
-from live_execution_store import (reserve_request, update_request, recent_requests, unresolved_requests,\n    record_execution_quote, record_execution_fill, execution_cost_observations)
+from live_execution_store import (reserve_request, update_request, recent_requests, unresolved_requests,
+    record_execution_quote, record_execution_fill, execution_cost_observations)
 from exness_profiles import save_profile as save_exness_profile, profile_status as exness_profile_status
 import auto_live
 
