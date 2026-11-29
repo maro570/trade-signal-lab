@@ -852,7 +852,8 @@ private fun TradeDashboard() {
                                         val result = withContext(Dispatchers.IO) {
                                             runCatching { TradeApiClient.aiSupervisorObserve(baseUrl, appConfigToken) }
                                         }
-                                        result.onSuccess { response ->
+                                        val response = result.getOrNull()
+                                        if (response != null) {
                                             val status = response.optJSONObject("status") ?: JSONObject()
                                             val learning = withContext(Dispatchers.IO) {
                                                 runCatching { TradeApiClient.aiLearningSummary(baseUrl, "demo") }.getOrNull()
@@ -863,8 +864,8 @@ private fun TradeDashboard() {
                                             aiSupervisorStatusText = "OpenAI: ${if (providers.optJSONObject("openai")?.optBoolean("configured") == true) "مُعدّ" else "غير مُعدّ"} | Demo: ${if (profiles.optJSONObject("demo")?.optBoolean("configured") == true) "مُعدّ" else "غير مربوط"} | تخزين دائم: ${if (journal.optBoolean("persistent_storage_claimed")) "مُعلن" else "غير مؤكد"}"
                                             if (learning != null) aiLearningSummaryText = "ملاحظات Demo: ${learning.optInt("observations_total")} | مؤكدة: ${learning.optInt("broker_verified_observations")} | غير مؤكدة: ${learning.optInt("unverified_observations")}"
                                             aiSupervisorLastCheck = "اكتمل الفحص"
-                                        }.onFailure { error ->
-                                            aiSupervisorStatusText = "فشل الفحص: ${error.message ?: "تعذر الاتصال"}"
+                                        } else {
+                                            aiSupervisorStatusText = "فشل الفحص: ${result.exceptionOrNull()?.message ?: "تعذر الاتصال"}"
                                         }
                                         aiSupervisorBusy = false
                                     }
