@@ -1053,7 +1053,28 @@ def exness_live_preflight(instrument: str, account_mode: Optional[str] = None):
         snapshot = client.read_snapshot()
         limits = client.read_limits()
         positions = snapshot.get("positions", [])
+        account_state = snapshot.get("account_state")
         blockers = []
+        daily_pnl_check = {"available": False, "blocker": "daily_realized_pnl_unavailable"}
+        try:
+            from daily_realized_risk import fetch_today_deal_pages, evaluate_daily_loss
+            if not isinstance(account_state, dict):
+                raise ValueError("account_state_unavailable")
+            currency = str(account_settings.get("currency", "")).upper()
+            if not currency:
+                raise ValueError("account_currency_unavailable")
+            daily_risk = evaluate_daily_loss(
+                fetch_today_deal_pages(client),
+                balance=account_state.get("balance"),
+                equity=account_state.get("equity"),
+                account_currency=currency,
+                max_loss_pct=os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"),
+            )
+            daily_pnl_check = {"available": True, "result": daily_risk}
+            if daily_risk["breached"]:
+                blockers.append("daily_realized_loss_limit_reached")
+        except Exception:
+            blockers.append("daily_realized_pnl_unavailable")
         if not _live_execution_journal_persistent(): blockers.append("execution_journal_storage_not_confirmed")
         if account_settings.get("trade_mode") != "enabled": blockers.append("account_trading_disabled")
         if account_settings.get("account_status") != "active": blockers.append("account_not_active_for_opening")
@@ -1068,7 +1089,8 @@ def exness_live_preflight(instrument: str, account_mode: Optional[str] = None):
                                           "account_status": account_settings.get("account_status")},
                 "instrument_conditions": conditions,
                 "open_positions_count": len(positions) if isinstance(positions, list) else None,
-                "account_state_fields": sorted(snapshot.get("account_state", {}).keys()) if isinstance(snapshot.get("account_state"), dict) else [],
+                "account_state_fields": sorted(account_state.keys()) if isinstance(account_state, dict) else [],
+                "daily_pnl_check": daily_pnl_check,
                 "api_limits_fields": sorted(limits.keys()),
                 "live_trading_enabled": os.getenv("LIVE_TRADING_ENABLED", "false").strip().lower() == "true",
                 "readiness_blockers": blockers,
