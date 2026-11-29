@@ -2995,7 +2995,7 @@ def research_methods():
             "Order-book liquidity inference from OHLC-only liquidity-sweep heuristics",
             "Live trading readiness before current Blitz inference, forward calibration and broker reconciliation are verified",
         ],
-        "execution": "forward_observation_and_read_only_diagnostics",
+        "execution": "analysis_only",
         "live_eligible": False,
     }
 
