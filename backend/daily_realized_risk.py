@@ -43,9 +43,10 @@ def fetch_today_deal_pages(client: Any, now: datetime | None = None,
     if isinstance(max_pages, bool) or not isinstance(max_pages, int) or not 1 <= max_pages <= 100:
         raise ValueError("daily_history_page_limit_invalid")
 
+    # Omit "to" so Exness uses its own current server time; this avoids
+    # rejecting a request when the application clock is slightly ahead.
     first = client.read_deals(
         from_time=start.isoformat(timespec="seconds").replace("+00:00", "Z"),
-        to_time=current.isoformat(timespec="seconds").replace("+00:00", "Z"),
         limit=200,
     )
     if not isinstance(first, dict) or not isinstance(first.get("items"), list):
