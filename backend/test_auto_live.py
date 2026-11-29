@@ -150,7 +150,7 @@ def test_approval_mode_cannot_disable_confirmation_before_live_lifecycle_is_read
         headers={"X-Live-Trade-Confirm": "a" * 40},
         json={"require_trade_approval": False})
     assert response.status_code == 423
-    assert "lifecycle is still research-only" in response.json()["detail"]
+    assert "healthy account lifecycle reconciliation first" in response.json()["detail"]
     state = al.get_state()
     assert state["require_trade_approval"] == "1"
     assert state["pending_candidate"] == '{"candidate_id":"real-EURUSD-5m-123-buy"}'
@@ -219,3 +219,44 @@ def test_auto_cycle_preserves_real_account_mode_in_pending_candidate(tmp_path, m
     assert result["candidate"]["account_mode"] == "real"
     pending = al.get_state()["pending_candidate"]
     assert '"account_mode":"real"' in pending
+
+
+def test_auto_cycle_submits_candidate_only_when_automatic_mode_is_armed_and_gates_pass(tmp_path, monkeypatch):
+    import main
+    main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
+    submitted = []
+    monkeypatch.setattr(main, "_auto_live_prepare_order", lambda *a, **k: {
+        "entry": "1.10000", "stop_loss": "1.09850", "take_profit": "1.10200",
+        "volume": "0.01", "notional": "1100.00", "account_currency": "USD",
+        "risk_reward": 1.33, "status": "pretrade_checks_passed_waiting_for_explicit_approval",
+    })
+    monkeypatch.setattr(main, "_auto_live_execute_candidate",
+                        lambda candidate: submitted.append(candidate.copy()) or {
+                            "request_accepted": True, "final_execution_confirmed": False})
+    al.set_state(armed="1", account_mode="demo", instrument="EURUSD", timeframe="5m",
+                 position_value="1100", require_trade_approval="0")
+    result = main._auto_live_cycle()
+    assert calls["engine"] == 1
+    assert result["decision"] == "ORDER_ACCEPTED"
+    assert result["orders_sent"] is True
+    assert submitted and submitted[0]["account_mode"] == "demo"
+    assert al.get_state()["pending_candidate"] == ""
+    assert al.get_state()["orders_sent"] == "1"
+
+
+def test_automatic_mode_can_be_enabled_after_fresh_healthy_demo_lifecycle(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    from fastapi.testclient import TestClient
+    import main
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto-demo-mode.db"))
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "m" * 40)
+    monkeypatch.setattr(main, "_auto_live_flags", lambda mode: None)
+    al.set_state(armed="1", account_mode="demo", lifecycle_status="healthy",
+                 lifecycle_last_check_at=datetime.now(timezone.utc).isoformat(),
+                 require_trade_approval="1")
+    response = TestClient(main.app).post("/exness/live/auto/approval-mode",
+        headers={"X-Live-Trade-Confirm": "m" * 40},
+        json={"require_trade_approval": False})
+    assert response.status_code == 200, response.text
+    assert response.json()["next_opportunity_policy"] == "automatic_execution"
+    assert al.get_state()["require_trade_approval"] == "0"
