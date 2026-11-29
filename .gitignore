@@ -14,4 +14,3 @@ local.properties
 *.aab
 *.jks
 *.keystore
-backend/data/paper_journal.sqlite3
