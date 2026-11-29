@@ -138,7 +138,9 @@ def test_open_route_blocks_account_close_only_before_reserving_or_sending(monkey
     monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "live.sqlite3"))
     class FakeLiveClient:
         @classmethod
-        def from_env(cls): return cls()
+        def from_profile(cls, mode):
+            assert mode == "real"
+            return cls()
         def read_account(self): return {"settings": {"trade_mode": "enabled", "account_status": "close_only"}}
         def open_position(self, *args): raise AssertionError("must not send")
     monkeypatch.setattr(main, "ExnessLiveClient", FakeLiveClient)
