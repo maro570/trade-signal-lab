@@ -101,3 +101,21 @@ def recent_requests(limit: int = 20) -> list[dict[str, Any]]:
         return [dict(zip(keys, row)) for row in rows]
     finally:
         db.close()
+
+
+
+def unresolved_requests(limit: int = 100) -> list[dict[str, Any]]:
+    """Return durable requests whose broker outcome still needs reconciliation."""
+    db = _connect()
+    try:
+        rows = db.execute(
+            "SELECT idempotency_key,instrument,side,volume,status,operation_id,created_at,updated_at,detail,action "
+            "FROM live_requests WHERE status IN ('reserved','accepted','pending','unknown') "
+            "ORDER BY created_at ASC LIMIT ?",
+            (max(1, min(int(limit), 500)),),
+        ).fetchall()
+        keys = ("idempotency_key", "instrument", "side", "volume", "status",
+                "operation_id", "created_at", "updated_at", "detail", "action")
+        return [dict(zip(keys, row)) for row in rows]
+    finally:
+        db.close()
