@@ -651,8 +651,12 @@ private fun TradeDashboard() {
                             } }
                             result.onSuccess { status ->
                                 liveArmed = status.optBoolean("armed", false)
-                                liveAccountMode = status.optString("account_mode", liveAccountMode).takeIf { it in setOf("demo", "real") } ?: liveAccountMode
-                                prefs.edit().putString("live_account_mode", liveAccountMode).apply()
+                                if (liveArmed) {
+                                    liveAccountMode = status.optString("account_mode", liveAccountMode).takeIf { it in setOf("demo", "real") } ?: liveAccountMode
+                                    prefs.edit().putString("live_account_mode", liveAccountMode).apply()
+                                } else {
+                                    liveAccountMode = prefs.getString("live_account_mode", "demo") ?: "demo"
+                                }
                                 liveStatusText = "الحالة: ${if (liveArmed) "مفعّل" else "متوقف"} • الحساب: ${if (liveAccountMode == "real") "حقيقي" else "تجريبي"} • ${if (status.optBoolean("scan_all_assets")) "فحص جميع الأصول: ${status.optInt("scan_cursor")}/${status.optInt("scan_total")}" else "أصل وفريم محددان"} • آخر قرار: ${status.optString("last_decision", "—")} • ${status.optString("last_reason", "")}".take(500)
                             }.onFailure { liveStatusText = "تعذر جلب الحالة: ${it.message ?: "خطأ اتصال"}" }
                             liveBusy = false
