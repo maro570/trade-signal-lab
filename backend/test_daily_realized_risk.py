@@ -141,3 +141,97 @@ def test_daily_loss_rejects_naive_clock_and_invalid_balance():
     with pytest.raises(ValueError, match="account_balance"):
         evaluate_daily_loss([], balance="not-a-number", equity="100", account_currency="USD",
                             max_loss_pct="2", now=NOW)
+
+
+def test_positive_commission_magnitude_is_still_treated_as_a_cost():
+    result = evaluate([deal(11, "open", commission="0.75"),
+                       deal(12, "close", amount="0.00", commission="0.25")],
+                      balance="999", equity="999")
+    assert Decimal(result["realized_pnl"]) == Decimal("-1.00")
+
+
+def test_pretrade_order_builder_blocks_when_realized_daily_loss_limit_is_breached(
+    tmp_path, monkeypatch
+):
+    import main
+    import auto_live
+    import exness_live
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "risk.db"))
+    monkeypatch.setenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2")
+    auto_live.set_state(armed="1", halted_reason="")
+    monkeypatch.setattr(
+        auto_live, "compute_levels",
+        lambda *args, **kwargs: {
+            "entry": "1.10000", "stop_loss": "1.09850", "take_profit": "1.10200"
+        },
+    )
+    monkeypatch.setattr(
+        auto_live, "volume_for_notional",
+        lambda *args, **kwargs: ("0.01", "1100.00"),
+    )
+    monkeypatch.setattr(exness_live, "validate_instrument_volume", lambda *args, **kwargs: None)
+    monkeypatch.setattr(exness_live, "validate_price_precision", lambda *args, **kwargs: None)
+
+    class Client:
+        def read_account(self):
+            return {"settings": {"currency": "USD", "trade_mode": "enabled",
+                                 "account_status": "active"}}
+
+        def read_snapshot(self):
+            return {"positions": [], "account_state": {"balance": "983",
+                                                        "equity": "983"}}
+
+        def read_deals(self, **kwargs):
+            return {"items": [
+                deal(21, "close", amount="-21.00", commission="-0.50")
+            ], "has_more": False}
+
+        def read_instrument_conditions(self, instrument):
+            raise AssertionError("risk gate must run before instrument order preparation")
+
+    candles = [SimpleNamespace(open=1.1, high=1.101, low=1.099, close=1.1)]
+    with pytest.raises(ValueError, match="daily_realized_loss_limit_reached"):
+        main._auto_live_prepare_order(
+            Client(),
+            {"instrument": "EURUSD", "direction": "BUY",
+             "reference_price": 1.1, "strategy_atr": 0.001},
+            candles,
+            {"position_value": "1100"},
+        )
+    state = auto_live.get_state()
+    assert state["armed"] == "0"
+    assert state["halted_reason"] == "daily_realized_loss_limit_reached"
+
+
+def test_pretrade_order_builder_fails_closed_when_deal_history_is_unavailable(
+    tmp_path, monkeypatch
+):
+    import main
+    import auto_live
+
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "history-error.db"))
+
+    class Client:
+        def read_account(self):
+            return {"settings": {"currency": "USD", "trade_mode": "enabled",
+                                 "account_status": "active"}}
+
+        def read_snapshot(self):
+            return {"positions": [], "account_state": {"balance": "1000",
+                                                        "equity": "1000"}}
+
+        def read_deals(self, **kwargs):
+            raise RuntimeError("history temporarily unavailable")
+
+    candles = [type("Candle", (), {"open": 1.1, "high": 1.101,
+                                   "low": 1.099, "close": 1.1})()]
+    with pytest.raises(ValueError, match="daily_realized_pnl_unavailable"):
+        main._auto_live_prepare_order(
+            Client(),
+            {"instrument": "EURUSD", "direction": "BUY",
+             "reference_price": 1.1, "strategy_atr": 0.001},
+            candles,
+            {"position_value": "1100"},
+        )
