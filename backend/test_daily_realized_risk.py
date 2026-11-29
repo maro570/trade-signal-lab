@@ -116,9 +116,10 @@ def test_history_pagination_is_complete_and_uses_opaque_cursor():
     pages = fetch_today_deal_pages(client, NOW)
     assert len(pages) == 2
     day_start = NOW.replace(hour=0, minute=0, second=0, microsecond=0)
-    assert client.calls[0]["from_time"] == day_start.isoformat(timespec="seconds").replace("+00:00", "Z")
-    assert client.calls[0]["to_time"] == NOW.isoformat(timespec="seconds").replace("+00:00", "Z")
-    assert client.calls[0]["limit"] == 200
+    assert client.calls[0] == {
+        "from_time": day_start.isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "limit": 200,
+    }
     assert client.calls[1] == {"cursor": "opaque/cursor", "limit": 200}
 
 
