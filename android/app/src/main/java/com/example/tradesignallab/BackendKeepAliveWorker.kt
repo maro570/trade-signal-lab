@@ -36,7 +36,10 @@ class BackendKeepAliveWorker(
             Result.success()
         } catch (error: Exception) {
             prefs.edit().putBoolean("backend_keepalive_last_success", false).apply()
-            Log.w("TSLKeepAlive", "Backend health probe failed; retrying within WorkManager limits", error)
+            // Try a second lightweight host request; some hosts wake on a visitor request.
+            val wakeStatus = runCatching { TradeApiClient.sendWakeProbe(base) }.getOrNull()
+            prefs.edit().putInt("backend_keepalive_last_wake_http", wakeStatus ?: -1).apply()
+            Log.w("TSLKeepAlive", "Backend health probe failed (wake HTTP=$wakeStatus); retrying within WorkManager limits", error)
             Result.retry()
         }
     }
