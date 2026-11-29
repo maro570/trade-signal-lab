@@ -296,10 +296,8 @@ private fun TradeDashboard() {
                     prefs.edit().putString("live_account_currency", liveAccountCurrency).apply()
                     live?.let {
                         liveArmed = it.optBoolean("armed", false)
-                        if (it.optString("account_mode", "demo") == "real") {
-                            realAutoExecuteWithoutApproval = !it.optBoolean("require_trade_approval", true)
-                            prefs.edit().putBoolean("real_auto_execute_without_approval", realAutoExecuteWithoutApproval).apply()
-                        }
+                        realAutoExecuteWithoutApproval = !it.optBoolean("require_trade_approval", true)
+                        prefs.edit().putBoolean("real_auto_execute_without_approval", realAutoExecuteWithoutApproval).apply()
                     }
                 }
             }
@@ -957,37 +955,34 @@ private fun TradeDashboard() {
                             Text(if (liveAccountMode == "demo") "يستخدم ملف Exness Demo المحفوظ. لا يبدأ التنفيذ الآلي إلا بعد اجتياز فحوص جاهزية الخادم والمحركات." else "يستخدم ملف Exness Real المحفوظ. يظل التنفيذ الحقيقي محظورًا حتى اجتياز جميع بوابات الجاهزية وتفعيل الحماية.", style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                    if (liveAccountMode == "real") {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("تنفيذ صفقات Real دون تأكيد", fontWeight = FontWeight.SemiBold)
-                                Text(if (realAutoExecuteWithoutApproval) "مفعّل: ينفذ الفرص المؤهلة تلقائيًا بعد تفعيل الجلسة." else "مغلق: ينتظر موافقتك قبل كل صفقة حقيقية.", style = MaterialTheme.typography.bodySmall)
-                            }
-                            Switch(checked = realAutoExecuteWithoutApproval, onCheckedChange = { enabled ->
-                                val previous = realAutoExecuteWithoutApproval
-                                realAutoExecuteWithoutApproval = enabled
-                                prefs.edit().putBoolean("real_auto_execute_without_approval", enabled).apply()
-                                if (liveArmed && liveAccountMode == "real") {
-                                    scope.launch {
-                                        val result = withContext(Dispatchers.IO) { runCatching {
-                                            TradeApiClient.setApiToken(backendApiToken)
-                                            TradeApiClient.autoLiveSetApprovalMode(baseUrl, liveConfirmToken,
-                                                requireTradeApproval = !enabled)
-                                        } }
-                                        result.onFailure {
-                                            realAutoExecuteWithoutApproval = previous
-                                            prefs.edit().putBoolean("real_auto_execute_without_approval", previous).apply()
-                                            liveStatusText = "تعذر تحديث إعداد تأكيد صفقات Real: ${it.message ?: "خطأ اتصال"}"
-                                        }.onSuccess {
-                                            liveStatusText = if (enabled) "تم اختيار التنفيذ التلقائي لصفقات Real الجديدة." else "سيطلب المحرك موافقتك قبل كل صفقة Real جديدة."
-                                        }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("طريقة تنفيذ الصفقات", fontWeight = FontWeight.SemiBold)
+                            Text(if (realAutoExecuteWithoutApproval) "دخول تلقائي مباشر: ينفذ الفرص المؤهلة دون انتظار موافقتك على كل صفقة." else "تأكيد قبل الدخول: ينتظر موافقتك قبل تنفيذ كل صفقة.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = realAutoExecuteWithoutApproval, onCheckedChange = { enabled ->
+                            val previous = realAutoExecuteWithoutApproval
+                            realAutoExecuteWithoutApproval = enabled
+                            prefs.edit().putBoolean("real_auto_execute_without_approval", enabled).apply()
+                            if (liveArmed) {
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) { runCatching {
+                                        TradeApiClient.setApiToken(backendApiToken)
+                                        TradeApiClient.autoLiveSetApprovalMode(baseUrl, liveConfirmToken,
+                                            requireTradeApproval = !enabled)
+                                    } }
+                                    result.onFailure {
+                                        realAutoExecuteWithoutApproval = previous
+                                        prefs.edit().putBoolean("real_auto_execute_without_approval", previous).apply()
+                                        liveStatusText = "تعذر تحديث طريقة تنفيذ الصفقات: ${it.message ?: "خطأ اتصال"}"
+                                    }.onSuccess {
+                                        liveStatusText = if (enabled) "تم تفعيل الدخول التلقائي للفرص الجديدة بعد اجتياز الحماية." else "تم تفعيل طلب الموافقة قبل كل صفقة جديدة."
                                     }
                                 }
-                            })
-                        }
-                    } else {
-                        Text("حساب Demo: يستخدم الرصيد الافتراضي. يظل إرسال الأوامر الآلي متوقفًا حتى يجتاز الخادم اختبارات المحركات ودورة التنفيذ وإدارة المراكز.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                            }
+                        })
                     }
+                    Text(if (liveAccountMode == "real") "حماية Real: يتطلب تشغيل الحساب الحقيقي تأكيدًا منفصلًا، ولا يستطيع هذا المفتاح تجاوز بوابات المخاطر أو تفعيل Real." else "حساب Demo: يمكنك اختبار الوضعين؛ تظل أوامر التنفيذ خاضعة لفحوص الخادم وإدارة المخاطر.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     Surface(shape = MaterialTheme.shapes.large, color = Color(0xFF082A2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF12C995))) {
                         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             Checkbox(checked = scanAllAssets, onCheckedChange = { scanAllAssets = it; prefs.edit().putBoolean("live_scan_all_assets", it).apply() })
@@ -1054,7 +1049,7 @@ private fun TradeDashboard() {
                                 }
                                 // In all-assets mode the backend validates the selected account's first available instrument.
                                 if (!canPostTradeNotifications(context)) error("فعّل إذن إشعارات Android حتى تتمكن من قبول أو رفض فرص التداول؛ لم يتم تفعيل المحرك.")
-                                TradeApiClient.autoLiveStart(baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe, score, liveVolume, scanAllAssets = scanAllAssets, requireTradeApproval = if (liveAccountMode == "demo") true else !realAutoExecuteWithoutApproval)
+                                TradeApiClient.autoLiveStart(baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe, score, liveVolume, scanAllAssets = scanAllAssets, requireTradeApproval = !realAutoExecuteWithoutApproval)
                             } }
                             result.onSuccess { status ->
                                 liveArmed = status.optBoolean("armed", false)
