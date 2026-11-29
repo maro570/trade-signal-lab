@@ -2987,7 +2987,8 @@ def research_methods():
             "Risk staging, daily-loss limits, position checks and broker-rule validation",
             "Restart reconciliation of broker operations and attached stop-loss/take-profit protection",
         ],
-        "explicitly_not_implemented_or_not_claimed": [
+        "not_implemented_or_not_claimed": [
+            "guaranteed-profit strategy",
             "Historical backtesting, archived-data optimization or retrospective model tuning",
             "Guaranteed-profit strategy or calibrated probability of profit",
             "Validated execution-cost model before matched slippage evidence exists",
