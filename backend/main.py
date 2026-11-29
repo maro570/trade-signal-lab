@@ -1875,8 +1875,11 @@ def _reconcile_live_lifecycle() -> dict:
                                "broker_operation_id_correlation_mismatch")
                 auto_live.halt("broker_operation_id_correlation_mismatch")
                 raise ValueError("broker_operation_id_correlation_mismatch")
+            # The journal key is namespaced locally as real:<client key>;
+            # Exness receives and echoes only the original client key.
+            expected_request_id = str(row["idempotency_key"]).removeprefix("real:")
             returned_request_id = result.get("client_request_id")
-            if returned_request_id not in (None, "", row["idempotency_key"]):
+            if not expected_request_id or returned_request_id != expected_request_id:
                 update_request(row["idempotency_key"], "unknown", operation_id,
                                "broker_client_request_id_correlation_mismatch")
                 auto_live.halt("broker_client_request_id_correlation_mismatch")
