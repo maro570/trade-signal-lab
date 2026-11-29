@@ -179,7 +179,20 @@ def learning_summary(account_mode: str = "demo") -> dict[str, Any]:
 
 
 def journal_status() -> dict[str, Any]:
-    path = _path()
     persistent_claim = os.getenv("TSL_JOURNAL_PERSISTENT", "false").strip().lower() in {"1", "true", "yes", "on"}
-    return {"storage": "sqlite", "ready": True, "persistent_storage_claimed": persistent_claim,
-            "warning": None if persistent_claim else "Journal writes work, but cloud history is not guaranteed across container replacement until a durable mounted volume is confirmed."}
+    try:
+        db = _connect()
+        try:
+            db.execute("SELECT 1").fetchone()
+        finally:
+            db.close()
+        writable = True
+    except (OSError, sqlite3.Error):
+        writable = False
+    warning = None
+    if not writable:
+        warning = "AI learning journal is not writable; verify its configured storage path and permissions."
+    elif not persistent_claim:
+        warning = "Journal writes work, but cloud history is not guaranteed across container replacement until a durable mounted volume is confirmed."
+    return {"storage": "sqlite", "ready": writable, "persistent_storage_claimed": persistent_claim,
+            "warning": warning}
