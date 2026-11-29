@@ -1560,7 +1560,7 @@ def _auto_live_close_opposite_position(client, account_mode: str, instrument: st
     volume = str(position.get("volume", "")).strip()
     if not re.fullmatch(r"[0-9]{1,20}", position_id):
         raise ValueError("exit_refused_invalid_position_id")
-    if side not in {"buy", "sell"} or not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?", volume):
+    if side not in {"buy", "sell"} or not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.[0-9]+)?", volume):
         raise ValueError("exit_refused_invalid_position_side_or_volume")
     if (market_direction == "BUY" and side != "sell") or (market_direction == "SELL" and side != "buy"):
         return None
