@@ -27,7 +27,7 @@ from security import install_security
 from exness_api import ExnessReadOnlyClient, ExnessConfigError, ExnessAPIError, configuration_status
 from exness_universe import classify_instrument
 from exness_live import ExnessLiveClient
-from live_execution_store import reserve_request, update_request, recent_requests, unresolved_requests
+from live_execution_store import (reserve_request, update_request, recent_requests, unresolved_requests,\n    record_execution_quote, record_execution_fill, execution_cost_observations)
 from exness_profiles import save_profile as save_exness_profile, profile_status as exness_profile_status
 import auto_live
 
@@ -880,9 +880,28 @@ def _reconcile_exness_transaction_event(account_mode: str, event: dict) -> bool:
     final_status = {"success": "confirmed", "rejected": "rejected", "failed": "failed"}.get(event.get("status"))
     if not isinstance(request_id, str) or not request_id or not final_status:
         return False
-    update_request(_exness_journal_key(account_mode, request_id), final_status,
+    journal_key = _exness_journal_key(account_mode, request_id)
+    update_request(journal_key, final_status,
                    str(event.get("operation_id", "")) or None,
                    str(event.get("error_message", event.get("status", ""))))
+    if final_status == "confirmed":
+        payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
+        deal = payload.get("deal") if isinstance(payload.get("deal"), dict) else {}
+        if (deal.get("type") in {"open", "close"} and deal.get("deal_id")
+                and deal.get("instrument") and deal.get("direction") in {"buy", "sell"}):
+            try:
+                record_execution_fill(
+                    account_mode=account_mode, client_request_id=request_id,
+                    deal_id=str(deal["deal_id"]),
+                    position_id=str(deal.get("position_id", "")) or None,
+                    instrument=str(deal["instrument"]),
+                    direction=str(deal["direction"]),
+                    fill_price=float(deal["price"]),
+                    fill_timestamp=str(event.get("event_time") or deal.get("create_time") or ""),
+                    volume=str(deal.get("volume", "")) or None,
+                )
+            except (KeyError, TypeError, ValueError):
+                logging.warning("Exness confirmed deal could not be added to the execution-cost journal")
     return True
 
 
@@ -965,6 +984,15 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
             {"account_mode": account_mode or "legacy", "instrument": req.instrument, "side": req.side, "volume": req.volume,
              "stop_loss_price": req.stop_loss_price, "take_profit_price": req.take_profit_price}, max_daily)
         try:
+            tick = client.read_tick(req.instrument)
+            point_digits = conditions.get("point_digits")
+            if not isinstance(point_digits, int):
+                raise ValueError("instrument_price_precision_unavailable_for_execution_quote")
+            record_execution_quote(
+                account_mode=account_mode, client_request_id=req.idempotency_key,
+                instrument=req.instrument, action="open", bid=tick["bid"], ask=tick["ask"],
+                quote_timestamp=tick["timestamp"], point_digits=point_digits,
+            )
             result = client.open_position(req.instrument, req.side, req.volume,
                                           req.idempotency_key, req.stop_loss_price,
                                           req.take_profit_price)
