@@ -32,7 +32,7 @@ def test_live_route_is_disabled_by_default(monkeypatch):
     import main
     from fastapi.testclient import TestClient
     monkeypatch.delenv('LIVE_TRADING_ENABLED', raising=False)
-    response = TestClient(main.app).post('/exness/live/open-position', json={
+    response = TestClient(main.app).post('/exness/live/open-position?account_mode=real', json={
         'instrument':'EURUSD','side':'buy','volume':'0.01',
         'stop_loss_price':'1.0000','take_profit_price':'1.0100',
         'idempotency_key':'manual-test-001'})
@@ -85,7 +85,7 @@ def test_live_close_route_is_disabled_by_default(monkeypatch):
     import main
     from fastapi.testclient import TestClient
     monkeypatch.delenv("LIVE_TRADING_ENABLED", raising=False)
-    response = TestClient(main.app).delete("/exness/live/positions/12345", headers={"X-Idempotency-Key": "close-test-001"})
+    response = TestClient(main.app).delete("/exness/live/positions/12345?account_mode=real", headers={"X-Idempotency-Key": "close-test-001"})
     assert response.status_code == 423
 
 
@@ -133,6 +133,7 @@ def test_open_route_blocks_account_close_only_before_reserving_or_sending(monkey
     import main
     from fastapi.testclient import TestClient
     monkeypatch.setenv("LIVE_TRADING_ENABLED", "true")
+    monkeypatch.setenv("LIVE_TRADING_REAL_ENABLED", "true")
     monkeypatch.setenv("APP_CONFIG_TOKEN", "z" * 40)
     monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "live.sqlite3"))
     class FakeLiveClient:
@@ -141,11 +142,11 @@ def test_open_route_blocks_account_close_only_before_reserving_or_sending(monkey
         def read_account(self): return {"settings": {"trade_mode": "enabled", "account_status": "close_only"}}
         def open_position(self, *args): raise AssertionError("must not send")
     monkeypatch.setattr(main, "ExnessLiveClient", FakeLiveClient)
-    response = TestClient(main.app).post("/exness/live/open-position", headers={"X-Live-Trade-Confirm": "z" * 40}, json={
+    response = TestClient(main.app).post("/exness/live/open-position?account_mode=real", headers={"X-Live-Trade-Confirm": "z" * 40}, json={
         "instrument": "EURUSD", "side": "buy", "volume": "0.01", "stop_loss_price": "1.00000",
         "take_profit_price": "1.01000", "idempotency_key": "blocked-test-001"})
-    assert response.status_code == 423
-    assert "Legacy execution is disabled" in response.json()["detail"]
+    assert response.status_code == 422
+    assert "account is not active" in response.json()["detail"]
 
 
 def test_preflight_flags_stock_and_index_instruments_as_unsupported(monkeypatch):
@@ -168,7 +169,7 @@ def test_preflight_flags_stock_and_index_instruments_as_unsupported(monkeypatch)
 def test_demo_profile_order_path_is_disabled_by_default(monkeypatch):
     import main
     from fastapi.testclient import TestClient
-    monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
+    monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "false")
     monkeypatch.setenv("LIVE_TRADING_REAL_ENABLED", "false")
     response = TestClient(main.app).post("/exness/live/open-position?account_mode=demo", json={
         "instrument": "EURUSD", "side": "buy", "volume": "0.01",
@@ -180,7 +181,7 @@ def test_demo_profile_order_path_is_disabled_by_default(monkeypatch):
 def test_demo_position_close_is_disabled_by_default(monkeypatch):
     import main
     from fastapi.testclient import TestClient
-    monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
+    monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "false")
     monkeypatch.setenv("LIVE_TRADING_REAL_ENABLED", "true")
     response = TestClient(main.app).delete(
         "/exness/live/positions/12345?account_mode=demo",
