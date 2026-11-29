@@ -59,6 +59,7 @@ INTERVALS = {"1m": "1min", "5m": "5min", "15m": "15min", "1h": "1h"}
 MONITOR_AI_CACHE: Dict[str, tuple[float, dict]] = {}
 _AUTO_SCAN_UNIVERSE_CACHE: Dict[str, tuple[float, list[str]]] = {}
 _EXNESS_UNIVERSE_AUDIT_CACHE: Dict[str, tuple[float, dict]] = {}
+_ai_supervisor_task: Optional[asyncio.Task] = None
 
 
 ENGINE_INDICATOR_SUPPORT = {
@@ -2483,6 +2484,74 @@ def _fail_closed_after_backend_restart() -> None:
     """Require a fresh manual arm after every backend process restart."""
     auto_live.halt("backend_restart_requires_manual_rearm")
     auto_live.set_state(pending_candidate="", pending_expires_at="0", pending_candidate_id="")
+
+
+
+@app.on_event("startup")
+async def _ai_supervisor_start_loop():
+    """Run periodic read-only OpenAI operations reviews when a server-side key exists."""
+    global _ai_supervisor_task
+    if _ai_supervisor_task is not None and not _ai_supervisor_task.done():
+        return
+    interval = min(3600, max(300, int(os.getenv("TSL_AI_SUPERVISOR_INTERVAL_SECONDS", "900"))))
+
+    async def loop():
+        await asyncio.sleep(60)
+        while True:
+            try:
+                if os.getenv("OPENAI_API_KEY", "").strip():
+                    snapshot = {
+                        "journal": ai_supervisor.status(),
+                        "strategies": ai_supervisor.list_strategies(),
+                        "recent_system_events": ai_supervisor.recent_events("system", 30),
+                        "recent_demo_events": ai_supervisor.recent_events("demo", 30),
+                        "recent_real_events": ai_supervisor.recent_events("real", 30),
+                        "providers": ai_provider_status()
+                    }
+                    result = await ai_supervisor.review_operational_snapshot(snapshot)
+                    review = result.get("review", {}) if isinstance(result, dict) else {}
+                    ai_supervisor.record_event(
+                        event_id=f"ai-supervisor-auto:{time.time_ns()}",
+                        account_mode="system", event_type="ai_review",
+                        payload={
+                            "status": result.get("status", "unknown"),
+                            "component": "openai_supervisor",
+                            "reason": review.get("severity", "unavailable"),
+                            "details": {
+                                "summary": str(review.get("summary", ""))[:160],
+                                "findings": " | ".join(review.get("findings", [])[:5])[:220],
+                                "recommended_checks": " | ".join(review.get("recommended_checks", [])[:5])[:220]
+                            }
+                        }
+                    )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logging.warning("AI supervisor scheduled review failed: %s", type(exc).__name__)
+                try:
+                    ai_supervisor.record_event(
+                        event_id=f"ai-supervisor-error:{time.time_ns()}",
+                        account_mode="system", event_type="exception",
+                        payload={"component": "openai_supervisor",
+                                 "error_type": type(exc).__name__, "status": "review_failed"}
+                    )
+                except Exception:
+                    pass
+            await asyncio.sleep(interval)
+
+    _ai_supervisor_task = asyncio.create_task(loop())
+
+
+@app.on_event("shutdown")
+async def _ai_supervisor_stop_loop():
+    global _ai_supervisor_task
+    if _ai_supervisor_task is not None:
+        _ai_supervisor_task.cancel()
+        try:
+            await _ai_supervisor_task
+        except asyncio.CancelledError:
+            pass
+        _ai_supervisor_task = None
 
 
 @app.on_event("startup")
