@@ -834,6 +834,34 @@ private fun TradeDashboard() {
                             Text("سجل صفقات Demo وReal", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Text(if (liveArmed) "محرك التداول مفعّل على الخادم" else "محرك التداول متوقف", color = if (liveArmed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(liveStatusText, style = MaterialTheme.typography.bodyMedium)
+                            val selectedOpenPositions = if (liveAccountMode == "real") realOpenPositions else demoOpenPositions
+                            Text(
+                                if (liveAccountMode == "real") realAccountSummary else demoAccountSummary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text("المراكز المفتوحة (${selectedOpenPositions.size})", fontWeight = FontWeight.Bold)
+                            if (selectedOpenPositions.isEmpty()) {
+                                Text("لا توجد مراكز مفتوحة في حساب ${liveAccountMode.uppercase()}.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                selectedOpenPositions.take(5).forEach { position ->
+                                    val direction = position.optString("direction", "—").uppercase()
+                                    val positionId = position.optString("position_id", "—")
+                                    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            "${position.optString("instrument", "—")} • $direction • ${position.optString("volume", "—")} lot",
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            "سعر الفتح: ${position.optString("open_price", "—")} • عمولة: ${position.optString("commission", "0")} • Swap: ${position.optString("swap", "0")}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text("رقم المركز: ${if (positionId.length > 6) positionId.takeLast(6) else positionId}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    HorizontalDivider()
+                                }
+                            }
                             Text(liveJournalMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             HorizontalDivider()
                             if (liveJournalItems.isEmpty()) {
