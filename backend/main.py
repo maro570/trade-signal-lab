@@ -2032,6 +2032,30 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
         if not requested_value.is_finite() or requested_value <= 0:
             raise HTTPException(422, "position_value must be a positive account-currency amount")
         profile_client = ExnessReadOnlyClient.from_profile(req.account_mode)
+        try:
+            account = profile_client.read_account()
+            account_settings = account.get("settings", {}) if isinstance(account.get("settings"), dict) else {}
+            if account_settings.get("trade_mode") != "enabled" or account_settings.get("account_status") != "active":
+                raise HTTPException(423, "Selected Exness account is not enabled for opening positions; auto-trading was not armed.")
+            snapshot = profile_client.read_snapshot()
+            account_state = snapshot.get("account_state") if isinstance(snapshot, dict) else None
+            currency = str(account_settings.get("currency", "")).upper()
+            if not isinstance(account_state, dict) or not currency:
+                raise ValueError("account_snapshot_or_currency_unavailable")
+            from daily_realized_risk import fetch_today_deal_pages, evaluate_daily_loss
+            daily_risk = evaluate_daily_loss(
+                fetch_today_deal_pages(profile_client),
+                balance=account_state.get("balance"),
+                equity=account_state.get("equity"),
+                account_currency=currency,
+                max_loss_pct=os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"),
+            )
+            if daily_risk["breached"]:
+                raise HTTPException(423, "Daily realized-loss limit is already reached; auto-trading was not armed.")
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(423, "Daily Exness PnL could not be verified; auto-trading was not armed.") from None
         scan_total = 0
         if req.scan_all_assets:
             universe = _auto_scan_universe(profile_client, req.account_mode)
@@ -2054,7 +2078,9 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
                         scan_candle_cursors="{}", scan_recent_candidates="[]",
                         require_trade_approval="1" if req.require_trade_approval else "0",
                         pending_candidate="", pending_expires_at="0", pending_candidate_id="")
-    return exness_live_auto_status()
+    status = exness_live_auto_status()
+    status["daily_pnl_check"] = {"available": True, "result": daily_risk}
+    return status
 
 
 @app.post("/exness/live/auto/research/start")
