@@ -27,7 +27,7 @@ from security import install_security
 from exness_api import ExnessReadOnlyClient, ExnessConfigError, ExnessAPIError, configuration_status
 from exness_universe import classify_instrument
 from exness_live import ExnessLiveClient
-from live_execution_store import reserve_request, update_request, recent_requests
+from live_execution_store import reserve_request, update_request, recent_requests, unresolved_requests
 from exness_profiles import save_profile as save_exness_profile, profile_status as exness_profile_status
 import auto_live
 
@@ -1841,6 +1841,80 @@ def exness_live_auto_step():
     return _auto_live_cycle()
 
 
+
+def _reconcile_live_lifecycle() -> dict:
+    """Recover unresolved Exness operations and monitor protected positions after restarts.
+
+    This is read-only: it never opens or closes a position. Exchange-side SL/TP
+    remains responsible for protective exits; missing protection halts auto mode.
+    """
+    st = auto_live.get_state()
+    rows = unresolved_requests(200)
+    real_rows = [row for row in rows if str(row.get("idempotency_key", "")).startswith("real:")]
+    real_armed = st.get("armed") == "1" and st.get("account_mode") == "real"
+    if not real_rows and not real_armed:
+        return {"status": "idle", "unresolved": 0, "positions": None}
+
+    try:
+        client = ExnessReadOnlyClient.from_profile("real")
+        reconciled = 0
+        for row in real_rows:
+            operation_id = str(row.get("operation_id") or "")
+            if not re.fullmatch(r"[0-9]{1,20}", operation_id):
+                update_request(row["idempotency_key"], "unknown", detail="restart_recovery_missing_operation_id_manual_reconciliation_required")
+                auto_live.halt("unresolved_live_request_missing_operation_id")
+                raise ValueError("unresolved_live_request_missing_operation_id")
+            result = client.read_operation_status(operation_id)
+            status = str(result.get("status", "")).lower()
+            if status in {"confirmed", "rejected", "failed", "pending"}:
+                update_request(row["idempotency_key"], status, operation_id,
+                               str(result.get("error_message", "")))
+                reconciled += 1
+            else:
+                update_request(row["idempotency_key"], "unknown", operation_id,
+                               "broker_returned_unrecognized_operation_status")
+                auto_live.halt("broker_operation_status_unrecognized")
+                raise ValueError("broker_operation_status_unrecognized")
+
+        snapshot = client.read_snapshot()
+        positions = snapshot.get("positions")
+        if not isinstance(positions, list):
+            raise ValueError("exness_position_snapshot_unavailable")
+        unprotected = []
+        for position in positions:
+            if not isinstance(position, dict):
+                unprotected.append("invalid_position_record")
+                continue
+            sl = position.get("stop_loss_price", position.get("stop_loss"))
+            tp = position.get("take_profit_price", position.get("take_profit"))
+            try:
+                if float(sl) <= 0 or float(tp) <= 0:
+                    unprotected.append(str(position.get("position_id", "unknown")))
+            except (TypeError, ValueError):
+                unprotected.append(str(position.get("position_id", "unknown")))
+        if unprotected:
+            auto_live.halt("open_position_missing_broker_side_sl_tp")
+            raise ValueError("open_position_missing_broker_side_sl_tp:" + ",".join(unprotected[:5]))
+        auto_live.set_state(
+            lifecycle_last_check_at=datetime.now(timezone.utc).isoformat(),
+            lifecycle_status="healthy",
+            lifecycle_positions_count=len(positions),
+            lifecycle_last_error="",
+        )
+        return {"status": "healthy", "unresolved": len(real_rows),
+                "operations_reconciled": reconciled, "positions": len(positions),
+                "execution": "read_only_reconciliation_no_orders_sent"}
+    except Exception as exc:
+        auto_live.set_state(
+            lifecycle_last_check_at=datetime.now(timezone.utc).isoformat(),
+            lifecycle_status="degraded",
+            lifecycle_last_error=type(exc).__name__ + ":" + str(exc)[:180],
+        )
+        if real_armed:
+            auto_live.halt("live_lifecycle_reconciliation_failed")
+        raise
+
+
 _auto_live_task = None
 
 
@@ -1854,6 +1928,11 @@ async def _auto_live_start_loop():
         while True:
             await asyncio.sleep(poll if failure_count == 0 else retry_delay)
             try:
+                lifecycle_state = auto_live.get_state()
+                if lifecycle_state.get("account_mode") == "real" and (
+                    lifecycle_state.get("armed") == "1" or unresolved_requests(1)
+                ):
+                    await asyncio.to_thread(_reconcile_live_lifecycle)
                 await asyncio.to_thread(_auto_live_cycle)
                 # A completed cycle means the worker recovered.
                 failure_count = 0
