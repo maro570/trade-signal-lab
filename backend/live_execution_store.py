@@ -233,3 +233,31 @@ def execution_cost_observations(account_mode: str, instrument: str | None = None
         return [dict(zip(keys, row)) for row in rows]
     finally:
         db.close()
+
+
+def execution_fill_for_position(account_mode: str, position_id: str) -> dict[str, Any] | None:
+    """Find the original opening fill linked to a position; never return close fills."""
+    if account_mode not in {"demo", "real"}:
+        raise ValueError("account_mode must be demo or real")
+    if not isinstance(position_id, str) or not position_id.strip() or len(position_id) > 100:
+        raise ValueError("invalid_position_id")
+    db = _connect()
+    try:
+        rows = db.execute(
+            """SELECT f.client_request_id,f.deal_id,f.position_id,f.instrument,
+                      f.direction,f.fill_price,f.fill_timestamp,f.volume
+               FROM execution_fills f
+               JOIN execution_quotes q
+                 ON q.account_mode=f.account_mode
+                AND q.client_request_id=f.client_request_id
+               WHERE f.account_mode=? AND f.position_id=? AND q.action='open'
+               ORDER BY f.fill_timestamp ASC LIMIT 2""",
+            (account_mode, position_id)
+        ).fetchall()
+        if len(rows) != 1:
+            return None
+        keys = ("client_request_id","deal_id","position_id","instrument",
+                "direction","fill_price","fill_timestamp","volume")
+        return dict(zip(keys, rows[0]))
+    finally:
+        db.close()
