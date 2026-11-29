@@ -35,8 +35,19 @@ class BackendKeepAliveWorker(
             TradeApiClient.setApiToken(apiToken)
             val adminToken = SecureTokenStore.readAppConfigToken(applicationContext)
             if (adminToken.isNotBlank()) {
-                runCatching { TradeApiClient.aiSupervisorObserve(base, adminToken) }
+                val observation = runCatching { TradeApiClient.aiSupervisorObserve(base, adminToken) }
                     .onFailure { Log.w("TSLAISupervisor", "Background supervisor observation failed", it) }
+                    .getOrNull()
+                val openAiConfigured = observation?.optJSONObject("status")
+                    ?.optJSONObject("ai_providers")?.optJSONObject("openai")
+                    ?.optBoolean("configured") == true
+                val now = System.currentTimeMillis()
+                val lastReview = prefs.getLong("ai_supervisor_last_review_attempt", 0L)
+                if (openAiConfigured && now - lastReview >= TimeUnit.HOURS.toMillis(1)) {
+                    prefs.edit().putLong("ai_supervisor_last_review_attempt", now).apply()
+                    runCatching { TradeApiClient.aiSupervisorReview(base, adminToken, "openai") }
+                        .onFailure { Log.w("TSLAISupervisor", "Scheduled OpenAI supervisor review failed", it) }
+                }
             }
             val hadState = prefs.contains("last_server_connected")
             val wasConnected = prefs.getBoolean("last_server_connected", false)
