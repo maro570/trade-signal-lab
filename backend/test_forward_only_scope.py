@@ -24,6 +24,7 @@ def test_historical_optimizer_modules_and_dependency_manifest_are_absent():
         "TSL_AUDIT_NINE_ENGINES_READONLY.py",
         "TSL_READONLY_AUDIT.py",
         "TSL_TEST_EIGHT_ENGINES.py",
+        "TSL_BLITZ_ENGINE_ONE_SHOT.py",
         "ml_research.py",
         "requirements-ml-optuna.txt",
     )
