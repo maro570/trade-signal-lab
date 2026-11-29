@@ -105,18 +105,19 @@ def build_execution_cost_report(*, candle_payload: dict[str, Any],
         "source": "Exness Trader API deal history",
     }
     pagination_complete = isinstance(deal_payload, dict) and deal_payload.get("has_more") is False
+    slippage_report = {
+        "samples": 0,
+        "validated": False,
+        "status": "not_measurable",
+        "reason": "Matched decision-time bid/ask quotes and broker-confirmed fill prices are not yet journaled together",
+    }
     return {
         "spread": spread_report,
         "commission": commission_report,
-        "slippage": {
-            "samples": 0,
-            "validated": False,
-            "status": "not_measurable",
-            "reason": "Matched decision-time bid/ask quotes and broker-confirmed fill prices are not yet journaled together",
-        },
+        "slippage": slippage_report,
         "deal_history_complete": pagination_complete,
         "cost_model_validated": bool(spread_report["validated"] and commission_report["validated"]
-                                     and pagination_complete),
+                                     and slippage_report["validated"] and pagination_complete),
         "live_eligible": False,
         "execution": "read_only_cost_diagnostics_no_orders_sent",
         "warning": "Spread and commission summaries are observational. Slippage remains unknown; no missing cost is treated as zero.",
