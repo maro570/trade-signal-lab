@@ -1178,7 +1178,7 @@ private fun TradeDashboard() {
                                     if (blockers != null && blockers.length() > 0) error("الحساب غير جاهز: ${blockers.toString()}")
                                 }
                                 // In all-assets mode the backend validates the selected account's first available instrument.
-                                TradeApiClient.autoLiveStart(baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe, score, liveVolume, scanAllAssets = scanAllAssets, requireTradeApproval = if (liveAccountMode == "demo") false else !realAutoExecuteWithoutApproval)
+                                TradeApiClient.autoLiveStart(baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe, score, liveVolume, scanAllAssets = scanAllAssets, requireTradeApproval = if (liveAccountMode == "demo") true else !realAutoExecuteWithoutApproval)
                             } }
                             result.onSuccess { status ->
                                 liveArmed = status.optBoolean("armed", false)
@@ -1237,7 +1237,7 @@ private fun TradeDashboard() {
                                     if (blockers != null && blockers.length() > 0) error("الحساب غير جاهز: ${blockers.toString()}")
                                 }
                                 // In all-assets mode the backend validates the selected account's first available instrument.
-                                TradeApiClient.autoLiveStart(baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe, score, liveVolume, scanAllAssets = scanAllAssets, requireTradeApproval = if (liveAccountMode == "demo") false else !realAutoExecuteWithoutApproval)
+                                TradeApiClient.autoLiveStart(baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe, score, liveVolume, scanAllAssets = scanAllAssets, requireTradeApproval = if (liveAccountMode == "demo") true else !realAutoExecuteWithoutApproval)
                             } }
                             result.onSuccess { status ->
                                 liveArmed = status.optBoolean("armed", false)
