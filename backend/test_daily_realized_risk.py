@@ -6,12 +6,12 @@ import pytest
 from daily_realized_risk import fetch_today_deal_pages, evaluate_daily_loss
 
 
-NOW = datetime(2026, 11, 29, 16, 0, tzinfo=timezone.utc)
+NOW = datetime.now(timezone.utc)
 
 
 def deal(deal_id, deal_type, *, amount=None, commission=None, currency="USD"):
     row = {
-        "event_time": "2026-11-29T12:00:00Z",
+        "event_time": NOW.isoformat(timespec="seconds").replace("+00:00", "Z"),
         "deal": {
             "deal_id": str(deal_id),
             "type": deal_type,
@@ -115,8 +115,9 @@ def test_history_pagination_is_complete_and_uses_opaque_cursor():
     client = Client()
     pages = fetch_today_deal_pages(client, NOW)
     assert len(pages) == 2
-    assert client.calls[0]["from_time"] == "2026-11-29T00:00:00Z"
-    assert client.calls[0]["to_time"] == "2026-11-29T16:00:00Z"
+    day_start = NOW.replace(hour=0, minute=0, second=0, microsecond=0)
+    assert client.calls[0]["from_time"] == day_start.isoformat(timespec="seconds").replace("+00:00", "Z")
+    assert client.calls[0]["to_time"] == NOW.isoformat(timespec="seconds").replace("+00:00", "Z")
     assert client.calls[0]["limit"] == 200
     assert client.calls[1] == {"cursor": "opaque/cursor", "limit": 200}
 
