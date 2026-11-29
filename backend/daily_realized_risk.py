@@ -18,8 +18,11 @@ def _decimal(value: Any, label: str, *, required: bool = True) -> Decimal:
         return Decimal("0")
     if isinstance(value, bool) or value is None:
         raise ValueError(f"{label}_unavailable")
+    raw = str(value)
+    if not re.fullmatch(r"[+-]?[0-9]+(?:\\.[0-9]+)?", raw):
+        raise ValueError(f"{label}_invalid")
     try:
-        result = Decimal(str(value))
+        result = Decimal(raw)
     except (InvalidOperation, TypeError, ValueError):
         raise ValueError(f"{label}_invalid") from None
     if not result.is_finite():
@@ -37,7 +40,7 @@ def fetch_today_deal_pages(client: Any, now: datetime | None = None,
     start = datetime.combine(current.date(), time.min, tzinfo=timezone.utc)
     if current <= start:
         return [{"items": [], "has_more": False}]
-    if not isinstance(max_pages, int) or not 1 <= max_pages <= 100:
+    if isinstance(max_pages, bool) or not isinstance(max_pages, int) or not 1 <= max_pages <= 100:
         raise ValueError("daily_history_page_limit_invalid")
 
     first = client.read_deals(
@@ -52,7 +55,7 @@ def fetch_today_deal_pages(client: Any, now: datetime | None = None,
     while True:
         has_more = pages[-1].get("has_more")
         cursor = pages[-1].get("next_cursor")
-        if has_more not in (True, False, None):
+        if has_more is not True and has_more is not False and has_more is not None:
             raise ValueError("daily_deal_history_completion_unknown")
         should_continue = has_more is True or (has_more is None and cursor is not None)
         if not should_continue:
