@@ -1340,7 +1340,7 @@ def _live_execution_journal_persistent() -> bool:
 
 
 def _auto_live_flags(account_mode: str) -> Optional[str]:
-    """Real-only auto-live gate; Demo profiles are read-only."""
+    """Account-scoped auto-live gate for separately configured Exness Demo and Real profiles."""
     if account_mode not in {"demo", "real"}:
         return "account_mode must be demo or real"
     on = lambda name: os.getenv(name, "false").strip().lower() == "true"
