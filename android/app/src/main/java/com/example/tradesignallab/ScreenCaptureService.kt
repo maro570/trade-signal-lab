@@ -147,8 +147,8 @@ class ScreenCaptureService : Service() {
 
     private fun processLatestImage(image: Image?) {
         if (image == null) return
-        // Capture remains user-consented, but OCR is processed only while the
-        // approved broker app is the foreground package; broker-screen capture is disabled in this Exness MT5 build.
+        // Capture is user-consented. OCR remains disabled unless the app's
+        // explicit broker-foreground gate and monitoring preference are both enabled.
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         if (!prefs.getBoolean(KEY_BROKER_FOREGROUND, false) || !prefs.getBoolean(KEY_MONITORING, false)) {
             image.close()
@@ -252,7 +252,7 @@ class ScreenCaptureService : Service() {
         // and must never be promoted into a trade signal without validated candles.
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         if (!prefs.getBoolean(KEY_MONITORING, false)) return
-        broadcastStatus("خدمة قراءة الشاشة القديمة غير مفعلة في إصدار Exness MT5. استخدم جسر MT5 للحصول على شموع الوسيط مباشرة.")
+        broadcastStatus("مصدر الشموع الأساسي هو Exness Trader API. قراءة الشاشة ليست مفعلة كبديل موثوق في هذا الإصدار.")
     }
 
     private fun notifyMarketCandidate(result: org.json.JSONObject) {
@@ -280,7 +280,7 @@ class ScreenCaptureService : Service() {
         val ageLine = if (age >= 0) "عمر آخر شمعة: ${age} ثانية" else "عمر البيانات غير معروف"
         val title = "${if (direction in setOf("BUY", "CALL")) "🟢" else "🔴"} $direction — $directionLabel"
         val aiStatus = result.optJSONObject("ai_gate")?.optString("status", "not_requested") ?: "not_requested"
-        val details = "$symbol • $timeframe\n$priceLine • $ageLine\n$reasonText\nمراجعة AI: $aiStatus\nالمصدر: بيانات خارجية للمقارنة فقط وليست أسعار Exness المؤكدة. Paper Trading فقط؛ لا تنفيذ تلقائي."
+        val details = "$symbol • $timeframe\n$priceLine • $ageLine\n$reasonText\nمراجعة AI: $aiStatus\nهذه ملاحظة بحثية غير تنفيذية؛ لا تعتمدها كبيانات Exness أو كأمر تداول."
         val builder = NotificationCompat.Builder(this, SIGNAL_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(title)
@@ -337,7 +337,7 @@ class ScreenCaptureService : Service() {
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("تم رصد أصل على شاشة التداول")
             .setContentText("$symbol — لا توجد إشارة دخول مؤكدة؛ يلزم تحليل OHLC موثوق.")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("تم رصد نص $symbol من الشاشة. هذه ملاحظة OCR غير معتمدة وليست بيانات أسعار Exness. استخدم جسر MT5 للتحليل."))
+            .setStyle(NotificationCompat.BigTextStyle().bigText("تم رصد نص $symbol من الشاشة. هذه ملاحظة OCR غير معتمدة وليست بيانات أسعار Exness؛ تحقق من الشموع عبر Exness Trader API."))
             .setContentIntent(openApp)
             .setAutoCancel(true)
             .build()
