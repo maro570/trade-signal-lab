@@ -291,3 +291,88 @@ def test_auto_execute_helper_revalidates_and_uses_selected_demo_profile(monkeypa
     result = main._auto_live_execute_candidate(candidate)
     assert result["request_accepted"] is True
     assert captured == {"mode": "demo", "token": "d" * 40, "instrument": "EURUSD", "side": "buy"}
+
+
+def test_strategy_exit_is_disabled_by_default(monkeypatch):
+    import main
+    monkeypatch.delenv("LIVE_AUTO_STRATEGY_EXITS_ENABLED", raising=False)
+    result = main._auto_live_strategy_exit_cycle("demo", {"armed": "1", "research_only": "0"})
+    assert result == {"status": "disabled"}
+
+
+def test_strategy_exit_closes_only_on_fresh_opposite_full_consensus(monkeypatch, tmp_path):
+    import time
+    from types import SimpleNamespace
+    import main
+    import eight_engine_runtime
+    import strategy_engine
+    import decision_fusion
+
+    monkeypatch.setenv("LIVE_AUTO_STRATEGY_EXITS_ENABLED", "true")
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto-exit.db"))
+    monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "live-exit.db"))
+    monkeypatch.setattr(main, "_auto_live_flags", lambda mode: None)
+    monkeypatch.setattr(eight_engine_runtime, "memory_headroom_mb", lambda: 2048)
+    monkeypatch.setattr(eight_engine_runtime, "run_eight_engine_ensemble",
+                        lambda *a, **k: {"complete": True, "engines_expected": 8, "engines_succeeded": 8, "engines": [{}] * 8, "failures": []})
+    monkeypatch.setattr(strategy_engine, "evaluate_strategies", lambda *a, **k: {"direction": "SELL"})
+    monkeypatch.setattr(decision_fusion, "fuse_research_decisions",
+                        lambda *a, **k: {"direction": "SELL"})
+    now = int(time.time())
+    candles = [SimpleNamespace(timestamp=now - 310 - (511-i)*300,
+                               open=1.1, high=1.101, low=1.099, close=1.1)
+               for i in range(512)]
+    monkeypatch.setattr(main, "_auto_live_candles", lambda *a, **k: candles)
+    class FakeReadClient:
+        @classmethod
+        def from_profile(cls, mode):
+            assert mode == "demo"
+            return cls()
+        def read_snapshot(self):
+            return {"positions": [{"position_id": "777", "instrument": "EURUSD",
+                                   "direction": "buy", "volume": "0.01"}]}
+    closed = []
+    class FakeLiveClient:
+        @classmethod
+        def from_profile(cls, mode):
+            assert mode == "demo"
+            return cls()
+        def close_position(self, position_id, request_id):
+            closed.append((position_id, request_id))
+            return {"operation_id": "9001", "status": "accepted"}
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
+    monkeypatch.setattr(main, "ExnessLiveClient", FakeLiveClient)
+    state = {"armed": "1", "research_only": "0", "account_mode": "demo",
+             "timeframe": "5m", "lifecycle_status": "healthy",
+             "exit_candle_cursors": "{}"}
+    result = main._auto_live_strategy_exit_cycle("demo", state)
+    assert result["status"] == "accepted"
+    assert result["reason"] == "opposite_eight_engine_strategy_consensus"
+    assert closed == [("777", f"autoexit-777-{candles[-1].timestamp}")]
+    from live_execution_store import recent_requests
+    row = next(x for x in recent_requests(10) if x["action"] == "close")
+    assert row["status"] == "accepted"
+    assert row["operation_id"] == "9001"
+
+
+def test_lifecycle_force_checks_unarmed_configured_account_and_keeps_account_states_separate(monkeypatch, tmp_path):
+    import main
+    import auto_live
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "lifecycle-state.db"))
+    monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "lifecycle-journal.db"))
+    auto_live.set_state(account_mode="real", lifecycle_status="not_checked")
+    monkeypatch.setattr(main, "unresolved_requests", lambda limit=200: [])
+    class FakeReadClient:
+        @classmethod
+        def from_profile(cls, mode):
+            assert mode == "demo"
+            return cls()
+        def read_snapshot(self):
+            return {"positions": [], "orders": []}
+    monkeypatch.setattr(main.ExnessReadOnlyClient, "from_profile", FakeReadClient.from_profile)
+    result = main._reconcile_live_lifecycle("demo", force=True)
+    assert result["status"] == "healthy"
+    state = auto_live.get_state()
+    assert state["lifecycle_demo_status"] == "healthy"
+    assert state["lifecycle_demo_positions_count"] == "0"
+    assert state["lifecycle_status"] == "not_checked"
