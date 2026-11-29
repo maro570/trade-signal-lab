@@ -1326,6 +1326,79 @@ def _auto_scan_universe(client, account_mode: str) -> list[str]:
     return universe
 
 
+def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict) -> dict:
+    """Build a bounded, broker-rule-compliant order proposal; never submits it."""
+    from decimal import Decimal
+    from exness_live import validate_instrument_volume, validate_price_precision
+
+    account = client.read_account()
+    settings = account.get("settings", {}) if isinstance(account.get("settings"), dict) else {}
+    if settings.get("trade_mode") != "enabled" or settings.get("account_status") != "active":
+        raise ValueError("account_not_enabled_for_new_positions")
+    currency = str(settings.get("currency", "")).upper()
+    if not currency:
+        raise ValueError("account_currency_unavailable")
+
+    snapshot = client.read_snapshot()
+    positions = snapshot.get("positions")
+    account_state = snapshot.get("account_state")
+    if not isinstance(positions, list) or not isinstance(account_state, dict):
+        raise ValueError("account_snapshot_incomplete")
+    if positions:
+        raise ValueError("open_position_limit_reached")
+    try:
+        equity = float(account_state["equity"])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("account_equity_unavailable") from None
+    max_loss = float(os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"))
+    if not math.isfinite(max_loss) or not 0 < max_loss <= 5:
+        raise ValueError("daily_loss_limit_configuration_invalid")
+    breached, updates = auto_live.daily_loss_breached(state, equity, max_loss)
+    if updates:
+        auto_live.set_state(**updates)
+    if breached:
+        auto_live.halt("daily_equity_loss_limit_reached")
+        raise ValueError("daily_equity_loss_limit_reached")
+
+    conditions = client.read_instrument_conditions(candidate["instrument"])
+    if conditions.get("trade_mode") != "enabled":
+        raise ValueError("instrument_trading_disabled")
+    category = str(conditions.get("category", "")).lower()
+    if "stock" in category or category in {"index", "indices"}:
+        raise ValueError("instrument_category_not_supported_by_trader_api")
+    digits = conditions.get("point_digits")
+    if not isinstance(digits, int):
+        raise ValueError("instrument_price_precision_unavailable")
+
+    candle_rows = [
+        {"open": float(row.open), "high": float(row.high), "low": float(row.low), "close": float(row.close)}
+        for row in candles[-512:]
+    ]
+    levels = auto_live.compute_levels(candidate["direction"], candle_rows, digits)
+    if abs(float(levels["entry"]) - float(candidate["reference_price"])) > max(float(candidate["strategy_atr"]) * 0.25, 10 ** (-digits)):
+        raise ValueError("candidate_reference_price_mismatch")
+    volume, notional = auto_live.volume_for_notional(
+        state.get("position_value", ""), levels["entry"], conditions, currency,
+        hard_cap=min(os.getenv("LIVE_TRADING_MAX_VOLUME", "0.01"), "0.01"),
+    )
+    validate_instrument_volume(volume, conditions)
+    validate_price_precision("stop_loss_price", levels["stop_loss"], conditions)
+    validate_price_precision("take_profit_price", levels["take_profit"], conditions)
+    risk_reward = abs(float(levels["take_profit"]) - float(levels["entry"])) / abs(float(levels["entry"]) - float(levels["stop_loss"]))
+    if not math.isfinite(risk_reward) or risk_reward < 1.25:
+        raise ValueError("risk_reward_below_minimum")
+    return {
+        "entry": levels["entry"], "stop_loss": levels["stop_loss"],
+        "take_profit": levels["take_profit"], "volume": volume,
+        "notional": notional, "account_currency": currency,
+        "equity_snapshot": format(Decimal(str(equity)), "f"),
+        "risk_reward": round(risk_reward, 4),
+        "max_daily_equity_loss_pct": max_loss,
+        "open_positions_before_order": len(positions),
+        "status": "pretrade_checks_passed_waiting_for_explicit_approval",
+    }
+
+
 def _auto_live_cycle() -> dict:
     """One evaluation pass. Safe to call repeatedly; acts at most once per closed candle."""
     st = auto_live.get_state()
@@ -1484,6 +1557,27 @@ def _auto_live_cycle() -> dict:
                 strategy_signals=strategy_report.get("strategy_signals"),
             )
             reason = "aligned_eight_engine_and_strategy_signal_candidate"
+            if not research_only:
+                try:
+                    prepared = _auto_live_prepare_order(client, candidate, candles, st)
+                except (ExnessConfigError, ExnessAPIError, ValueError, KeyError, TypeError) as exc:
+                    return done("RISK_BLOCKED", "pretrade_gate:" + str(exc)[:160],
+                                candle_ts, advance=bool(scan_context))
+                candidate.update({
+                    "entry": prepared["entry"], "stop_loss": prepared["stop_loss"],
+                    "take_profit": prepared["take_profit"], "volume": prepared["volume"],
+                    "notional": prepared["notional"], "account_currency": prepared["account_currency"],
+                    "risk_reward": prepared["risk_reward"],
+                    "idempotency_key": "tsl-" + candidate["candidate_id"],
+                    "risk_gate": prepared["status"],
+                    "broker_execution": "awaiting_explicit_trade_approval",
+                    "expires_at": int(time.time()) + interval * 2,
+                })
+                auto_live.set_state(
+                    pending_candidate=json.dumps(candidate, separators=(",", ":"), ensure_ascii=False),
+                    pending_expires_at=candidate["expires_at"],
+                    pending_candidate_id=candidate["candidate_id"],
+                )
             try:
                 recent = json.loads(st.get("scan_recent_candidates", "[]"))
                 if not isinstance(recent, list):
@@ -1497,11 +1591,11 @@ def _auto_live_cycle() -> dict:
                 last_decision="SIGNAL_CANDIDATE", last_reason=reason, last_run_at=now,
             )
             return {
-                "decision": "SIGNAL_CANDIDATE",
+                "decision": "AWAITING_APPROVAL" if not research_only else "SIGNAL_CANDIDATE",
                 "reason": reason,
                 "candidate": candidate,
                 "consensus": consensus,
-                "execution": "not_submitted_risk_gate_and_broker_execution_deferred",
+                "execution": "pretrade_checks_passed_waiting_for_explicit_approval" if not research_only else "research_only_no_order_submitted",
                 "candidate_created": True,
                 "orders_sent": False,
             }
