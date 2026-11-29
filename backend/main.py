@@ -1347,8 +1347,6 @@ def _auto_live_flags(account_mode: str) -> Optional[str]:
     account_flag = "LIVE_TRADING_DEMO_ENABLED" if account_mode == "demo" else "LIVE_TRADING_REAL_ENABLED"
     if not on(account_flag):
         return account_flag + " is not true on the backend"
-    if not _live_execution_journal_persistent():
-        return "Durable live execution journal storage is not confirmed; new positions are blocked"
     ensemble = model_registry().get("active_eight_engine_ensemble", {})
     if not ensemble.get("ready_for_live_execution", False):
         return "Eight-engine live ensemble is not integrated and approved; automatic orders are fail-closed"
@@ -1358,6 +1356,8 @@ def _auto_live_flags(account_mode: str) -> Optional[str]:
         return "LIVE_AUTO_REAL_ENABLED is not true on the backend (real auto-trading is separately locked)"
     if account_mode == "demo" and not on("LIVE_AUTO_DEMO_ENABLED"):
         return "LIVE_AUTO_DEMO_ENABLED is not true on the backend"
+    if not _live_execution_journal_persistent():
+        return "Durable live execution journal storage is not confirmed; new positions are blocked"
     return None
 
 
