@@ -104,7 +104,7 @@ def build_execution_cost_report(*, candle_payload: dict[str, Any],
         "validated": commission_samples >= 30 and missing_commission == 0,
         "source": "Exness Trader API deal history",
     }
-    pagination_complete = not bool(deal_payload.get("has_more", False)) if isinstance(deal_payload, dict) else False
+    pagination_complete = isinstance(deal_payload, dict) and deal_payload.get("has_more") is False
     return {
         "spread": spread_report,
         "commission": commission_report,
