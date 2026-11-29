@@ -2170,13 +2170,15 @@ def _reconcile_live_lifecycle(account_mode: Optional[str] = None, force: bool = 
             operation_id = str(row.get("operation_id") or "")
             if not re.fullmatch(r"[0-9]{1,20}", operation_id):
                 update_request(row["idempotency_key"], "unknown", detail="restart_recovery_missing_operation_id_manual_reconciliation_required")
-                auto_live.halt("unresolved_live_request_missing_operation_id")
+                if account_armed:
+                    auto_live.halt("unresolved_live_request_missing_operation_id")
                 raise ValueError("unresolved_live_request_missing_operation_id")
             result = client.read_operation_status(operation_id)
             if str(result.get("operation_id", "")) != operation_id:
                 update_request(row["idempotency_key"], "unknown", operation_id,
                                "broker_operation_id_correlation_mismatch")
-                auto_live.halt("broker_operation_id_correlation_mismatch")
+                if account_armed:
+                    auto_live.halt("broker_operation_id_correlation_mismatch")
                 raise ValueError("broker_operation_id_correlation_mismatch")
             # The journal key is namespaced locally as real:<client key>;
             # Exness receives and echoes only the original client key.
@@ -2185,7 +2187,8 @@ def _reconcile_live_lifecycle(account_mode: Optional[str] = None, force: bool = 
             if not expected_request_id or returned_request_id != expected_request_id:
                 update_request(row["idempotency_key"], "unknown", operation_id,
                                "broker_client_request_id_correlation_mismatch")
-                auto_live.halt("broker_client_request_id_correlation_mismatch")
+                if account_armed:
+                    auto_live.halt("broker_client_request_id_correlation_mismatch")
                 raise ValueError("broker_client_request_id_correlation_mismatch")
             status = str(result.get("status", "")).strip().lower()
             if status in {"confirmed", "rejected", "failed", "pending"}:
@@ -2198,7 +2201,8 @@ def _reconcile_live_lifecycle(account_mode: Optional[str] = None, force: bool = 
             else:
                 update_request(row["idempotency_key"], "unknown", operation_id,
                                "broker_returned_unrecognized_operation_status")
-                auto_live.halt("broker_operation_status_unrecognized")
+                if account_armed:
+                    auto_live.halt("broker_operation_status_unrecognized")
                 raise ValueError("broker_operation_status_unrecognized")
 
         snapshot = client.read_snapshot()
@@ -2257,7 +2261,8 @@ def _reconcile_live_lifecycle(account_mode: Optional[str] = None, force: bool = 
             except (TypeError, ValueError, OverflowError):
                 unprotected.append(position_id)
         if unprotected:
-            auto_live.halt("open_position_missing_broker_side_sl_tp")
+            if account_armed:
+                auto_live.halt("open_position_missing_broker_side_sl_tp")
             raise ValueError("open_position_missing_broker_side_sl_tp:" + ",".join(unprotected[:5]))
         lifecycle_status = "pending" if pending_operations else "healthy"
         checked_at = datetime.now(timezone.utc).isoformat()
