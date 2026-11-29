@@ -1009,7 +1009,7 @@ def exness_live_close_position(position_id: str, account_mode: Optional[str] = N
         if position is None:
             raise ValueError("Position was not found in the current Exness account snapshot")
         instrument = str(position.get("instrument", "")).strip().upper()
-        side = str(position.get("side", "")).strip().lower()
+        side = str(position.get("direction", position.get("side", ""))).strip().lower()
         volume = str(position.get("volume", "")).strip()
         if not instrument or side not in {"buy", "sell"} or not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.[0-9]+)?", volume):
             raise ValueError("Open position snapshot lacks valid instrument, side, or volume; close request refused")
