@@ -223,6 +223,10 @@ def test_real_order_ack_reconciliation_and_close_lifecycle(monkeypatch, tmp_path
         def read_snapshot(self):
             return {"positions": list(state["positions"]), "account_state": {"equity": "500.00"}}
 
+        def read_tick(self, instrument):
+            return {"instrument": instrument, "bid": 1.1, "ask": 1.1002,
+                    "timestamp": "2026-11-29T15:00:00+00:00"}
+
         def open_position(self, instrument, side, volume, idem, stop_loss, take_profit):
             state["operations"]["101"] = {"client_request_id": idem, "status": "confirmed"}
             state["positions"] = [{"position_id": "9001", "instrument": instrument, "side": side,
@@ -291,7 +295,10 @@ def test_demo_profile_can_submit_confirmed_order_when_demo_gate_is_enabled(monke
         def read_account(self):
             return {"settings": {"trade_mode": "enabled", "account_status": "active"}}
         def read_instrument_conditions(self, instrument):
-            return {"trade_mode": "enabled", "category": "forex"}
+            return {"trade_mode": "enabled", "category": "forex", "point_digits": 5}
+        def read_tick(self, instrument):
+            return {"instrument": instrument, "bid": 1.1, "ask": 1.1002,
+                    "timestamp": "2026-11-29T15:00:00+00:00"}
         def read_snapshot(self):
             return {"positions": []}
         def open_position(self, instrument, side, volume, idem, sl, tp):
