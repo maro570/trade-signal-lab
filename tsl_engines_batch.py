@@ -237,7 +237,7 @@ STATE = {
 }
 
 LOG.write_text("", encoding="utf-8")
-log("Starting eight-engine worker; execution=paper_only")
+log("Starting eight-engine worker; execution=research_only_no_broker_orders")
 try:
     check = subprocess.run(
         [BASE_PY, "-c", "import torch; print(torch.__version__)"],
