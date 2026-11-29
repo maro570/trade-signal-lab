@@ -20,7 +20,7 @@ import re
 from datetime import datetime, timezone, timedelta
 from indicators import calculate_indicators, calculate_indicator_series, detect_divergences
 from advanced import (classify_regime, risk_decision, monte_carlo_risk)
-from ai_advisors import provider_status as ai_provider_status, review_with_provider
+from ai_advisors import provider_status as ai_provider_status, review_with_provider, chat_with_provider
 import ai_supervisor
 from model_registry import model_registry
 from ai_integration_audit import ai_integration_audit
@@ -203,6 +203,26 @@ class AIReviewRequest(BaseModel):
         allowed={"openai", "gemini", "anthropic", "openai_compatible"}
         if not self.providers or len(set(self.providers)) != len(self.providers) or any(p not in allowed for p in self.providers):
             raise ValueError("providers must be a unique non-empty list of configured supported AI adapters")
+        return self
+
+
+class AIChatMessage(BaseModel):
+    role: str
+    content: str = Field(min_length=1, max_length=4000)
+
+
+class AIChatRequest(BaseModel):
+    provider: str = "openai"
+    messages: List[AIChatMessage] = Field(min_length=1, max_length=16)
+
+    @model_validator(mode="after")
+    def validate_chat(self):
+        if self.provider not in {"openai", "gemini"}:
+            raise ValueError("provider must be openai or gemini")
+        if any(item.role not in {"user", "assistant"} for item in self.messages):
+            raise ValueError("chat roles must be user or assistant")
+        if self.messages[-1].role != "user":
+            raise ValueError("last chat message must be from user")
         return self
 
 
@@ -3515,6 +3535,26 @@ async def ai_supervisor_review(x_admin_token: str = Header(default="", alias="X-
         except Exception as exc:
             logging.warning("AI supervisor %s review journal write failed: %s", provider, type(exc).__name__)
     return results
+
+
+@app.post("/ai/chat")
+async def ai_chat_endpoint(req: AIChatRequest,
+                           x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Authenticated conversational AI. Advisory only; no tools or trading permissions."""
+    _require_supervisor_admin(x_admin_token)
+    messages = [{"role": item.role, "content": item.content} for item in req.messages]
+    try:
+        result = await chat_with_provider(req.provider, messages)
+    except (ValueError, httpx.HTTPError):
+        raise HTTPException(502, "AI provider request failed. Check provider configuration and server connectivity.")
+    if result.get("status") == "skipped_no_api_key":
+        raise HTTPException(503, f"{req.provider} API key is not configured on the backend.")
+    if result.get("status") != "ok":
+        raise HTTPException(502, result.get("message", "AI provider returned no usable answer."))
+    return {"provider": result["provider"], "model": result.get("model"),
+            "reply": result["reply"], "advisory_only": True,
+            "can_execute_orders": False, "can_change_settings": False,
+            "can_enable_real_trading": False}
 
 
 @app.get("/ai/providers")
