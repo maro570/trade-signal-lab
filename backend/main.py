@@ -894,7 +894,7 @@ def _ingest_demo_closed_deals(items: list[dict[str, Any]]) -> dict[str, int]:
                 payload={"instrument": attribution["instrument"], "timeframe": attribution["timeframe"],
                          "status": "demo_close_imported", "reason": "broker_verified_cost_inclusive_outcome",
                          "details": {"strategy_key": attribution["strategy_key"],
-                                     "learning_eligible": result["learning_eligible"]}}
+                                     "recorded_for_demo_journal": result["recorded_for_demo_journal"]}}
             )
             imported += 1 if result["recorded"] else 0
         except (KeyError, TypeError, ValueError, OverflowError) as exc:
