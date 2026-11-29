@@ -3186,6 +3186,11 @@ def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-
     _require_supervisor_admin(x_admin_token)
     return {"supervisor": ai_supervisor.status(),
             "openai": ai_provider_status().get("openai", {}),
+            "automatic_review": {
+                "enabled": bool(os.getenv("OPENAI_API_KEY", "").strip()),
+                "interval_seconds": min(3600, max(300, int(os.getenv("TSL_AI_SUPERVISOR_INTERVAL_SECONDS", "900")))),
+                "mode": "scheduled_read_only_review"
+            },
             "role": "read_only_system_supervisor",
             "real_trading_enabled_by_ai": False}
 
