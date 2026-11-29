@@ -235,3 +235,52 @@ def test_pretrade_order_builder_fails_closed_when_deal_history_is_unavailable(
             candles,
             {"position_value": "1100"},
         )
+
+
+def test_manual_exness_entry_uses_the_same_daily_realized_loss_gate(monkeypatch, tmp_path):
+    import main
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("TSL_JOURNAL_PERSISTENT", "true")
+    monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "m" * 40)
+    monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "manual-risk.sqlite3"))
+
+    class FakeLiveClient:
+        @classmethod
+        def from_profile(cls, mode):
+            assert mode == "demo"
+            return cls()
+
+        def read_account(self):
+            return {"settings": {"currency": "USD", "trade_mode": "enabled",
+                                 "account_status": "active"}}
+
+        def read_instrument_conditions(self, instrument):
+            return {"instrument": instrument, "trade_mode": "enabled",
+                    "category": "forex", "point_digits": 5}
+
+        def read_snapshot(self):
+            return {"positions": [], "account_state": {"balance": "983.00",
+                                                        "equity": "983.00"}}
+
+        def read_deals(self, **kwargs):
+            return {"items": [deal(41, "close", amount="-21.00", commission="-0.50")],
+                    "has_more": False}
+
+        def read_tick(self, instrument):
+            raise AssertionError("daily loss gate must block before requesting an execution quote")
+
+        def open_position(self, *args):
+            raise AssertionError("daily loss gate must block before sending an order")
+
+    monkeypatch.setattr(main, "ExnessLiveClient", FakeLiveClient)
+    response = TestClient(main.app).post(
+        "/exness/live/open-position?account_mode=demo",
+        headers={"X-Live-Trade-Confirm": "m" * 40},
+        json={"instrument": "EURUSD", "side": "buy", "volume": "0.01",
+              "stop_loss_price": "1.09000", "take_profit_price": "1.12000",
+              "idempotency_key": "manual-risk-block-001"},
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == "daily_realized_loss_limit_reached"
