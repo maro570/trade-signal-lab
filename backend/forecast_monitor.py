@@ -224,12 +224,15 @@ def resolve_due_engine_forecasts(*, symbol: str, timeframe: str, candles: list[A
     if timeframe not in _TIMEFRAME_SECONDS:
         raise ValueError("Unsupported timeframe")
     actuals = {}
+    now = int(time.time())
+    interval = _TIMEFRAME_SECONDS[timeframe]
     for candle in candles:
         stamp = int(_candle_value(candle, "timestamp"))
         if stamp > 10**12:
             stamp //= 1000
         close = float(_candle_value(candle, "close"))
-        if stamp > 0 and close > 0:
+        # Never score against a candle that may still be forming.
+        if stamp > 0 and stamp + interval <= now and math.isfinite(close) and close > 0:
             actuals[stamp] = close
     if not actuals:
         return 0
@@ -265,6 +268,10 @@ def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
     origin_close = float(_candle_value(origin, "close"))
     if origin_timestamp <= 0 or not math.isfinite(origin_close) or origin_close <= 0:
         raise ValueError("Invalid forecast origin candle")
+    if origin_timestamp + _TIMEFRAME_SECONDS[timeframe] > int(time.time()):
+        return {"recorded": 0, "duplicates_or_existing": 0, "resolved": 0,
+                "engines_seen": len(ensemble.get("engines", [])),
+                "skipped_open_origin_candle": 1}
     resolved = resolve_due_engine_forecasts(symbol=symbol, timeframe=timeframe, candles=candles)
     rows = ensemble.get("engines", []) if isinstance(ensemble, dict) else []
     recorded = duplicates = 0
