@@ -1404,6 +1404,38 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
     }
 
 
+def _auto_live_execute_candidate(candidate: dict) -> dict:
+    """Revalidate and submit one pre-authorized automatic candidate for its selected account."""
+    mode = candidate.get("account_mode")
+    if mode not in {"demo", "real"}:
+        raise ValueError("automatic_candidate_account_mode_invalid")
+    blocked = _auto_live_flags(mode)
+    if blocked:
+        raise ValueError("automatic_execution_gate:" + blocked)
+    confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
+    if len(confirmation) < 32:
+        raise ValueError("automatic_execution_confirmation_secret_unavailable")
+    client = ExnessReadOnlyClient.from_profile(mode)
+    candles = _auto_live_candles(client, candidate["instrument"], candidate["timeframe"], count=513)
+    latest = candles[-1]
+    interval = auto_live.INTERVALS[candidate["timeframe"]]
+    age = int(time.time()) - int(latest.timestamp)
+    if age < interval or age > interval * 2:
+        raise ValueError("automatic_execution_market_data_stale")
+    if int(latest.timestamp) != int(candidate["candle_timestamp"]):
+        raise ValueError("automatic_execution_signal_candle_superseded")
+    prepared = _auto_live_prepare_order(client, candidate, candles, auto_live.get_state())
+    order = ExnessLiveOrderRequest(
+        instrument=candidate["instrument"],
+        side=str(candidate["direction"]).lower(),
+        volume=prepared["volume"],
+        stop_loss_price=prepared["stop_loss"],
+        take_profit_price=prepared["take_profit"],
+        idempotency_key=candidate["idempotency_key"],
+    )
+    return exness_live_open_position(order, mode, confirmation)
+
+
 def _auto_live_cycle() -> dict:
     """One evaluation pass. Safe to call repeatedly; acts at most once per closed candle."""
     st = auto_live.get_state()
@@ -1582,11 +1614,16 @@ def _auto_live_cycle() -> dict:
                     "broker_execution": "awaiting_explicit_trade_approval",
                     "expires_at": int(time.time()) + interval * 2,
                 })
-                auto_live.set_state(
-                    pending_candidate=json.dumps(candidate, separators=(",", ":"), ensure_ascii=False),
-                    pending_expires_at=candidate["expires_at"],
-                    pending_candidate_id=candidate["candidate_id"],
-                )
+                if st.get("require_trade_approval", "1") == "1":
+                    auto_live.set_state(
+                        pending_candidate=json.dumps(candidate, separators=(",", ":"), ensure_ascii=False),
+                        pending_expires_at=candidate["expires_at"],
+                        pending_candidate_id=candidate["candidate_id"],
+                    )
+                else:
+                    auto_live.set_state(
+                        pending_candidate="", pending_expires_at="0", pending_candidate_id=""
+                    )
             try:
                 recent = json.loads(st.get("scan_recent_candidates", "[]"))
                 if not isinstance(recent, list):
@@ -1599,6 +1636,41 @@ def _auto_live_cycle() -> dict:
                 scan_recent_candidates=json.dumps(recent[:100], separators=(",", ":"), ensure_ascii=False),
                 last_decision="SIGNAL_CANDIDATE", last_reason=reason, last_run_at=now,
             )
+            if not research_only and st.get("require_trade_approval", "1") == "0":
+                try:
+                    broker_result = _auto_live_execute_candidate(candidate)
+                except Exception as exc:
+                    auto_live.set_state(
+                        last_decision="EXECUTION_BLOCKED",
+                        last_reason=("automatic_execution:" + type(exc).__name__ + ":" + str(exc))[:200],
+                        last_run_at=now,
+                    )
+                    return {
+                        "decision": "EXECUTION_BLOCKED",
+                        "reason": str(exc)[:200],
+                        "candidate": candidate,
+                        "consensus": consensus,
+                        "execution": "automatic_submission_blocked_or_rejected",
+                        "candidate_created": True,
+                        "orders_sent": False,
+                    }
+                current = auto_live.get_state()
+                auto_live.set_state(
+                    orders_sent=int(current.get("orders_sent", "0")) + 1,
+                    failures=0, last_decision="ORDER_ACCEPTED",
+                    last_reason="automatic_order_ack:" + candidate["candidate_id"],
+                    last_run_at=now,
+                )
+                return {
+                    "decision": "ORDER_ACCEPTED",
+                    "reason": "automatic_candidate_passed_rechecks_and_exness_acknowledged_request",
+                    "candidate": candidate,
+                    "consensus": consensus,
+                    "broker": broker_result,
+                    "execution": "acknowledged_pending_final_transaction_reconciliation",
+                    "candidate_created": True,
+                    "orders_sent": True,
+                }
             return {
                 "decision": "AWAITING_APPROVAL" if not research_only else "SIGNAL_CANDIDATE",
                 "reason": reason,
