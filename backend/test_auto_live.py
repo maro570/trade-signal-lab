@@ -35,6 +35,7 @@ def test_daily_loss_guard():
 def test_state_roundtrip(tmp_path, monkeypatch):
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "a.db"))
     assert al.get_state()["armed"] == "0"
+    assert al.get_state()["account_mode"] == "demo"
     al.set_state(armed="1", instrument="XAUUSD")
     assert al.get_state()["instrument"] == "XAUUSD"
     al.halt("kill_switch")
