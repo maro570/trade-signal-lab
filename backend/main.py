@@ -2493,7 +2493,7 @@ async def _ai_supervisor_start_loop():
     global _ai_supervisor_task
     if _ai_supervisor_task is not None and not _ai_supervisor_task.done():
         return
-    interval = min(3600, max(300, int(os.getenv("TSL_AI_SUPERVISOR_INTERVAL_SECONDS", "900"))))
+    interval = _ai_supervisor_interval_seconds()
 
     async def loop():
         await asyncio.sleep(60)
@@ -3175,6 +3175,14 @@ def _persist_provider_key(provider: str, api_key: str, model: str | None = None)
 
 
 
+def _ai_supervisor_interval_seconds() -> int:
+    try:
+        configured = int(os.getenv("TSL_AI_SUPERVISOR_INTERVAL_SECONDS", "900"))
+    except (TypeError, ValueError):
+        configured = 900
+    return min(3600, max(300, configured))
+
+
 def _require_supervisor_admin(token: str) -> None:
     expected = os.getenv("APP_CONFIG_TOKEN", "").strip()
     if len(expected) < 32 or not hmac.compare_digest(token, expected):
@@ -3188,7 +3196,7 @@ def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-
             "openai": ai_provider_status().get("openai", {}),
             "automatic_review": {
                 "enabled": bool(os.getenv("OPENAI_API_KEY", "").strip()),
-                "interval_seconds": min(3600, max(300, int(os.getenv("TSL_AI_SUPERVISOR_INTERVAL_SECONDS", "900")))),
+                "interval_seconds": _ai_supervisor_interval_seconds(),
                 "mode": "scheduled_read_only_review"
             },
             "role": "read_only_system_supervisor",
