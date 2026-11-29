@@ -46,11 +46,17 @@ class BackendKeepAliveWorker(
                 .putBoolean("last_server_connected", false)
                 .apply()
             if (wasConnected) postConnectionNotification(applicationContext, false)
-            if (error is BlitzServerAsleepException) postServerWakeRequiredNotification(applicationContext, base)
             // Blitz Free does not wake from programmatic requests. Notify the user
-            // with a browser link instead; never report a wake until /health is ready.
-            Log.w("TSLKeepAlive", "Backend health probe failed; browser wake may be required", error)
-            Result.retry()
+            // with a browser link and wait for the next periodic check instead of
+            // retrying futilely every few seconds.
+            if (error is BlitzServerAsleepException) {
+                postServerWakeRequiredNotification(applicationContext, base)
+                Log.i("TSLKeepAlive", "Blitz reports sleeping; browser visit is required")
+                Result.success()
+            } else {
+                Log.w("TSLKeepAlive", "Backend health probe failed; WorkManager will retry", error)
+                Result.retry()
+            }
         }
     }
 
