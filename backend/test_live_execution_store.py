@@ -43,3 +43,34 @@ def test_close_requests_are_journaled_but_do_not_consume_open_trade_limit(monkey
     row = next(x for x in recent_requests() if x["idempotency_key"] == "close-cap-001")
     assert row["action"] == "close"
     assert row["status"] == "accepted"
+
+
+def test_position_lookup_returns_only_correlated_open_fill(monkeypatch, tmp_path):
+    from live_execution_store import (
+        record_execution_quote, record_execution_fill, execution_fill_for_position
+    )
+    monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "live.sqlite3"))
+    record_execution_quote(
+        account_mode="demo", client_request_id="open-request",
+        instrument="EURUSD", action="open", bid=1.1, ask=1.1001,
+        quote_timestamp="2026-01-01T00:00:00Z", point_digits=5
+    )
+    record_execution_fill(
+        account_mode="demo", client_request_id="open-request", deal_id="12301",
+        position_id="90001", instrument="EURUSD", direction="buy",
+        fill_price=1.1001, fill_timestamp="2026-01-01T00:00:01Z", volume="0.01"
+    )
+    record_execution_quote(
+        account_mode="demo", client_request_id="close-request",
+        instrument="EURUSD", action="close", bid=1.101, ask=1.1011,
+        quote_timestamp="2026-01-01T00:10:00Z", point_digits=5
+    )
+    record_execution_fill(
+        account_mode="demo", client_request_id="close-request", deal_id="12302",
+        position_id="90001", instrument="EURUSD", direction="sell",
+        fill_price=1.101, fill_timestamp="2026-01-01T00:10:01Z", volume="0.01"
+    )
+    found = execution_fill_for_position("demo", "90001")
+    assert found["client_request_id"] == "open-request"
+    assert found["deal_id"] == "12301"
+    assert execution_fill_for_position("real", "90001") is None
