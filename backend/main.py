@@ -1412,6 +1412,9 @@ def _auto_live_execute_candidate(candidate: dict) -> dict:
     blocked = _auto_live_flags(mode)
     if blocked:
         raise ValueError("automatic_execution_gate:" + blocked)
+    lifecycle = auto_live.get_state()
+    if lifecycle.get("lifecycle_status") != "healthy" or lifecycle.get("account_mode") != mode:
+        raise ValueError("automatic_execution_requires_healthy_selected_account_lifecycle")
     confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
     if len(confirmation) < 32:
         raise ValueError("automatic_execution_confirmation_secret_unavailable")
