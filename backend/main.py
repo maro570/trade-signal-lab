@@ -1894,23 +1894,59 @@ def _reconcile_live_lifecycle() -> dict:
 
         snapshot = client.read_snapshot()
         positions = snapshot.get("positions")
+        orders = snapshot.get("orders")
         if not isinstance(positions, list):
             raise ValueError("exness_position_snapshot_unavailable")
+        if not isinstance(orders, list):
+            raise ValueError("exness_order_snapshot_unavailable")
+        # Exness exposes position SL/TP through linked active SLTP orders in the
+        # trading snapshot; they are not guaranteed to be fields on Position.
+        protection_orders: dict[str, dict[str, list[Any]]] = {}
+        for order in orders:
+            if not isinstance(order, dict) or str(order.get("order_type", "")).lower() != "sltp":
+                continue
+            if str(order.get("state", "")).lower() != "placed":
+                continue
+            position_id = str(order.get("position_id", "")).strip()
+            if not position_id:
+                continue
+            levels = protection_orders.setdefault(position_id, {"sl": [], "tp": []})
+            if order.get("stop_loss_price") not in (None, ""):
+                levels["sl"].append(order.get("stop_loss_price"))
+            if order.get("take_profit_price") not in (None, ""):
+                levels["tp"].append(order.get("take_profit_price"))
         unprotected = []
         for position in positions:
             if not isinstance(position, dict):
                 unprotected.append("invalid_position_record")
                 continue
-            sl = position.get("stop_loss_price", position.get("stop_loss"))
-            tp = position.get("take_profit_price", position.get("take_profit"))
+            position_id = str(position.get("position_id", "unknown"))
+            levels = protection_orders.get(position_id, {"sl": [], "tp": []})
+            # Direct fields are accepted only as a compatibility fallback; the
+            # documented snapshot normally carries protection in linked SLTP orders.
+            sl_raw = levels["sl"] or [position.get("stop_loss_price", position.get("stop_loss"))]
+            tp_raw = levels["tp"] or [position.get("take_profit_price", position.get("take_profit"))]
             try:
-                sl_value = float(sl)
-                tp_value = float(tp)
-                if (not math.isfinite(sl_value) or not math.isfinite(tp_value)
-                        or sl_value <= 0 or tp_value <= 0 or sl_value == tp_value):
-                    unprotected.append(str(position.get("position_id", "unknown")))
+                sl_values = {float(value) for value in sl_raw if value not in (None, "")}
+                tp_values = {float(value) for value in tp_raw if value not in (None, "")}
+                entry = float(position.get("open_price"))
+                if (len(sl_values) != 1 or len(tp_values) != 1
+                        or not all(math.isfinite(value) and value > 0 for value in sl_values | tp_values)
+                        or not math.isfinite(entry) or entry <= 0):
+                    unprotected.append(position_id)
+                    continue
+                sl_value = next(iter(sl_values))
+                tp_value = next(iter(tp_values))
+                direction = str(position.get("direction", position.get("side", ""))).lower()
+                correctly_placed = (
+                    direction == "buy" and sl_value < entry < tp_value
+                ) or (
+                    direction == "sell" and tp_value < entry < sl_value
+                )
+                if not correctly_placed:
+                    unprotected.append(position_id)
             except (TypeError, ValueError, OverflowError):
-                unprotected.append(str(position.get("position_id", "unknown")))
+                unprotected.append(position_id)
         if unprotected:
             auto_live.halt("open_position_missing_broker_side_sl_tp")
             raise ValueError("open_position_missing_broker_side_sl_tp:" + ",".join(unprotected[:5]))
