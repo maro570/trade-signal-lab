@@ -18,7 +18,7 @@ def test_spread_and_commission_are_measured_from_broker_fields_without_fake_slip
         point_digits=5, account_currency="USD")
     assert report["spread"]["samples"] == 140
     assert report["spread"]["mean_price"] == 0.0002
-    assert report["spread"]["mean_points"] == 2.0
+    assert report["spread"]["mean_points"] == 20.0
     assert report["spread"]["validated"] is True
     assert report["commission"]["samples"] == 35
     assert report["commission"]["total_by_currency"]["USD"] == 1.05
