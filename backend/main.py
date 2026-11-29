@@ -2349,12 +2349,16 @@ def _reconcile_live_lifecycle(account_mode: Optional[str] = None, force: bool = 
 _auto_live_task = None
 
 
-@app.on_event("startup")
-async def _auto_live_start_loop():
-    # Fail closed after every backend process restart: persisted armed state must never
-    # silently resume broker execution. The user must manually arm a fresh session.
+def _fail_closed_after_backend_restart() -> None:
+    """Require a fresh manual arm after every backend process restart."""
     auto_live.halt("backend_restart_requires_manual_rearm")
     auto_live.set_state(pending_candidate="", pending_expires_at="0", pending_candidate_id="")
+
+
+@app.on_event("startup")
+async def _auto_live_start_loop():
+    # Persisted armed state must never silently resume broker execution.
+    _fail_closed_after_backend_restart()
     global _auto_live_task
     poll = max(10, int(os.getenv("LIVE_AUTO_POLL_SECONDS", "30")))
     async def loop():
