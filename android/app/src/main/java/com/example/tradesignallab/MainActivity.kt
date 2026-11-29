@@ -185,8 +185,9 @@ private fun TradeDashboard() {
                 result.onSuccess { payload ->
                     val journal = payload.optJSONObject("supervisor") ?: JSONObject()
                     val openAi = payload.optJSONObject("openai") ?: JSONObject()
-                    supervisorStatusText = if (openAi.optBoolean("configured", false)) {
-                        "وكيل OpenAI متصل بالإعدادات • مراجعة تشغيلية متاحة"
+                    val automaticReview = payload.optJSONObject("automatic_review") ?: JSONObject()
+                    supervisorStatusText = if (openAi.optBoolean("configured", false) && automaticReview.optBoolean("enabled", false)) {
+                        "وكيل OpenAI يعمل • مراجعة آلية كل ${automaticReview.optInt("interval_seconds", 900) / 60} دقيقة"
                     } else {
                         "سجل المراقبة يعمل • لم يتم إعداد مفتاح OpenAI على الخادم"
                     }
