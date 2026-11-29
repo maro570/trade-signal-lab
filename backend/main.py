@@ -3390,6 +3390,11 @@ def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-
                 "interval_seconds": _ai_supervisor_interval_seconds(),
                 "mode": "scheduled_read_only_review"
             },
+            "demo_history_sync": {
+                "enabled": os.getenv("TSL_AI_DEMO_HISTORY_SYNC_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"},
+                "demo_profile_configured": exness_profile_status().get("demo", {}).get("configured", False),
+                "mode": "read_only_broker_history"
+            },
             "role": "read_only_system_supervisor",
             "real_trading_enabled_by_ai": False}
 
