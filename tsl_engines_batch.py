@@ -219,7 +219,7 @@ def process_engine(name, spec):
 
 STATE = {
     "state": "running",
-    "execution": "paper_only",
+    "execution": "research_only_no_broker_orders",
     "started_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
     "base_python": BASE_PY,
     "models": {},
