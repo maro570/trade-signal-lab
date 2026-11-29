@@ -110,7 +110,7 @@ def record_unverified_observation(*, account_mode: str, strategy_key: str, symbo
             (account_mode,strategy_key,symbol,timeframe,direction,net_pnl,fees,broker_verified,context_json,created_at)
             VALUES(?,?,?,?,?,?,?,0,?,?)""",
             (account_mode, strategy_key, symbol.upper(), timeframe, direction,
-             float(net_pnl) - abs(float(fees)), abs(float(fees)), encoded, now))
+             float(net_pnl), abs(float(fees)), encoded, now))
         return {"id": cur.lastrowid, "broker_verified": False, "eligible_for_promotion": False,
                 "created_at": now}
     finally:
@@ -136,7 +136,7 @@ def record_broker_verified_observation(*, account_mode: str, strategy_key: str, 
             (account_mode,strategy_key,symbol,timeframe,direction,net_pnl,fees,broker_verified,broker_deal_id,context_json,created_at)
             VALUES(?,?,?,?,?,?,?,1,?,?,?)""",
             (account_mode, strategy_key, symbol.upper(), timeframe, direction,
-             float(net_pnl) - abs(float(fees)), abs(float(fees)), str(broker_deal_id), encoded,
+             float(net_pnl), abs(float(fees)), str(broker_deal_id), encoded,
              datetime.now(timezone.utc).isoformat()))
         return cur.rowcount == 1
     finally:
