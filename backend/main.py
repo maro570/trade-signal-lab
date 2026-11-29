@@ -1802,7 +1802,13 @@ def exness_live_auto_status():
                           "last_check_at": st.get("lifecycle_last_check_at", ""),
                           "open_positions_observed": int(st.get("lifecycle_positions_count", "0")),
                           "last_error": st.get("lifecycle_last_error", ""),
-                          "monitoring": "read_only_restart_reconciliation_and_broker_sl_tp_verification"},
+                          "by_account": {
+                              mode: {"status": st.get(f"lifecycle_{mode}_status", "not_checked"),
+                                     "last_check_at": st.get(f"lifecycle_{mode}_last_check_at", ""),
+                                     "open_positions_observed": int(st.get(f"lifecycle_{mode}_positions_count", "0")),
+                                     "last_error": st.get(f"lifecycle_{mode}_last_error", "")}
+                              for mode in ("demo", "real")},
+                          "monitoring": "continuous_read_only_reconciliation_and_broker_sl_tp_verification"},
             "pending_candidate": (json.loads(st["pending_candidate"]) if st.get("pending_candidate") else None),
             "limits": {"max_volume": "0.01", "max_open_positions": 1, "max_daily_orders": 3,
                        "max_daily_equity_loss_pct": float(os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"))},
@@ -2029,7 +2035,7 @@ def exness_live_auto_step():
 
 
 
-def _reconcile_live_lifecycle(account_mode: Optional[str] = None) -> dict:
+def _reconcile_live_lifecycle(account_mode: Optional[str] = None, force: bool = False) -> dict:
     """Recover unresolved Exness operations and monitor protected positions after restarts.
 
     This is read-only: it never opens or closes a position. Exchange-side SL/TP
@@ -2043,7 +2049,7 @@ def _reconcile_live_lifecycle(account_mode: Optional[str] = None) -> dict:
     rows = unresolved_requests(200)
     account_rows = [row for row in rows if str(row.get("idempotency_key", "")).startswith(account_mode + ":")]
     account_armed = st.get("armed") == "1" and st.get("account_mode") == account_mode
-    if not account_rows and not account_armed and not (st.get("account_mode") == account_mode and int(st.get("lifecycle_positions_count", "0")) > 0):
+    if not force and not account_rows and not account_armed and not (st.get("account_mode") == account_mode and int(st.get("lifecycle_positions_count", "0")) > 0):
         return {"status": "idle", "unresolved": 0, "positions": None, "account_mode": account_mode}
 
     try:
@@ -2144,12 +2150,21 @@ def _reconcile_live_lifecycle(account_mode: Optional[str] = None) -> dict:
             auto_live.halt("open_position_missing_broker_side_sl_tp")
             raise ValueError("open_position_missing_broker_side_sl_tp:" + ",".join(unprotected[:5]))
         lifecycle_status = "pending" if pending_operations else "healthy"
-        auto_live.set_state(
-            lifecycle_last_check_at=datetime.now(timezone.utc).isoformat(),
-            lifecycle_status=lifecycle_status,
-            lifecycle_positions_count=len(positions),
-            lifecycle_last_error="",
-        )
+        checked_at = datetime.now(timezone.utc).isoformat()
+        account_fields = {
+            f"lifecycle_{account_mode}_last_check_at": checked_at,
+            f"lifecycle_{account_mode}_status": lifecycle_status,
+            f"lifecycle_{account_mode}_positions_count": len(positions),
+            f"lifecycle_{account_mode}_last_error": "",
+        }
+        if st.get("account_mode") == account_mode or account_armed:
+            account_fields.update({
+                "lifecycle_last_check_at": checked_at,
+                "lifecycle_status": lifecycle_status,
+                "lifecycle_positions_count": len(positions),
+                "lifecycle_last_error": "",
+            })
+        auto_live.set_state(**account_fields)
         return {"status": lifecycle_status, "unresolved": len(account_rows),
                 "account_mode": account_mode,
                 "operations_reconciled": reconciled,
@@ -2157,11 +2172,20 @@ def _reconcile_live_lifecycle(account_mode: Optional[str] = None) -> dict:
                 "positions": len(positions),
                 "execution": "read_only_reconciliation_no_orders_sent"}
     except Exception as exc:
-        auto_live.set_state(
-            lifecycle_last_check_at=datetime.now(timezone.utc).isoformat(),
-            lifecycle_status="degraded",
-            lifecycle_last_error=type(exc).__name__ + ":" + str(exc)[:180],
-        )
+        checked_at = datetime.now(timezone.utc).isoformat()
+        error_text = type(exc).__name__ + ":" + str(exc)[:180]
+        account_fields = {
+            f"lifecycle_{account_mode}_last_check_at": checked_at,
+            f"lifecycle_{account_mode}_status": "degraded",
+            f"lifecycle_{account_mode}_last_error": error_text,
+        }
+        if st.get("account_mode") == account_mode or account_armed:
+            account_fields.update({
+                "lifecycle_last_check_at": checked_at,
+                "lifecycle_status": "degraded",
+                "lifecycle_last_error": error_text,
+            })
+        auto_live.set_state(**account_fields)
         if account_armed:
             auto_live.halt(account_mode + "_lifecycle_reconciliation_failed")
         raise
@@ -2182,21 +2206,11 @@ async def _auto_live_start_loop():
             try:
                 lifecycle_state = auto_live.get_state()
                 profiles = exness_profile_status()
-                unresolved = unresolved_requests(200)
                 for account_mode in ("demo", "real"):
-                    has_account_requests = any(
-                        str(row.get("idempotency_key", "")).startswith(account_mode + ":")
-                        for row in unresolved
-                    )
-                    account_active = (
-                        lifecycle_state.get("account_mode") == account_mode
-                        and (
-                            lifecycle_state.get("armed") == "1"
-                            or int(lifecycle_state.get("lifecycle_positions_count", "0")) > 0
-                        )
-                    )
-                    if profiles.get(account_mode, {}).get("configured") and (account_active or has_account_requests):
-                        await asyncio.to_thread(_reconcile_live_lifecycle, account_mode)
+                    # Reconcile every configured profile, not only unresolved or armed
+                    # profiles: a manual position may remain open after its ACK is finalized.
+                    if profiles.get(account_mode, {}).get("configured"):
+                        await asyncio.to_thread(_reconcile_live_lifecycle, account_mode, True)
                 await asyncio.to_thread(_auto_live_cycle)
                 # A completed cycle means the worker recovered.
                 failure_count = 0
