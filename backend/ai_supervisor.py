@@ -59,8 +59,12 @@ def _connect() -> sqlite3.Connection:
         timeframe TEXT NOT NULL,
         direction TEXT NOT NULL CHECK(direction IN ('buy','sell')),
         candle_timestamp INTEGER NOT NULL,
+        strategy_json TEXT NOT NULL DEFAULT '{}',
         created_at TEXT NOT NULL
     )""")
+    attribution_columns = {row[1] for row in db.execute("PRAGMA table_info(demo_candidate_attributions)")}
+    if "strategy_json" not in attribution_columns:
+        db.execute("ALTER TABLE demo_candidate_attributions ADD COLUMN strategy_json TEXT NOT NULL DEFAULT '{}'")
     db.execute("CREATE INDEX IF NOT EXISTS idx_demo_attribution_request ON demo_candidate_attributions(client_request_id)")
     return db
 
@@ -137,7 +141,8 @@ def record_event(event_id: str, account_mode: str, event_type: str,
 def record_candidate_attribution(candidate_id: str, client_request_id: str,
                                  strategy_key: str, instrument: str,
                                  timeframe: str, direction: str,
-                                 candle_timestamp: int) -> bool:
+                                 candle_timestamp: int,
+                                 strategy_signature: dict[str, Any] | None = None) -> bool:
     """Bind a Demo signal recipe to its broker idempotency key before execution."""
     for value, label, limit in (
         (candidate_id, "candidate_id", 160),
@@ -153,14 +158,19 @@ def record_candidate_attribution(candidate_id: str, client_request_id: str,
         raise ValueError("invalid_direction")
     if not isinstance(candle_timestamp, int) or candle_timestamp <= 0:
         raise ValueError("invalid_candle_timestamp")
+    if strategy_signature is not None and not isinstance(strategy_signature, dict):
+        raise ValueError("strategy_signature_must_be_object")
+    signature_json = json.dumps(strategy_signature or {}, ensure_ascii=False,
+                                 sort_keys=True, separators=(",", ":"), allow_nan=False)
     db = _connect()
     try:
         cur = db.execute(
             """INSERT OR IGNORE INTO demo_candidate_attributions
-            (candidate_id,client_request_id,strategy_key,instrument,timeframe,direction,candle_timestamp,created_at)
-            VALUES(?,?,?,?,?,?,?,?)""",
+            (candidate_id,client_request_id,strategy_key,instrument,timeframe,direction,candle_timestamp,strategy_json,created_at)
+            VALUES(?,?,?,?,?,?,?,?,?)""",
             (candidate_id, client_request_id, strategy_key, instrument.upper(),
-             timeframe, direction, candle_timestamp, datetime.now(timezone.utc).isoformat())
+             timeframe, direction, candle_timestamp, signature_json,
+             datetime.now(timezone.utc).isoformat())
         )
         return cur.rowcount == 1
     finally:
@@ -171,11 +181,15 @@ def strategy_attribution_for_request(client_request_id: str) -> dict[str, Any] |
     db = _connect()
     try:
         row = db.execute(
-            """SELECT candidate_id,client_request_id,strategy_key,instrument,timeframe,direction,candle_timestamp
+            """SELECT candidate_id,client_request_id,strategy_key,instrument,timeframe,direction,candle_timestamp,strategy_json
             FROM demo_candidate_attributions WHERE client_request_id=?""",
             (client_request_id,)
         ).fetchone()
-        return dict(row) if row else None
+        if not row:
+            return None
+        result = dict(row)
+        result["strategy_signature"] = json.loads(result.pop("strategy_json") or "{}")
+        return result
     finally:
         db.close()
 
@@ -235,6 +249,22 @@ def strategy_metrics(strategy_key: str) -> dict[str, Any]:
     if not count:
         return {"strategy_key": strategy_key, "closed_demo_trades": 0, "status": "insufficient_evidence",
                 "eligible_for_real_review": False}
+    db = _connect()
+    try:
+        signature_rows = db.execute(
+            """SELECT strategy_json FROM demo_candidate_attributions
+            WHERE strategy_key=? ORDER BY created_at DESC LIMIT 5""", (strategy_key,)
+        ).fetchall()
+    finally:
+        db.close()
+    strategy_signatures = []
+    for signature_row in signature_rows:
+        try:
+            signature = json.loads(signature_row["strategy_json"] or "{}")
+            if signature and signature not in strategy_signatures:
+                strategy_signatures.append(signature)
+        except (TypeError, ValueError):
+            continue
     currencies = sorted({r["currency"] for r in rows})
     if len(currencies) != 1:
         return {"strategy_key": strategy_key, "closed_demo_trades": count, "status": "mixed_currency_blocked",
@@ -264,6 +294,7 @@ def strategy_metrics(strategy_key: str) -> dict[str, Any]:
     )
     return {
         "strategy_key": strategy_key, "account_mode": "demo", "currency": currencies[0],
+        "strategy_signatures": strategy_signatures,
         "closed_demo_trades": count, "observed_days": round(observed_days, 2),
         "win_rate": round(win_rate, 4), "net_profit": round(sum(pnls), 6),
         "expectancy_per_trade": round(expectancy, 6),
