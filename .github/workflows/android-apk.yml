@@ -57,7 +57,7 @@ jobs:
             exit 1
           fi
   android-apk:
-    if: (github.event_name == 'pull_request' && github.event.pull_request.draft != true) || (github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true)
+    if: (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'build-apk')) || (github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true)
     runs-on: ubuntu-latest
     timeout-minutes: 40
     needs: backend-tests
