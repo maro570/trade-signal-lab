@@ -778,7 +778,8 @@ def exness_execution_cost_diagnostics(
         report = build_execution_cost_report(
             candle_payload=quotes, deal_payload=deals,
             point_digits=conditions.get("point_digits"),
-            account_currency=str(currency) if currency else None)
+            account_currency=str(currency) if currency else None,
+            slippage_observations=execution_cost_observations(account_mode, instrument))
         return {"broker":"Exness", "account_mode":account_mode, "instrument":instrument,
                 "timeframe":timeframe, "deal_history_pages_read":pages_read,
                 "execution_costs":report}
