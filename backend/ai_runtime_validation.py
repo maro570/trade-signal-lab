@@ -98,6 +98,6 @@ def run_ai_runtime_validation() -> dict[str, Any]:
             "blocked": sum(x["status"].startswith("blocked_") for x in results),
             "failed": sum(x["status"].startswith("failed") for x in results),
         },
-        "execution": "paper_only",
+        "execution": "research_only_no_broker_orders",
         "warning": "Synthetic smoke tests verify code execution only. They do not measure real-market accuracy, profitability, or live provider availability.",
     }
