@@ -1870,7 +1870,8 @@ def _reconcile_live_lifecycle() -> dict:
                 auto_live.halt("unresolved_live_request_missing_operation_id")
                 raise ValueError("unresolved_live_request_missing_operation_id")
             result = client.read_operation_status(operation_id)
-            status = str(result.get("status", "")).lower()
+            status_raw = str(result.get("status", "")).lower()
+            status = {"success": "confirmed", "accepted": "pending"}.get(status_raw, status_raw)
             if status in {"confirmed", "rejected", "failed", "pending"}:
                 update_request(row["idempotency_key"], status, operation_id,
                                str(result.get("error_message", "")))
