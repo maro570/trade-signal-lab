@@ -10,7 +10,7 @@ import statistics
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-_OHLC = ("open", "high", "low", "close")
+_SPREAD_FIELDS = ("open", "close")
 
 
 def _number(value: Any) -> float | None:
@@ -46,13 +46,13 @@ def build_execution_cost_report(*, candle_payload: dict[str, Any],
                 invalid_quote_rows += 1
                 continue
             row_values = []
-            for field in _OHLC:
+            for field in _SPREAD_FIELDS:
                 b, a = _number(bid.get(field)), _number(ask.get(field))
                 if b is None or a is None or b <= 0 or a < b:
                     row_values = []
                     break
                 row_values.append(a - b)
-            if len(row_values) == len(_OHLC):
+            if len(row_values) == len(_SPREAD_FIELDS):
                 spreads.extend(row_values)
             else:
                 invalid_quote_rows += 1
