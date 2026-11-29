@@ -47,10 +47,9 @@ class BackendKeepAliveWorker(
                 .apply()
             if (wasConnected) postConnectionNotification(applicationContext, false)
             if (error is BlitzServerAsleepException) postServerWakeRequiredNotification(applicationContext, base)
-            // Try a second lightweight host request; some hosts wake on a visitor request.
-            val wakeStatus = runCatching { TradeApiClient.sendWakeProbe(base) }.getOrNull()
-            prefs.edit().putInt("backend_keepalive_last_wake_http", wakeStatus ?: -1).apply()
-            Log.w("TSLKeepAlive", "Backend health probe failed (wake HTTP=$wakeStatus); retrying within WorkManager limits", error)
+            // Blitz Free does not wake from programmatic requests. Notify the user
+            // with a browser link instead; never report a wake until /health is ready.
+            Log.w("TSLKeepAlive", "Backend health probe failed; browser wake may be required", error)
             Result.retry()
         }
     }
