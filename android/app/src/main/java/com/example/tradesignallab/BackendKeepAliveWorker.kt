@@ -29,6 +29,15 @@ class BackendKeepAliveWorker(
         prefs.edit().putLong("backend_keepalive_last_attempt", System.currentTimeMillis()).apply()
         try {
             TradeApiClient.checkServerHealth(base)
+            // Best-effort read-only supervisor observation while the dashboard is closed.
+            // Android may defer this periodic worker; it is not a real-time/24x7 guarantee.
+            val apiToken = SecureTokenStore.readApiToken(applicationContext)
+            TradeApiClient.setApiToken(apiToken)
+            val adminToken = SecureTokenStore.readAppConfigToken(applicationContext)
+            if (adminToken.isNotBlank()) {
+                runCatching { TradeApiClient.aiSupervisorObserve(base, adminToken) }
+                    .onFailure { Log.w("TSLAISupervisor", "Background supervisor observation failed", it) }
+            }
             val hadState = prefs.contains("last_server_connected")
             val wasConnected = prefs.getBoolean("last_server_connected", false)
             prefs.edit()
