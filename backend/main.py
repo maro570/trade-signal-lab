@@ -1813,15 +1813,27 @@ def exness_live_auto_approval_mode(req: AutoLiveApprovalModeRequest,
     if st.get("armed") != "1":
         raise HTTPException(423, "Start the Real auto-trading engine before changing its live confirmation policy")
     if not req.require_trade_approval:
-        raise HTTPException(
-            423,
-            "Automatic order execution is unavailable: the live lifecycle is still research-only "
-            "and has no validated entry, position-monitoring, and restart-recovery pipeline. "
-            "Per-trade approval cannot be disabled.",
-        )
-    # Approval may be required at all times; automatic execution is not enabled by this route.
-    auto_live.set_state(require_trade_approval="1",
-                        pending_candidate="", pending_expires_at="0", pending_candidate_id="")
+        mode = st.get("account_mode")
+        if mode not in {"demo", "real"}:
+            raise HTTPException(423, "Select a saved Exness Demo or Real profile before enabling automatic execution")
+        blocked = _auto_live_flags(mode)
+        if blocked:
+            raise HTTPException(423, f"Automatic execution is not ready for {mode}: {blocked}")
+        if st.get("lifecycle_status") != "healthy" or not st.get("lifecycle_last_check_at"):
+            raise HTTPException(423, "Automatic execution requires a healthy account lifecycle reconciliation first")
+        try:
+            checked_at = datetime.fromisoformat(st["lifecycle_last_check_at"].replace("Z", "+00:00"))
+            if checked_at.tzinfo is None:
+                checked_at = checked_at.replace(tzinfo=timezone.utc)
+            max_age = max(120, int(os.getenv("LIVE_AUTO_POLL_SECONDS", "30")) * 3)
+            if (datetime.now(timezone.utc) - checked_at).total_seconds() > max_age:
+                raise ValueError("stale")
+        except (TypeError, ValueError):
+            raise HTTPException(423, "Automatic execution requires a fresh lifecycle reconciliation") from None
+    auto_live.set_state(
+        require_trade_approval="1" if req.require_trade_approval else "0",
+        pending_candidate="", pending_expires_at="", pending_candidate_id=""
+    )
     return {"updated": True, "require_trade_approval": req.require_trade_approval,
             "next_opportunity_policy": "approval_required" if req.require_trade_approval else "automatic_execution",
             "pending_candidate_cleared": True}
