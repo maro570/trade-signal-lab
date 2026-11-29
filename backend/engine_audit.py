@@ -104,7 +104,7 @@ def main():
         "api_calls_made": 0,
         "orders_sent": 0,
         "model_downloads": 0,
-        "execution": "paper_only",
+        "execution": "research_only_no_broker_orders",
         "limitations": [
             "PASS_IMPORT_PREFLIGHT is not proof of profitable forecasts or live inference.",
             "Foundation-model checkpoints are not downloaded or executed.",
