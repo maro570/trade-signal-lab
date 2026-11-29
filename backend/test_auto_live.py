@@ -143,6 +143,7 @@ def test_approval_mode_cannot_disable_confirmation_before_live_lifecycle_is_read
     import main
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "approval-mode.db"))
     monkeypatch.setenv("APP_CONFIG_TOKEN", "a" * 40)
+    monkeypatch.setattr(main, "_auto_live_flags", lambda mode: None)
     al.set_state(armed="1", account_mode="real", require_trade_approval="1",
                  pending_candidate='{"candidate_id":"real-EURUSD-5m-123-buy"}',
                  pending_candidate_id="real-EURUSD-5m-123-buy")
