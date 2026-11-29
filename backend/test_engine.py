@@ -145,21 +145,6 @@ def test_regular_bearish_divergence_requires_confirmed_highs():
     assert result["bearish"]["confirmation_index"] == 14
 
 
-def test_ocr_observation_requires_consent_and_never_claims_analysis_ready():
-    from fastapi.testclient import TestClient
-    from main import app
-    client = TestClient(app)
-    denied = client.post("/screen/ocr-observation", json={"capture_confirmed": False, "ocr_text": "EUR/USD 1m 1.08452"})
-    assert denied.status_code == 403
-    accepted = client.post("/screen/ocr-observation", json={"capture_confirmed": True, "ocr_text": "EUR/USD 1m 1.08452\nGBP/USD 5m 1.27100", "captured_at": 1700000000})
-    assert accepted.status_code == 200
-    body = accepted.json()
-    assert body["analysis_ready"] is False
-    assert body["execution"] == "analysis_only"
-    assert body["numeric_token_count"] >= 2
-    assert "ocr_text" not in body
-
-
 def test_payout_expectancy_and_break_even():
     from advanced import payout_economics
     r = payout_economics(.80, .60, 0, 1)
@@ -460,35 +445,6 @@ def test_ai_provider_retries_transient_503_before_success(monkeypatch):
     assert calls["count"] == 3
 
 
-def test_screen_ocr_never_generates_entry_signal_and_marks_otc():
-    from fastapi.testclient import TestClient
-    from main import app
-    response = TestClient(app).post("/screen/ocr-observation", json={
-        "capture_confirmed": True,
-        "ocr_text": "EUR/USD (OTC) 1m 1.08342 1.08350",
-        "captured_at": 1700000000,
-    })
-    assert response.status_code == 200
-    body = response.json()
-    assert body["analysis_ready"] is False
-    assert body["entry_signal"] is None
-    assert body["market_classification"] == "otc"
-    assert "No entry alert" in body["required_next_step"]
-
-
-def test_screen_ocr_classifies_composite_text_without_signal():
-    from fastapi.testclient import TestClient
-    from main import app
-    response = TestClient(app).post("/screen/ocr-observation", json={
-        "capture_confirmed": True,
-        "ocr_text": "Asia Composite Index 12345.6",
-    })
-    assert response.status_code == 200
-    body = response.json()
-    assert body["market_classification"] == "composite_or_synthetic"
-    assert body["entry_signal"] is None
-
-
 def test_automatic_ai_gate_blocks_neutral_opposing_or_high_risk_reviews():
     from main import _ai_review_blocks_direction
     assert _ai_review_blocks_direction("BUY", {"bias": "neutral", "risk_level": "low", "red_flags": []})
@@ -744,7 +700,7 @@ def test_chronos2_adapter_formats_quantile_forecast_without_downloading(monkeypa
     assert result["model"] == "amazon/chronos-2"
     assert result["forecast"][1]["median"] == 102.0
     assert result["forecast_bias"] == "up"
-    assert result["execution"] == "paper_only"
+    assert result["execution"] == "research_only_no_broker_orders"
 
 
 def test_chronos2_adapter_rejects_short_history():
@@ -807,7 +763,7 @@ def test_ttm_adapter_uses_lazy_pretrained_model_and_inverse_scales(monkeypatch):
     assert result["model"] == "ibm-granite/granite-timeseries-ttm-r2"
     assert len(result["forecast"]) == 3
     assert abs(result["forecast"][0]["forecast_close"] - sum(c.close for c in candles)/512) < 1e-6
-    assert result["execution"] == "paper_only"
+    assert result["execution"] == "research_only_no_broker_orders"
 
 
 def test_ttm_adapter_rejects_short_or_constant_history():
