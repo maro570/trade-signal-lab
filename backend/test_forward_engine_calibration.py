@@ -27,23 +27,33 @@ def test_engine_forecasts_are_journaled_once_and_resolved_on_future_closed_candl
     second = record_engine_ensemble_forecasts(
         symbol="EURUSD", timeframe="1m", candles=candles, ensemble=report)
 
-    assert first["recorded"] == 2
+    assert first["recorded"] == 6
     assert second["recorded"] == 0
-    assert second["duplicates_or_existing"] == 2
+    assert second["duplicates_or_existing"] == 6
 
-    target_ts = candles[-1]["timestamp"] + 3 * 60
-    future = [{"timestamp": target_ts, "open": 10.7, "high": 10.9,
-               "low": 10.6, "close": 10.75}]
+    target_ts = candles[-1]["timestamp"]
+    future = [
+        {"timestamp": target_ts + 60, "open": 10.5, "high": 10.6,
+         "low": 10.4, "close": 10.55},
+        {"timestamp": target_ts + 120, "open": 10.6, "high": 10.7,
+         "low": 10.5, "close": 10.65},
+        {"timestamp": target_ts + 180, "open": 10.7, "high": 10.9,
+         "low": 10.6, "close": 10.75},
+    ]
     # The future target candle is old enough to be closed in this deterministic test.
     assert time.time() > target_ts + 60
     resolved = record_engine_ensemble_forecasts(
         symbol="EURUSD", timeframe="1m",
         candles=candles + future, ensemble={"engines": []})
-    assert resolved["resolved"] == 2
+    assert resolved["resolved"] == 6
 
-    chronos = performance_report(symbol="EURUSD", timeframe="1m", model="chronos_2")
+    chronos = performance_report(symbol="EURUSD", timeframe="1m", model="chronos_2",
+                                  horizon_candles=3)
     assert chronos["metrics"]["samples"] == 1
     assert chronos["metrics"]["mae"] == 0.05
+    one_step = performance_report(symbol="EURUSD", timeframe="1m", model="chronos_2",
+                                  horizon_candles=1)
+    assert one_step["metrics"]["samples"] == 1
     assert chronos["pending_observations"] == 0
 
 
