@@ -819,14 +819,14 @@ def _reconcile_exness_transaction_event(account_mode: str, event: dict) -> bool:
 def exness_live_status():
     """Live trading is opt-in at deployment and remains off by default."""
     enabled = os.getenv("LIVE_TRADING_ENABLED", "false").strip().lower() == "true"
-    demo_enabled = False  # Real-only execution policy; Demo remains read-only.
+    demo_enabled = os.getenv("LIVE_TRADING_DEMO_ENABLED", "false").strip().lower() == "true"
     real_enabled = os.getenv("LIVE_TRADING_REAL_ENABLED", "false").strip().lower() == "true"
     profiles = exness_profile_status()
     configured = {mode: bool(profiles.get(mode, {}).get("configured")) for mode in ("demo", "real")}
     auto_real_enabled = _auto_live_flags("real") is None
     auto_blocker = _auto_live_flags("real")
     return {"broker": "Exness", "live_trading_enabled": enabled,
-            "account_execution": {"demo": False, "real": real_enabled},
+            "account_execution": {"demo": demo_enabled, "real": real_enabled},
             "account_profiles_configured": configured,
             "credentials_configured": any(configured.values()) or configuration_status().get("configured", False),
             "execution": "real_auto_ready" if auto_real_enabled else "disabled",
@@ -838,20 +838,16 @@ def exness_live_status():
                               "take_profit_required": True, "duplicate_request_blocking": True},
             "known_gaps": ["realized daily PnL lock is currently based on equity snapshots; finalized deal reconciliation remains separate",
                            "Android background delivery depends on OS notification and battery policies"],
-            "safety_note": "Real-only execution. Demo profiles are read-only; no order is sent by this status endpoint."}
+            "safety_note": "Demo and Real execution are independently disabled by default and require their own selected saved profile and backend enable flag."}
 
 
 @app.post("/exness/live/open-position")
 def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optional[str] = None,
                               x_live_trade_confirm: str = Header(default="", alias="X-Live-Trade-Confirm")):
     """Explicit manual order path. It is disabled unless separately armed on the backend."""
-    if account_mode is None:
-        raise HTTPException(423, detail="Legacy execution is disabled; select a saved Exness Real account profile")
     if account_mode not in {"demo", "real"}:
-        raise HTTPException(422, detail="Select a saved Exness Real account profile")
-    if account_mode != "real":
-        raise HTTPException(423, detail="Real-only policy: Exness Demo is read-only; no order was sent.")
-    live_flag = "LIVE_TRADING_REAL_ENABLED"
+        raise HTTPException(422, detail="Select a saved Exness Demo or Real account profile")
+    live_flag = "LIVE_TRADING_DEMO_ENABLED" if account_mode == "demo" else "LIVE_TRADING_REAL_ENABLED"
     if os.getenv(live_flag, "false").strip().lower() != "true":
         raise HTTPException(423, detail=f"Live trading for {account_mode or 'legacy'} profile is disabled on the backend. No order was sent.")
     confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
@@ -979,10 +975,10 @@ def exness_live_operation_status(operation_id: str, account_mode: Optional[str] 
 def exness_live_close_position(position_id: str, account_mode: Optional[str] = None,
                                idempotency_key: str = Header(default="", alias="X-Idempotency-Key"),
                                x_live_trade_confirm: str = Header(default="", alias="X-Live-Trade-Confirm")):
-    """Explicitly confirmed Exness Real-only manual close; Demo is read-only."""
-    if account_mode != "real":
-        raise HTTPException(423, detail="Real-only policy: closing positions is available only for the saved Exness Real profile.")
-    live_flag = "LIVE_TRADING_REAL_ENABLED"
+    """Explicitly confirmed close for the selected saved Exness Demo or Real profile."""
+    if account_mode not in {"demo", "real"}:
+        raise HTTPException(422, detail="Select a saved Exness Demo or Real account profile")
+    live_flag = "LIVE_TRADING_DEMO_ENABLED" if account_mode == "demo" else "LIVE_TRADING_REAL_ENABLED"
     if os.getenv(live_flag, "false").strip().lower() != "true":
         raise HTTPException(423, detail=f"Live trading for {account_mode or 'legacy'} profile is disabled on the backend")
     confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
@@ -1260,16 +1256,21 @@ class AutoLiveStartRequest(BaseModel):
 
 def _auto_live_flags(account_mode: str) -> Optional[str]:
     """Real-only auto-live gate; Demo profiles are read-only."""
-    if account_mode != "real":
-        return "Real-only policy: Exness Demo is read-only and cannot execute orders"
+    if account_mode not in {"demo", "real"}:
+        return "account_mode must be demo or real"
     on = lambda name: os.getenv(name, "false").strip().lower() == "true"
+    account_flag = "LIVE_TRADING_DEMO_ENABLED" if account_mode == "demo" else "LIVE_TRADING_REAL_ENABLED"
+    if not on(account_flag):
+        return account_flag + " is not true on the backend"
     ensemble = model_registry().get("active_eight_engine_ensemble", {})
     if not ensemble.get("ready_for_live_execution", False):
         return "Eight-engine live ensemble is not integrated and approved; automatic orders are fail-closed"
     if not on("LIVE_AUTO_ENGINE_ENSEMBLE_READY"):
         return "LIVE_AUTO_ENGINE_ENSEMBLE_READY is not true on the backend"
-    if not on("LIVE_TRADING_REAL_ENABLED"): return "LIVE_TRADING_REAL_ENABLED is not true on the backend"
-    if not on("LIVE_AUTO_REAL_ENABLED"): return "LIVE_AUTO_REAL_ENABLED is not true on the backend (real auto-trading is separately locked)"
+    if mode == "real" and not on("LIVE_AUTO_REAL_ENABLED"):
+        return "LIVE_AUTO_REAL_ENABLED is not true on the backend (real auto-trading is separately locked)"
+    if mode == "demo" and not on("LIVE_AUTO_DEMO_ENABLED"):
+        return "LIVE_AUTO_DEMO_ENABLED is not true on the backend"
     return None
 
 
