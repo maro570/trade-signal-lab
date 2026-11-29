@@ -376,3 +376,33 @@ def test_lifecycle_force_checks_unarmed_configured_account_and_keeps_account_sta
     assert state["lifecycle_demo_status"] == "healthy"
     assert state["lifecycle_demo_positions_count"] == "0"
     assert state["lifecycle_status"] == "not_checked"
+
+
+def test_unarmed_account_lifecycle_failure_does_not_halt_other_selected_account(monkeypatch, tmp_path):
+    import pytest
+    import main
+    import auto_live
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "separate-state.db"))
+    monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "separate-journal.db"))
+    auto_live.set_state(armed="1", account_mode="real", lifecycle_status="healthy")
+    monkeypatch.setattr(main, "unresolved_requests", lambda limit=200: [])
+    halted = []
+    monkeypatch.setattr(auto_live, "halt", lambda reason: halted.append(reason))
+    class FakeDemoClient:
+        @classmethod
+        def from_profile(cls, mode):
+            assert mode == "demo"
+            return cls()
+        def read_snapshot(self):
+            return {"positions": [{"position_id": "123", "open_price": "1.1",
+                                   "direction": "buy", "instrument": "EURUSD",
+                                   "volume": "0.01"}], "orders": []}
+    monkeypatch.setattr(main.ExnessReadOnlyClient, "from_profile", FakeDemoClient.from_profile)
+    with pytest.raises(ValueError, match="open_position_missing_broker_side_sl_tp"):
+        main._reconcile_live_lifecycle("demo", force=True)
+    assert halted == []
+    state = auto_live.get_state()
+    assert state["lifecycle_demo_status"] == "degraded"
+    assert state["lifecycle_status"] == "healthy"
+    assert state["armed"] == "1"
+    assert state["account_mode"] == "real"
