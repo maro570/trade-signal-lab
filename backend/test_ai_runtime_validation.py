@@ -19,7 +19,7 @@ def test_runtime_validation_endpoint_is_available():
     response = TestClient(app).post("/research/ai-runtime-validation")
     assert response.status_code == 200
     data = response.json()
-    assert data["execution"] == "paper_only"
+    assert data["execution"] == "research_only_no_broker_orders"
     assert data["network_access"] is False
 
 
