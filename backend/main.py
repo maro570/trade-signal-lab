@@ -494,6 +494,11 @@ def deployment_status():
             "persistent_storage_claimed": bool(os.getenv("DATABASE_URL", "").startswith(("postgres://", "postgresql://"))) or persistent,
             "warning": None if os.getenv("DATABASE_URL", "").startswith(("postgres://", "postgresql://")) or persistent else "SQLite data may be lost when the hosting container restarts, sleeps, or redeploys. Configure a durable remote PostgreSQL database before relying on cloud journal history."
         },
+        "live_execution_journal": {
+            "backend": "sqlite",
+            "persistent_storage_confirmed": persistent,
+            "warning": None if persistent else "The live execution idempotency journal is SQLite. A durable mounted volume has not been explicitly confirmed; new positions are blocked."
+        },
         "free_hosting_warning": "Free hosting may sleep, restart, enforce quotas, or change its terms. Continuous real-time monitoring is not guaranteed.",
         "broker_integration": "Exness signed account/market-data API plus guarded live-order transport; automated orders remain gated by eight-engine readiness and risk controls",
         "execution": "analysis_only"
@@ -917,6 +922,8 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
     live_flag = "LIVE_TRADING_DEMO_ENABLED" if account_mode == "demo" else "LIVE_TRADING_REAL_ENABLED"
     if os.getenv(live_flag, "false").strip().lower() != "true":
         raise HTTPException(423, detail=f"Live trading for {account_mode or 'legacy'} profile is disabled on the backend. No order was sent.")
+    if not _live_execution_journal_persistent():
+        raise HTTPException(423, detail="Durable live execution journal storage is not confirmed; no new position was sent.")
     confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
     if len(confirmation) < 32 or not hmac.compare_digest(x_live_trade_confirm, confirmation):
         raise HTTPException(403, detail="Explicit live-trade confirmation is required")
@@ -995,6 +1002,7 @@ def exness_live_preflight(instrument: str, account_mode: Optional[str] = None):
         limits = client.read_limits()
         positions = snapshot.get("positions", [])
         blockers = []
+        if not _live_execution_journal_persistent(): blockers.append("execution_journal_storage_not_confirmed")
         if account_settings.get("trade_mode") != "enabled": blockers.append("account_trading_disabled")
         if account_settings.get("account_status") != "active": blockers.append("account_not_active_for_opening")
         if conditions.get("trade_mode") != "enabled": blockers.append("instrument_trading_disabled")
@@ -1321,6 +1329,16 @@ class AutoLiveStartRequest(BaseModel):
     require_trade_approval: bool = True
 
 
+def _live_execution_journal_persistent() -> bool:
+    """Only an explicit deployment attestation can authorize new orders.
+
+    DATABASE_URL currently backs the research journal, not live_execution_store.
+    A durable mounted volume for the SQLite idempotency journal must be confirmed
+    separately by the deployment operator.
+    """
+    return os.getenv("TSL_JOURNAL_PERSISTENT", "false").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def _auto_live_flags(account_mode: str) -> Optional[str]:
     """Real-only auto-live gate; Demo profiles are read-only."""
     if account_mode not in {"demo", "real"}:
@@ -1329,6 +1347,8 @@ def _auto_live_flags(account_mode: str) -> Optional[str]:
     account_flag = "LIVE_TRADING_DEMO_ENABLED" if account_mode == "demo" else "LIVE_TRADING_REAL_ENABLED"
     if not on(account_flag):
         return account_flag + " is not true on the backend"
+    if not _live_execution_journal_persistent():
+        return "Durable live execution journal storage is not confirmed; new positions are blocked"
     ensemble = model_registry().get("active_eight_engine_ensemble", {})
     if not ensemble.get("ready_for_live_execution", False):
         return "Eight-engine live ensemble is not integrated and approved; automatic orders are fail-closed"
