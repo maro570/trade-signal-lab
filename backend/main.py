@@ -941,6 +941,8 @@ def _sync_demo_learning_history() -> dict[str, Any]:
         pages_read += 1
         cursor = page.get("next_cursor")
         has_more = bool(page.get("has_more", False))
+    if has_more and not cursor:
+        raise ValueError("demo_history_pagination_cursor_missing")
     sync = _ingest_demo_closed_deals(items)
     if has_more and cursor:
         _AI_DEMO_SYNC_CURSOR = cursor
