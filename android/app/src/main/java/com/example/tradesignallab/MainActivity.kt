@@ -100,12 +100,6 @@ private fun TradeDashboard() {
     val prefs = remember { context.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE) }
     var baseUrl by remember { mutableStateOf(prefs.getString("backend_url", "https://bakar.prod.page") ?: "https://bakar.prod.page") }
     var backendApiToken by remember { mutableStateOf(SecureTokenStore.readApiToken(context)) }
-    var symbol by remember { mutableStateOf(prefs.getString("selected_symbol", "EURUSD") ?: "EURUSD") }
-    var timeframe by remember { mutableStateOf(prefs.getString("selected_timeframe", "1m") ?: "1m") }
-    var mode by remember { mutableStateOf("forex") }
-    var marketClass by remember { mutableStateOf("unverified") }
-    var autoAiReview by remember { mutableStateOf(prefs.getBoolean("auto_ai_review", false)) }
-    var candlesJson by remember { mutableStateOf("[]") }
     var backendStatus by remember { mutableStateOf("لم يتم الاتصال بالمحرك بعد") }
     var serverStatusTitle by remember { mutableStateOf("لم يتم فحص الخادم") }
     var serverStatusDetail by remember { mutableStateOf("سيبدأ فحص الاتصال تلقائيًا.") }
