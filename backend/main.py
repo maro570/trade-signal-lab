@@ -21,6 +21,7 @@ from datetime import datetime, timezone, timedelta
 from indicators import calculate_indicators, calculate_indicator_series, detect_divergences
 from advanced import (classify_regime, risk_decision, monte_carlo_risk)
 from ai_advisors import provider_status as ai_provider_status, review_with_provider
+import ai_supervisor
 from model_registry import model_registry
 from ai_integration_audit import ai_integration_audit
 from security import install_security
@@ -221,6 +222,23 @@ class AIProviderTestRequest(BaseModel):
     def validate_provider(self):
         if self.provider not in {"openai", "gemini", "anthropic"}:
             raise ValueError("provider must be openai, gemini, or anthropic")
+        return self
+
+
+class SupervisorEventRequest(BaseModel):
+    event_id: str = Field(min_length=1, max_length=180)
+    account_mode: str = "system"
+    event_type: str
+    occurred_at: Optional[str] = None
+    payload: Dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_event(self):
+        if self.account_mode not in {"system", "demo", "real"}:
+            raise ValueError("account_mode must be system, demo or real")
+        if self.event_type not in {"analysis", "ai_review", "server_health", "engine_health",
+                                  "execution_status", "risk_gate", "reconciliation", "exception"}:
+            raise ValueError("unsupported supervisor event_type")
         return self
 
 
@@ -2644,7 +2662,18 @@ def analyze_screen(payload: Dict[str, Any]):
 
 @app.post("/analyze", response_model=AnalysisResponse)
 def analyze_endpoint(req: AnalyzeRequest):
-    return analyze(req)
+    result = analyze(req)
+    try:
+        ai_supervisor.record_event(
+            event_id=f"analysis:{time.time_ns()}", account_mode="system", event_type="analysis",
+            payload={"symbol": result.symbol, "timeframe": result.timeframe,
+                     "direction": result.direction, "score": result.score,
+                     "quality": result.quality, "regime": result.regime,
+                     "source": result.data_source, "data_is_live": result.is_live_data}
+        )
+    except Exception as exc:
+        logging.warning("AI supervisor analysis journal write failed: %s", type(exc).__name__)
+    return result
 
 def _ai_review_blocks_direction(direction: str, review: dict) -> bool:
     """Conservative advisory gate: neutral/opposing bias, high risk or red flags block."""
@@ -3040,6 +3069,80 @@ def _persist_provider_key(provider: str, api_key: str, model: str | None = None)
             os.unlink(temp_name)
     os.environ[variable] = api_key
     os.environ[model_variable] = model or default_model
+
+
+
+def _require_supervisor_admin(token: str) -> None:
+    expected = os.getenv("APP_CONFIG_TOKEN", "").strip()
+    if len(expected) < 32 or not hmac.compare_digest(token, expected):
+        raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required")
+
+
+@app.get("/ai/supervisor/status")
+def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    return {"supervisor": ai_supervisor.status(),
+            "openai": ai_provider_status().get("openai", {}),
+            "role": "read_only_system_supervisor",
+            "real_trading_enabled_by_ai": False}
+
+
+@app.get("/ai/supervisor/events")
+def ai_supervisor_events(account_mode: Optional[str] = None, limit: int = 50,
+                         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    try:
+        items = ai_supervisor.recent_events(account_mode, limit)
+        return {"items": items, "count": len(items)}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+@app.post("/ai/supervisor/events")
+def ai_supervisor_record_event(req: SupervisorEventRequest,
+                               x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    try:
+        inserted = ai_supervisor.record_event(
+            req.event_id, req.account_mode, req.event_type, req.payload, req.occurred_at
+        )
+        return {"recorded": inserted, "duplicate": not inserted,
+                "account_mode": req.account_mode, "event_type": req.event_type}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+@app.get("/ai/supervisor/strategies")
+def ai_supervisor_strategies(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    return {"items": ai_supervisor.list_strategies(),
+            "learning_policy": "Demo-only, closed outcomes with execution costs included",
+            "automatic_promotion": False}
+
+
+@app.post("/ai/supervisor/review")
+async def ai_supervisor_review(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    snapshot = {
+        "journal": ai_supervisor.status(),
+        "strategies": ai_supervisor.list_strategies(),
+        "recent_system_events": ai_supervisor.recent_events("system", 30),
+        "recent_demo_events": ai_supervisor.recent_events("demo", 30),
+        "recent_real_events": ai_supervisor.recent_events("real", 30),
+        "providers": ai_provider_status()
+    }
+    result = await ai_supervisor.review_operational_snapshot(snapshot)
+    try:
+        ai_supervisor.record_event(
+            event_id=f"ai-supervisor-review:{time.time_ns()}",
+            account_mode="system", event_type="ai_review",
+            payload={"status": result.get("status", "unknown"),
+                     "component": "openai_supervisor",
+                     "reason": result.get("review", {}).get("severity", "unavailable")}
+        )
+    except Exception as exc:
+        logging.warning("AI supervisor review journal write failed: %s", type(exc).__name__)
+    return result
 
 
 @app.get("/ai/providers")
