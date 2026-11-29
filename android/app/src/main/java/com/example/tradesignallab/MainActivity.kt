@@ -287,9 +287,12 @@ private fun TradeDashboard() {
                 withContext(Dispatchers.Main) {
                     realAccountSummary = real?.let { "${it.optString("account_name", "Exness Real")} • الرصيد ${it.optString("balance")} ${it.optString("currency")} • حقوق الملكية ${it.optString("equity")} • الهامش المستخدم ${it.optString("used_margin")}" } ?: "الحساب الحقيقي غير محفوظ أو تعذر جلب الرصيد."
                     demoAccountSummary = demo?.let { "${it.optString("account_name", "Exness Demo")} • الرصيد ${it.optString("balance")} ${it.optString("currency")} • حقوق الملكية ${it.optString("equity")}" } ?: "الحساب التجريبي غير محفوظ أو تعذر جلب الرصيد."
-                    liveAccountCurrency = if (liveAccountMode == "real")
-                        real?.optString("currency", "—") ?: "—"
-                    else demo?.optString("currency", "—") ?: "—"
+                    val realCurrency = real?.optString("currency", "")?.takeIf { it.isNotBlank() }
+                    val demoCurrency = demo?.optString("currency", "")?.takeIf { it.isNotBlank() }
+                    realCurrency?.let { prefs.edit().putString("real_account_currency", it).apply() }
+                    demoCurrency?.let { prefs.edit().putString("demo_account_currency", it).apply() }
+                    liveAccountCurrency = if (liveAccountMode == "real") realCurrency ?: prefs.getString("real_account_currency", "—") ?: "—"
+                    else demoCurrency ?: prefs.getString("demo_account_currency", "—") ?: "—"
                     prefs.edit().putString("live_account_currency", liveAccountCurrency).apply()
                     live?.let {
                         liveArmed = it.optBoolean("armed", false)
@@ -451,9 +454,10 @@ private fun TradeDashboard() {
                     } ?: "تعذر تحديث رصيد الحساب الحقيقي."
 
                     demoAccountSummary = accounts.second?.let {
-                    liveAccountCurrency = if (liveAccountMode == "real")
-                        accounts.first?.optString("currency", liveAccountCurrency) ?: liveAccountCurrency
-                    else accounts.second?.optString("currency", liveAccountCurrency) ?: liveAccountCurrency
+                    accounts.first?.optString("currency", "")?.takeIf { it.isNotBlank() }?.let { prefs.edit().putString("real_account_currency", it).apply() }
+                    accounts.second?.optString("currency", "")?.takeIf { it.isNotBlank() }?.let { prefs.edit().putString("demo_account_currency", it).apply() }
+                    liveAccountCurrency = if (liveAccountMode == "real") accounts.first?.optString("currency", prefs.getString("real_account_currency", liveAccountCurrency) ?: liveAccountCurrency) ?: liveAccountCurrency
+                    else accounts.second?.optString("currency", prefs.getString("demo_account_currency", liveAccountCurrency) ?: liveAccountCurrency) ?: liveAccountCurrency
                     prefs.edit().putString("live_account_currency", liveAccountCurrency).apply()
                         "${it.optString("account_name", "Exness Demo")} • الرصيد ${it.optString("balance")} ${it.optString("currency")} • حقوق الملكية ${it.optString("equity")}"
                     } ?: "تعذر تحديث رصيد الحساب التجريبي."
@@ -624,14 +628,23 @@ private fun TradeDashboard() {
                 }
             }
             Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF12C995)), tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("حسابات Exness المحفوظة", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("الحساب الحقيقي • متاح بعد فتح قفل Real", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                    Text(realAccountSummary, style = MaterialTheme.typography.bodySmall)
-                    HorizontalDivider()
-                    Text("الحساب التجريبي • اختبار وتنفيذ Demo", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold)
-                    Text(demoAccountSummary, style = MaterialTheme.typography.bodySmall)
-                    Text("يعمل محرك التحليل نفسه مع الحساب المحدد من إعدادات المحرك. لكل نوع حساب ملف Exness مستقل ومفتاح سماح مستقل على الخادم.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("حساب Exness المختار", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = liveAccountMode == "demo", onClick = {
+                            liveAccountMode = "demo"
+                            liveAccountCurrency = prefs.getString("demo_account_currency", liveAccountCurrency) ?: liveAccountCurrency
+                            prefs.edit().putString("live_account_mode", "demo").putString("live_account_currency", liveAccountCurrency).apply()
+                        }, enabled = !liveArmed && !liveBusy, label = { Text("Exness Demo") }, modifier = Modifier.weight(1f))
+                        FilterChip(selected = liveAccountMode == "real", onClick = {
+                            liveAccountMode = "real"
+                            liveAccountCurrency = prefs.getString("real_account_currency", liveAccountCurrency) ?: liveAccountCurrency
+                            prefs.edit().putString("live_account_mode", "real").putString("live_account_currency", liveAccountCurrency).apply()
+                        }, enabled = !liveArmed && !liveBusy, label = { Text("Exness Real") }, modifier = Modifier.weight(1f))
+                    }
+                    Text(if (liveAccountMode == "real") "الحساب الحقيقي" else "الحساب التجريبي", color = if (liveAccountMode == "real") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold)
+                    Text(if (liveAccountMode == "real") realAccountSummary else demoAccountSummary, style = MaterialTheme.typography.bodyMedium)
+                    Text("الرصيد المعروض خاص بالحساب المختار فقط. يمكن التبديل عند توقف المحرك؛ لا يمكن تغيير حساب جلسة تداول نشطة.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
@@ -686,52 +699,7 @@ private fun TradeDashboard() {
                     Text("الوكيل يراقب ويقدم توصيات فقط. لا يفتح صفقات ولا يغير إعدادات ولا يفعّل الحساب الحقيقي.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                 }
             }
-            Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Text("الصفقات", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    Text("Exness ${liveAccountMode.uppercase()} • ${if (liveArmed) "المحرك مفعّل" else "المحرك متوقف"}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
-                    }
-                    Text(liveStatusText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (liveJournalItems.isEmpty()) {
-                        Text("لا توجد صفقات مسجلة حتى الآن.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else {
-                        liveJournalItems.take(3).forEach { item ->
-                            val journalStatus = item.optString("status", "unknown").lowercase()
-                            val journalStatusLabel = when (journalStatus) {
-                                "confirmed" -> "تم التنفيذ"
-                                "closed" -> "مغلقة"
-                                "pending", "accepted", "reserved" -> "قيد المعالجة"
-                                "rejected" -> "مرفوضة"
-                                "failed" -> "فشلت"
-                                else -> "غير محسومة"
-                            }
-                            val journalAccount = if (item.optString("idempotency_key").startsWith("real:")) "Real" else if (item.optString("idempotency_key").startsWith("demo:")) "Demo" else "Exness"
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                            ) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text("${item.optString("instrument", "—")} • ${item.optString("side", "—").uppercase()}", fontWeight = FontWeight.SemiBold)
-                                    Text(journalAccount, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Text(
-                                    journalStatusLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = when (journalStatus) {
-                                        "confirmed", "closed" -> MaterialTheme.colorScheme.primary
-                                        "failed", "rejected" -> MaterialTheme.colorScheme.error
-                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
-                            }
-                            HorizontalDivider()
-                        }
-                    }
-                    Text("آخر 3 عمليات من سجل Exness. التفاصيل الكاملة في شاشة الصفقات؛ الحالات غير المؤكدة لا تُعرض كتنفيذ ناجح.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
+            Text("تفاصيل الصفقات وسجلها الكامل متاحان في نافذة «الصفقات» المستقلة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("SMART ANALYSIS  •  EXNESS CONNECTIVITY  •  CONTROLLED EXECUTION", style = MaterialTheme.typography.labelSmall, color = Color(0xFF42CDAA), letterSpacing = .5.sp)                }
                 "trades" -> {
                     val availableHistoryInstruments = (liveJournalItems.map { it.optString("instrument", "").uppercase() } +
