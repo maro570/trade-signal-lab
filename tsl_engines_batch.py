@@ -106,6 +106,7 @@ ENGINES = {
 def find_requirement(filename):
     candidates = [
         pathlib.Path("/app/backend") / filename,
+        pathlib.Path("/app/backend/legacy/optional-model-requirements") / filename,
         pathlib.Path("/app") / filename,
         pathlib.Path.cwd() / "backend" / filename,
     ]
