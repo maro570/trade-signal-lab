@@ -95,11 +95,12 @@ def test_live_preflight_is_read_only_and_returns_instrument_rules(monkeypatch):
     class FakeReadClient:
         @classmethod
         def from_env(cls): return cls()
-        def read_account(self): return {"balance": "500.00", "currency": "USD"}
+        def read_account(self): return {"settings": {"currency": "USD", "trade_mode": "enabled", "account_status": "active"}}
         def read_instrument_conditions(self, instrument):
             return {"instrument": instrument, "trade_mode": "enabled", "volume_min": "0.01",
                     "volume_max": "200", "volume_step": "0.01", "point_digits": 5}
-        def read_snapshot(self): return {"positions": [], "account_state": {"equity": "500.00"}}
+        def read_snapshot(self): return {"positions": [], "account_state": {"balance": "500.00", "equity": "500.00"}}
+        def read_deals(self, **kwargs): return {"items": [], "has_more": False}
         def read_limits(self): return {"rest": {"limit": 10}}
     monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
     response = TestClient(main.app).get("/exness/live/preflight", params={"instrument": "EURUSD"})
@@ -213,7 +214,7 @@ def test_real_order_ack_reconciliation_and_close_lifecycle(monkeypatch, tmp_path
             return cls()
 
         def read_account(self):
-            return {"settings": {"trade_mode": "enabled", "account_status": "active"}}
+            return {"settings": {"currency": "USD", "trade_mode": "enabled", "account_status": "active"}}
 
         def read_instrument_conditions(self, instrument):
             return {"instrument": instrument, "trade_mode": "enabled", "category": "forex",
@@ -221,7 +222,8 @@ def test_real_order_ack_reconciliation_and_close_lifecycle(monkeypatch, tmp_path
                     "point_digits": 5}
 
         def read_snapshot(self):
-            return {"positions": list(state["positions"]), "account_state": {"equity": "500.00"}}
+            return {"positions": list(state["positions"]), "account_state": {"balance": "500.00", "equity": "500.00"}}
+        def read_deals(self, **kwargs): return {"items": [], "has_more": False}
 
         def read_tick(self, instrument):
             return {"instrument": instrument, "bid": 1.1, "ask": 1.1002,
@@ -300,7 +302,9 @@ def test_demo_profile_can_submit_confirmed_order_when_demo_gate_is_enabled(monke
             return {"instrument": instrument, "bid": 1.1, "ask": 1.1002,
                     "timestamp": "2026-11-29T15:00:00+00:00"}
         def read_snapshot(self):
-            return {"positions": []}
+            return {"positions": [], "account_state": {"balance": "500.00", "equity": "500.00"}}
+        def read_deals(self, **kwargs):
+            return {"items": [], "has_more": False}
         def open_position(self, instrument, side, volume, idem, sl, tp):
             captured["order"] = (instrument, side, volume, idem, sl, tp)
             return {"operation_id": "12345", "status": "accepted"}
