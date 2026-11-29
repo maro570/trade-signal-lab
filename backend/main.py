@@ -2314,13 +2314,16 @@ async def _auto_live_start_loop():
         while True:
             await asyncio.sleep(poll if failure_count == 0 else retry_delay)
             try:
-                lifecycle_state = auto_live.get_state()
                 profiles = exness_profile_status()
                 for account_mode in ("demo", "real"):
                     # Reconcile every configured profile, not only unresolved or armed
                     # profiles: a manual position may remain open after its ACK is finalized.
                     if profiles.get(account_mode, {}).get("configured"):
-                        await asyncio.to_thread(_reconcile_live_lifecycle, account_mode, True)
+                        try:
+                            await asyncio.to_thread(_reconcile_live_lifecycle, account_mode, True)
+                        except Exception:
+                            logging.exception("Exness %s lifecycle reconciliation failed; continuing other account checks",
+                                              account_mode)
                 await asyncio.to_thread(_auto_live_cycle)
                 # A completed cycle means the worker recovered.
                 failure_count = 0
