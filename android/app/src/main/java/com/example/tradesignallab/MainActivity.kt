@@ -112,13 +112,11 @@ private fun TradeDashboard() {
     var analysisText by remember { mutableStateOf("لا توجد نتيجة تحليل بعد") }
     var aiReviewText by remember { mutableStateOf("يمكن مراجعة التحليل بواسطة OpenAI وGemini وAnthropic بشكل مستقل.") }
     var geminiApiKey by remember { mutableStateOf("") }
-    var openAiApiKey by remember { mutableStateOf("") }
     var anthropicApiKey by remember { mutableStateOf("") }
     var anthropicModel by remember { mutableStateOf("claude-sonnet-4-6") }
     var geminiModel by remember { mutableStateOf("gemini-3.8-flash") }
-    var openAiModel by remember { mutableStateOf("gpt-6.2-astra") }
     var appConfigToken by remember { mutableStateOf(SecureTokenStore.readAppConfigToken(context)) }
-    var aiConnectionText by remember { mutableStateOf("أدخل رمز إعداد الخادم ومفتاح المزود لحفظه على الخادم بأمان.") }
+    var aiConnectionText by remember { mutableStateOf("يتم تحميل حالة OpenAI من خادم Blitz؛ لا يُدخل مفتاح OpenAI على الهاتف.") }
     var mlResearchText by remember { mutableStateOf("نموذج ML المحلي اختياري ويتطلب 320 شمعة وتثبيت requirements-ml.txt على الخادم.") }
     var chronosForecastText by remember { mutableStateOf("Chronos-2 اختياري ويتطلب تثبيت requirements-ml-chronos2.txt وتنزيل أوزان النموذج عند أول طلب.") }
     var ttmForecastText by remember { mutableStateOf("TinyTimeMixer اختياري ويتطلب تثبيت requirements-ml-ttm.txt وتنزيل checkpoint عند أول طلب، ويحتاج 512 شمعة.") }
@@ -911,7 +909,7 @@ private fun TradeDashboard() {
                             Text("الإعدادات", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Button(onClick = { showAccountSettings = true }, modifier = Modifier.fillMaxWidth()) { Text("الخادم وحسابات Exness وواجهات AI") }
                             Button(onClick = { activeScreen = "notifications" }, modifier = Modifier.fillMaxWidth()) { Text("إعدادات الإشعارات") }
-                            Text("احفظ رابط الخادم وBearer Token وبيانات Exness ومفاتيح AI من شاشة الحسابات. لا تضع المفاتيح في رسائل أو ملفات عامة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("احفظ رابط الخادم وBearer Token وبيانات Exness من شاشة الحسابات. مفتاح OpenAI محفوظ في Blitz فقط، ولا تضعه في الهاتف أو ملفات عامة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -982,18 +980,8 @@ private fun TradeDashboard() {
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("حفظ واختبار ملف Exness ${exnessAccountMode.uppercase()}") }
                     Divider()
-                    Text("مفاتيح خدمات الذكاء الاصطناعي (تُحفظ على الخادم)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    OutlinedTextField(value = openAiApiKey, onValueChange = { openAiApiKey = it }, label = { Text("OpenAI API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = openAiModel, onValueChange = { openAiModel = it }, label = { Text("OpenAI Model") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Button(enabled = !accountSaveBusy && openAiApiKey.isNotBlank(), onClick = {
-                        accountSaveBusy = true
-                        scope.launch {
-                            val result = withContext(Dispatchers.IO) { runCatching { TradeApiClient.configureAIProvider(baseUrl, "openai", openAiApiKey, appConfigToken, openAiModel); TradeApiClient.testAIProvider(baseUrl, "openai") } }
-                            aiConnectionText = result.fold({ "OpenAI: ${if (it.optBoolean("connected")) "متصل" else "تم الحفظ لكن الاختبار لم ينجح"}" }, { "OpenAI: ${it.message}" })
-                            if (result.isSuccess) openAiApiKey = ""
-                            accountSaveBusy = false
-                        }
-                    }, modifier = Modifier.fillMaxWidth()) { Text("حفظ واختبار OpenAI") }
+                    Text("OpenAI API", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text("مفتاح OpenAI يُقرأ من OPENAI_API_KEY في متغيرات بيئة خادم Blitz فقط. لا توجد خانة لإدخاله أو حفظه على الهاتف.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(value = geminiApiKey, onValueChange = { geminiApiKey = it }, label = { Text("Gemini API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = geminiModel, onValueChange = { geminiModel = it }, label = { Text("Gemini Model") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Button(enabled = !accountSaveBusy && geminiApiKey.isNotBlank(), onClick = {
