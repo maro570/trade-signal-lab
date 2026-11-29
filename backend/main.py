@@ -23,6 +23,7 @@ from advanced import (classify_regime, risk_decision, monte_carlo_risk)
 from ai_advisors import provider_status as ai_provider_status, review_with_provider
 from model_registry import model_registry
 from ai_integration_audit import ai_integration_audit
+from ai_supervisor import (journal_status as ai_journal_status, record_event as ai_record_event, recent_events as ai_recent_events, record_unverified_observation as ai_record_unverified_observation, learning_summary as ai_learning_summary)
 from security import install_security
 from exness_api import ExnessReadOnlyClient, ExnessConfigError, ExnessAPIError, configuration_status
 from exness_universe import classify_instrument
@@ -32,7 +33,7 @@ from live_execution_store import (reserve_request, update_request, recent_reques
 from exness_profiles import save_profile as save_exness_profile, profile_status as exness_profile_status
 import auto_live
 
-app = FastAPI(title="Trade Signal Lab API", version="1.34.18")
+app = FastAPI(title="Trade Signal Lab API", version="1.34.19")
 # Compress larger JSON responses (candles, research reports) to cut mobile data use and latency.
 from starlette.middleware.gzip import GZipMiddleware
 app.add_middleware(GZipMiddleware, minimum_size=1024)
@@ -221,6 +222,29 @@ class AIProviderTestRequest(BaseModel):
     def validate_provider(self):
         if self.provider not in {"openai", "gemini", "anthropic"}:
             raise ValueError("provider must be openai, gemini, or anthropic")
+        return self
+
+
+class AILearningObservationRequest(BaseModel):
+    account_mode: str
+    strategy_key: str = Field(min_length=1, max_length=120)
+    symbol: str = Field(min_length=1, max_length=32)
+    timeframe: str
+    direction: str
+    net_pnl: float
+    fees: float = 0.0
+    context: Dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_learning_observation(self):
+        if self.account_mode not in {"demo", "real"}:
+            raise ValueError("account_mode must be demo or real")
+        if self.timeframe not in INTERVALS or self.direction not in {"buy", "sell"}:
+            raise ValueError("unsupported timeframe or direction")
+        if not math.isfinite(self.net_pnl) or not math.isfinite(self.fees):
+            raise ValueError("net_pnl and fees must be finite")
+        if len(json.dumps(self.context, ensure_ascii=False, allow_nan=False)) > 12000:
+            raise ValueError("context exceeds 12000 characters")
         return self
 
 
@@ -3136,6 +3160,107 @@ async def ai_review_endpoint(req: AIReviewRequest):
                             "effect":"may recommend WAIT only; never upgrades or overrides engine signal"},
             "raw_candles_sent_to_ai":False,"execution":"analysis_only",
             "disclaimer":"LLMs can hallucinate and are not calibrated trading predictors. AI output is advisory, not a probability of profit."}
+
+
+@app.get("/ai/supervisor/status")
+def ai_supervisor_status_endpoint():
+    """Safe read-only overview of AI, Exness profiles, engine catalog and learning storage."""
+    providers = ai_provider_status()
+    profiles = exness_profile_status()
+    registry = model_registry(providers)
+    components = registry.get("components", []) if isinstance(registry, dict) else []
+    return {
+        "supervisor": "available",
+        "mode": "read_only_monitoring_and_learning",
+        "ai_providers": providers,
+        "exness_profiles": {
+            mode: {"configured": bool(profiles.get(mode, {}).get("configured"))}
+            for mode in ("demo", "real")
+        },
+        "engine_catalog": {
+            "components": len(components),
+            "integrated_or_adapted": sum(
+                1 for item in components
+                if str(item.get("status", "")).startswith(("integrated", "adapter_integrated"))
+            ),
+        },
+        "unresolved_execution_requests": len(unresolved_requests(limit=100)),
+        "learning_journal": ai_journal_status(),
+        "live_trading_enabled": {
+            "demo": os.getenv("LIVE_TRADING_DEMO_ENABLED", "false").strip().lower() == "true",
+            "real": os.getenv("LIVE_TRADING_REAL_ENABLED", "false").strip().lower() == "true",
+        },
+        "execution": "monitoring_only_no_broker_orders",
+    }
+
+
+@app.post("/ai/supervisor/observe")
+def ai_supervisor_observe_endpoint(
+    x_admin_token: str = Header(default="", alias="X-Admin-Token"),
+):
+    """Record a point-in-time diagnostic snapshot; performs no broker mutation."""
+    expected = os.getenv("APP_CONFIG_TOKEN", "").strip()
+    if len(expected) < 32 or not hmac.compare_digest(x_admin_token, expected):
+        raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required")
+    status = ai_supervisor_status_endpoint()
+    severity = "warning" if (
+        not any(item.get("configured") for item in status["ai_providers"].values())
+        or not status["learning_journal"]["persistent_storage_claimed"]
+    ) else "info"
+    event = ai_record_event(
+        "supervisor_observation", severity,
+        "تم تسجيل فحص إشرافي آمن لحالة النظام",
+        {
+            "ai_providers_configured": [
+                key for key, value in status["ai_providers"].items()
+                if value.get("configured")
+            ],
+            "exness_profiles": status["exness_profiles"],
+            "engine_catalog": status["engine_catalog"],
+            "unresolved_execution_requests": status["unresolved_execution_requests"],
+            "learning_storage_persistent_claimed": status["learning_journal"]["persistent_storage_claimed"],
+        },
+    )
+    return {"status": status, "event": event, "execution": "read_only_no_broker_orders"}
+
+
+@app.get("/ai/supervisor/events")
+def ai_supervisor_events_endpoint(limit: int = 50):
+    return {"events": ai_recent_events(limit), "execution": "journal_read_only"}
+
+
+@app.post("/ai/learning/observations")
+def ai_learning_observation_endpoint(
+    req: AILearningObservationRequest,
+    x_admin_token: str = Header(default="", alias="X-Admin-Token"),
+):
+    """Store a user/app observation as UNVERIFIED; it cannot qualify for strategy promotion."""
+    expected = os.getenv("APP_CONFIG_TOKEN", "").strip()
+    if len(expected) < 32 or not hmac.compare_digest(x_admin_token, expected):
+        raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required")
+    try:
+        saved = ai_record_unverified_observation(
+            account_mode=req.account_mode, strategy_key=req.strategy_key,
+            symbol=req.symbol, timeframe=req.timeframe, direction=req.direction,
+            net_pnl=req.net_pnl, fees=req.fees, context=req.context,
+        )
+        ai_record_event(
+            "learning_observation_unverified", "info",
+            "تم حفظ ملاحظة تداول غير معتمدة من وسيط التداول",
+            {"observation_id": saved["id"], "account_mode": req.account_mode,
+             "strategy_key": req.strategy_key, "eligible_for_promotion": False},
+        )
+        return {"observation": saved, "execution": "learning_only_no_broker_orders"}
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+@app.get("/ai/learning/summary")
+def ai_learning_summary_endpoint(account_mode: str = "demo"):
+    try:
+        return ai_learning_summary(account_mode)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
 
 
 @app.post("/research/eight-engine-ensemble")
