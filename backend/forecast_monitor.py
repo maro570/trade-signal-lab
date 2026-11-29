@@ -268,11 +268,11 @@ def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
     origin_close = float(_candle_value(origin, "close"))
     if origin_timestamp <= 0 or not math.isfinite(origin_close) or origin_close <= 0:
         raise ValueError("Invalid forecast origin candle")
+    resolved = resolve_due_engine_forecasts(symbol=symbol, timeframe=timeframe, candles=candles)
     if origin_timestamp + _TIMEFRAME_SECONDS[timeframe] > int(time.time()):
-        return {"recorded": 0, "duplicates_or_existing": 0, "resolved": 0,
+        return {"recorded": 0, "duplicates_or_existing": 0, "resolved": resolved,
                 "engines_seen": len(ensemble.get("engines", [])),
                 "skipped_open_origin_candle": 1}
-    resolved = resolve_due_engine_forecasts(symbol=symbol, timeframe=timeframe, candles=candles)
     rows = ensemble.get("engines", []) if isinstance(ensemble, dict) else []
     recorded = duplicates = 0
     for engine in rows:
