@@ -56,6 +56,32 @@ jobs:
             echo 'Potential secret-bearing file is tracked; refusing release build.'
             exit 1
           fi
+  android-kotlin-compile:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: backend-tests
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+      - name: Install Android platform and build tools
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile Kotlin sources without packaging an APK
+        working-directory: android
+        run: gradle --no-daemon --stacktrace --build-cache :app:compileDebugKotlin
   android-apk:
     if: (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'build-apk')) || (github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true)
     runs-on: ubuntu-latest
