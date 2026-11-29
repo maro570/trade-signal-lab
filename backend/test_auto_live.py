@@ -260,3 +260,33 @@ def test_automatic_mode_can_be_enabled_after_fresh_healthy_demo_lifecycle(tmp_pa
     assert response.status_code == 200, response.text
     assert response.json()["next_opportunity_policy"] == "automatic_execution"
     assert al.get_state()["require_trade_approval"] == "0"
+
+
+def test_auto_execute_helper_revalidates_and_uses_selected_demo_profile(monkeypatch, tmp_path):
+    import main
+    from types import SimpleNamespace
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "d" * 40)
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "helper.db"))
+    monkeypatch.setattr(main, "_auto_live_flags", lambda mode: None)
+    al.set_state(armed="1", account_mode="demo", lifecycle_status="healthy")
+    class FakeReadClient:
+        @classmethod
+        def from_profile(cls, mode):
+            assert mode == "demo"
+            return cls()
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
+    stamp = int(__import__("time").time()) - 310
+    monkeypatch.setattr(main, "_auto_live_candles", lambda *a, **k: [
+        SimpleNamespace(timestamp=stamp, open=1.1, high=1.101, low=1.099, close=1.1)
+    ])
+    monkeypatch.setattr(main, "_auto_live_prepare_order", lambda *a, **k: {
+        "volume": "0.01", "stop_loss": "1.09850", "take_profit": "1.10200"})
+    captured = {}
+    monkeypatch.setattr(main, "exness_live_open_position",
+                        lambda order, mode, token: captured.update(mode=mode, token=token,
+                            instrument=order.instrument, side=order.side) or {"request_accepted": True})
+    candidate = {"account_mode": "demo", "instrument": "EURUSD", "timeframe": "5m",
+                 "candle_timestamp": stamp, "direction": "BUY", "idempotency_key": "tsl-auto-demo-001"}
+    result = main._auto_live_execute_candidate(candidate)
+    assert result["request_accepted"] is True
+    assert captured == {"mode": "demo", "token": "d" * 40, "instrument": "EURUSD", "side": "buy"}
