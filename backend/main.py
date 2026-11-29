@@ -19,7 +19,7 @@ import math
 import re
 from datetime import datetime, timezone, timedelta
 from indicators import calculate_indicators, calculate_indicator_series, detect_divergences
-from advanced import (payout_economics, classify_regime, risk_decision, monte_carlo_risk)
+from advanced import (classify_regime, risk_decision, monte_carlo_risk)
 from ai_advisors import provider_status as ai_provider_status, review_with_provider
 from model_registry import model_registry
 from ai_integration_audit import ai_integration_audit
@@ -2693,11 +2693,6 @@ def _ai_review_blocks_direction(direction: str, review: dict) -> bool:
     return (review.get("bias") != expected_bias or review.get("risk_level") == "high"
             or bool(review.get("red_flags")))
 
-
-@app.post("/analysis/payout-economics")
-def payout_economics_endpoint(payload: Dict[str, Any]):
-    try: return payout_economics(float(payload.get("payout_rate", 0.80)), payload.get("observed_win_rate"), float(payload.get("fee_rate", 0.0)), float(payload.get("stake", 1.0)))
-    except (ValueError, TypeError) as exc: raise HTTPException(422, str(exc))
 
 @app.post("/analysis/market-regime")
 def market_regime_endpoint(req: AnalyzeRequest):
