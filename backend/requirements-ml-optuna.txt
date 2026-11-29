@@ -1,3 +1,0 @@
-# Optional nested hyperparameter tuning; install only when tuning is requested.
--r requirements-ml.txt
-optuna>=4.0,<5.0
