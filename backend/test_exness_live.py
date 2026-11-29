@@ -132,6 +132,8 @@ def test_live_operation_status_reconciles_local_journal(monkeypatch, tmp_path):
 def test_open_route_blocks_account_close_only_before_reserving_or_sending(monkeypatch, tmp_path):
     import main
     from fastapi.testclient import TestClient
+    # Test fixture explicitly simulates a verified durable host volume.
+    monkeypatch.setenv("TSL_JOURNAL_PERSISTENT", "true")
     monkeypatch.setenv("LIVE_TRADING_ENABLED", "true")
     monkeypatch.setenv("LIVE_TRADING_REAL_ENABLED", "true")
     monkeypatch.setenv("APP_CONFIG_TOKEN", "z" * 40)
@@ -195,6 +197,8 @@ def test_real_order_ack_reconciliation_and_close_lifecycle(monkeypatch, tmp_path
     """Exercise the full API lifecycle with a fake broker; never contacts Exness."""
     import main
     from fastapi.testclient import TestClient
+    # Test fixture explicitly simulates a verified durable host volume.
+    monkeypatch.setenv("TSL_JOURNAL_PERSISTENT", "true")
 
     monkeypatch.setenv("LIVE_TRADING_REAL_ENABLED", "true")
     monkeypatch.setenv("APP_CONFIG_TOKEN", "r" * 40)
@@ -273,6 +277,8 @@ def test_real_order_ack_reconciliation_and_close_lifecycle(monkeypatch, tmp_path
 def test_demo_profile_can_submit_confirmed_order_when_demo_gate_is_enabled(monkeypatch, tmp_path):
     import main
     from fastapi.testclient import TestClient
+    # Test fixture explicitly simulates a verified durable host volume.
+    monkeypatch.setenv("TSL_JOURNAL_PERSISTENT", "true")
     monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
     monkeypatch.setenv("APP_CONFIG_TOKEN", "d" * 40)
     monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "demo-live.sqlite3"))
