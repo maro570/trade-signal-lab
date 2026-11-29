@@ -168,6 +168,7 @@ private fun TradeDashboard() {
     var demoAccountSummary by remember { mutableStateOf("لم يتم تحميل رصيد الحساب التجريبي بعد.") }
     var aiSupervisorStatusText by remember { mutableStateOf("لم يتم فحص الوكيل الإشرافي بعد.") }
     var aiLearningSummaryText by remember { mutableStateOf("لا توجد بيانات تعلم موثقة بعد.") }
+    var aiSupervisorReviewText by remember { mutableStateOf("لم تُجرَ مراجعة ذكية لحالة النظام بعد.") }
     var aiSupervisorLastCheck by remember { mutableStateOf("لم يُجرَ فحص بعد") }
     var aiSupervisorBusy by remember { mutableStateOf(false) }
 
@@ -872,6 +873,29 @@ private fun TradeDashboard() {
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text(if (aiSupervisorBusy) "جارٍ الفحص..." else "تنفيذ فحص إشرافي الآن") }
+                            Button(
+                                enabled = !aiSupervisorBusy && appConfigToken.isNotBlank(),
+                                onClick = {
+                                    aiSupervisorBusy = true
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            runCatching { TradeApiClient.aiSupervisorReview(baseUrl, appConfigToken, "openai") }
+                                        }
+                                        val payload = result.getOrNull()
+                                        val providerResult = payload?.optJSONObject("provider_result") ?: JSONObject()
+                                        val review = providerResult.optJSONObject("review")
+                                        aiSupervisorReviewText = when {
+                                            review != null -> "مستوى المخاطر: ${review.optString("risk_level")} | ${review.optString("summary")} | تنبيهات: ${review.optJSONArray("red_flags")?.length() ?: 0} | بيانات ناقصة: ${review.optJSONArray("missing_data")?.length() ?: 0}"
+                                            providerResult.optString("status") == "skipped_no_api_key" -> "لم يتم ضبط مفتاح OpenAI على الخادم."
+                                            payload == null -> "تعذرت المراجعة: ${result.exceptionOrNull()?.message ?: "خطأ اتصال"}"
+                                            else -> "لم تنجح مراجعة AI: ${providerResult.optString("status", "غير معروف")}"
+                                        }
+                                        aiSupervisorBusy = false
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("اطلب من OpenAI مراجعة حالة النظام") }
+                            Text(aiSupervisorReviewText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (appConfigToken.isBlank()) {
                                 Text("أدخل APP_CONFIG_TOKEN في إعدادات الحسابات لتفعيل الفحص الإشرافي وتسجيل الأحداث.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                             }
