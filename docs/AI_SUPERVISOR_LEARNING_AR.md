@@ -19,6 +19,6 @@ Set `TSL_AI_JOURNAL_PATH` to a file on Blitz's durable mounted volume, or set `T
 The existing `OPENAI_API_KEY` remains server-side. No API key is added to Android or committed files.
 
 ## Current limitation
-The Android dashboard and background observer are now connected to the supervisor status/observation APIs. The observer checks configuration, profile presence, engine catalog, unresolved requests and journal storage; it does not yet stream every market tick or inspect every model's internal tensors.
+The Android dashboard and background observer are connected to the supervisor status/observation APIs. When OpenAI is configured, WorkManager also requests a sanitized LLM diagnostic review at most once per hour. The observer checks configuration, profile presence, engine catalog, unresolved requests and journal storage; it does not stream every market tick or inspect every model's internal tensors.
 
 This first integration adds the journal and API surfaces. Automatic attribution of every closed Exness deal to the exact strategy/engine context still requires a trusted reconciler that correlates broker deal IDs, position IDs, client request IDs, and the decision-time strategy snapshot. Until that is implemented and verified, observations remain unverified and cannot be used to approve real trading.
