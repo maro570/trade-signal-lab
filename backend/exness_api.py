@@ -325,7 +325,9 @@ class ExnessReadOnlyClient:
                     return {"instrument": instrument.upper(), "bid": bid, "ask": ask,
                             "timestamp": stamp.astimezone(timezone.utc).isoformat(),
                             "age_seconds": round(max(0.0, age), 3)}
-        except (TimeoutError, OSError) as exc:
+        except ExnessAPIError:
+            raise
+        except Exception as exc:
             raise ExnessAPIError("Could not obtain a fresh Exness tick: " + type(exc).__name__) from None
 
     def signed_websocket_headers(self, path: str) -> dict[str, str]:
