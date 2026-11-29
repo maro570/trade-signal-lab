@@ -887,9 +887,16 @@ def _reconcile_exness_transaction_event(account_mode: str, event: dict) -> bool:
                    str(event.get("error_message", event.get("status", ""))))
     if final_status == "confirmed":
         payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
-        deal = payload.get("deal") if isinstance(payload.get("deal"), dict) else {}
-        if (deal.get("type") in {"open", "close"} and deal.get("deal_id")
-                and deal.get("instrument") and deal.get("direction") in {"buy", "sell"}):
+        deals = payload.get("deals")
+        if not isinstance(deals, list):
+            singular = payload.get("deal")
+            deals = [singular] if isinstance(singular, dict) else []
+        for deal in deals:
+            if not isinstance(deal, dict):
+                continue
+            if (deal.get("type") not in {"open", "close"} or not deal.get("deal_id")
+                    or not deal.get("instrument") or deal.get("direction") not in {"buy", "sell"}):
+                continue
             try:
                 record_execution_fill(
                     account_mode=account_mode, client_request_id=request_id,
