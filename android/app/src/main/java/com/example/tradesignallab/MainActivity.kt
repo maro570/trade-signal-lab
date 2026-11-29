@@ -138,15 +138,6 @@ private fun TradeDashboard() {
     var recordForecastObservation by remember { mutableStateOf(false) }
     var lastAnalysis by remember { mutableStateOf<JSONObject?>(null) }
     var payoutInput by remember { mutableStateOf("0.80") }
-    var observedWinInput by remember { mutableStateOf("") }
-    var economicsText by remember { mutableStateOf("أدخل نسبة العائد لحساب نقطة التعادل والقيمة المتوقعة.") }
-    var dayPnlInput by remember { mutableStateOf("0") }
-    var lossStreakInput by remember { mutableStateOf("0") }
-    var tradesTodayInput by remember { mutableStateOf("0") }
-    var riskText by remember { mutableStateOf("حد الخسارة اليومي 10 وحدات، 3 خسائر متتالية، 20 صفقة يوميًا.") }
-    var journalText by remember { mutableStateOf("لا توجد بيانات سجل محملة.") }
-    var mtfCandlesJson by remember { mutableStateOf("{}") }
-    var mtfText by remember { mutableStateOf("لم يتم فحص توافق الفريمات بعد.") }
     var connectionNotificationState by remember { mutableStateOf<Boolean?>(null) }
     var exnessDataConnected by remember { mutableStateOf(false) }
     var startStopMessage by remember { mutableStateOf("جاهز. اضغط تشغيل لتهيئة محرك التداول.") }
@@ -463,19 +454,6 @@ private fun TradeDashboard() {
             delay(60_000L)
         }
     }
-
-    fun runIo(block: suspend () -> String) {
-        if (busy) return
-        TradeApiClient.setApiToken(backendApiToken)
-        busy = true
-        scope.launch {
-            backendStatus = "جارٍ تنفيذ الطلب..."
-            val result = withContext(Dispatchers.IO) { runCatching { block() }.fold({ it }, { "فشل: ${it.message ?: it.javaClass.simpleName}" }) }
-            backendStatus = result
-            busy = false
-        }
-    }
-
 
     Scaffold(
         containerColor = Color(0xFF050D17),
