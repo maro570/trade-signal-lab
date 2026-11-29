@@ -92,3 +92,30 @@ def test_exness_cost_endpoint_is_admin_protected_and_read_only(monkeypatch):
     assert report["execution"] == "read_only_cost_diagnostics_no_orders_sent"
     assert report["slippage"]["validated"] is False
     assert report["cost_model_validated"] is False
+
+
+def test_slippage_is_measured_only_from_correlated_decision_quote_and_fill_pairs():
+    observations = [{
+        "bid": 1.10000, "ask": 1.10020, "fill_price": 1.10025,
+        "direction": "buy", "point_digits": 5
+    } for _ in range(30)]
+    report = build_execution_cost_report(
+        candle_payload={"candles": []}, deal_payload={"items": [], "has_more": False},
+        point_digits=5, account_currency="USD", slippage_observations=observations)
+    assert report["slippage"]["samples"] == 30
+    assert report["slippage"]["mean_adverse_points"] == 5.0
+    assert report["slippage"]["adverse_fill_rate_pct"] == 100.0
+    assert report["slippage"]["validated"] is True
+    assert report["cost_model_validated"] is False  # spread/commission evidence is still absent
+
+
+def test_sell_slippage_uses_decision_bid_and_preserves_price_improvement():
+    observations = [{
+        "bid": 1.10020, "ask": 1.10040, "fill_price": 1.10015,
+        "direction": "sell", "point_digits": 5
+    } for _ in range(30)]
+    report = build_execution_cost_report(
+        candle_payload={"candles": []}, deal_payload={"items": [], "has_more": False},
+        point_digits=5, slippage_observations=observations)
+    assert report["slippage"]["mean_adverse_points"] == 5.0
+    assert report["slippage"]["validated"] is True
