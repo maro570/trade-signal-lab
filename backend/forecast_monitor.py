@@ -7,6 +7,7 @@ actual close when it becomes available.
 from __future__ import annotations
 
 import os
+import math
 import sqlite3
 import time
 from pathlib import Path
