@@ -347,3 +347,55 @@ def test_exness_preflight_reports_daily_realized_loss_blocker(monkeypatch):
     assert data["daily_pnl_check"]["available"] is True
     assert data["daily_pnl_check"]["result"]["breached"] is True
     assert "daily_realized_loss_limit_reached" in data["readiness_blockers"]
+
+
+def test_pretrade_order_builder_returns_daily_pnl_and_equity_after_clear_risk_check(
+    tmp_path, monkeypatch
+):
+    import main
+    import auto_live
+    import exness_live
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "clear-risk.db"))
+    monkeypatch.setenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2")
+    monkeypatch.setattr(
+        auto_live, "compute_levels",
+        lambda *args, **kwargs: {
+            "entry": "1.10000", "stop_loss": "1.09800", "take_profit": "1.10300"
+        },
+    )
+    monkeypatch.setattr(
+        auto_live, "volume_for_notional",
+        lambda *args, **kwargs: ("0.01", "1100.00"),
+    )
+    monkeypatch.setattr(exness_live, "validate_instrument_volume", lambda *args, **kwargs: None)
+    monkeypatch.setattr(exness_live, "validate_price_precision", lambda *args, **kwargs: None)
+
+    class Client:
+        def read_account(self):
+            return {"settings": {"currency": "USD", "trade_mode": "enabled",
+                                 "account_status": "active"}}
+
+        def read_snapshot(self):
+            return {"positions": [], "account_state": {"balance": "1000.00",
+                                                        "equity": "1000.00"}}
+
+        def read_deals(self, **kwargs):
+            return {"items": [], "has_more": False}
+
+        def read_instrument_conditions(self, instrument):
+            return {"trade_mode": "enabled", "category": "forex", "point_digits": 5}
+
+    candles = [SimpleNamespace(open=1.1, high=1.101, low=1.099, close=1.1)]
+    result = main._auto_live_prepare_order(
+        Client(),
+        {"instrument": "EURUSD", "direction": "BUY",
+         "reference_price": 1.1, "strategy_atr": 0.01},
+        candles,
+        {"position_value": "1100"},
+    )
+    assert result["equity_snapshot"] == "1000.00"
+    assert result["daily_pnl"]["breached"] is False
+    assert result["daily_pnl"]["realized_pnl"] == "0"
+    assert result["status"] == "pretrade_checks_passed_waiting_for_explicit_approval"
