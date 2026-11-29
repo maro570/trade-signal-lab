@@ -168,6 +168,16 @@ private fun TradeDashboard() {
     var supervisorJournalText by remember { mutableStateOf("سجل التعلم لم يتم تحميله بعد.") }
     var supervisorReviewText by remember { mutableStateOf("ستظهر هنا مراجعة OpenAI لحالة الخادم والمحركات والتجارب.") }
     var supervisorReviewBusy by remember { mutableStateOf(false) }
+    var chatProvider by remember { mutableStateOf(prefs.getString("ai_chat_provider", "openai") ?: "openai") }
+    var chatInput by remember { mutableStateOf("") }
+    var chatBusy by remember { mutableStateOf(false) }
+    var chatStatus by remember { mutableStateOf("اختر OpenAI أو Gemini وابدأ المحادثة.") }
+    var chatMessages by remember {
+        mutableStateOf(runCatching {
+            val saved = JSONArray(prefs.getString("ai_chat_messages", "[]") ?: "[]")
+            (0 until saved.length()).mapNotNull { saved.optJSONObject(it)?.let { item -> JSONObject(item.toString()) } }
+        }.getOrDefault(emptyList()))
+    }
 
     LaunchedEffect(baseUrl, backendApiToken, appConfigToken) {
         while (true) {
@@ -809,6 +819,105 @@ private fun TradeDashboard() {
                         }
                     }
                 }
+                "ai_chat" -> {
+                    Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF12C995)), tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("محادثة الذكاء الاصطناعي", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                    Text("مساعد استشاري • لا ينفذ صفقات ولا يغيّر الإعدادات", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                                }
+                                TextButton(enabled = !chatBusy && chatMessages.isNotEmpty(), onClick = {
+                                    chatMessages = emptyList()
+                                    prefs.edit().putString("ai_chat_messages", "[]").apply()
+                                    chatStatus = "تم مسح سجل المحادثة من هذا الجهاز."
+                                }) { Text("مسح") }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(selected = chatProvider == "openai", onClick = {
+                                    chatProvider = "openai"
+                                    prefs.edit().putString("ai_chat_provider", "openai").apply()
+                                }, enabled = !chatBusy, label = { Text("OpenAI") }, modifier = Modifier.weight(1f))
+                                FilterChip(selected = chatProvider == "gemini", onClick = {
+                                    chatProvider = "gemini"
+                                    prefs.edit().putString("ai_chat_provider", "gemini").apply()
+                                }, enabled = !chatBusy, label = { Text("Gemini") }, modifier = Modifier.weight(1f))
+                            }
+                            if (chatMessages.isEmpty()) {
+                                Text("مرحبًا! اسألني عن السوق أو التحليل أو المحركات أو إدارة المخاطر. لا أرى أسعارًا حية أو تفاصيل حسابك إلا إذا وفرها التطبيق أو كتبتها هنا.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                chatMessages.takeLast(60).forEach { message ->
+                                    val isUser = message.optString("role") == "user"
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                                        color = if (isUser) Color(0xFF123D3A) else Color(0xFF142840)
+                                    ) {
+                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(if (isUser) "أنت" else "AI • ${message.optString("provider", chatProvider).uppercase()}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                            Text(message.optString("content"), style = MaterialTheme.typography.bodyMedium)
+                                        }
+                                    }
+                                }
+                            }
+                            if (chatStatus.isNotBlank()) Text(chatStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            OutlinedTextField(
+                                value = chatInput,
+                                onValueChange = { chatInput = it.take(4000) },
+                                modifier = Modifier.fillMaxWidth(),
+                                placeholder = { Text("اكتب سؤالك هنا…") },
+                                minLines = 2,
+                                maxLines = 5,
+                                enabled = !chatBusy
+                            )
+                            Button(
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !chatBusy && chatInput.isNotBlank() && appConfigToken.length >= 32 && serverConnected,
+                                onClick = {
+                                    val question = chatInput.trim()
+                                    if (question.isNotEmpty()) {
+                                        val updated = chatMessages + JSONObject().put("role", "user").put("content", question)
+                                        chatMessages = updated
+                                        prefs.edit().putString("ai_chat_messages", JSONArray(updated).toString()).apply()
+                                        chatInput = ""
+                                        chatBusy = true
+                                        chatStatus = "جارٍ انتظار رد ${chatProvider.uppercase()}…"
+                                        val requestMessages = JSONArray().apply {
+                                            updated.takeLast(16).forEach { item ->
+                                                put(JSONObject().put("role", item.optString("role")).put("content", item.optString("content")))
+                                            }
+                                        }
+                                        scope.launch {
+                                            val result = withContext(Dispatchers.IO) {
+                                                runCatching {
+                                                    TradeApiClient.setApiToken(backendApiToken)
+                                                    TradeApiClient.chatWithAI(baseUrl, appConfigToken, chatProvider, requestMessages)
+                                                }
+                                            }
+                                            result.onSuccess { payload ->
+                                                val answer = payload.optString("reply", "").trim()
+                                                if (answer.isNotBlank()) {
+                                                    val next = chatMessages + JSONObject().put("role", "assistant").put("provider", payload.optString("provider", chatProvider)).put("content", answer)
+                                                    chatMessages = next
+                                                    prefs.edit().putString("ai_chat_messages", JSONArray(next).toString()).apply()
+                                                    chatStatus = "وصل الرد • ${payload.optString("model", chatProvider)}"
+                                                } else {
+                                                    chatStatus = "لم يصل رد صالح من مزود AI."
+                                                }
+                                            }.onFailure { error ->
+                                                chatStatus = "تعذر إرسال الرسالة: ${error.message ?: "تحقق من اتصال الخادم ومفتاح المزود في Blitz."}"
+                                            }
+                                            chatBusy = false
+                                        }
+                                    }
+                                }
+                            ) { Text(if (chatBusy) "جارٍ الرد…" else "إرسال الرسالة") }
+                            if (appConfigToken.length < 32) {
+                                Text("أدخل APP_CONFIG_TOKEN المحفوظ في إعدادات الاتصال لاستخدام المحادثة. لا تضع مفاتيح OpenAI أو Gemini في الهاتف؛ تُحفظ على الخادم فقط.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                            }
+                        }
+                    }
+                }
                 "stats" -> {
                     Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -843,8 +952,8 @@ private fun TradeDashboard() {
                 }
             }
             NavigationBar(containerColor = Color(0xFF071624), tonalElevation = 8.dp) {
-                listOf("home" to "الرئيسية", "trades" to "الصفقات", "stats" to "الإحصائيات", "notifications" to "الإشعارات", "settings" to "الإعدادات").forEach { (key, label) ->
-                    NavigationBarItem(selected = activeScreen == key, onClick = { activeScreen = key }, icon = { Text(when (key) { "home" -> "⌂"; "trades" -> "↗"; "stats" -> "▥"; "notifications" -> "♢"; else -> "⚙" }, fontSize = 20.sp) }, label = { Text(label, fontSize = 10.sp) })
+                listOf("home" to "الرئيسية", "ai_chat" to "محادثة AI", "trades" to "الصفقات", "stats" to "الإحصائيات", "notifications" to "الإشعارات", "settings" to "الإعدادات").forEach { (key, label) ->
+                    NavigationBarItem(selected = activeScreen == key, onClick = { activeScreen = key }, icon = { Text(when (key) { "home" -> "⌂"; "ai_chat" -> "✦"; "trades" -> "↗"; "stats" -> "▥"; "notifications" -> "♢"; else -> "⚙" }, fontSize = 19.sp) }, label = { Text(label, fontSize = 9.sp, maxLines = 1) })
                 }
             }
 
