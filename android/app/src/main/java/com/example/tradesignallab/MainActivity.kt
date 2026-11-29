@@ -191,8 +191,18 @@ private fun TradeDashboard() {
                         "سجل المراقبة يعمل • لم يتم إعداد مفتاح OpenAI على الخادم"
                     }
                     supervisorJournalText = "الأحداث المسجلة: ${journal.optInt("events_recorded")} • صفقات Demo المغلقة: ${journal.optInt("demo_closed_trades_recorded")} • الاستراتيجيات: ${journal.optInt("strategies_tracked")} • التخزين الدائم: ${if (journal.optBoolean("durability_confirmed")) "مؤكد" else "غير مؤكد"}"
-                }.onFailure {
-                    supervisorStatusText = "تعذر تحميل حالة وكيل AI: ${it.message ?: "خطأ اتصال"}"
+                }
+                if (result.isSuccess) {
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            TradeApiClient.recordAISupervisorEvent(
+                                baseUrl, appConfigToken, "server-health:${System.currentTimeMillis()}",
+                                "system", "server_health", JSONObject().put("status", "ok")
+                            )
+                        }
+                    }
+                } else {
+                    supervisorStatusText = "تعذر تحميل حالة وكيل AI: ${result.exceptionOrNull()?.message ?: "خطأ اتصال"}"
                 }
             }
             delay(60_000L)
