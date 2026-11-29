@@ -1078,6 +1078,10 @@ def _reconcile_exness_transaction_event(account_mode: str, event: dict) -> bool:
                     fill_price=float(deal["price"]),
                     fill_timestamp=str(deal.get("create_time") or event.get("event_time") or ""),
                     volume=str(deal.get("volume", "")) or None,
+                    commission=float(deal["commission"]) if deal.get("commission") not in (None, "") else None,
+                    swap=float(deal["swap"]) if deal.get("swap") not in (None, "") else (
+                        float(deal["storage"]) if deal.get("storage") not in (None, "") else None),
+                    fee=float(deal["fee"]) if deal.get("fee") not in (None, "") else None,
                 )
             except (KeyError, TypeError, ValueError):
                 logging.warning("Exness confirmed deal could not be added to the execution-cost journal")
