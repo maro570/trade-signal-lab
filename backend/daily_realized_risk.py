@@ -139,10 +139,12 @@ def evaluate_daily_loss(pages: list[dict[str, Any]], *, balance: Any, equity: An
                     raise ValueError("daily_deal_profit_currency_mismatch")
                 realized += _decimal(profit.get("amount"), "daily_deal_profit")
 
-            if deal_type in {"open", "close"}:
-                realized += _decimal(deal.get("commission"), "daily_deal_commission", required=False)
-            elif deal_type in {"swap_fee", "admin_fee"}:
-                realized += _decimal(deal.get("commission"), "daily_deal_commission", required=False)
+            commission = _decimal(
+                deal.get("commission"), "daily_deal_commission", required=False
+            )
+            # A commission is a cost even if the API serializes its magnitude
+            # as positive; never let a fee increase the risk budget.
+            realized -= abs(commission)
 
     day_start_balance = current_balance - realized
     if day_start_balance <= 0:
