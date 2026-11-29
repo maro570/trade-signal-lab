@@ -1571,7 +1571,7 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
         "entry": levels["entry"], "stop_loss": levels["stop_loss"],
         "take_profit": levels["take_profit"], "volume": volume,
         "notional": notional, "account_currency": currency,
-        "equity_snapshot": format(Decimal(str(equity)), "f"),
+        "equity_snapshot": format(Decimal(str(account_state["equity"])), "f"),
         "risk_reward": round(risk_reward, 4),
         "daily_pnl": daily_risk,
         "max_daily_loss_pct": daily_risk["max_loss_pct"],
