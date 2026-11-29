@@ -200,5 +200,5 @@ def run_foundation_forecast(model_id: str, candles, timeframe: str, prediction_l
     return {"model":model_id,"checkpoint":spec["model_id"],"model_key":model_id,"forecast":rows,"last_close":last,
         "final_median_change_pct":round(change,6),"forecast_bias":"up" if change>0 else "down" if change<0 else "flat",
         "weights_loaded_on_explicit_request":True,"weights_license":spec["license"],"device":os.getenv("TSL_FOUNDATION_DEVICE","cpu"),
-        "execution":"paper_only","signal_generation":False,
+        "execution":"research_only_no_broker_orders","signal_generation":False,
         "warning":"Forecast-only research output. No calibrated trade probability, no signal promotion, and no order execution."}
