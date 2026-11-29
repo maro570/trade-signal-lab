@@ -166,6 +166,37 @@ private fun TradeDashboard() {
     var accountSaveStatus by remember { mutableStateOf("بيانات الحساب تُحفظ على الخادم المشفر.") }
     var realAccountSummary by remember { mutableStateOf("لم يتم تحميل رصيد الحساب الحقيقي بعد.") }
     var demoAccountSummary by remember { mutableStateOf("لم يتم تحميل رصيد الحساب التجريبي بعد.") }
+    var aiSupervisorStatusText by remember { mutableStateOf("لم يتم فحص الوكيل الإشرافي بعد.") }
+    var aiLearningSummaryText by remember { mutableStateOf("لا توجد بيانات تعلم موثقة بعد.") }
+    var aiSupervisorLastCheck by remember { mutableStateOf("لم يُجرَ فحص بعد") }
+    var aiSupervisorBusy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(activeScreen, baseUrl, backendApiToken) {
+        if (activeScreen == "ai") {
+            TradeApiClient.setApiToken(backendApiToken)
+            while (true) {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val status = TradeApiClient.aiSupervisorStatus(baseUrl)
+                        val learning = TradeApiClient.aiLearningSummary(baseUrl, "demo")
+                        status to learning
+                    }
+                }
+                result.onSuccess { (status, learning) ->
+                    val providers = status.optJSONObject("ai_providers") ?: JSONObject()
+                    val profiles = status.optJSONObject("exness_profiles") ?: JSONObject()
+                    val engines = status.optJSONObject("engine_catalog") ?: JSONObject()
+                    val journal = status.optJSONObject("learning_journal") ?: JSONObject()
+                    aiSupervisorStatusText = "OpenAI: ${if (providers.optJSONObject("openai")?.optBoolean("configured") == true) "مُعدّ" else "غير مُعدّ"} | Demo: ${if (profiles.optJSONObject("demo")?.optBoolean("configured") == true) "متصل الإعداد" else "غير مربوط"} | Real: ${if (profiles.optJSONObject("real")?.optBoolean("configured") == true) "مُعدّ" else "غير مربوط"} | المحركات في السجل: ${engines.optInt("components")} | التخزين الدائم: ${if (journal.optBoolean("persistent_storage_claimed")) "مُعلن" else "غير مؤكد"}"
+                    aiLearningSummaryText = "ملاحظات Demo: ${learning.optInt("observations_total")} | صفقات مؤكدة من الوسيط: ${learning.optInt("broker_verified_observations")} | غير مؤكدة: ${learning.optInt("unverified_observations")} | مرشحو التحقق: ${learning.optJSONArray("strategies")?.length() ?: 0}"
+                    aiSupervisorLastCheck = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+                }.onFailure { error ->
+                    aiSupervisorStatusText = "تعذر قراءة حالة الوكيل: ${error.message ?: "خطأ اتصال"}"
+                }
+                delay(60_000)
+            }
+        }
+    }
 
     LaunchedEffect(baseUrl, backendApiToken, exnessAccountMode, exnessUniverseAuditTrigger) {
         TradeApiClient.setApiToken(backendApiToken)
@@ -800,6 +831,53 @@ private fun TradeDashboard() {
                         }
                     }
                 }
+                "ai" -> {
+                    Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF126052)), tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("الوكيل الإشرافي والتعلّم", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color(0xFF42D9AA))
+                            Text("يراقب حالة مزودي AI وملفات Exness وسجل التنفيذ وتخزين التعلم. التحديث تلقائي كل دقيقة أثناء فتح هذه الشاشة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            HorizontalDivider()
+                            Text("حالة النظام", fontWeight = FontWeight.Bold)
+                            Text(aiSupervisorStatusText, style = MaterialTheme.typography.bodyMedium)
+                            Text("آخر فحص: $aiSupervisorLastCheck", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            HorizontalDivider()
+                            Text("ذاكرة تجارب Demo", fontWeight = FontWeight.Bold)
+                            Text(aiLearningSummaryText, style = MaterialTheme.typography.bodyMedium)
+                            Text("لا تُعتبر الملاحظات التي يرسلها التطبيق دليلاً من Exness. لا تدخل في اعتماد الاستراتيجيات حتى يطابقها مسار موثوق مع صفقات الوسيط المغلقة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Button(
+                                enabled = !aiSupervisorBusy && appConfigToken.isNotBlank(),
+                                onClick = {
+                                    aiSupervisorBusy = true
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            runCatching { TradeApiClient.aiSupervisorObserve(baseUrl, appConfigToken) }
+                                        }
+                                        result.onSuccess { response ->
+                                            val status = response.optJSONObject("status") ?: JSONObject()
+                                            val learning = withContext(Dispatchers.IO) {
+                                                runCatching { TradeApiClient.aiLearningSummary(baseUrl, "demo") }.getOrNull()
+                                            }
+                                            val profiles = status.optJSONObject("exness_profiles") ?: JSONObject()
+                                            val providers = status.optJSONObject("ai_providers") ?: JSONObject()
+                                            val journal = status.optJSONObject("learning_journal") ?: JSONObject()
+                                            aiSupervisorStatusText = "OpenAI: ${if (providers.optJSONObject("openai")?.optBoolean("configured") == true) "مُعدّ" else "غير مُعدّ"} | Demo: ${if (profiles.optJSONObject("demo")?.optBoolean("configured") == true) "مُعدّ" else "غير مربوط"} | تخزين دائم: ${if (journal.optBoolean("persistent_storage_claimed")) "مُعلن" else "غير مؤكد"}"
+                                            if (learning != null) aiLearningSummaryText = "ملاحظات Demo: ${learning.optInt("observations_total")} | مؤكدة: ${learning.optInt("broker_verified_observations")} | غير مؤكدة: ${learning.optInt("unverified_observations")}"
+                                            aiSupervisorLastCheck = "اكتمل الفحص"
+                                        }.onFailure { error ->
+                                            aiSupervisorStatusText = "فشل الفحص: ${error.message ?: "تعذر الاتصال"}"
+                                        }
+                                        aiSupervisorBusy = false
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(if (aiSupervisorBusy) "جارٍ الفحص..." else "تنفيذ فحص إشرافي الآن") }
+                            if (appConfigToken.isBlank()) {
+                                Text("أدخل APP_CONFIG_TOKEN في إعدادات الحسابات لتفعيل الفحص الإشرافي وتسجيل الأحداث.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            }
+                            Text("الوكيل لا يفتح أو يغلق صفقات ولا يغيّر إعدادات المخاطر. التداول الحقيقي يظل خاضعاً لأقفال الخادم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
                 "stats" -> {
                     Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -834,8 +912,8 @@ private fun TradeDashboard() {
                 }
             }
             NavigationBar(containerColor = Color(0xFF071624), tonalElevation = 8.dp) {
-                listOf("home" to "الرئيسية", "trades" to "الصفقات", "stats" to "الإحصائيات", "notifications" to "الإشعارات", "settings" to "الإعدادات").forEach { (key, label) ->
-                    NavigationBarItem(selected = activeScreen == key, onClick = { activeScreen = key }, icon = { Text(when (key) { "home" -> "⌂"; "trades" -> "↗"; "stats" -> "▥"; "notifications" -> "♢"; else -> "⚙" }, fontSize = 20.sp) }, label = { Text(label, fontSize = 10.sp) })
+                listOf("home" to "الرئيسية", "trades" to "الصفقات", "ai" to "الوكيل", "stats" to "الإحصائيات", "notifications" to "الإشعارات", "settings" to "الإعدادات").forEach { (key, label) ->
+                    NavigationBarItem(selected = activeScreen == key, onClick = { activeScreen = key }, icon = { Text(when (key) { "home" -> "⌂"; "trades" -> "↗"; "stats" -> "▥"; "notifications" -> "♢"; "ai" -> "✦"; else -> "⚙" }, fontSize = 20.sp) }, label = { Text(label, fontSize = 10.sp) })
                 }
             }
 
