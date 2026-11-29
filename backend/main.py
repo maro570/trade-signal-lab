@@ -1870,8 +1870,18 @@ def _reconcile_live_lifecycle() -> dict:
                 auto_live.halt("unresolved_live_request_missing_operation_id")
                 raise ValueError("unresolved_live_request_missing_operation_id")
             result = client.read_operation_status(operation_id)
-            status_raw = str(result.get("status", "")).lower()
-            status = {"success": "confirmed", "accepted": "pending"}.get(status_raw, status_raw)
+            if str(result.get("operation_id", "")) != operation_id:
+                update_request(row["idempotency_key"], "unknown", operation_id,
+                               "broker_operation_id_correlation_mismatch")
+                auto_live.halt("broker_operation_id_correlation_mismatch")
+                raise ValueError("broker_operation_id_correlation_mismatch")
+            returned_request_id = result.get("client_request_id")
+            if returned_request_id not in (None, "", row["idempotency_key"]):
+                update_request(row["idempotency_key"], "unknown", operation_id,
+                               "broker_client_request_id_correlation_mismatch")
+                auto_live.halt("broker_client_request_id_correlation_mismatch")
+                raise ValueError("broker_client_request_id_correlation_mismatch")
+            status = str(result.get("status", "")).strip().lower()
             if status in {"confirmed", "rejected", "failed", "pending"}:
                 update_request(row["idempotency_key"], status, operation_id,
                                str(result.get("error_message", "")))
