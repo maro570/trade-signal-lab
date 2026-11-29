@@ -2673,7 +2673,22 @@ async def _ai_supervisor_start_loop():
                                          "outcomes_imported": int(sync_result.get("outcomes_imported", 0)),
                                          "outcomes_skipped": int(sync_result.get("outcomes_skipped", 0))}}
                 )
-                if os.getenv("OPENAI_API_KEY", "").strip():
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logging.warning("AI supervisor Demo history sync failed: %s", type(exc).__name__)
+                try:
+                    ai_supervisor.record_event(
+                        event_id=f"demo-history-sync-error:{time.time_ns()}",
+                        account_mode="demo", event_type="exception",
+                        payload={"component": "demo_history_sync",
+                                 "error_type": type(exc).__name__, "status": "sync_failed"}
+                    )
+                except Exception:
+                    pass
+
+            if os.getenv("OPENAI_API_KEY", "").strip():
+                try:
                     snapshot = {
                         "journal": ai_supervisor.status(),
                         "strategies": ai_supervisor.list_strategies(),
@@ -2698,19 +2713,19 @@ async def _ai_supervisor_start_loop():
                             }
                         }
                     )
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                logging.warning("AI supervisor scheduled review failed: %s", type(exc).__name__)
-                try:
-                    ai_supervisor.record_event(
-                        event_id=f"ai-supervisor-error:{time.time_ns()}",
-                        account_mode="system", event_type="exception",
-                        payload={"component": "openai_supervisor",
-                                 "error_type": type(exc).__name__, "status": "review_failed"}
-                    )
-                except Exception:
-                    pass
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    logging.warning("AI supervisor scheduled review failed: %s", type(exc).__name__)
+                    try:
+                        ai_supervisor.record_event(
+                            event_id=f"ai-supervisor-error:{time.time_ns()}",
+                            account_mode="system", event_type="exception",
+                            payload={"component": "openai_supervisor",
+                                     "error_type": type(exc).__name__, "status": "review_failed"}
+                        )
+                    except Exception:
+                        pass
             await asyncio.sleep(interval)
 
     _ai_supervisor_task = asyncio.create_task(loop())
