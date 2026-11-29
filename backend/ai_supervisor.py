@@ -1,0 +1,274 @@
+"""Persistent AI supervision and Demo-only strategy evidence journal.
+
+The journal is deliberately evidence-first: it stores sanitized operational events,
+and only fully closed, cost-inclusive Demo outcomes can contribute to strategy metrics.
+Real-account outcomes are never admitted into the learning evidence table.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+def _db_path() -> Path:
+    configured = os.getenv("TSL_AI_LEARNING_DB_PATH", "").strip()
+    if configured:
+        return Path(configured)
+    data_dir = Path(os.getenv("TSL_DATA_DIR", str(Path(__file__).resolve().parent / "data")))
+    return data_dir / "ai_learning.sqlite3"
+
+
+def _connect() -> sqlite3.Connection:
+    path = _db_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(path, timeout=10)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA journal_mode=WAL")
+    db.execute("PRAGMA busy_timeout=10000")
+    db.execute("""CREATE TABLE IF NOT EXISTS supervisor_events (
+        event_id TEXT PRIMARY KEY,
+        account_mode TEXT NOT NULL CHECK(account_mode IN ('system','demo','real')),
+        event_type TEXT NOT NULL,
+        occurred_at TEXT NOT NULL,
+        payload_json TEXT NOT NULL
+    )""")
+    db.execute("CREATE INDEX IF NOT EXISTS idx_supervisor_events_time ON supervisor_events(occurred_at)")
+    db.execute("""CREATE TABLE IF NOT EXISTS demo_trade_outcomes (
+        deal_id TEXT PRIMARY KEY,
+        strategy_key TEXT NOT NULL,
+        instrument TEXT NOT NULL,
+        timeframe TEXT NOT NULL,
+        direction TEXT NOT NULL CHECK(direction IN ('buy','sell')),
+        net_pnl REAL NOT NULL,
+        currency TEXT NOT NULL,
+        closed_at TEXT NOT NULL,
+        execution_costs_included INTEGER NOT NULL CHECK(execution_costs_included=1),
+        evidence_json TEXT NOT NULL
+    )""")
+    db.execute("CREATE INDEX IF NOT EXISTS idx_demo_strategy_time ON demo_trade_outcomes(strategy_key,closed_at)")
+    return db
+
+
+def _iso(value: str | None = None) -> str:
+    raw = value or datetime.now(timezone.utc).isoformat()
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            raise ValueError
+        return parsed.astimezone(timezone.utc).isoformat()
+    except (TypeError, ValueError):
+        raise ValueError("timestamp_must_be_timezone_aware_iso8601") from None
+
+
+def _safe_payload(value: dict[str, Any]) -> dict[str, Any]:
+    # Allowlisted keys prevent credentials, raw candles, account identifiers and
+    # arbitrary request bodies from entering the long-lived learning journal.
+    allowed = {
+        "symbol", "instrument", "timeframe", "direction", "score", "quality",
+        "regime", "decision", "status", "reason", "component", "latency_ms",
+        "http_status", "engine_count", "strategy_count", "error_type",
+        "source", "data_is_live", "event_count", "details"
+    }
+    result: dict[str, Any] = {}
+    for key, item in value.items():
+        if key not in allowed:
+            continue
+        if isinstance(item, (str, int, float, bool)) or item is None:
+            if isinstance(item, float) and not math.isfinite(item):
+                continue
+            result[key] = item if not isinstance(item, str) else item[:240]
+        elif isinstance(item, list):
+            result[key] = [str(x)[:120] for x in item[:12] if isinstance(x, (str, int, float, bool))]
+        elif isinstance(item, dict) and key == "details":
+            result[key] = {
+                str(k)[:60]: (v[:160] if isinstance(v, str) else v)
+                for k, v in list(item.items())[:12]
+                if str(k).lower() not in {"api_key", "private_key", "token", "secret", "password", "authorization"}
+                and (isinstance(v, (str, int, float, bool)) or v is None)
+                and not (isinstance(v, float) and not math.isfinite(v))
+            }
+    return result
+
+
+def record_event(event_id: str, account_mode: str, event_type: str,
+                 payload: dict[str, Any], occurred_at: str | None = None) -> bool:
+    if not isinstance(event_id, str) or not 1 <= len(event_id) <= 180:
+        raise ValueError("invalid_event_id")
+    if account_mode not in {"system", "demo", "real"}:
+        raise ValueError("invalid_account_mode")
+    if event_type not in {
+        "analysis", "ai_review", "server_health", "engine_health",
+        "execution_status", "risk_gate", "reconciliation", "exception"
+    }:
+        raise ValueError("unsupported_event_type")
+    if not isinstance(payload, dict):
+        raise ValueError("payload_must_be_object")
+    safe = _safe_payload(payload)
+    db = _connect()
+    try:
+        cur = db.execute(
+            "INSERT OR IGNORE INTO supervisor_events(event_id,account_mode,event_type,occurred_at,payload_json) VALUES(?,?,?,?,?)",
+            (event_id, account_mode, event_type, _iso(occurred_at),
+             json.dumps(safe, ensure_ascii=False, sort_keys=True, allow_nan=False))
+        )
+        return cur.rowcount == 1
+    finally:
+        db.close()
+
+
+def record_demo_trade(deal_id: str, strategy_key: str, instrument: str,
+                      timeframe: str, direction: str, net_pnl: float,
+                      currency: str, closed_at: str,
+                      execution_costs_included: bool,
+                      evidence: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Record a fully closed Demo deal; Real account evidence is not accepted."""
+    if not isinstance(deal_id, str) or not 1 <= len(deal_id) <= 100:
+        raise ValueError("invalid_deal_id")
+    if not isinstance(strategy_key, str) or not 1 <= len(strategy_key) <= 120:
+        raise ValueError("invalid_strategy_key")
+    if not isinstance(instrument, str) or not 1 <= len(instrument) <= 20:
+        raise ValueError("invalid_instrument")
+    if timeframe not in {"1m", "5m", "15m", "1h"}:
+        raise ValueError("invalid_timeframe")
+    if direction not in {"buy", "sell"}:
+        raise ValueError("invalid_direction")
+    pnl = float(net_pnl)
+    if not math.isfinite(pnl):
+        raise ValueError("net_pnl_must_be_finite")
+    if not isinstance(currency, str) or not 1 <= len(currency) <= 12:
+        raise ValueError("invalid_currency")
+    if execution_costs_included is not True:
+        raise ValueError("execution_costs_must_be_included_before_learning")
+    safe_evidence = _safe_payload(evidence or {})
+    stamp = _iso(closed_at)
+    db = _connect()
+    try:
+        cur = db.execute(
+            """INSERT OR IGNORE INTO demo_trade_outcomes
+            (deal_id,strategy_key,instrument,timeframe,direction,net_pnl,currency,closed_at,execution_costs_included,evidence_json)
+            VALUES(?,?,?,?,?,?,?,?,1,?)""",
+            (deal_id, strategy_key, instrument.upper(), timeframe, direction,
+             pnl, currency.upper(), stamp,
+             json.dumps(safe_evidence, ensure_ascii=False, sort_keys=True, allow_nan=False))
+        )
+        inserted = cur.rowcount == 1
+    finally:
+        db.close()
+    return {"recorded": inserted, "account_mode": "demo", "learning_eligible": True,
+            "strategy": strategy_metrics(strategy_key)}
+
+
+def strategy_metrics(strategy_key: str) -> dict[str, Any]:
+    db = _connect()
+    try:
+        rows = db.execute(
+            """SELECT net_pnl,currency,closed_at FROM demo_trade_outcomes
+            WHERE strategy_key=? ORDER BY closed_at ASC""", (strategy_key,)
+        ).fetchall()
+    finally:
+        db.close()
+    count = len(rows)
+    if not count:
+        return {"strategy_key": strategy_key, "closed_demo_trades": 0, "status": "insufficient_evidence",
+                "eligible_for_real_review": False}
+    currencies = sorted({r["currency"] for r in rows})
+    if len(currencies) != 1:
+        return {"strategy_key": strategy_key, "closed_demo_trades": count, "status": "mixed_currency_blocked",
+                "eligible_for_real_review": False}
+    pnls = [float(r["net_pnl"]) for r in rows]
+    wins = [x for x in pnls if x > 0]
+    losses = [x for x in pnls if x < 0]
+    gross_profit = sum(wins)
+    gross_loss = abs(sum(losses))
+    equity = peak = drawdown = 0.0
+    for pnl in pnls:
+        equity += pnl
+        peak = max(peak, equity)
+        drawdown = max(drawdown, peak - equity)
+    first = datetime.fromisoformat(rows[0]["closed_at"])
+    last = datetime.fromisoformat(rows[-1]["closed_at"])
+    observed_days = max(0, (last - first).total_seconds() / 86400)
+    profit_factor = gross_profit / gross_loss if gross_loss > 0 else (None if gross_profit == 0 else 999.0)
+    win_rate = len(wins) / count
+    expectancy = sum(pnls) / count
+    min_trades = max(30, int(os.getenv("TSL_AI_MIN_DEMO_TRADES", "30")))
+    min_days = max(7, int(os.getenv("TSL_AI_MIN_DEMO_DAYS", "7")))
+    eligible = (
+        count >= min_trades and observed_days >= min_days and expectancy > 0
+        and profit_factor is not None and profit_factor >= 1.2
+        and win_rate >= 0.52
+    )
+    return {
+        "strategy_key": strategy_key, "account_mode": "demo", "currency": currencies[0],
+        "closed_demo_trades": count, "observed_days": round(observed_days, 2),
+        "win_rate": round(win_rate, 4), "net_profit": round(sum(pnls), 6),
+        "expectancy_per_trade": round(expectancy, 6),
+        "profit_factor": round(profit_factor, 4) if profit_factor is not None else None,
+        "max_drawdown_currency": round(drawdown, 6),
+        "execution_costs_included": True,
+        "status": "eligible_for_real_review" if eligible else "insufficient_or_weak_evidence",
+        "eligible_for_real_review": eligible,
+        "approval_note": "Evidence only; not authorization to enable Real trading."
+    }
+
+
+def list_strategies(limit: int = 100) -> list[dict[str, Any]]:
+    db = _connect()
+    try:
+        keys = [r[0] for r in db.execute(
+            "SELECT DISTINCT strategy_key FROM demo_trade_outcomes ORDER BY strategy_key LIMIT ?",
+            (max(1, min(int(limit), 200)),)
+        ).fetchall()]
+    finally:
+        db.close()
+    return [strategy_metrics(key) for key in keys]
+
+
+def recent_events(account_mode: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+    db = _connect()
+    try:
+        if account_mode is not None and account_mode not in {"system", "demo", "real"}:
+            raise ValueError("invalid_account_mode")
+        cap = max(1, min(int(limit), 200))
+        if account_mode:
+            rows = db.execute(
+                "SELECT event_id,account_mode,event_type,occurred_at,payload_json FROM supervisor_events WHERE account_mode=? ORDER BY occurred_at DESC LIMIT ?",
+                (account_mode, cap)
+            ).fetchall()
+        else:
+            rows = db.execute(
+                "SELECT event_id,account_mode,event_type,occurred_at,payload_json FROM supervisor_events ORDER BY occurred_at DESC LIMIT ?",
+                (cap,)
+            ).fetchall()
+        return [{"event_id": r["event_id"], "account_mode": r["account_mode"],
+                 "event_type": r["event_type"], "occurred_at": r["occurred_at"],
+                 "payload": json.loads(r["payload_json"])} for r in rows]
+    finally:
+        db.close()
+
+
+def status() -> dict[str, Any]:
+    db = _connect()
+    try:
+        events = int(db.execute("SELECT COUNT(*) FROM supervisor_events").fetchone()[0])
+        demo_trades = int(db.execute("SELECT COUNT(*) FROM demo_trade_outcomes").fetchone()[0])
+        strategies = int(db.execute("SELECT COUNT(DISTINCT strategy_key) FROM demo_trade_outcomes").fetchone()[0])
+    finally:
+        db.close()
+    durable = os.getenv("TSL_AI_LEARNING_PERSISTENT", "false").strip().lower() in {"1", "true", "yes", "on"}
+    return {
+        "enabled": True, "journal": "sqlite_wal",
+        "durability_confirmed": durable,
+        "durability_warning": None if durable else "Configure TSL_AI_LEARNING_PERSISTENT=true only after confirming the configured database path is on a durable mounted volume.",
+        "events_recorded": events, "demo_closed_trades_recorded": demo_trades,
+        "strategies_tracked": strategies,
+        "learning_policy": "demo_only_cost_inclusive_closed_deals",
+        "real_account_data_used_for_learning": False,
+        "automatic_strategy_promotion": False,
+        "real_trading_enabled_by_this_module": False
+    }
