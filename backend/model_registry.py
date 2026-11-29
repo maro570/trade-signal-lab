@@ -27,7 +27,7 @@ OPTIONAL_COMPONENTS = [
     {"id":"chronos2","name":"Chronos-2","category":"time_series_foundation_model","status":"adapter_integrated_weights_unverified","packages":["chronos"],"endpoint":"POST /research/chronos2-forecast","license":"Apache-2.0 model card; verify before redistribution","notes":"Adapter, endpoint and offline runtime preflight are integrated; real checkpoint inference remains unverified; weights load only on explicit request; CPU default; research-only."},
     {"id":"timesfm","name":"Google TimesFM 2.5","category":"time_series_foundation_model","status":"adapter_integrated_weights_unverified","packages":["timesfm"],"endpoint":"POST /research/foundation-forecast","license":"TimesFM 2.5 weights Apache-2.0; TimesFM 3.0 weights are non-commercial","notes":"Lazy-loaded explicit-request adapter for the 2.5 checkpoint; never silently selects 3.0."},
     {"id":"granite_patchtst_fm_r2","name":"IBM Granite TimeSeries PatchTST-FM-r2","category":"time_series_foundation_model","status":"research_catalog_only","packages":["tsfm_public"],"license":"Dual-licensed Apache-2.0 or OpenMDW-1.0 per official model card","notes":"Not integrated. Approximately 385M parameters, context up to 8192 and 99-quantile head. IBM model selector estimates 1.43GB F32 weights and about 2GB VRAM for its stated inference configuration; actual CPU/RAM/speed must be measured before considering free-tier deployment."},
-    {"id":"moirai","name":"Salesforce Moirai 2.0-R-small","category":"time_series_foundation_model","status":"adapter_integrated_weights_unverified","packages":["uni2ts"],"endpoint":"POST /research/foundation-forecast","license":"Research-only model release; review model card/AUP","notes":"Lazy-loaded adapter; restricted to research evaluation and paper trading."},
+    {"id":"moirai","name":"Salesforce Moirai 2.0-R-small","category":"time_series_foundation_model","status":"adapter_integrated_weights_unverified","packages":["uni2ts"],"endpoint":"POST /research/foundation-forecast","license":"Research-only model release; review model card/AUP","notes":"Lazy-loaded adapter; restricted to research evaluation only and excluded from the active execution ensemble."},
     {"id":"kronos","name":"Kronos-small financial K-line model","category":"time_series_foundation_model","status":"adapter_integrated_weights_unverified","packages":["model"],"endpoint":"POST /research/foundation-forecast","license":"MIT","notes":"OHLCV-specific lazy-loaded adapter; requires official Kronos source repository and tokenizer/model checkpoints."},
     {"id":"tirex","name":"NX-AI TiRex","category":"time_series_foundation_model","status":"adapter_integrated_weights_unverified","packages":["tirex"],"endpoint":"POST /research/foundation-forecast","license":"NX-AI Community License","notes":"Lazy-loaded local checkpoint adapter; Linux/macOS support and community license restrictions apply."},
     {"id":"sundial","name":"THUML Sundial Base 128M","category":"time_series_foundation_model","status":"adapter_integrated_weights_unverified","packages":["transformers"],"endpoint":"POST /research/foundation-forecast","license":"Apache-2.0","notes":"Lazy-loaded Transformers adapter; model-specific generation output must pass finite-value validation."},
@@ -57,14 +57,15 @@ def model_registry(ai_providers: dict[str, Any] | None = None) -> dict[str, Any]
     return {
         "components":components,
         "active_eight_engine_ensemble":{
-            "engines":[{**item,"status":"subprocess_inference_integrated_server_validation_pending",
+            "engines":[{**item,"status":"synthetic_blitz_inference_passed_live_market_validation_pending",
                         "execution_enabled":False} for item in ACTIVE_EIGHT_ENGINES],
             "inference_pipeline_integrated":True,
             "inference_endpoint":"POST /research/eight-engine-ensemble",
             "process_isolation":"one dedicated virtualenv subprocess per engine; sequential CPU inference",
+            "synthetic_blitz_inference_passed":True,
             "ready_for_live_execution":False,
-            "blocking_reason":"Inference orchestration is integrated, but real Blitz checkpoint inference, chronological out-of-sample calibration, transaction-cost validation, and Exness execution/reconciliation verification are still required.",
-            "policy":"The pipeline can run research forecasts only. It never enables live trading or sends broker requests; all eight forecasts must succeed before a consensus summary is emitted.",
+            "blocking_reason":"Eight-engine inference passed on synthetic candles on Blitz; Exness live-market evaluation, chronological out-of-sample calibration, transaction-cost validation, complete broker lifecycle/reconciliation, and sustained server stability remain unverified.",
+            "policy":"The pipeline can run research forecasts and build non-executable candidates only. It never enables live trading or sends broker requests; all eight forecasts must succeed before a consensus summary is emitted.",
         },
         "ai_review_providers":ai_providers or {},
         "counts":{
