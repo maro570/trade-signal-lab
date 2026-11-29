@@ -252,6 +252,8 @@ private fun TradeDashboard() {
     var accountSaveStatus by remember { mutableStateOf("بيانات الحساب تُحفظ على الخادم المشفر.") }
     var realAccountSummary by remember { mutableStateOf("لم يتم تحميل رصيد الحساب الحقيقي بعد.") }
     var demoAccountSummary by remember { mutableStateOf("لم يتم تحميل رصيد الحساب التجريبي بعد.") }
+    var realOpenPositions by remember { mutableStateOf(listOf<JSONObject>()) }
+    var demoOpenPositions by remember { mutableStateOf(listOf<JSONObject>()) }
 
     LaunchedEffect(baseUrl, backendApiToken, exnessAccountMode, exnessUniverseAuditTrigger) {
         TradeApiClient.setApiToken(backendApiToken)
@@ -330,6 +332,12 @@ private fun TradeDashboard() {
                 withContext(Dispatchers.Main) {
                     realAccountSummary = real?.let { "${it.optString("account_name", "Exness Real")} • الرصيد ${it.optString("balance")} ${it.optString("currency")} • حقوق الملكية ${it.optString("equity")} • الهامش المستخدم ${it.optString("used_margin")}" } ?: "الحساب الحقيقي غير محفوظ أو تعذر جلب الرصيد."
                     demoAccountSummary = demo?.let { "${it.optString("account_name", "Exness Demo")} • الرصيد ${it.optString("balance")} ${it.optString("currency")} • حقوق الملكية ${it.optString("equity")}" } ?: "الحساب التجريبي غير محفوظ أو تعذر جلب الرصيد."
+                    realOpenPositions = real?.optJSONArray("open_positions")?.let { array ->
+                        buildList { for (index in 0 until array.length()) array.optJSONObject(index)?.let { add(it) } }
+                    } ?: emptyList()
+                    demoOpenPositions = demo?.optJSONArray("open_positions")?.let { array ->
+                        buildList { for (index in 0 until array.length()) array.optJSONObject(index)?.let { add(it) } }
+                    } ?: emptyList()
                     liveAccountCurrency = if (liveAccountMode == "real")
                         real?.optString("currency", "—") ?: "—"
                     else demo?.optString("currency", "—") ?: "—"
@@ -530,6 +538,12 @@ private fun TradeDashboard() {
                     prefs.edit().putString("live_account_currency", liveAccountCurrency).apply()
                         "${it.optString("account_name", "Exness Demo")} • الرصيد ${it.optString("balance")} ${it.optString("currency")} • حقوق الملكية ${it.optString("equity")}"
                     } ?: "تعذر تحديث رصيد الحساب التجريبي."
+                    realOpenPositions = accounts.first?.optJSONArray("open_positions")?.let { array ->
+                        buildList { for (index in 0 until array.length()) array.optJSONObject(index)?.let { add(it) } }
+                    } ?: emptyList()
+                    demoOpenPositions = accounts.second?.optJSONArray("open_positions")?.let { array ->
+                        buildList { for (index in 0 until array.length()) array.optJSONObject(index)?.let { add(it) } }
+                    } ?: emptyList()
                 }
             }
 
