@@ -81,7 +81,7 @@ def test_auto_live_start_demo_is_blocked_until_ensemble_is_approved(tmp_path, mo
     response = client.post("/exness/live/auto/start", json={"account_mode": "demo"},
                            headers={"X-Live-Trade-Confirm": "z" * 40})
     assert response.status_code == 423
-    assert "LIVE_TRADING_DEMO_ENABLED" in response.json()["detail"]
+    assert "Eight-engine" in response.json()["detail"]
     assert al.get_state()["armed"] == "0"
 def test_auto_live_start_stays_blocked_even_when_demo_flag_is_enabled(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
@@ -95,7 +95,7 @@ def test_auto_live_start_stays_blocked_even_when_demo_flag_is_enabled(tmp_path, 
         headers={"X-Live-Trade-Confirm": "d" * 40},
         json={"account_mode": "demo", "instrument": "EURUSD", "timeframe": "5m"})
     assert response.status_code == 423
-    assert "LIVE_TRADING_DEMO_ENABLED" in response.json()["detail"]
+    assert "Eight-engine" in response.json()["detail"]
     assert al.get_state()["armed"] == "0"
 def test_auto_live_real_start_is_blocked_until_ensemble_is_approved(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
@@ -117,7 +117,7 @@ def test_auto_live_cycle_is_blocked_until_ensemble_is_approved(tmp_path, monkeyp
     al.set_state(armed="1", account_mode="demo")
     result = main._auto_live_cycle()
     assert result["decision"] == "HALTED"
-    assert "LIVE_TRADING_DEMO_ENABLED" in result["reason"]
+    assert "Eight-engine" in result["reason"]
 
 def test_environment_flag_cannot_fake_eight_engine_readiness(monkeypatch):
     import main
@@ -125,7 +125,7 @@ def test_environment_flag_cannot_fake_eight_engine_readiness(monkeypatch):
     monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
     reason = main._auto_live_flags("demo")
     assert reason is not None
-    assert "LIVE_TRADING_DEMO_ENABLED" in reason
+    assert "Eight-engine" in reason
 
 
 def test_auto_live_cycle_never_falls_back_to_traditional_analyzer(tmp_path, monkeypatch):
@@ -137,7 +137,7 @@ def test_auto_live_cycle_never_falls_back_to_traditional_analyzer(tmp_path, monk
     al.set_state(armed="1", account_mode="demo")
     result = main._auto_live_cycle()
     assert result["decision"] == "HALTED"
-    assert "LIVE_TRADING_DEMO_ENABLED" in result["reason"]
+    assert "Eight-engine" in result["reason"]
 def test_approval_mode_cannot_disable_confirmation_before_live_lifecycle_is_ready(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     import main
