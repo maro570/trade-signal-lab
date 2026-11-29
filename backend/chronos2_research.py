@@ -98,7 +98,7 @@ def run_chronos2_forecast(candles, timeframe: str, prediction_length: int = 3) -
         "final_median_change_pct": round(delta_pct, 6),
         "forecast_bias": "up" if delta_pct > 0 else "down" if delta_pct < 0 else "flat",
         "quantiles": [0.1, 0.5, 0.9],
-        "execution": "paper_only",
+        "execution": "research_only_no_broker_orders",
         "model_weights_license": "Apache-2.0 (verify current model card before redistribution)",
         "warning": "Zero-shot price forecast only; not a calibrated trade probability or entry signal. No live order, stake, or engine decision is changed.",
     }
