@@ -29,7 +29,8 @@ from exness_api import ExnessReadOnlyClient, ExnessConfigError, ExnessAPIError, 
 from exness_universe import classify_instrument
 from exness_live import ExnessLiveClient
 from live_execution_store import (reserve_request, update_request, recent_requests, unresolved_requests,
-    record_execution_quote, record_execution_fill, execution_cost_observations)
+    record_execution_quote, record_execution_fill, execution_cost_observations,
+    execution_fill_for_position)
 from exness_profiles import save_profile as save_exness_profile, profile_status as exness_profile_status
 import auto_live
 
@@ -819,6 +820,101 @@ def exness_execution_cost_diagnostics(
         raise HTTPException(status_code=502, detail=str(exc)) from None
 
 
+def _ingest_demo_closed_deals(items: list[dict[str, Any]]) -> dict[str, int]:
+    """Import only broker-confirmed Demo closes with a matching local strategy attribution."""
+    imported = 0
+    observed = 0
+    skipped = 0
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        deal = item.get("deal")
+        if not isinstance(deal, dict) or str(deal.get("type", "")).lower() != "close":
+            continue
+        deal_id = str(deal.get("deal_id", "")).strip()
+        position_id = str(deal.get("position_id", "")).strip()
+        if not deal_id or not position_id:
+            skipped += 1
+            continue
+        observed += 1
+        event_id = "demo-close-deal:" + deal_id
+        try:
+            fill = execution_fill_for_position("demo", position_id)
+            attribution = ai_supervisor.strategy_attribution_for_request(
+                fill["client_request_id"] if fill else ""
+            )
+            if not fill or not attribution:
+                ai_supervisor.record_event(
+                    event_id=event_id, account_mode="demo", event_type="execution_status",
+                    payload={"instrument": str(deal.get("instrument", "")),
+                             "status": "closed_unattributed",
+                             "reason": "no_correlated_demo_open_fill_or_strategy_attribution"}
+                )
+                skipped += 1
+                continue
+            profit = deal.get("profit")
+            if not isinstance(profit, dict) or profit.get("amount") in (None, ""):
+                raise ValueError("broker_profit_missing")
+            if deal.get("commission") in (None, ""):
+                raise ValueError("broker_commission_missing")
+            # Require an explicit swap/storage field; silently assuming zero would
+            # make the strategy evidence incomplete for overnight positions.
+            swap_raw = deal.get("swap", deal.get("storage", deal.get("rollover")))
+            if swap_raw in (None, ""):
+                raise ValueError("broker_swap_cost_missing")
+            profit_amount = float(profit["amount"])
+            commission = float(deal["commission"])
+            swap = float(swap_raw)
+            fee = float(deal.get("fee", 0) or 0)
+            net_pnl = profit_amount + commission + swap + fee
+            if not all(math.isfinite(x) for x in (profit_amount, commission, swap, fee, net_pnl)):
+                raise ValueError("broker_cost_values_not_finite")
+            currency = str(profit.get("currency", deal.get("currency", ""))).upper()
+            if not currency:
+                raise ValueError("broker_profit_currency_missing")
+            closed_at = str(item.get("event_time", deal.get("event_time", deal.get("close_time", ""))))
+            if not closed_at:
+                raise ValueError("broker_close_timestamp_missing")
+            result = ai_supervisor.record_demo_trade(
+                deal_id=deal_id, strategy_key=attribution["strategy_key"],
+                instrument=attribution["instrument"], timeframe=attribution["timeframe"],
+                direction=attribution["direction"], net_pnl=net_pnl, currency=currency,
+                closed_at=closed_at, execution_costs_included=True,
+                evidence={"details": {
+                    "source": "Exness Demo history",
+                    "position_id": position_id,
+                    "opening_deal_id": fill["deal_id"],
+                    "client_request_id": fill["client_request_id"],
+                    "gross_profit": str(profit_amount),
+                    "commission": str(commission), "swap": str(swap), "fee": str(fee)
+                }}
+            )
+            ai_supervisor.record_event(
+                event_id=event_id, account_mode="demo", event_type="execution_status",
+                payload={"instrument": attribution["instrument"], "timeframe": attribution["timeframe"],
+                         "status": "demo_close_imported", "reason": "broker_verified_cost_inclusive_outcome",
+                         "details": {"strategy_key": attribution["strategy_key"],
+                                     "learning_eligible": result["learning_eligible"]}}
+            )
+            imported += 1 if result["recorded"] else 0
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            try:
+                ai_supervisor.record_event(
+                    event_id=event_id, account_mode="demo", event_type="execution_status",
+                    payload={"instrument": str(deal.get("instrument", "")),
+                             "status": "closed_not_learned",
+                             "reason": str(exc)[:180]}
+                )
+            except Exception:
+                pass
+            skipped += 1
+        except Exception as exc:
+            logging.warning("Demo outcome import failed: %s", type(exc).__name__)
+            skipped += 1
+    return {"closed_deals_observed": observed, "outcomes_imported": imported,
+            "outcomes_skipped": skipped}
+
+
 @app.get("/exness/accounts/{account_mode}/deals")
 def exness_account_deals(account_mode: str, from_time: Optional[str] = None,
                          to_time: Optional[str] = None, cursor: Optional[str] = None,
@@ -839,6 +935,9 @@ def exness_account_deals(account_mode: str, from_time: Optional[str] = None,
             from_time=from_time, to_time=to_time, cursor=cursor,
             limit=limit, deal_type=deal_type, instrument=instrument
         )
+        learning_sync = _ingest_demo_closed_deals(data["items"]) if account_mode == "demo" else {
+            "closed_deals_observed": 0, "outcomes_imported": 0, "outcomes_skipped": 0
+        }
         return {
             "broker": "Exness",
             "account_mode": account_mode,
@@ -847,6 +946,7 @@ def exness_account_deals(account_mode: str, from_time: Optional[str] = None,
             "has_more": bool(data.get("has_more", False)),
             "range": data.get("range"),
             "execution": "read_only_history_no_orders_sent",
+            "demo_learning_sync": learning_sync if account_mode == "demo" else None,
         }
     except ExnessConfigError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
