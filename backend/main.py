@@ -719,6 +719,54 @@ def exness_account_profile_preflight(account_mode: str, instrument: str):
 
 
 
+@app.get("/exness/research/execution-costs")
+def exness_execution_cost_diagnostics(
+    account_mode: str,
+    instrument: str,
+    timeframe: str = "M1",
+    from_time: str = "",
+    candle_count: int = 500,
+    deal_limit: int = 200,
+    x_admin_token: str = Header(default="", alias="X-Admin-Token"),
+):
+    """Read-only observed spread/commission audit; never estimates missing slippage."""
+    expected = os.getenv("APP_CONFIG_TOKEN", "").strip()
+    if len(expected) < 32 or not hmac.compare_digest(x_admin_token, expected):
+        raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required for execution-cost diagnostics")
+    if account_mode not in {"demo", "real"}:
+        raise HTTPException(status_code=422, detail="account_mode must be demo or real")
+    timeframe_map = {"1m":"M1", "5m":"M5", "15m":"M15", "1h":"H1"}
+    if timeframe not in timeframe_map:
+        raise HTTPException(status_code=422, detail="timeframe must be 1m, 5m, 15m or 1h")
+    if not 120 <= candle_count <= 1000 or not 1 <= deal_limit <= 200:
+        raise HTTPException(status_code=422, detail="candle_count must be 120..1000 and deal_limit 1..200")
+    if not from_time:
+        raise HTTPException(status_code=422, detail="from_time is required")
+    try:
+        client = ExnessReadOnlyClient.from_profile(account_mode)
+        account = client.read_account()
+        if str(account.get("account_id", "")) != client.account_id:
+            raise ValueError("Exness account identity did not match the selected profile")
+        conditions = client.read_instrument_conditions(instrument)
+        quotes = client.read_candles(instrument, timeframe_map[timeframe], from_time,
+                                     count=candle_count, price_type="both")
+        deals = client.read_deals(from_time=from_time, limit=deal_limit, instrument=instrument)
+        from execution_cost_monitor import build_execution_cost_report
+        currency = account.get("currency") or account.get("account_currency")
+        report = build_execution_cost_report(
+            candle_payload=quotes, deal_payload=deals,
+            point_digits=conditions.get("point_digits"),
+            account_currency=str(currency) if currency else None)
+        return {"broker":"Exness", "account_mode":account_mode, "instrument":instrument,
+                "timeframe":timeframe, "execution_costs":report}
+    except ExnessConfigError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except ExnessAPIError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+
+
 @app.get("/exness/accounts/{account_mode}/deals")
 def exness_account_deals(account_mode: str, from_time: Optional[str] = None,
                          to_time: Optional[str] = None, cursor: Optional[str] = None,
