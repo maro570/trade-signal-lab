@@ -14,6 +14,12 @@ on:
       - 'backend/**'
       - '.github/workflows/android-apk.yml'
       - 'requirements*.txt'
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'backend/**'
+      - '.github/workflows/android-apk.yml'
+      - 'requirements*.txt'
 jobs:
   backend-tests:
     runs-on: ubuntu-latest
@@ -45,6 +51,7 @@ jobs:
             exit 1
           fi
   android-apk:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     needs: backend-tests
