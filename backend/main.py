@@ -1050,7 +1050,7 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
             state = "unknown" if isinstance(exc, ExnessAPIError) and "outcome is unknown" in str(exc).lower() else "rejected"
             update_request(journal_key, state, detail=str(exc))
             raise
-        return {"broker": "Exness", "account_mode": account_mode, "request_accepted": True,
+        response_payload = {"broker": "Exness", "account_mode": account_mode, "request_accepted": True,
                 "final_execution_confirmed": False, "operation": result,
                 "preflight": {"instrument_trade_mode": conditions.get("trade_mode"),
                               "open_positions_before_request": len(positions),
@@ -1058,6 +1058,17 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
                               "daily_pnl": daily_risk,
                               "daily_request_reservation": reservation},
                 "warning": "ACK is not execution confirmation. Poll operation status or reconcile transaction events before any further order."}
+        try:
+            ai_supervisor.record_event(
+                event_id=f"exness-order-ack:{account_mode}:{req.idempotency_key}",
+                account_mode=account_mode or "system", event_type="execution_status",
+                payload={"instrument": req.instrument, "direction": req.side,
+                         "status": "acknowledged_pending_final_reconciliation",
+                         "reason": "broker_ack_is_not_execution_confirmation"}
+            )
+        except Exception as exc:
+            logging.warning("AI supervisor execution journal write failed: %s", type(exc).__name__)
+        return response_payload
     except (ExnessConfigError, ValueError) as exc:
         raise HTTPException(422, detail=str(exc)) from None
     except ExnessAPIError as exc:
