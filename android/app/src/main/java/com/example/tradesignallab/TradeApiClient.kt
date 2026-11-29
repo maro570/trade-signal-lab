@@ -93,6 +93,18 @@ object TradeApiClient {
         return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
     }
 
+    /** Sends a lightweight unauthenticated HTTP wake probe to the host root.
+     * A host sleep gate may still require a provider/browser wake; this is best-effort only.
+     */
+    fun sendWakeProbe(baseUrl: String): Int {
+        val req = Request.Builder()
+            .url(normalizedBase(baseUrl) + "/")
+            .header("Cache-Control", "no-cache")
+            .get()
+            .build()
+        return healthHttp.newCall(req).execute().use { it.code }
+    }
+
     /** Opens the Blitz app address in a real browser navigation. On the free plan,
      * programmatic API/uptime requests do not wake a sleeping app; a browser visit does. */
     fun openBlitzWakePage(context: Context, baseUrl: String) {
