@@ -888,7 +888,11 @@ def _ingest_demo_closed_deals(items: list[dict[str, Any]]) -> dict[str, int]:
                     "opening_deal_id": fill["deal_id"],
                     "client_request_id": fill["client_request_id"],
                     "gross_profit": str(profit_amount),
-                    "commission": str(commission), "swap": str(swap), "fee": str(fee)
+                    "commission": str(commission), "swap": str(swap), "fee": str(fee),
+                    "strategy_signature": json.dumps(
+                        attribution.get("strategy_signature", {}),
+                        ensure_ascii=False, sort_keys=True, separators=(",", ":")
+                    )[:900]
                 }}
             )
             ai_supervisor.record_event(
@@ -2072,7 +2076,8 @@ def _auto_live_cycle() -> dict:
                 strategy_signature = [
                     {"strategy": str(item.get("strategy", "")),
                      "direction": str(item.get("direction", "WAIT")),
-                     "strength": int(item.get("strength", 0))}
+                     "strength": int(item.get("strength", 0)),
+                     "reason": str(item.get("reason", ""))[:180]}
                     for item in strategy_report.get("strategy_signals", [])
                     if isinstance(item, dict)
                 ]
@@ -2090,7 +2095,17 @@ def _auto_live_cycle() -> dict:
                         client_request_id="tsl-" + str(candidate["candidate_id"]),
                         strategy_key=strategy_key, instrument=instrument,
                         timeframe=timeframe, direction=str(consensus["direction"]).lower(),
-                        candle_timestamp=candle_ts
+                        candle_timestamp=candle_ts,
+                        strategy_signature={
+                            "pipeline": "eight_engine_six_strategy_v1",
+                            "timeframe": timeframe,
+                            "market_regime": strategy_report.get("market_regime"),
+                            "strategy_votes": strategy_report.get("votes"),
+                            "agreement_ratio": strategy_report.get("agreement_ratio"),
+                            "strategy_signals": strategy_signature,
+                            "engine_count": 8,
+                            "engine_consensus_direction": consensus.get("direction")
+                        }
                     )
                 except Exception as exc:
                     logging.warning("AI supervisor Demo attribution write failed: %s", type(exc).__name__)
