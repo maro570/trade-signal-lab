@@ -1578,6 +1578,9 @@ def _auto_live_cycle() -> dict:
         # permission to skip the independent model ensemble.
         strategy_report = evaluate_strategies(candles[-512:], timeframe)
         engine_report = run_eight_engine_ensemble(candles[-512:], timeframe, prediction_length=3)
+        from forecast_monitor import record_engine_ensemble_forecasts
+        calibration_journal = record_engine_ensemble_forecasts(
+            symbol=instrument, timeframe=timeframe, candles=candles[-512:], ensemble=engine_report)
         consensus = fuse_research_decisions(engine_report, strategy_report)
         # Per-market candle cursors prevent one symbol from suppressing another.
         if scan_context:
