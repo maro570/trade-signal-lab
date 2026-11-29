@@ -101,7 +101,7 @@ def run_ttm_forecast(candles, timeframe: str, prediction_length: int = 3) -> dic
         "native_prediction_length": MODEL_PREDICTION_LENGTH,
         "input_scaling": "per-series z-score; inverse-transformed after inference",
         "device": device,
-        "execution": "paper_only",
+        "execution": "research_only_no_broker_orders",
         "model_weights_license": "Apache-2.0 (IBM Granite TTM r2 model card; verify before redistribution)",
         "warning": "Point forecast only; not a calibrated probability or entry signal. It does not alter the trading engine or execute orders.",
     }
