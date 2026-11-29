@@ -667,7 +667,7 @@ def test_chronos2_adapter_formats_quantile_forecast_without_downloading(monkeypa
     assert result["model"] == "amazon/chronos-2"
     assert result["forecast"][1]["median"] == 102.0
     assert result["forecast_bias"] == "up"
-    assert result["execution"] == "paper_only"
+    assert result["execution"] == "research_only_no_broker_orders"
 
 
 def test_chronos2_adapter_rejects_short_history():
@@ -730,7 +730,7 @@ def test_ttm_adapter_uses_lazy_pretrained_model_and_inverse_scales(monkeypatch):
     assert result["model"] == "ibm-granite/granite-timeseries-ttm-r2"
     assert len(result["forecast"]) == 3
     assert abs(result["forecast"][0]["forecast_close"] - sum(c.close for c in candles)/512) < 1e-6
-    assert result["execution"] == "paper_only"
+    assert result["execution"] == "research_only_no_broker_orders"
 
 
 def test_ttm_adapter_rejects_short_or_constant_history():
