@@ -1530,6 +1530,7 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
             max_loss_pct=max_loss,
         )
     except Exception as exc:
+        auto_live.halt("daily_realized_pnl_unavailable")
         raise ValueError(
             "daily_realized_pnl_unavailable:" + type(exc).__name__ + ":" + str(exc)[:160]
         ) from None
