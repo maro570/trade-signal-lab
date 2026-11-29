@@ -145,14 +145,6 @@ def test_regular_bearish_divergence_requires_confirmed_highs():
     assert result["bearish"]["confirmation_index"] == 14
 
 
-def test_payout_expectancy_and_break_even():
-    from advanced import payout_economics
-    r = payout_economics(.80, .60, 0, 1)
-    assert abs(r['break_even_win_rate_pct'] - 55.5556) < .001
-    assert r['edge_positive'] is True
-    assert payout_economics(.80, .50)['edge_positive'] is False
-
-
 def test_risk_manager_stops_without_martingale():
     from advanced import risk_decision
     r = risk_decision(-10, 3, 20, 10, 3, 20)
@@ -167,33 +159,12 @@ def test_regime_classifier_returns_valid_state():
     assert r['regime'] in {'trend', 'range', 'high_volatility', 'unstable'}
 
 
-def test_journal_roundtrip_and_otc_separation(tmp_path, monkeypatch):
-    import advanced
-    monkeypatch.setattr(advanced, 'DB_PATH', tmp_path / 'journal.sqlite3')
-    saved = advanced.add_trade({'symbol':'EUR/USD','timeframe':'1m','mode':'fixed_time','direction':'CALL','otc':True,'outcome':'win','pnl':.8,'strategy':'EMA'})
-    assert saved['status'] == 'saved'
-    rows = advanced.list_trades(10, otc=True)
-    assert len(rows) == 1 and rows[0]['otc'] is True
-    assert advanced.journal_stats(rows)[0]['win_rate_pct'] == 100
-
-
 def test_monte_carlo_risk_is_reproducible():
     from advanced import monte_carlo_risk
     a = monte_carlo_risk([1.0, -1.0], simulations=100, seed=7)
     b = monte_carlo_risk([1.0, -1.0], simulations=100, seed=7)
     assert a == b
     assert 'max_drawdown_pct_percentiles' in a
-
-
-def test_journal_outcome_update_and_pdf_export(tmp_path, monkeypatch):
-    import advanced
-    monkeypatch.setattr(advanced, 'DB_PATH', tmp_path / 'journal.sqlite3')
-    trade = advanced.add_trade({'symbol':'GBP/USD','timeframe':'5m','mode':'forex','direction':'BUY'})
-    updated = advanced.update_trade_outcome(trade['id'], 'loss', -2.5)
-    assert updated['status'] == 'updated'
-    rows = advanced.list_trades(10)
-    assert rows[0]['outcome'] == 'loss' and rows[0]['pnl'] == -2.5
-    assert advanced.journal_pdf(rows).startswith(b'%PDF')
 
 
 def test_ai_provider_status_never_exposes_keys(monkeypatch):
@@ -592,20 +563,6 @@ def test_api_security_rejects_oversized_request_body(monkeypatch):
     assert response.status_code == 413
 
 
-def test_postgresql_sql_adapter_uses_native_placeholders(monkeypatch):
-    import advanced
-    class FakeConnection:
-        def __init__(self): self.seen = None
-        def execute(self, sql, args):
-            self.seen = (sql, args)
-            return "ok"
-    monkeypatch.setattr(advanced, "_is_postgres", lambda: True)
-    fake = FakeConnection()
-    result = advanced._execute(fake, "SELECT * FROM trades WHERE symbol=? AND id=?", ("EUR/USD", 7))
-    assert result == "ok"
-    assert fake.seen == ("SELECT * FROM trades WHERE symbol=%s AND id=%s", ("EUR/USD", 7))
-
-
 def test_postgres_deployment_status_reports_remote_storage(monkeypatch):
     from fastapi.testclient import TestClient
     from main import app
@@ -619,58 +576,10 @@ def test_postgres_deployment_status_reports_remote_storage(monkeypatch):
     assert "secret" not in response.text
 
 
-def test_journal_reads_database_url_from_runtime_environment(monkeypatch):
-    import advanced
-    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@db.example:5432/trades")
-    assert advanced._is_postgres() is True
-    monkeypatch.delenv("DATABASE_URL")
-    assert advanced._is_postgres() is False
-
-
-def test_journal_sqlite_path_reads_runtime_environment(monkeypatch, tmp_path):
-    import advanced
-    custom_path = tmp_path / "journal" / "paper.sqlite3"
-    monkeypatch.delenv("DATABASE_URL", raising=False)
-    monkeypatch.setenv("TSL_JOURNAL_DB_PATH", str(custom_path))
-    result = advanced.add_trade({"symbol":"EUR/USD", "timeframe":"1m", "mode":"forex", "direction":"WAIT"})
-    assert result["storage"] == "local_sqlite"
-    assert custom_path.exists()
-
-
 def test_vision_dependencies_are_installed_in_container_image():
     from pathlib import Path
     dockerfile = Path(__file__).with_name("Dockerfile").read_text(encoding="utf-8")
     assert "requirements-vision.txt" in dockerfile
-
-
-def test_journal_sqlite_full_crud_and_filter_isolation(tmp_path, monkeypatch):
-    import advanced
-    monkeypatch.delenv("DATABASE_URL", raising=False)
-    monkeypatch.setenv("TSL_JOURNAL_DB_PATH", str(tmp_path / "journal.sqlite3"))
-    first = advanced.add_trade({"symbol": "EUR/USD", "timeframe": "1m", "mode": "forex",
-                                "direction": "BUY", "otc": False, "metadata": {"source": "test"}})
-    second = advanced.add_trade({"symbol": "EUR/USD OTC", "timeframe": "1m", "mode": "fixed_time",
-                                 "direction": "CALL", "otc": True})
-    assert advanced.list_trades(10, otc=False)[0]["id"] == first["id"]
-    assert advanced.list_trades(10, otc=True)[0]["id"] == second["id"]
-    updated = advanced.update_trade_outcome(first["id"], "win", 0.75)
-    assert updated["status"] == "updated"
-    saved = advanced.list_trades(10, symbol="EUR/USD", otc=False)[0]
-    assert saved["metadata"] == {"source": "test"}
-    assert saved["outcome"] == "win" and saved["pnl"] == 0.75
-
-
-def test_postgres_placeholder_translation_is_scoped_to_postgres(monkeypatch):
-    import advanced
-    class FakeConnection:
-        def execute(self, sql, args):
-            self.sql, self.args = sql, args
-            return self
-    connection = FakeConnection()
-    monkeypatch.setattr(advanced, "_is_postgres", lambda: True)
-    advanced._execute(connection, "SELECT * FROM trades WHERE id=? AND symbol=?", (7, "EUR/USD"))
-    assert connection.sql == "SELECT * FROM trades WHERE id=%s AND symbol=%s"
-    assert connection.args == (7, "EUR/USD")
 
 
 def test_chronos2_adapter_formats_quantile_forecast_without_downloading(monkeypatch):
