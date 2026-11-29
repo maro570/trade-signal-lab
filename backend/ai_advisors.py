@@ -90,11 +90,12 @@ def _validate_review(text: str) -> dict[str, Any]:
     return data
 
 
-async def review_with_provider(name: str, snapshot: dict[str, Any]) -> dict[str, Any]:
+async def review_with_provider(name: str, snapshot: dict[str, Any], system_prompt: str | None = None) -> dict[str, Any]:
     if name not in PROVIDERS: raise ValueError("unsupported AI provider")
     cfg=PROVIDERS[name]; key=os.getenv(cfg["env"], "").strip()
     if not key: return {"provider":name,"configured":False,"status":"skipped_no_api_key"}
     model=os.getenv(name.upper()+"_MODEL", cfg["default_model"])
+    instructions = system_prompt or SYSTEM
     if name=="openai_compatible":
         base=os.getenv("AI_COMPAT_BASE_URL", "").strip().rstrip("/")
         if not base.startswith("https://") and not base.startswith("http://127.0.0.1") and not base.startswith("http://localhost"):
@@ -108,7 +109,7 @@ async def review_with_provider(name: str, snapshot: dict[str, Any]) -> dict[str,
     headers={"Content-Type":"application/json"}
     if name=="openai":
         headers["Authorization"]="Bearer "+key
-        body={"model":model,"instructions":SYSTEM,"input":user,"max_output_tokens":500}
+        body={"model":model,"instructions":instructions,"input":user,"max_output_tokens":500}
     elif name=="gemini":
         headers["x-goog-api-key"]=key
         schema={"type":"object","properties":{
@@ -118,14 +119,14 @@ async def review_with_provider(name: str, snapshot: dict[str, Any]) -> dict[str,
             "missing_data":{"type":"array","items":{"type":"string"}},
             "summary":{"type":"string"}},
             "required":["bias","risk_level","red_flags","missing_data","summary"]}
-        body={"model":model,"system_instruction":SYSTEM,"input":user,
+        body={"model":model,"system_instruction":instructions,"input":user,
               "response_format":{"type":"text","mime_type":"application/json","schema":schema}}
     elif name=="anthropic":
         headers.update({"x-api-key":key,"anthropic-version":"2023-06-01"})
-        body={"model":model,"max_tokens":500,"system":SYSTEM,"messages":[{"role":"user","content":user}]}
+        body={"model":model,"max_tokens":500,"system":instructions,"messages":[{"role":"user","content":user}]}
     else:
         headers["Authorization"]="Bearer "+key
-        body={"model":model,"temperature":0,"max_tokens":500,"messages":[{"role":"system","content":SYSTEM},{"role":"user","content":user}]}
+        body={"model":model,"temperature":0,"max_tokens":500,"messages":[{"role":"system","content":instructions},{"role":"user","content":user}]}
     async with httpx.AsyncClient(timeout=httpx.Timeout(25.0, connect=8.0)) as client:
         response = None
         for attempt in range(3):
