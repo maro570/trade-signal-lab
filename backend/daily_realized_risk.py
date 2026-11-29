@@ -19,7 +19,7 @@ def _decimal(value: Any, label: str, *, required: bool = True) -> Decimal:
     if isinstance(value, bool) or value is None:
         raise ValueError(f"{label}_unavailable")
     raw = str(value)
-    if not re.fullmatch(r"[+-]?[0-9]+(?:\\.[0-9]+)?", raw):
+    if not re.fullmatch(r"[+-]?[0-9]+(?:\.[0-9]+)?", raw):
         raise ValueError(f"{label}_invalid")
     try:
         result = Decimal(raw)
