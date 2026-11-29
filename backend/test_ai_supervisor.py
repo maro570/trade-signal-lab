@@ -28,7 +28,7 @@ def test_only_cost_inclusive_demo_closed_deals_can_be_learned(tmp_path, monkeypa
     with pytest.raises(ValueError, match="invalid_direction"):
         ai_supervisor.record_demo_trade("d1", "s1", "EURUSD", "5m", "BUY", 1, "USD",
             "2026-01-01T00:00:00Z", True)
-    with pytest.raises(ValueError, match="invalid"):
+    with pytest.raises(ValueError, match="net_pnl"):
         ai_supervisor.record_demo_trade("d2", "s1", "EURUSD", "5m", "buy", float("nan"), "USD",
             "2026-01-01T00:00:00Z", True)
 
