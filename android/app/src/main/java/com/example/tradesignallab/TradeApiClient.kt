@@ -527,6 +527,26 @@ object TradeApiClient {
         }
     }
 
+    fun recordAISupervisorEvent(
+        baseUrl: String, adminToken: String, eventId: String,
+        accountMode: String, eventType: String, payload: JSONObject
+    ): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لتسجيل حدث المراقبة." }
+        require(accountMode in setOf("system", "demo", "real"))
+        require(eventType in setOf("analysis", "ai_review", "server_health", "engine_health", "execution_status", "risk_gate", "reconciliation", "exception"))
+        val body = JSONObject().put("event_id", eventId).put("account_mode", accountMode)
+            .put("event_type", eventType).put("payload", payload)
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/ai/supervisor/events")
+            .header("X-Admin-Token", adminToken.trim())
+            .post(body.toString().toRequestBody(jsonType)).build()
+        http.newCall(req).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${text.take(300)}")
+            return JSONObject(text)
+        }
+    }
+
     fun runAISupervisorReview(baseUrl: String, adminToken: String): JSONObject {
         require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لتشغيل مراجعة الذكاء الاصطناعي." }
         requireServerReady(baseUrl)
