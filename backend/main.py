@@ -2975,21 +2975,28 @@ def model_runtime_preflight_endpoint(model_id: str, candle_count: int, timeframe
 @app.get("/research/methods")
 def research_methods():
     return {
-        "implemented_signal_families": [
-            "EMA/SMA/WMA trend alignment", "MACD momentum", "RSI and Stochastic oscillators",
-            "Bollinger mean context", "ADX regime filter", "ATR volatility filter",
-            "Pin Bar and Engulfing candle patterns", "20-candle breakout and liquidity-sweep heuristics",
-            "Ichimoku cloud context", "Supertrend approximation", "Aroon trend",
-            "CCI, ROC, Momentum, DeMarker and Williams %R", "Awesome Oscillator",
-            "Donchian and Keltner channel breakouts", "Bulls/Bears Power", "volume confirmation when supplied"
+        "implemented_live_data_workflows": [
+            "Exness account-scoped closed-candle acquisition",
+            "Sequential isolated CPU inference for the eight approved forecasting engines",
+            "Six OHLC strategy families evaluated on the same closed-candle window",
+            "Fail-closed fusion requiring a complete engine ensemble and strategy agreement",
+            "Forward-only forecast journaling with idempotent origin keys",
+            "Automatic resolution against the exact subsequent closed target candle",
+            "MAE, sMAPE, directional accuracy, sample counts and model drift diagnostics",
+            "Read-only Exness bid/ask spread and deal-commission observations",
+            "Risk staging, daily-loss limits, position checks and broker-rule validation",
+            "Restart reconciliation of broker operations and attached stop-loss/take-profit protection",
         ],
-        "research_methods": ["chronological expanding-window backtest", "70/30 chronological holdout", "three-fold walk-forward replay", "nested Optuna chronological tuning", "Chronos-2 zero-shot price forecasting (optional research-only)", "IBM Granite TinyTimeMixer zero-shot forecasting (optional research-only)", "unified classification/forecast research comparison", "rolling-origin forecast evaluation with MAE/sMAPE/directional accuracy", "chronological untouched-holdout forecast validation with directional bias diagnostics", "multi-horizon signal robustness with regime, false/late signal and abstention diagnostics", "holdout trade bootstrap Monte Carlo for Fixed Time", "payout break-even and expectancy", "market regime classification", "multi-timeframe conflict gate", "daily loss, loss-streak and max-trades stop", "local SQLite paper journal", "CSV journal export", "OHLC CSV provenance and data-quality validation", "multi-expiry signal robustness and market-regime stress diagnostics", "Monte Carlo return-path stress test", "fixed-stake paper PnL for Fixed Time", "drawdown, consecutive-loss and profit-factor reporting"],
-        "not_implemented_or_not_claimed": [
-            "guaranteed-profit strategy", "martingale or loss-doubling", "unverified arbitrage", 
-            "Moon Phase as predictive edge", "confirmed ZigZag signals", "verified broker OTC feed", "automated news blackout without a licensed, timestamped news feed", "chart-image OHLC reconstruction without calibrated chart geometry",
-            "broker account automation or order placement"
+        "explicitly_not_implemented_or_not_claimed": [
+            "Historical backtesting, archived-data optimization or retrospective model tuning",
+            "Guaranteed-profit strategy or calibrated probability of profit",
+            "Validated execution-cost model before matched slippage evidence exists",
+            "Automatic promotion of a model or threshold based on its own evaluation data",
+            "Order-book liquidity inference from OHLC-only liquidity-sweep heuristics",
+            "Live trading readiness before current Blitz inference, forward calibration and broker reconciliation are verified",
         ],
-        "execution": "analysis_only"
+        "execution": "forward_observation_and_read_only_diagnostics",
+        "live_eligible": False,
     }
 
 
