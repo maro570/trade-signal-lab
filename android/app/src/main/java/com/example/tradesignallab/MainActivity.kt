@@ -17,6 +17,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -733,6 +734,10 @@ private fun TradeDashboard() {
             }
             Text("SMART ANALYSIS  •  EXNESS CONNECTIVITY  •  CONTROLLED EXECUTION", style = MaterialTheme.typography.labelSmall, color = Color(0xFF42CDAA), letterSpacing = .5.sp)                }
                 "trades" -> {
+                    val availableHistoryInstruments = (liveJournalItems.map { it.optString("instrument", "").uppercase() } +
+                        brokerDealItems.map { (it.optJSONObject("deal") ?: JSONObject()).optString("instrument", "").uppercase() })
+                        .filter { it.isNotBlank() }.distinct().sorted()
+                    val historyInstrumentOptions = listOf("الكل") + availableHistoryInstruments
                     val filteredJournal = liveJournalItems.filter { item ->
                         val key = item.optString("idempotency_key")
                         val account = if (key.startsWith("real:")) "real" else if (key.startsWith("demo:")) "demo" else ""
@@ -764,8 +769,8 @@ private fun TradeDashboard() {
                                 }, label = { Text("Real") }, modifier = Modifier.weight(1f))
                             }
                             Text("زوج التداول", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf("الكل", "EURUSD", "GBPUSD", "USDJPY", "XAUUSD").forEach { symbol ->
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                historyInstrumentOptions.forEach { symbol ->
                                     FilterChip(selected = historyInstrumentFilter == symbol, onClick = { historyInstrumentFilter = symbol }, label = { Text(symbol, fontSize = 11.sp) })
                                 }
                             }
