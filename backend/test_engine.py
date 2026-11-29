@@ -376,7 +376,7 @@ def test_ai_advisor_conflict_with_engine_can_only_add_wait(monkeypatch):
     from main import AIReviewRequest, AnalysisResponse
     req = AIReviewRequest(analysis=AnalyzeRequest(symbol="EUR/USD", timeframe="1m", mode="forex", candles=make_candles(80)), providers=["gemini"])
     engine = AnalysisResponse(symbol="EUR/USD", timeframe="1m", mode="forex", direction="BUY", score=72,
-        reasons=["test"], data_source="manual", is_live_data=False, disclaimer="paper only",
+        reasons=["test"], data_source="manual", is_live_data=False, disclaimer="research only",
         regime="trend", quality="accepted", indicator_values={"rsi": 55})
     monkeypatch.setattr(main, "analyze", lambda _: engine)
     async def fake_review(provider, snapshot):
