@@ -2932,7 +2932,7 @@ class ScreenshotCandleRequest(BaseModel):
 
 @app.post("/vision/reconstruct-candles")
 def reconstruct_screen_candles(req: ScreenshotCandleRequest):
-    """Reconstruct candidate OHLC from a user-calibrated screenshot; paper-only."""
+    """Reconstruct candidate OHLC from a user-calibrated screenshot for research only; no broker orders."""
     try:
         from candle_vision import reconstruct_candles
         return reconstruct_candles(**req.model_dump())
