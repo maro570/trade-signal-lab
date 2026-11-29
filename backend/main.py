@@ -865,10 +865,11 @@ def _ingest_demo_closed_deals(items: list[dict[str, Any]]) -> dict[str, int]:
             if swap_raw in (None, ""):
                 raise ValueError("broker_swap_cost_missing")
             profit_amount = float(profit["amount"])
-            commission = float(deal["commission"])
+            commission = abs(float(deal["commission"]))
             swap = float(swap_raw)
-            fee = float(deal.get("fee", 0) or 0)
-            net_pnl = profit_amount + commission + swap + fee
+            fee = abs(float(deal.get("fee", 0) or 0))
+            # Exness commission/fee are cost magnitudes; swap is signed carry.
+            net_pnl = profit_amount - commission + swap - fee
             if not all(math.isfinite(x) for x in (profit_amount, commission, swap, fee, net_pnl)):
                 raise ValueError("broker_cost_values_not_finite")
             currency = str(profit.get("currency", deal.get("currency", ""))).upper()
