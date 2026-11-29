@@ -19,7 +19,7 @@ def test_lifecycle_recovers_pending_real_operation_and_snapshots_positions(tmp_p
             assert mode == "real"
             return cls()
         def read_operation_status(self, operation_id):
-            return {"operation_id": operation_id, "status": "confirmed"}
+            return {"operation_id": operation_id, "client_request_id": "real:open-001", "status": "confirmed"}
         def read_snapshot(self):
             return {"positions": [{
                 "position_id": "9001", "stop_loss_price": "1.09000",
@@ -91,4 +91,80 @@ def test_lifecycle_halts_when_stop_and_target_are_identical(tmp_path, monkeypatc
     import pytest
     with pytest.raises(ValueError, match="open_position_missing_broker_side_sl_tp"):
         main._reconcile_live_lifecycle()
+    assert auto_live.get_state()["armed"] == "0"
+
+
+
+def test_lifecycle_rejects_unrecognized_success_status(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto.db"))
+    auto_live.set_state(armed="1", account_mode="real")
+    monkeypatch.setattr(main, "unresolved_requests", lambda limit=100: [{
+        "idempotency_key": "real:open-005", "operation_id": "12349",
+        "status": "pending", "action": "open",
+    }])
+    updates = []
+    monkeypatch.setattr(main, "update_request",
+                        lambda key, status, operation_id=None, detail=None:
+                        updates.append((key, status, operation_id, detail)))
+    class FakeReadClient:
+        @classmethod
+        def from_profile(cls, mode):
+            return cls()
+        def read_operation_status(self, operation_id):
+            return {"operation_id": operation_id, "status": "success"}
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
+    import pytest
+    with pytest.raises(ValueError, match="broker_operation_status_unrecognized"):
+        main._reconcile_live_lifecycle()
+    assert updates[0][1] == "unknown"
+    assert auto_live.get_state()["armed"] == "0"
+
+
+def test_lifecycle_rejects_operation_id_correlation_mismatch(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto.db"))
+    auto_live.set_state(armed="1", account_mode="real")
+    monkeypatch.setattr(main, "unresolved_requests", lambda limit=100: [{
+        "idempotency_key": "real:open-006", "operation_id": "12350",
+        "status": "pending", "action": "open",
+    }])
+    updates = []
+    monkeypatch.setattr(main, "update_request",
+                        lambda key, status, operation_id=None, detail=None:
+                        updates.append((key, status, operation_id, detail)))
+    class FakeReadClient:
+        @classmethod
+        def from_profile(cls, mode):
+            return cls()
+        def read_operation_status(self, operation_id):
+            return {"operation_id": "99999", "status": "confirmed"}
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
+    import pytest
+    with pytest.raises(ValueError, match="broker_operation_id_correlation_mismatch"):
+        main._reconcile_live_lifecycle()
+    assert updates[0][1] == "unknown"
+    assert auto_live.get_state()["armed"] == "0"
+
+
+def test_lifecycle_rejects_client_request_id_correlation_mismatch(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto.db"))
+    auto_live.set_state(armed="1", account_mode="real")
+    monkeypatch.setattr(main, "unresolved_requests", lambda limit=100: [{
+        "idempotency_key": "real:open-007", "operation_id": "12351",
+        "status": "pending", "action": "open",
+    }])
+    updates = []
+    monkeypatch.setattr(main, "update_request",
+                        lambda key, status, operation_id=None, detail=None:
+                        updates.append((key, status, operation_id, detail)))
+    class FakeReadClient:
+        @classmethod
+        def from_profile(cls, mode):
+            return cls()
+        def read_operation_status(self, operation_id):
+            return {"operation_id": operation_id, "client_request_id": "real:other", "status": "confirmed"}
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
+    import pytest
+    with pytest.raises(ValueError, match="broker_client_request_id_correlation_mismatch"):
+        main._reconcile_live_lifecycle()
+    assert updates[0][1] == "unknown"
     assert auto_live.get_state()["armed"] == "0"
