@@ -857,20 +857,27 @@ def _ingest_demo_closed_deals(items: list[dict[str, Any]]) -> dict[str, int]:
             profit = deal.get("profit")
             if not isinstance(profit, dict) or profit.get("amount") in (None, ""):
                 raise ValueError("broker_profit_missing")
-            if deal.get("commission") in (None, ""):
-                raise ValueError("broker_commission_missing")
-            # Require an explicit swap/storage field; silently assuming zero would
-            # make the strategy evidence incomplete for overnight positions.
+            if deal.get("commission") in (None, "") or fill.get("commission") is None:
+                raise ValueError("broker_open_or_close_commission_missing")
+            # Require an explicit closing swap/storage field; silently assuming zero
+            # would make the strategy evidence incomplete for overnight positions.
             swap_raw = deal.get("swap", deal.get("storage", deal.get("rollover")))
             if swap_raw in (None, ""):
                 raise ValueError("broker_swap_cost_missing")
             profit_amount = float(profit["amount"])
-            commission = abs(float(deal["commission"]))
-            swap = float(swap_raw)
-            fee = abs(float(deal.get("fee", 0) or 0))
+            opening_commission = abs(float(fill["commission"]))
+            closing_commission = abs(float(deal["commission"]))
+            opening_fee = abs(float(fill.get("fee") or 0))
+            closing_fee = abs(float(deal.get("fee", 0) or 0))
+            opening_swap = float(fill.get("swap") or 0)
+            closing_swap = float(swap_raw)
             # Exness commission/fee are cost magnitudes; swap is signed carry.
-            net_pnl = profit_amount - commission + swap - fee
-            if not all(math.isfinite(x) for x in (profit_amount, commission, swap, fee, net_pnl)):
+            net_pnl = (profit_amount - opening_commission - closing_commission
+                       - opening_fee - closing_fee + opening_swap + closing_swap)
+            if not all(math.isfinite(x) for x in (
+                profit_amount, opening_commission, closing_commission,
+                opening_fee, closing_fee, opening_swap, closing_swap, net_pnl
+            )):
                 raise ValueError("broker_cost_values_not_finite")
             currency = str(profit.get("currency", deal.get("currency", ""))).upper()
             if not currency:
@@ -889,7 +896,10 @@ def _ingest_demo_closed_deals(items: list[dict[str, Any]]) -> dict[str, int]:
                     "opening_deal_id": fill["deal_id"],
                     "client_request_id": fill["client_request_id"],
                     "gross_profit": str(profit_amount),
-                    "commission": str(commission), "swap": str(swap), "fee": str(fee),
+                    "opening_commission": str(opening_commission),
+                    "closing_commission": str(closing_commission),
+                    "opening_fee": str(opening_fee), "closing_fee": str(closing_fee),
+                    "opening_swap": str(opening_swap), "closing_swap": str(closing_swap),
                     "strategy_signature": json.dumps(
                         attribution.get("strategy_signature", {}),
                         ensure_ascii=False, sort_keys=True, separators=(",", ":")
