@@ -145,7 +145,7 @@ def test_broker_confirmed_demo_close_is_attributed_and_imported_once(tmp_path, m
     item = {"event_time": "2026-01-01T00:10:00Z", "deal": {
         "deal_id": "10002", "position_id": "90001", "type": "close",
         "instrument": "EURUSD", "profit": {"amount": "2.00", "currency": "USD"},
-        "commission": "-0.10", "swap": "0.00", "fee": "0.00"
+        "commission": "0.10", "swap": "0.00", "fee": "0.00"
     }}
     first = main._ingest_demo_closed_deals([item])
     second = main._ingest_demo_closed_deals([item])
