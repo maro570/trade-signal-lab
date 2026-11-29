@@ -284,3 +284,21 @@ def test_manual_exness_entry_uses_the_same_daily_realized_loss_gate(monkeypatch,
     )
     assert response.status_code == 422
     assert response.json()["detail"] == "daily_realized_loss_limit_reached"
+
+
+def test_decimal_money_fields_reject_scientific_notation_and_whitespace():
+    with pytest.raises(ValueError, match="account_balance_invalid"):
+        evaluate_daily_loss([], balance="1e3", equity="1000", account_currency="USD",
+                            max_loss_pct="2", now=NOW)
+    with pytest.raises(ValueError, match="account_balance_invalid"):
+        evaluate_daily_loss([], balance=" 1000 ", equity="1000", account_currency="USD",
+                            max_loss_pct="2", now=NOW)
+
+
+def test_history_pagination_rejects_non_boolean_has_more():
+    class Client:
+        def read_deals(self, **kwargs):
+            return {"items": [], "has_more": 0}
+
+    with pytest.raises(ValueError, match="completion_unknown"):
+        fetch_today_deal_pages(Client(), NOW)
