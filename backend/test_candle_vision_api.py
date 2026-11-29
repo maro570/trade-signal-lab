@@ -82,7 +82,7 @@ def test_synthetic_calibrated_chart_reconstructs_candidate_candles():
         bearish_color='#FF5050',
     )
     assert result['count'] == 100
-    assert result['execution'] == 'paper_only'
+    assert result['execution'] == 'research_only_no_broker_orders'
     assert result['confidence'] == 'calibrated_pixel_heuristic_not_verified_market_data'
     assert all(c['high'] >= max(c['open'], c['close']) for c in result['candles'])
     assert all(c['low'] <= min(c['open'], c['close']) for c in result['candles'])
