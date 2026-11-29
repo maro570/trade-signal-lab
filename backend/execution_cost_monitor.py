@@ -147,5 +147,5 @@ def build_execution_cost_report(*, candle_payload: dict[str, Any],
                                      and slippage_report["validated"] and pagination_complete),
         "live_eligible": False,
         "execution": "read_only_cost_diagnostics_no_orders_sent",
-        "warning": "Spread and commission summaries are observational. Slippage remains unknown; no missing cost is treated as zero.",
+        "warning": "Spread and commission summaries are observational. Slippage is measured only from matched decision-time quotes and broker-confirmed fills; missing samples remain unknown and are never treated as zero.",
     }
