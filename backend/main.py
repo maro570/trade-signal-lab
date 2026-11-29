@@ -1536,10 +1536,10 @@ def _auto_live_cycle() -> dict:
         from strategy_engine import evaluate_strategies
         from decision_fusion import fuse_research_decisions, build_signal_candidate
 
+        # Always execute the full eight-engine batch and all six strategies on the
+        # same closed-candle window. A strategy WAIT is evidence for fusion, not
+        # permission to skip the independent model ensemble.
         strategy_report = evaluate_strategies(candles[-512:], timeframe)
-        if strategy_report.get("direction") not in {"BUY", "SELL"}:
-            return done("WAIT", "strategy_prefilter_no_direction",
-                        candle_ts, advance=bool(scan_context))
         engine_report = run_eight_engine_ensemble(candles[-512:], timeframe, prediction_length=3)
         consensus = fuse_research_decisions(engine_report, strategy_report)
         # Per-market candle cursors prevent one symbol from suppressing another.
@@ -1559,6 +1559,10 @@ def _auto_live_cycle() -> dict:
                 strategy_votes=strategy_report.get("votes"),
                 strategy_signals=strategy_report.get("strategy_signals"),
             )
+            # Preserve the exact saved account profile through approval and
+            # execution; otherwise the approval endpoint cannot resolve the
+            # real-only profile from the pending candidate.
+            candidate["account_mode"] = mode
             reason = "aligned_eight_engine_and_strategy_signal_candidate"
             if not research_only:
                 try:
