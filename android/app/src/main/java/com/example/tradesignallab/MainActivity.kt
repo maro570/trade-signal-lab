@@ -473,10 +473,14 @@ private fun TradeDashboard() {
                     val mode = status.optString("account_mode", "real")
 
                     liveArmed = status.optBoolean("armed", false)
-                    liveAccountMode = if (mode in setOf("demo", "real")) mode else "demo"
-                    prefs.edit().putString("live_account_mode", liveAccountMode).apply()
+                    if (liveArmed && mode in setOf("demo", "real")) {
+                        liveAccountMode = mode
+                        prefs.edit().putString("live_account_mode", liveAccountMode).apply()
+                    } else {
+                        liveAccountMode = prefs.getString("live_account_mode", "demo") ?: "demo"
+                    }
 
-                    if (mode == "real") {
+                    if (liveArmed && mode == "real") {
                         realAutoExecuteWithoutApproval =
                             !status.optBoolean("require_trade_approval", true)
                         prefs.edit().putBoolean(
