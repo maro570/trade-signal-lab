@@ -156,5 +156,5 @@ def reconstruct_candles(
             "Screenshot pixels do not establish verified broker quotes or OTC authenticity",
             "Do not use as a live entry signal until validated against manually labeled screenshots"
         ],
-        "execution": "paper_only"
+        "execution": "research_only_no_broker_orders"
     }
