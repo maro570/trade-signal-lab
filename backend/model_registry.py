@@ -57,14 +57,15 @@ def model_registry(ai_providers: dict[str, Any] | None = None) -> dict[str, Any]
     return {
         "components":components,
         "active_eight_engine_ensemble":{
-            "engines":[{**item,"status":"subprocess_inference_integrated_server_validation_pending",
+            "engines":[{**item,"status":"synthetic_blitz_inference_passed_live_market_validation_pending",
                         "execution_enabled":False} for item in ACTIVE_EIGHT_ENGINES],
             "inference_pipeline_integrated":True,
             "inference_endpoint":"POST /research/eight-engine-ensemble",
             "process_isolation":"one dedicated virtualenv subprocess per engine; sequential CPU inference",
+            "synthetic_blitz_inference_passed":True,
             "ready_for_live_execution":False,
-            "blocking_reason":"Inference orchestration is integrated, but real Blitz checkpoint inference, chronological out-of-sample calibration, transaction-cost validation, and Exness execution/reconciliation verification are still required.",
-            "policy":"The pipeline can run research forecasts only. It never enables live trading or sends broker requests; all eight forecasts must succeed before a consensus summary is emitted.",
+            "blocking_reason":"Eight-engine inference passed on synthetic candles on Blitz; Exness live-market evaluation, chronological out-of-sample calibration, transaction-cost validation, complete broker lifecycle/reconciliation, and sustained server stability remain unverified.",
+            "policy":"The pipeline can run research forecasts and build non-executable candidates only. It never enables live trading or sends broker requests; all eight forecasts must succeed before a consensus summary is emitted.",
         },
         "ai_review_providers":ai_providers or {},
         "counts":{
