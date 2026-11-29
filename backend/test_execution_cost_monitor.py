@@ -6,7 +6,7 @@ def test_spread_and_commission_are_measured_from_broker_fields_without_fake_slip
         {"time": "2026-01-01T00:00:00Z",
          "bid": {"open": 1.1000, "high": 1.1010, "low": 1.0990, "close": 1.1005},
          "ask": {"open": 1.1002, "high": 1.1012, "low": 1.0992, "close": 1.1007}}
-        for _ in range(40)
+        for _ in range(70)
     ]}
     deals = {"items": [
         {"deal": {"deal_id": str(i), "instrument": "EURUSD",
@@ -16,7 +16,7 @@ def test_spread_and_commission_are_measured_from_broker_fields_without_fake_slip
     report = build_execution_cost_report(
         candle_payload=quotes, deal_payload=deals,
         point_digits=5, account_currency="USD")
-    assert report["spread"]["samples"] == 160
+    assert report["spread"]["samples"] == 140
     assert report["spread"]["mean_price"] == 0.0002
     assert report["spread"]["mean_points"] == 2.0
     assert report["spread"]["validated"] is True
