@@ -1778,6 +1778,17 @@ def _auto_live_cycle() -> dict:
         auto_live.set_state(**fields)
         if advance:
             advance_scan(candle_ts)
+        try:
+            ai_supervisor.record_event(
+                event_id=f"auto-cycle:{time.time_ns()}",
+                account_mode=mode if mode in {"demo", "real"} else "system",
+                event_type="risk_gate" if decision in {"RISK_BLOCKED", "HALTED", "WAIT"} else "execution_status",
+                payload={"instrument": instrument, "timeframe": timeframe,
+                         "decision": decision, "reason": reason[:180],
+                         "status": "blocked_or_waiting" if decision in {"RISK_BLOCKED", "HALTED", "WAIT"} else "observed"}
+            )
+        except Exception as exc:
+            logging.warning("AI supervisor cycle journal write failed: %s", type(exc).__name__)
         return {"decision": decision, "reason": reason}
 
     if mode not in {"demo", "real"}:
@@ -1907,6 +1918,18 @@ def _auto_live_cycle() -> dict:
             # execution; otherwise the approval endpoint cannot resolve the
             # real-only profile from the pending candidate.
             candidate["account_mode"] = mode
+            try:
+                ai_supervisor.record_event(
+                    event_id=f"signal-candidate:{candidate['candidate_id']}",
+                    account_mode=mode, event_type="analysis",
+                    payload={"instrument": instrument, "timeframe": timeframe,
+                             "direction": consensus.get("direction", "WAIT"),
+                             "decision": "SIGNAL_CANDIDATE", "engine_count": 8,
+                             "strategy_count": len(strategy_report.get("strategy_signals", [])),
+                             "source": "eight_engine_strategy_consensus"}
+                )
+            except Exception as exc:
+                logging.warning("AI supervisor candidate journal write failed: %s", type(exc).__name__)
             reason = "aligned_eight_engine_and_strategy_signal_candidate"
             if not research_only:
                 try:
