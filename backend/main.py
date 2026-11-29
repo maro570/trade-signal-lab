@@ -2719,7 +2719,7 @@ async def _ai_supervisor_start_loop():
                 except Exception:
                     pass
 
-            if os.getenv("OPENAI_API_KEY", "").strip():
+            if any(os.getenv(name, "").strip() for name in ("OPENAI_API_KEY", "GEMINI_API_KEY")):
                 try:
                     snapshot = {
                         "journal": ai_supervisor.status(),
@@ -2729,31 +2729,38 @@ async def _ai_supervisor_start_loop():
                         "recent_real_events": ai_supervisor.recent_events("real", 30),
                         "providers": ai_provider_status()
                     }
-                    result = await ai_supervisor.review_operational_snapshot(snapshot)
-                    review = result.get("review", {}) if isinstance(result, dict) else {}
-                    ai_supervisor.record_event(
-                        event_id=f"ai-supervisor-auto:{time.time_ns()}",
-                        account_mode="system", event_type="ai_review",
-                        payload={
-                            "status": result.get("status", "unknown"),
-                            "component": "openai_supervisor",
-                            "reason": review.get("severity", "unavailable"),
-                            "details": {
-                                "summary": str(review.get("summary", ""))[:160],
-                                "findings": " | ".join(review.get("findings", [])[:5])[:220],
-                                "recommended_checks": " | ".join(review.get("recommended_checks", [])[:5])[:220]
-                            }
-                        }
+                    openai_result, gemini_result = await asyncio.gather(
+                        ai_supervisor.review_operational_snapshot(snapshot),
+                        review_with_provider("gemini", snapshot),
+                        return_exceptions=True
                     )
+                    for provider, result in (("openai", openai_result), ("gemini", gemini_result)):
+                        if isinstance(result, Exception):
+                            result = {"status": "review_failed", "error_type": type(result).__name__}
+                        review = result.get("review", {}) if isinstance(result, dict) else {}
+                        ai_supervisor.record_event(
+                            event_id=f"ai-supervisor-auto:{provider}:{time.time_ns()}",
+                            account_mode="system", event_type="ai_review",
+                            payload={
+                                "status": result.get("status", "unknown"),
+                                "component": f"{provider}_supervisor",
+                                "reason": review.get("severity", review.get("risk_level", "unavailable")),
+                                "details": {
+                                    "summary": str(review.get("summary", ""))[:160],
+                                    "findings": " | ".join(review.get("findings", review.get("red_flags", []))[:5])[:220],
+                                    "recommended_checks": " | ".join(review.get("recommended_checks", review.get("missing_data", []))[:5])[:220]
+                                }
+                            }
+                        )
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
-                    logging.warning("AI supervisor scheduled review failed: %s", type(exc).__name__)
+                    logging.warning("AI supervisor scheduled dual review failed: %s", type(exc).__name__)
                     try:
                         ai_supervisor.record_event(
                             event_id=f"ai-supervisor-error:{time.time_ns()}",
                             account_mode="system", event_type="exception",
-                            payload={"component": "openai_supervisor",
+                            payload={"component": "dual_ai_supervisor",
                                      "error_type": type(exc).__name__, "status": "review_failed"}
                         )
                     except Exception:
@@ -3413,12 +3420,15 @@ def _require_supervisor_admin(token: str) -> None:
 @app.get("/ai/supervisor/status")
 def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
+    providers = ai_provider_status()
     return {"supervisor": ai_supervisor.status(),
-            "openai": ai_provider_status().get("openai", {}),
+            "openai": providers.get("openai", {}),
+            "gemini": providers.get("gemini", {}),
             "automatic_review": {
-                "enabled": bool(os.getenv("OPENAI_API_KEY", "").strip()),
+                "enabled": any(bool(os.getenv(name, "").strip()) for name in ("OPENAI_API_KEY", "GEMINI_API_KEY")),
+                "providers": {name: providers.get(name, {}) for name in ("openai", "gemini")},
                 "interval_seconds": _ai_supervisor_interval_seconds(),
-                "mode": "scheduled_read_only_review"
+                "mode": "scheduled_dual_read_only_review"
             },
             "demo_history_sync": {
                 "enabled": os.getenv("TSL_AI_DEMO_HISTORY_SYNC_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"},
@@ -3465,6 +3475,10 @@ def ai_supervisor_strategies(x_admin_token: str = Header(default="", alias="X-Ad
 @app.post("/ai/supervisor/review")
 async def ai_supervisor_review(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
+    if not any(os.getenv(name, "").strip() for name in ("OPENAI_API_KEY", "GEMINI_API_KEY")):
+        return {"status": "skipped_no_api_key", "execution": "advisory_only",
+                "can_execute_orders": False, "can_change_settings": False,
+                "can_enable_real_trading": False}
     snapshot = {
         "journal": ai_supervisor.status(),
         "strategies": ai_supervisor.list_strategies(),
@@ -3473,18 +3487,34 @@ async def ai_supervisor_review(x_admin_token: str = Header(default="", alias="X-
         "recent_real_events": ai_supervisor.recent_events("real", 30),
         "providers": ai_provider_status()
     }
-    result = await ai_supervisor.review_operational_snapshot(snapshot)
-    try:
-        ai_supervisor.record_event(
-            event_id=f"ai-supervisor-review:{time.time_ns()}",
-            account_mode="system", event_type="ai_review",
-            payload={"status": result.get("status", "unknown"),
-                     "component": "openai_supervisor",
-                     "reason": result.get("review", {}).get("severity", "unavailable")}
-        )
-    except Exception as exc:
-        logging.warning("AI supervisor review journal write failed: %s", type(exc).__name__)
-    return result
+    openai_result, gemini_result = await asyncio.gather(
+        ai_supervisor.review_operational_snapshot(snapshot),
+        review_with_provider("gemini", snapshot),
+        return_exceptions=True
+    )
+    if isinstance(openai_result, Exception):
+        openai_result = {"configured": bool(os.getenv("OPENAI_API_KEY", "").strip()),
+                         "status": "review_failed", "error_type": type(openai_result).__name__,
+                         "execution": "advisory_only"}
+    if isinstance(gemini_result, Exception):
+        gemini_result = {"provider": "gemini", "configured": bool(os.getenv("GEMINI_API_KEY", "").strip()),
+                         "status": "review_failed", "error_type": type(gemini_result).__name__}
+    results = {"openai": openai_result, "gemini": gemini_result,
+               "execution": "advisory_only", "can_execute_orders": False,
+               "can_change_settings": False, "can_enable_real_trading": False}
+    for provider, result in (("openai", openai_result), ("gemini", gemini_result)):
+        try:
+            review = result.get("review", {}) if isinstance(result, dict) else {}
+            ai_supervisor.record_event(
+                event_id=f"ai-supervisor-review:{provider}:{time.time_ns()}",
+                account_mode="system", event_type="ai_review",
+                payload={"status": result.get("status", "unknown"),
+                         "component": f"{provider}_supervisor",
+                         "reason": review.get("severity", review.get("risk_level", "unavailable"))}
+            )
+        except Exception as exc:
+            logging.warning("AI supervisor %s review journal write failed: %s", provider, type(exc).__name__)
+    return results
 
 
 @app.get("/ai/providers")
