@@ -218,7 +218,7 @@ def record_demo_trade(deal_id: str, strategy_key: str, instrument: str,
         inserted = cur.rowcount == 1
     finally:
         db.close()
-    return {"recorded": inserted, "account_mode": "demo", "learning_eligible": True,
+    return {"recorded": inserted, "account_mode": "demo", "recorded_for_demo_journal": True,
             "strategy": strategy_metrics(strategy_key)}
 
 
@@ -317,6 +317,7 @@ def status() -> dict[str, Any]:
         events = int(db.execute("SELECT COUNT(*) FROM supervisor_events").fetchone()[0])
         demo_trades = int(db.execute("SELECT COUNT(*) FROM demo_trade_outcomes").fetchone()[0])
         strategies = int(db.execute("SELECT COUNT(DISTINCT strategy_key) FROM demo_trade_outcomes").fetchone()[0])
+        attributions = int(db.execute("SELECT COUNT(*) FROM demo_candidate_attributions").fetchone()[0])
     finally:
         db.close()
     durable = os.getenv("TSL_AI_LEARNING_PERSISTENT", "false").strip().lower() in {"1", "true", "yes", "on"}
@@ -325,6 +326,7 @@ def status() -> dict[str, Any]:
         "durability_confirmed": durable,
         "durability_warning": None if durable else "Configure TSL_AI_LEARNING_PERSISTENT=true only after confirming the configured database path is on a durable mounted volume.",
         "events_recorded": events, "demo_closed_trades_recorded": demo_trades,
+        "demo_candidate_attributions_recorded": attributions,
         "strategies_tracked": strategies,
         "learning_policy": "demo_only_cost_inclusive_closed_deals",
         "real_account_data_used_for_learning": False,
