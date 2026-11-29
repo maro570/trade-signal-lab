@@ -3,7 +3,7 @@ from model_runtime_diagnostics import model_preflight, model_runtime_status
 
 def test_runtime_status_is_offline_and_honest():
     report = model_runtime_status()
-    assert report["execution"] == "paper_only"
+    assert report["execution"] == "research_only_no_broker_orders"
     assert len(report["models"]) == 8
     assert all(row["weights_verified"] is False for row in report["models"])
     assert all(row["inference_tested_here"] is False for row in report["models"])
@@ -22,7 +22,7 @@ def test_ttm_preflight_checks_512_context():
 @pytest.mark.parametrize("model_id", ["kronos", "timesfm", "tirex", "moirai", "sundial", "toto"])
 def test_new_foundation_model_preflight_is_offline_and_explicit(model_id):
     report = model_preflight(model_id, 100, "1m")
-    assert report["execution"] == "paper_only"
+    assert report["execution"] == "research_only_no_broker_orders"
     assert report["weights_verified"] is False
     assert report["ready_for_inference"] is False or isinstance(report["ready_for_inference"], bool)
 
