@@ -1748,6 +1748,10 @@ def _auto_live_cycle() -> dict:
             client, mode, instrument, timeframe, candle_ts, consensus, research_only
         )
         if exit_result is not None:
+            if scan_context:
+                advance_scan(candle_ts)
+            else:
+                auto_live.set_state(last_candle_ts=candle_ts)
             auto_live.set_state(
                 last_decision="EXIT_REQUEST_ACCEPTED",
                 last_reason="calibrated_opposite_signal_close:" + str(exit_result.get("position_id", "")),
