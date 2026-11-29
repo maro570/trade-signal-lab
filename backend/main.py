@@ -1894,9 +1894,12 @@ def _reconcile_live_lifecycle() -> dict:
             sl = position.get("stop_loss_price", position.get("stop_loss"))
             tp = position.get("take_profit_price", position.get("take_profit"))
             try:
-                if float(sl) <= 0 or float(tp) <= 0:
+                sl_value = float(sl)
+                tp_value = float(tp)
+                if (not math.isfinite(sl_value) or not math.isfinite(tp_value)
+                        or sl_value <= 0 or tp_value <= 0 or sl_value == tp_value):
                     unprotected.append(str(position.get("position_id", "unknown")))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 unprotected.append(str(position.get("position_id", "unknown")))
         if unprotected:
             auto_live.halt("open_position_missing_broker_side_sl_tp")
