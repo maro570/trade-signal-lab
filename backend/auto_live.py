@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 INTERVALS = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600}
-DEFAULTS = {"armed": "0", "account_mode": "real", "instrument": "EURUSD", "timeframe": "5m",
+DEFAULTS = {"armed": "0", "account_mode": "demo", "instrument": "EURUSD", "timeframe": "5m",
             "min_score": "90", "position_value": "100.00", "last_candle_ts": "0", "failures": "0",
             "halted_reason": "", "last_decision": "", "last_reason": "", "last_run_at": "",
             "day": "", "day_equity": "", "orders_sent": "0", "ai_provider": "",
@@ -133,7 +133,7 @@ def signal_blockers(analysis: dict[str, Any], min_score: int) -> list[str]:
 
 
 def daily_loss_breached(state: dict[str, str], equity: float, max_loss_pct: float, now: datetime | None = None) -> tuple[bool, dict[str, str]]:
-    """Fail closed: needs a finite positive equity. Returns (breached, state_updates)."""
+    """Legacy equity-only helper; production order gates use daily_realized_risk.py."""
     if not math.isfinite(equity) or equity <= 0:
         raise ValueError("equity_unavailable")
     today = (now or datetime.now(timezone.utc)).date().isoformat()
