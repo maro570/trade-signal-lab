@@ -140,7 +140,8 @@ def test_broker_confirmed_demo_close_is_attributed_and_imported_once(tmp_path, m
         account_mode="demo", client_request_id="tsl-candidate-1",
         deal_id="10001", position_id="90001", instrument="EURUSD",
         direction="buy", fill_price=1.1001,
-        fill_timestamp="2026-01-01T00:00:01Z", volume="0.01"
+        fill_timestamp="2026-01-01T00:00:01Z", volume="0.01",
+        commission=0.10, swap=0.0, fee=0.0
     )
     item = {"event_time": "2026-01-01T00:10:00Z", "deal": {
         "deal_id": "10002", "position_id": "90001", "type": "close",
@@ -153,7 +154,7 @@ def test_broker_confirmed_demo_close_is_attributed_and_imported_once(tmp_path, m
     assert second["outcomes_imported"] == 0
     metrics = ai_supervisor.strategy_metrics("ens8six-v1-5m-a1b2c3d4")
     assert metrics["closed_demo_trades"] == 1
-    assert metrics["net_profit"] == 1.9
+    assert metrics["net_profit"] == 1.8
     assert metrics["eligible_for_real_review"] is False
     assert metrics["strategy_signatures"][0]["market_regime"] == "trend"
     assert metrics["strategy_signatures"][0]["strategy_signals"][0]["strategy"] == "ema_directional_efficiency_trend"
