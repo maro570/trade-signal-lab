@@ -7,8 +7,10 @@ def test_openai_requires_explicit_free_tier_opt_in(monkeypatch, tmp_path):
     monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
     monkeypatch.delenv("TSL_AI_OPENAI_FREE_TIER_CONFIRMED", raising=False)
     configured = {name: {"configured": True} for name in ("openai", "gemini", "groq", "cloudflare")}
-    assert router.available_providers(configured) == ["cloudflare", "groq", "gemini"]
+    assert router.available_providers(configured) == []
     assert router.select_provider(["openai"]) is None
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "cloudflare,groq,gemini")
+    assert router.available_providers(configured) == ["cloudflare", "groq", "gemini"]
     monkeypatch.setenv("TSL_AI_OPENAI_FREE_TIER_CONFIRMED", "true")
     assert "openai" in router.available_providers(configured)
 
@@ -16,6 +18,7 @@ def test_openai_requires_explicit_free_tier_opt_in(monkeypatch, tmp_path):
 def test_provider_rotation_uses_persistent_usage_counts(monkeypatch, tmp_path):
     monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
     monkeypatch.delenv("TSL_AI_OPENAI_FREE_TIER_CONFIRMED", raising=False)
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "cloudflare,groq,gemini")
     providers = ["cloudflare", "groq", "gemini"]
     first = router.select_provider(providers, now=1_800_000_000)
     assert first == "cloudflare"
@@ -28,6 +31,7 @@ def test_provider_rotation_uses_persistent_usage_counts(monkeypatch, tmp_path):
 def test_rate_limit_opens_circuit_and_falls_back(monkeypatch, tmp_path):
     monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
     monkeypatch.delenv("TSL_AI_OPENAI_FREE_TIER_CONFIRMED", raising=False)
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "cloudflare,groq")
     now = 1_800_000_000
     router.record_result("cloudflare", "provider_error", http_status=429, now=now)
     assert router.select_provider(["cloudflare", "groq"], now=now + 1) == "groq"
@@ -37,6 +41,7 @@ def test_rate_limit_opens_circuit_and_falls_back(monkeypatch, tmp_path):
 
 def test_server_error_uses_short_circuit_breaker(monkeypatch, tmp_path):
     monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "gemini")
     now = 1_800_000_000
     router.record_result("gemini", "provider_error", http_status=503, now=now)
     assert router.select_provider(["gemini"], now=now + 60) is None
@@ -67,3 +72,11 @@ def test_openai_free_quota_opt_in_is_explicit(monkeypatch):
     assert router.openai_api_allowed() is False
     monkeypatch.setenv("TSL_AI_OPENAI_FREE_TIER_CONFIRMED", "true")
     assert router.openai_api_allowed() is True
+
+ 
+def test_other_providers_require_explicit_free_tier_allowlist(monkeypatch):
+    monkeypatch.delenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", raising=False)
+    assert router.provider_api_allowed("cloudflare") is False
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "cloudflare,gemini")
+    assert router.provider_api_allowed("cloudflare") is True
+    assert router.provider_api_allowed("groq") is False
