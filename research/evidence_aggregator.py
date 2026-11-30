@@ -46,6 +46,9 @@ def _safe(value: Any, depth: int = 0) -> Any:
     if isinstance(value, list):
         return [_safe(item, depth + 1) for item in value[:100]]
     if isinstance(value, str):
+        if (re.search(r"(?i)(https?://|www\\.|\\bBearer\\s|AIza[0-9A-Za-z_-]{20,}|gsk_[0-9A-Za-z]{20,}|sk-[A-Za-z0-9_-]{16,}|[0-9]{20,})", value)
+                or "@" in value):
+            return None
         return value[:160]
     if value is None or isinstance(value, (bool, int)):
         return value
