@@ -111,7 +111,7 @@ private fun TradeDashboard() {
     var serverConnected by remember { mutableStateOf(false) }
     var serverProbeTrigger by remember { mutableIntStateOf(0) }
     var analysisText by remember { mutableStateOf("لا توجد نتيجة تحليل بعد") }
-    var aiReviewText by remember { mutableStateOf("يمكن مراجعة التحليل بواسطة OpenAI وGemini وAnthropic بشكل مستقل.") }
+    var aiReviewText by remember { mutableStateOf("يمكن مراجعة التحليل بواسطة OpenAI وGemini وGroqCloud وCloudflare Workers AI بشكل مستقل.") }
     var appConfigToken by remember { mutableStateOf(SecureTokenStore.readAppConfigToken(context)) }
     var mlResearchText by remember { mutableStateOf("نموذج ML المحلي اختياري ويتطلب 320 شمعة وتثبيت requirements-ml.txt على الخادم.") }
     var chronosForecastText by remember { mutableStateOf("Chronos-2 اختياري ويتطلب تثبيت requirements-ml-chronos2.txt وتنزيل أوزان النموذج عند أول طلب.") }
@@ -165,12 +165,12 @@ private fun TradeDashboard() {
     var demoAccountSummary by remember { mutableStateOf("لم يتم تحميل رصيد الحساب التجريبي بعد.") }
     var supervisorStatusText by remember { mutableStateOf("مراقبة الذكاء الاصطناعي لم تبدأ بعد.") }
     var supervisorJournalText by remember { mutableStateOf("سجل التعلم لم يتم تحميله بعد.") }
-    var supervisorReviewText by remember { mutableStateOf("ستظهر هنا مراجعة OpenAI لحالة الخادم والمحركات والتجارب.") }
+    var supervisorReviewText by remember { mutableStateOf("ستظهر هنا مراجعة مزودي AI المجهزين لحالة الخادم والمحركات والتجارب.") }
     var supervisorReviewBusy by remember { mutableStateOf(false) }
     var chatProvider by remember { mutableStateOf(prefs.getString("ai_chat_provider", "openai") ?: "openai") }
     var chatInput by remember { mutableStateOf("") }
     var chatBusy by remember { mutableStateOf(false) }
-    var chatStatus by remember { mutableStateOf("اختر OpenAI أو Gemini وابدأ المحادثة.") }
+    var chatStatus by remember { mutableStateOf("اختر OpenAI أو Gemini أو GroqCloud أو Cloudflare وابدأ المحادثة.") }
     var statsForecast by remember { mutableStateOf<JSONObject?>(null) }
     var statsRuntime by remember { mutableStateOf<JSONObject?>(null) }
     var statsProviders by remember { mutableStateOf<JSONObject?>(null) }
@@ -204,9 +204,9 @@ private fun TradeDashboard() {
                     val demoSync = payload.optJSONObject("demo_history_sync") ?: JSONObject()
                     val demoSyncLabel = if (demoSync.optBoolean("enabled", false) && demoSync.optBoolean("demo_profile_configured", false)) "مزامنة سجل Demo مفعلة" else "مزامنة Demo بانتظار إعداد الحساب"
                     supervisorStatusText = if (openAi.optBoolean("configured", false) && automaticReview.optBoolean("enabled", false)) {
-                        "وكيل OpenAI يعمل • مراجعة آلية كل ${automaticReview.optInt("interval_seconds", 900) / 60} دقيقة • $demoSyncLabel"
+                        "مراجعة AI متعددة المزودين تعمل • كل ${automaticReview.optInt("interval_seconds", 900) / 60} دقيقة • $demoSyncLabel"
                     } else {
-                        "سجل المراقبة يعمل • لم يتم إعداد مفتاح OpenAI • $demoSyncLabel"
+                        "سجل المراقبة يعمل • لم يتم إعداد أي مزود AI • $demoSyncLabel"
                     }
                     supervisorJournalText = "الأحداث: ${journal.optInt("events_recorded")} • إشارات Demo المرتبطة: ${journal.optInt("demo_candidate_attributions_recorded")} • صفقات Demo المغلقة: ${journal.optInt("demo_closed_trades_recorded")} • الاستراتيجيات: ${journal.optInt("strategies_tracked")} • التخزين الدائم: ${if (journal.optBoolean("durability_confirmed")) "مؤكد" else "غير مؤكد"}"
                 }
@@ -748,7 +748,7 @@ private fun TradeDashboard() {
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text(if (supervisorReviewBusy) "جارٍ فحص النظام..." else "راجع النظام الآن بواسطة OpenAI") }
+                    ) { Text(if (supervisorReviewBusy) "جارٍ فحص النظام..." else "راجع النظام الآن بواسطة مزودي AI") }
                     Text(supervisorReviewText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("الوكيل يراقب ويقدم توصيات فقط. لا يفتح صفقات ولا يغير إعدادات ولا يفعّل الحساب الحقيقي.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                 }
@@ -879,15 +879,13 @@ private fun TradeDashboard() {
                                     chatStatus = "تم مسح سجل المحادثة من هذا الجهاز."
                                 }) { Text("مسح") }
                             }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(selected = chatProvider == "openai", onClick = {
-                                    chatProvider = "openai"
-                                    prefs.edit().putString("ai_chat_provider", "openai").apply()
-                                }, enabled = !chatBusy, label = { Text("OpenAI") }, modifier = Modifier.weight(1f))
-                                FilterChip(selected = chatProvider == "gemini", onClick = {
-                                    chatProvider = "gemini"
-                                    prefs.edit().putString("ai_chat_provider", "gemini").apply()
-                                }, enabled = !chatBusy, label = { Text("Gemini") }, modifier = Modifier.weight(1f))
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("openai" to "OpenAI", "gemini" to "Gemini", "groq" to "GroqCloud", "cloudflare" to "Cloudflare AI").forEach { (providerId, providerTitle) ->
+                                    FilterChip(selected = chatProvider == providerId, onClick = {
+                                        chatProvider = providerId
+                                        prefs.edit().putString("ai_chat_provider", providerId).apply()
+                                    }, enabled = !chatBusy, label = { Text(providerTitle) })
+                                }
                             }
                             if (chatMessages.isEmpty()) {
                                 Text("مرحبًا! اسألني عن السوق أو التحليل أو المحركات أو إدارة المخاطر. لا أرى أسعارًا حية أو تفاصيل حسابك إلا إذا وفرها التطبيق أو كتبتها هنا.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -959,7 +957,7 @@ private fun TradeDashboard() {
                                 }
                             ) { Text(if (chatBusy) "جارٍ الرد…" else "إرسال الرسالة") }
                             if (appConfigToken.length < 32) {
-                                Text("أدخل APP_CONFIG_TOKEN المحفوظ في إعدادات الاتصال لاستخدام المحادثة. لا تضع مفاتيح OpenAI أو Gemini في الهاتف؛ تُحفظ على الخادم فقط.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                                Text("أدخل APP_CONFIG_TOKEN المحفوظ في إعدادات الاتصال لاستخدام المحادثة. مفاتيح OpenAI وGemini وGroqCloud وCloudflare تبقى في Environment على الخادم ولا تُحفظ على الهاتف.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                             }
                         }
                     }
