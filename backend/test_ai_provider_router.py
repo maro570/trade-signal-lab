@@ -41,3 +41,29 @@ def test_server_error_uses_short_circuit_breaker(monkeypatch, tmp_path):
     router.record_result("gemini", "provider_error", http_status=503, now=now)
     assert router.select_provider(["gemini"], now=now + 60) is None
     assert router.select_provider(["gemini"], now=now + 121) == "gemini"
+
+
+def test_openai_manual_chat_and_api_test_are_blocked_without_free_opt_in(monkeypatch):
+    from fastapi.testclient import TestClient
+    from main import app
+
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "a" * 40)
+    monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key-not-real")
+    monkeypatch.delenv("TSL_AI_OPENAI_FREE_TIER_CONFIRMED", raising=False)
+    client = TestClient(app)
+    chat = client.post(
+        "/ai/chat",
+        headers={"X-Admin-Token": "a" * 40},
+        json={"provider": "openai", "messages": [{"role": "user", "content": "hello"}]},
+    )
+    api_test = client.post("/ai/test", json={"provider": "openai"})
+    assert chat.status_code == 503
+    assert api_test.status_code == 503
+    assert "free API quota" in chat.json()["detail"]
+
+
+def test_openai_free_quota_opt_in_is_explicit(monkeypatch):
+    monkeypatch.delenv("TSL_AI_OPENAI_FREE_TIER_CONFIRMED", raising=False)
+    assert router.openai_api_allowed() is False
+    monkeypatch.setenv("TSL_AI_OPENAI_FREE_TIER_CONFIRMED", "true")
+    assert router.openai_api_allowed() is True
