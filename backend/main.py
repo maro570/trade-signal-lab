@@ -3574,8 +3574,8 @@ async def ai_chat_endpoint(req: AIChatRequest,
                            x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     """Authenticated conversational AI. Advisory only; no tools or trading permissions."""
     _require_supervisor_admin(x_admin_token)
-    if req.provider == "openai" and not ai_provider_router.openai_api_allowed():
-        raise HTTPException(503, "OpenAI API is excluded from automatic/free-first use until its free API quota is explicitly confirmed.")
+    if not ai_provider_router.provider_api_allowed(req.provider):
+        raise HTTPException(503, "This AI provider is blocked until its free-tier-only status is explicitly confirmed in Blitz Environment.")
     messages = [{"role": item.role, "content": item.content} for item in req.messages]
     try:
         result = await chat_with_provider(req.provider, messages)
@@ -3636,8 +3636,8 @@ async def ai_configure_endpoint(request: Request, x_admin_token: str = Header(de
 @app.post("/ai/test")
 async def ai_test_endpoint(req: AIProviderTestRequest):
     """Perform a real minimal provider request, independent of market data."""
-    if req.provider == "openai" and not ai_provider_router.openai_api_allowed():
-        raise HTTPException(503, "OpenAI API testing is disabled until free API quota is explicitly confirmed.")
+    if not ai_provider_router.provider_api_allowed(req.provider):
+        raise HTTPException(503, "AI provider testing is blocked until its free-tier-only status is explicitly confirmed in Blitz Environment.")
     probe = {"symbol": "CONNECTION_TEST", "timeframe": "1m", "mode": "test",
              "engine_direction": "WAIT", "engine_score": 0, "quality": "test",
              "regime": "unknown", "indicators": {}, "risk_notes": ["Connectivity test only"],
