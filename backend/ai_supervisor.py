@@ -307,6 +307,112 @@ def strategy_metrics(strategy_key: str) -> dict[str, Any]:
     }
 
 
+def strategy_family_metrics() -> dict[str, Any]:
+    """Aggregate only broker-verified, cost-inclusive Demo closes by matched signal family.
+
+    This is cohort attribution, not proof that a strategy caused an outcome.
+    """
+    db = _connect()
+    try:
+        outcomes = db.execute(
+            """SELECT deal_id,instrument,timeframe,direction,net_pnl,currency,closed_at,evidence_json
+               FROM demo_trade_outcomes
+               WHERE execution_costs_included=1 ORDER BY closed_at ASC"""
+        ).fetchall()
+        attributions = {
+            row["client_request_id"]: row["strategy_json"]
+            for row in db.execute("SELECT client_request_id,strategy_json FROM demo_candidate_attributions")
+        }
+    finally:
+        db.close()
+    grouped: dict[str, list[dict[str, Any]]] = {key: [] for key in (
+        "ema_directional_efficiency_trend", "donchian_atr_breakout",
+        "bollinger_rsi_mean_reversion", "macd_roc_momentum",
+        "volatility_expansion", "liquidity_sweep_reversal")}
+    for row in outcomes:
+        try:
+            evidence = json.loads(row["evidence_json"] or "{}")
+            details = evidence.get("details", {}) if isinstance(evidence, dict) else {}
+            request_id = details.get("client_request_id")
+            signature = json.loads(attributions.get(request_id, "{}") or "{}")
+            signals = signature.get("strategy_signals", [])
+            if not isinstance(signals, list):
+                continue
+            for signal in signals:
+                if not isinstance(signal, dict):
+                    continue
+                key = signal.get("strategy")
+                if key not in grouped or str(signal.get("direction", "")).lower() != row["direction"]:
+                    continue
+                if signal.get("enabled", True) is not True or signal.get("applicable", True) is not True:
+                    continue
+                grouped[key].append({
+                    "deal_id": row["deal_id"], "instrument": row["instrument"],
+                    "timeframe": row["timeframe"], "net_pnl": float(row["net_pnl"]),
+                    "currency": row["currency"], "closed_at": row["closed_at"],
+                })
+        except (TypeError, ValueError, KeyError):
+            continue
+
+    def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
+        count = len(rows)
+        if not count:
+            return {"closed_demo_trades": 0, "status": "insufficient_evidence",
+                    "eligible_for_adjustment": False}
+        currencies = sorted({item["currency"] for item in rows})
+        if len(currencies) != 1:
+            return {"closed_demo_trades": count, "status": "mixed_currency_blocked",
+                    "eligible_for_adjustment": False}
+        pnls = [float(item["net_pnl"]) for item in rows]
+        wins = [value for value in pnls if value > 0]
+        losses = [value for value in pnls if value < 0]
+        gross_profit, gross_loss = sum(wins), abs(sum(losses))
+        equity = peak = drawdown = 0.0
+        for value in pnls:
+            equity += value
+            peak = max(peak, equity)
+            drawdown = max(drawdown, peak - equity)
+        first = datetime.fromisoformat(rows[0]["closed_at"])
+        last = datetime.fromisoformat(rows[-1]["closed_at"])
+        days = max(0.0, (last - first).total_seconds() / 86400.0)
+        pf = gross_profit / gross_loss if gross_loss else (999.0 if gross_profit else None)
+        win_rate = len(wins) / count
+        expectancy = sum(pnls) / count
+        eligible = (count >= 30 and days >= 7 and expectancy > 0
+                    and pf is not None and pf >= 1.2 and win_rate >= 0.52)
+        return {
+            "closed_demo_trades": count, "currency": currencies[0],
+            "observed_days": round(days, 2), "win_rate": round(win_rate, 4),
+            "net_profit": round(sum(pnls), 6), "expectancy_per_trade": round(expectancy, 6),
+            "profit_factor": round(pf, 4) if pf is not None else None,
+            "max_drawdown_currency": round(drawdown, 6),
+            "execution_costs_included": True,
+            "status": "eligible_for_adjustment_review" if eligible else "insufficient_or_weak_evidence",
+            "eligible_for_adjustment": eligible,
+        }
+
+    results = []
+    for key, rows in grouped.items():
+        by_market: dict[str, list[dict[str, Any]]] = {}
+        for item in rows:
+            label = item["instrument"] + "|" + item["timeframe"]
+            by_market.setdefault(label, []).append(item)
+        results.append({"strategy_key": key, **summarize(rows),
+                        "by_instrument_timeframe": [
+                            {"instrument_timeframe": label, **summarize(items)}
+                            for label, items in sorted(by_market.items())
+                        ]})
+    return {
+        "account_mode": "demo",
+        "source": "broker_verified_cost_inclusive_closed_demo_deals",
+        "attribution_basis": "candidate_signal_direction_match_not_causal_proof",
+        "real_account_data_used": False,
+        "results": results,
+        "automatic_changes_applied": False,
+        "real_approval_granted": False,
+    }
+
+
 def list_strategies(limit: int = 100) -> list[dict[str, Any]]:
     db = _connect()
     try:
