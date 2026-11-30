@@ -1115,16 +1115,68 @@ private fun TradeDashboard() {
                                         Slider(
                                             value = rule.optDouble("weight", 1.0).toFloat().coerceIn(0f, 5f),
                                             onValueChange = { weight ->
-                                                val copy = JSONObject(config.toString())
+                                                val copy = JSONObject((strategyConfig ?: config).toString())
                                                 copy.optJSONObject("strategies")?.optJSONObject(key)?.put("weight", weight.toDouble())
                                                 strategyConfig = copy
                                             },
                                             valueRange = 0f..5f,
                                             enabled = !strategyConfigBusy
                                         )
+                                        Text("الأسواق", style = MaterialTheme.typography.labelSmall)
+                                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                                            listOf("forex" to "فوركس", "metals" to "معادن", "energies" to "طاقة", "indices" to "مؤشرات", "crypto" to "عملات رقمية").forEach { (marketId, marketLabel) ->
+                                                val selected = (0 until (rule.optJSONArray("markets")?.length() ?: 0)).any { rule.optJSONArray("markets")?.optString(it) == marketId }
+                                                FilterChip(selected = selected, onClick = {
+                                                    val copy = JSONObject((strategyConfig ?: config).toString())
+                                                    val target = copy.optJSONObject("strategies")?.optJSONObject(key) ?: JSONObject()
+                                                    val old = target.optJSONArray("markets") ?: JSONArray()
+                                                    val values = (0 until old.length()).map { old.optString(it) }.toMutableList()
+                                                    if (selected) values.remove(marketId) else values.add(marketId)
+                                                    if (values.isNotEmpty()) target.put("markets", JSONArray(values))
+                                                    strategyConfig = copy
+                                                }, enabled = !strategyConfigBusy, label = { Text(marketLabel) })
+                                            }
+                                        }
+                                        Text("ظروف السوق", style = MaterialTheme.typography.labelSmall)
+                                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                                            listOf("trend" to "اتجاه", "range" to "عرضي", "transition" to "انتقالي", "high_volatility" to "تقلب مرتفع").forEach { (regimeId, regimeLabel) ->
+                                                val selected = (0 until (rule.optJSONArray("regimes")?.length() ?: 0)).any { rule.optJSONArray("regimes")?.optString(it) == regimeId }
+                                                FilterChip(selected = selected, onClick = {
+                                                    val copy = JSONObject((strategyConfig ?: config).toString())
+                                                    val target = copy.optJSONObject("strategies")?.optJSONObject(key) ?: JSONObject()
+                                                    val old = target.optJSONArray("regimes") ?: JSONArray()
+                                                    val values = (0 until old.length()).map { old.optString(it) }.toMutableList()
+                                                    if (selected) values.remove(regimeId) else values.add(regimeId)
+                                                    if (values.isNotEmpty()) target.put("regimes", JSONArray(values))
+                                                    strategyConfig = copy
+                                                }, enabled = !strategyConfigBusy, label = { Text(regimeLabel) })
+                                            }
+                                        }
+                                        Text("الأطر الزمنية", style = MaterialTheme.typography.labelSmall)
+                                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                                            listOf("1m", "5m", "15m", "1h").forEach { frame ->
+                                                val selected = (0 until (rule.optJSONArray("timeframes")?.length() ?: 0)).any { rule.optJSONArray("timeframes")?.optString(it) == frame }
+                                                FilterChip(selected = selected, onClick = {
+                                                    val copy = JSONObject((strategyConfig ?: config).toString())
+                                                    val target = copy.optJSONObject("strategies")?.optJSONObject(key) ?: JSONObject()
+                                                    val old = target.optJSONArray("timeframes") ?: JSONArray()
+                                                    val values = (0 until old.length()).map { old.optString(it) }.toMutableList()
+                                                    if (selected) values.remove(frame) else values.add(frame)
+                                                    if (values.isNotEmpty()) target.put("timeframes", JSONArray(values))
+                                                    strategyConfig = copy
+                                                }, enabled = !strategyConfigBusy, label = { Text(frame) })
+                                            }
+                                        }
+                                        Text("الحد الأدنى لقوة الإشارة: ${rule.optInt("minimum_strength", 1)}", style = MaterialTheme.typography.labelSmall)
+                                        Slider(value = rule.optInt("minimum_strength", 1).toFloat().coerceIn(0f, 5f),
+                                            onValueChange = { value ->
+                                                val copy = JSONObject((strategyConfig ?: config).toString())
+                                                copy.optJSONObject("strategies")?.optJSONObject(key)?.put("minimum_strength", value.toInt())
+                                                strategyConfig = copy
+                                            }, valueRange = 0f..5f, steps = 4, enabled = !strategyConfigBusy)
                                         Divider(color = MaterialTheme.colorScheme.outlineVariant)
                                     }
-                                    Text("الأسواق والأطر الزمنية والأنظمة السوقية وحدود الإشارات محفوظة على الخادم ويمكن تعديلها من واجهة API؛ هذه الشاشة تعرض مفاتيح التفعيل والأوزان.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("تُحفظ الأسواق والأطر الزمنية والأنظمة السوقية وحدود الإشارات مع الأوزان في إعدادات الخادم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Button(
                                         modifier = Modifier.fillMaxWidth(),
                                         enabled = !strategyConfigBusy && appConfigToken.isNotBlank() && serverConnected,
