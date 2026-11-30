@@ -167,7 +167,7 @@ private fun TradeDashboard() {
     var supervisorJournalText by remember { mutableStateOf("سجل التعلم لم يتم تحميله بعد.") }
     var supervisorReviewText by remember { mutableStateOf("ستظهر هنا مراجعة مزودي AI المجهزين لحالة الخادم والمحركات والتجارب.") }
     var supervisorReviewBusy by remember { mutableStateOf(false) }
-    var chatProvider by remember { mutableStateOf(prefs.getString("ai_chat_provider", "openai") ?: "openai") }
+    var chatProvider by remember { mutableStateOf(prefs.getString("ai_chat_provider", "cloudflare") ?: "cloudflare") }
     var chatInput by remember { mutableStateOf("") }
     var chatBusy by remember { mutableStateOf(false) }
     var chatStatus by remember { mutableStateOf("اختر OpenAI أو Gemini أو GroqCloud أو Cloudflare وابدأ المحادثة.") }
