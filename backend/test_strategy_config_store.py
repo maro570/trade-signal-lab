@@ -43,7 +43,8 @@ def test_strategy_config_rejects_unknown_strategy_or_market(tmp_path, monkeypatc
     payload["strategies"]["unexpected"] = {}
     with pytest.raises(ValueError, match="all_six"):
         store.save_config(payload, expected_revision=0)
-    payload = {"global": config["global"], "strategies": config["strategies"]}
+    payload["strategies"].pop("unexpected")
+    payload["strategies"]["ema_directional_efficiency_trend"]["markets"] = ["unknown"]
     payload["strategies"]["ema_directional_efficiency_trend"]["markets"] = ["unknown"]
     with pytest.raises(ValueError, match="markets"):
         store.save_config(payload, expected_revision=0)
