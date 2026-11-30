@@ -17,6 +17,8 @@ All endpoints below require `X-Admin-Token: APP_CONFIG_TOKEN`.
 
 - `POST /ai/supervisor/demo-history/sync`: advance one bounded, read-only history batch.
 - `GET /ai/supervisor/demo-history/status`: show stored deal count, counts by deal type, oldest/newest event, pending close-learning count, and coverage state.
+- `GET /ai/supervisor/demo-history/report`: preview a privacy-minimized aggregate report, including event types, instrument/month activity, gross close profit before costs, and missing-cost indicators. It does not expose deal IDs or claim net PnL.
+- `POST /ai/supervisor/demo-history/review`: after the API-permitted history window is complete, ask each configured and free-tier-confirmed AI reviewer (Gemini, Groq, Cloudflare, Z.AI) sequentially to audit the same aggregate evidence and current engine/strategy settings. It never writes settings or submits orders.
 
 ## Persistence
 
@@ -31,4 +33,4 @@ A completed sync means all pages in the **current Exness-published history-age w
 
 This change stores all deal event types but does not yet ingest the separate historical **orders** collection or create a complete position-level cost ledger. In particular, swap-fee/admin-fee events must be reconciled to positions before they can be included in a trade's net PnL. Until that is implemented, incomplete-cost trades remain excluded from strategy optimization. Manual/external trades remain visible in the raw deal ledger but cannot be assigned to an app strategy without reliable attribution.
 
-The four AI providers have not yet reviewed actual account history: the user must first save and verify a Demo profile, and the next stage must build a compact, auditable Demo report from this ledger before any provider review. No Real-account data is used for learning, no Real settings are changed, and no order is sent by this sync.
+The four-agent review endpoint is now available, but no actual account history has yet been reviewed. The user must first save and verify a Demo profile, allow the API-permitted history window to sync, and then invoke the review endpoint. The providers receive aggregate evidence and configuration snapshots, not raw deal IDs or account credentials. No Real-account data is used for learning, no Real settings are changed, and no order is sent by this sync.
