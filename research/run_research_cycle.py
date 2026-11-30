@@ -23,7 +23,7 @@ def _write_json(path: Path, value: dict[str, Any]) -> None:
 
 
 def _run_forecast(db_path: Path, output_dir: Path, minimum_samples: int) -> dict[str, Any]:
-    from research.forecast_benchmark import _read_rows, evaluate_rows
+    if __package__:\n        from .forecast_benchmark import _read_rows, evaluate_rows\n    else:\n        from forecast_benchmark import _read_rows, evaluate_rows
 
     rows = _read_rows(db_path)
     report = evaluate_rows(rows, minimum_samples=minimum_samples)
@@ -41,7 +41,7 @@ def _run_forecast(db_path: Path, output_dir: Path, minimum_samples: int) -> dict
 def _run_drift(reference: Path | None, current: Path | None, output_dir: Path) -> dict[str, Any]:
     if not reference or not current:
         return {"status": "not_provided"}
-    from research.drift_report import _load, create_report
+    if __package__:\n        from .drift_report import _load, create_report\n    else:\n        from drift_report import _load, create_report
 
     reference_frame = _load(reference)
     current_frame = _load(current)
@@ -105,7 +105,7 @@ def run_cycle(args: argparse.Namespace) -> dict[str, Any]:
     drift = _run_drift(args.drift_reference, args.drift_current, output_dir)
     statsforecast = {"status": "not_provided"}
     if args.statsforecast_input:
-        from research.statsforecast_baseline import run_cross_validation
+        if __package__:\n            from .statsforecast_baseline import run_cross_validation\n        else:\n            from statsforecast_baseline import run_cross_validation
         report = run_cross_validation(args.statsforecast_input,
                                       output_dir / "statsforecast-baseline.json",
                                       args.freq, args.horizon, args.windows)
@@ -119,7 +119,7 @@ def run_cycle(args: argparse.Namespace) -> dict[str, Any]:
         if not tracking_uri:
             mlflow_summary = {"status": "not_configured", "reason": "MLFLOW_TRACKING_URI_missing"}
         else:
-            from research.forecast_benchmark import _log_mlflow, _read_rows, evaluate_rows
+            if __package__:\n                from .forecast_benchmark import _log_mlflow, _read_rows, evaluate_rows\n            else:\n                from forecast_benchmark import _log_mlflow, _read_rows, evaluate_rows
             report = evaluate_rows(_read_rows(args.forecast_db), minimum_samples=args.minimum_samples)
             _log_mlflow(report)
             mlflow_summary = {"status": "logged", "group_count": len(report["groups"]),
@@ -141,7 +141,7 @@ def run_cycle(args: argparse.Namespace) -> dict[str, Any]:
     _write_json(output_dir / "optuna-summary.json", optuna_summary)
     _write_json(output_dir / "quantstats-summary.json", quantstats_summary)
 
-    from research.evidence_aggregator import build_bundle, post_bundle
+    if __package__:\n        from .evidence_aggregator import build_bundle, post_bundle\n    else:\n        from evidence_aggregator import build_bundle, post_bundle
     bundle = build_bundle(output_dir)
     bundle_path = output_dir / "ai-evidence-bundle.json"
     _write_json(bundle_path, bundle)
