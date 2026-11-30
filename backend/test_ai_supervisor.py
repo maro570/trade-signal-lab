@@ -249,7 +249,7 @@ def test_demo_history_sync_rejects_missing_pagination_cursor(monkeypatch):
         main._sync_demo_learning_history()
 
 
-def test_supervisor_review_uses_sequential_fallback_not_parallel_fanout(tmp_path, monkeypatch):
+def test_supervisor_review_prefers_zai_and_uses_sequential_fallback(tmp_path, monkeypatch):
     import main
     from fastapi.testclient import TestClient
 
@@ -264,7 +264,7 @@ def test_supervisor_review_uses_sequential_fallback_not_parallel_fanout(tmp_path
     async def fake_review(provider, snapshot, system_prompt=None):
         calls.append(provider)
         assert system_prompt is not None and "read-only production reliability supervisor" in system_prompt
-        if provider == "gemini":
+        if provider == "zai":
             return {"provider": provider, "configured": True, "status": "provider_error",
                     "http_status": 429, "message": "quota limited"}
         return {"provider": provider, "configured": True, "status": "ok",
@@ -278,10 +278,10 @@ def test_supervisor_review_uses_sequential_fallback_not_parallel_fanout(tmp_path
     response = client.post("/ai/supervisor/review", headers={"X-Admin-Token": "z" * 40})
     assert response.status_code == 200
     data = response.json()
-    assert calls == ["gemini", "zai"]
-    assert data["gemini"]["http_status"] == 429
-    assert data["zai"]["status"] == "ok"
-    assert data["selected_provider"] == "zai"
+    assert calls == ["zai", "gemini"]
+    assert data["zai"]["http_status"] == 429
+    assert data["gemini"]["status"] == "ok"
+    assert data["selected_provider"] == "gemini"
     assert data["can_execute_orders"] is False
     assert data["can_change_settings"] is False
     assert data["can_enable_real_trading"] is False
@@ -299,6 +299,6 @@ def test_supervisor_status_reports_both_provider_configurations(monkeypatch):
     assert result["zai"]["configured"] is True
     assert result["gemini"]["configured"] is True
     assert result["automatic_review"]["enabled"] is True
-    assert result["automatic_review"]["mode"] == "scheduled_single_provider_quota_aware_review"
+    assert result["automatic_review"]["mode"] == "zai_primary_single_provider_quota_aware_fallback"
     assert set(result["automatic_review"]["providers"]) == {"gemini", "zai"}
     assert result["real_trading_enabled_by_ai"] is False
