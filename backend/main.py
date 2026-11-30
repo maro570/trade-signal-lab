@@ -226,7 +226,7 @@ class AIReviewRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_providers(self):
-        allowed={"openai", "gemini", "groq", "cloudflare"}
+        allowed={"openai", "gemini", "groq", "cloudflare", "openrouter"}
         if len(set(self.providers)) != len(self.providers) or any(p not in allowed for p in self.providers):
             raise ValueError("providers must be a unique list of supported AI providers; an empty list uses the quota-aware router")
         return self
@@ -243,8 +243,8 @@ class AIChatRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_chat(self):
-        if self.provider not in {"openai", "gemini", "groq", "cloudflare"}:
-            raise ValueError("provider must be OpenAI, Gemini, GroqCloud or Cloudflare Workers AI")
+        if self.provider not in {"openai", "gemini", "groq", "cloudflare", "openrouter"}:
+            raise ValueError("provider must be OpenAI, Gemini, GroqCloud, Cloudflare Workers AI or OpenRouter free models")
         if any(item.role not in {"user", "assistant"} for item in self.messages):
             raise ValueError("chat roles must be user or assistant")
         if self.messages[-1].role != "user":
@@ -270,8 +270,8 @@ class AIProviderTestRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_provider(self):
-        if self.provider not in {"openai", "gemini", "groq", "cloudflare"}:
-            raise ValueError("provider must be openai, gemini, groq, or cloudflare")
+        if self.provider not in {"openai", "gemini", "groq", "cloudflare", "openrouter"}:
+            raise ValueError("provider must be openai, gemini, groq, cloudflare, or openrouter")
         return self
 
 
