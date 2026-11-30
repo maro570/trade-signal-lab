@@ -132,23 +132,23 @@ def record_result(provider: str, status: str, http_status: int | None = None,
         db.close()
 
 
-def status() -> dict[str, dict]:
+def status(now: float | None = None) -> dict[str, dict]:
+    moment = time.time() if now is None else float(now)
     db = _connect()
     try:
         rows = db.execute(
             "SELECT provider,request_day,requests_today,successes,failures,last_status,"
             "last_http_status,last_latency_ms,cooldown_until FROM provider_state"
         ).fetchall()
-        now = time.time()
         return {
             row["provider"]: {
-                "requests_today": row["requests_today"] if row["request_day"] == time.strftime("%Y-%m-%d", time.gmtime(now)) else 0,
+                "requests_today": row["requests_today"] if row["request_day"] == time.strftime("%Y-%m-%d", time.gmtime(moment)) else 0,
                 "successes": row["successes"],
                 "failures": row["failures"],
                 "last_status": row["last_status"],
                 "last_http_status": row["last_http_status"],
                 "last_latency_ms": row["last_latency_ms"],
-                "circuit_open": row["cooldown_until"] > now,
+                "circuit_open": row["cooldown_until"] > moment,
                 "cooldown_until": row["cooldown_until"] or None,
                 "storage": "sqlite_persistent_across_process_restarts",
             }
