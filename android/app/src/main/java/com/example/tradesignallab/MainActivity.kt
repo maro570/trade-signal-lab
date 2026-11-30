@@ -176,6 +176,10 @@ private fun TradeDashboard() {
     var statsRuntime by remember { mutableStateOf<JSONObject?>(null) }
     var statsProviders by remember { mutableStateOf<JSONObject?>(null) }
     var statsStrategies by remember { mutableStateOf<JSONArray?>(null) }
+    var strategyConfig by remember { mutableStateOf<JSONObject?>(null) }
+    var strategyConfigHistory by remember { mutableStateOf(JSONArray()) }
+    var strategyConfigStatus by remember { mutableStateOf("إعدادات الاستراتيجيات لم تُحمّل بعد.") }
+    var strategyConfigBusy by remember { mutableStateOf(false) }
     var statsAiEvents by remember { mutableStateOf<JSONArray?>(null) }
     var statsLoadText by remember { mutableStateOf("لم يتم تحميل تقارير الأداء بعد.") }
     var statsLoading by remember { mutableStateOf(false) }
@@ -252,13 +256,19 @@ private fun TradeDashboard() {
                     val providers = TradeApiClient.aiProviderStatus(baseUrl)
                     var strategies: JSONArray? = null
                     var events: JSONArray? = null
+                    var controls: JSONObject? = null
+                    var controlHistory = JSONArray()
                     if (appConfigToken.isNotBlank()) {
                         runCatching { TradeApiClient.aiSupervisorStrategies(baseUrl, appConfigToken) }
                             .onSuccess { strategies = it.optJSONArray("items") ?: JSONArray() }
                         runCatching { TradeApiClient.aiSupervisorEvents(baseUrl, appConfigToken, "system", 100) }
                             .onSuccess { events = it.optJSONArray("items") ?: JSONArray() }
+                        runCatching { TradeApiClient.getStrategyConfig(baseUrl, appConfigToken) }
+                            .onSuccess { controls = it }
+                        runCatching { TradeApiClient.getStrategyConfigHistory(baseUrl, appConfigToken) }
+                            .onSuccess { controlHistory = it.optJSONArray("items") ?: JSONArray() }
                     }
-                    arrayOf(forecast, runtime, providers, strategies, events)
+                    arrayOf(forecast, runtime, providers, strategies, events, controls, controlHistory)
                 }
             }
             result.onSuccess { values ->
@@ -267,6 +277,9 @@ private fun TradeDashboard() {
                 statsProviders = values[2] as JSONObject
                 statsStrategies = values[3] as? JSONArray
                 statsAiEvents = values[4] as? JSONArray
+                strategyConfig = values[5] as? JSONObject
+                strategyConfigHistory = values[6] as? JSONArray ?: JSONArray()
+                strategyConfigStatus = if (strategyConfig != null) "تم تحميل الإعدادات المحفوظة • الإصدار ${strategyConfig?.optInt("revision", 0)}" else "تعذر تحميل إعدادات الاستراتيجيات؛ تحقق من APP_CONFIG_TOKEN."
                 statsLoadText = if (appConfigToken.isBlank()) {
                     "تم تحميل أداء المحركات ومزودي AI. أدخل APP_CONFIG_TOKEN لعرض نتائج الاستراتيجيات وسجل مراجعات AI."
                 } else {
@@ -1050,6 +1063,101 @@ private fun TradeDashboard() {
                                     }
                                 } else {
                                     Text("لا توجد نتائج استراتيجيات مغلقة ومثبتة في سجل Demo بعد، أو أن APP_CONFIG_TOKEN غير متوفر. لا تُحتسب نتائج Real ضمن تعلم الاستراتيجيات.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                Text("مركز التحكم بالاستراتيجيات", fontWeight = FontWeight.Bold)
+                                Text(strategyConfigStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                                val config = strategyConfig
+                                val strategyRows = listOf(
+                                    "ema_directional_efficiency_trend" to "اتجاه EMA والكفاءة",
+                                    "donchian_atr_breakout" to "اختراق Donchian وATR",
+                                    "bollinger_rsi_mean_reversion" to "ارتداد Bollinger وRSI",
+                                    "macd_roc_momentum" to "زخم MACD وROC",
+                                    "volatility_expansion" to "توسع التقلب",
+                                    "liquidity_sweep_reversal" to "استرداد القمم والقيعان"
+                                )
+                                if (config != null) {
+                                    val revision = config.optInt("revision", 0)
+                                    val rules = config.optJSONObject("strategies") ?: JSONObject()
+                                    strategyRows.forEach { (key, label) ->
+                                        val rule = rules.optJSONObject(key) ?: JSONObject()
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(label, fontWeight = FontWeight.SemiBold)
+                                                Text("الوزن: ${"%.1f".format(rule.optDouble("weight", 1.0))} / 5", style = MaterialTheme.typography.labelSmall)
+                                            }
+                                            Switch(
+                                                checked = rule.optBoolean("enabled", true),
+                                                onCheckedChange = { enabled ->
+                                                    val copy = JSONObject(config.toString())
+                                                    copy.optJSONObject("strategies")?.optJSONObject(key)?.put("enabled", enabled)
+                                                    strategyConfig = copy
+                                                },
+                                                enabled = !strategyConfigBusy
+                                            )
+                                        }
+                                        Slider(
+                                            value = rule.optDouble("weight", 1.0).toFloat().coerceIn(0f, 5f),
+                                            onValueChange = { weight ->
+                                                val copy = JSONObject(config.toString())
+                                                copy.optJSONObject("strategies")?.optJSONObject(key)?.put("weight", weight.toDouble())
+                                                strategyConfig = copy
+                                            },
+                                            valueRange = 0f..5f,
+                                            enabled = !strategyConfigBusy
+                                        )
+                                        Divider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    }
+                                    Text("الأسواق والأطر الزمنية والأنظمة السوقية وحدود الإشارات محفوظة على الخادم ويمكن تعديلها من واجهة API؛ هذه الشاشة تعرض مفاتيح التفعيل والأوزان.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Button(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        enabled = !strategyConfigBusy && appConfigToken.isNotBlank() && serverConnected,
+                                        onClick = {
+                                            strategyConfigBusy = true
+                                            scope.launch {
+                                                val payload = JSONObject()
+                                                    .put("global", config.optJSONObject("global") ?: JSONObject())
+                                                    .put("strategies", config.optJSONObject("strategies") ?: JSONObject())
+                                                val result = withContext(Dispatchers.IO) {
+                                                    runCatching { TradeApiClient.saveStrategyConfig(baseUrl, appConfigToken, payload, revision) }
+                                                }
+                                                result.onSuccess {
+                                                    strategyConfig = it
+                                                    strategyConfigStatus = "تم حفظ الإصدار ${it.optInt("revision")} على الخادم."
+                                                    statsRefreshTrigger++
+                                                }.onFailure { strategyConfigStatus = "تعذر الحفظ: ${it.message ?: "خطأ اتصال"}" }
+                                                strategyConfigBusy = false
+                                            }
+                                        }
+                                    ) { Text(if (strategyConfigBusy) "جارٍ الحفظ..." else "حفظ إعدادات الاستراتيجيات") }
+                                    val priorRevision = (0 until strategyConfigHistory.length())
+                                        .mapNotNull { strategyConfigHistory.optJSONObject(it)?.optInt("revision") }
+                                        .filter { it < revision }.maxOrNull()
+                                    OutlinedButton(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        enabled = !strategyConfigBusy && priorRevision != null && serverConnected,
+                                        onClick = {
+                                            val target = priorRevision ?: return@OutlinedButton
+                                            strategyConfigBusy = true
+                                            scope.launch {
+                                                val result = withContext(Dispatchers.IO) {
+                                                    runCatching { TradeApiClient.rollbackStrategyConfig(baseUrl, appConfigToken, target, revision) }
+                                                }
+                                                result.onSuccess {
+                                                    strategyConfig = it
+                                                    strategyConfigStatus = "تم إنشاء إصدار جديد بالتراجع إلى إعدادات الإصدار $target."
+                                                    statsRefreshTrigger++
+                                                }.onFailure { strategyConfigStatus = "فشل التراجع: ${it.message ?: "خطأ اتصال"}" }
+                                                strategyConfigBusy = false
+                                            }
+                                        }
+                                    ) { Text("التراجع إلى آخر إصدار محفوظ") }
+                                    Text("الإصدار الحالي: $revision • عدد الإصدارات المسجلة: ${strategyConfigHistory.length()} • التنفيذ: بحثي فقط", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                                } else {
+                                    Text("أدخل APP_CONFIG_TOKEN ثم حدّث تقارير الأداء لتحميل إعدادات الاستراتيجيات.", style = MaterialTheme.typography.bodySmall)
                                 }
                             }
                         }
