@@ -712,7 +712,7 @@ object TradeApiClient {
     fun chatWithAI(baseUrl: String, adminToken: String, provider: String,
                    messages: JSONArray): JSONObject {
         require(adminToken.isNotBlank()) { "أدخل APP_CONFIG_TOKEN في إعدادات الخادم لاستخدام محادثة AI." }
-        require(provider in setOf("openai", "gemini", "groq", "cloudflare")) { "اختر OpenAI أو Gemini أو GroqCloud أو Cloudflare Workers AI." }
+        require(provider in setOf("openai", "gemini", "groq", "cloudflare", "openrouter")) { "اختر OpenAI أو Gemini أو GroqCloud أو Cloudflare Workers AI أو OpenRouter المجاني." }
         require(messages.length() in 1..16) { "سياق المحادثة غير صالح." }
         requireServerReady(baseUrl)
         val body = JSONObject().put("provider", provider).put("messages", messages)
