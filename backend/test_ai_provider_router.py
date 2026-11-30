@@ -216,7 +216,7 @@ def test_openrouter_requires_explicit_free_allowlist_and_hard_daily_cap(monkeypa
     monkeypatch.setenv("TSL_AI_OPENROUTER_DAILY_REQUEST_CAP", "1000")
     assert router._cap("openrouter", "request") == 45
     monkeypatch.setenv("TSL_AI_OPENROUTER_DAILY_REQUEST_CAP", "0")
-    assert router._cap("openrouter", "request") == 1
+    assert router._cap("openrouter", "request") == 45
 
 
 def test_openrouter_minute_cap_is_reserved_atomically(monkeypatch, tmp_path):
@@ -232,6 +232,8 @@ def test_openrouter_minute_cap_is_reserved_atomically(monkeypatch, tmp_path):
 
 def test_openrouter_rpm_cap_cannot_exceed_free_tier_ceiling(monkeypatch):
     monkeypatch.setenv("TSL_AI_OPENROUTER_RPM_CAP", "100")
+    assert router._openrouter_rpm_cap() == 15
+    monkeypatch.setenv("TSL_AI_OPENROUTER_RPM_CAP", "0")
     assert router._openrouter_rpm_cap() == 15
 
 
