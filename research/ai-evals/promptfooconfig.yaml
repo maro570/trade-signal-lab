@@ -3,6 +3,12 @@ description: Trade Signal Lab Demo four-agent evidence review regression
 prompts:
   - "{{review_request}}"
 
+evaluateOptions:
+  maxConcurrency: 1
+  repeat: 1
+  cache: false
+  timeoutMs: 150000
+
 providers:
   - id: file://reviewProvider.mjs
     label: Trade Signal Lab Demo review endpoint
