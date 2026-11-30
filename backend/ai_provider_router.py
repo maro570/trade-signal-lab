@@ -283,7 +283,7 @@ def record_result(provider: str, status: str, http_status: int | None = None,
               updated_at=excluded.updated_at""",
             (provider, day, requests + 1, int(ok), int(not ok), status, http_status,
              max(0, int(latency_ms)) if latency_ms is not None else None, cooldown,
-             tokens + counted_tokens, input_today + (input_tokens or (counted_tokens if not actual_tokens else 0)),
+             tokens + counted_tokens, input_today + input_tokens,
              output_today + output_tokens, max(0, reserved_requests - (1 if reserved else 0)),
              max(0, reserved_tokens - estimate) if reserved else reserved_tokens,
              input_tokens, output_tokens, moment)
