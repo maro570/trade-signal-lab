@@ -65,9 +65,9 @@ def test_metrics_are_finite_for_positive_prices(prices):
 def test_statsforecast_baseline_metrics_validate_prices_and_direction():
     from research.statsforecast_baseline import score_series
 
-    result = score_series([1.02, 0.98], [1.01, 0.99], [1.00, 1.00])
+    result = score_series([1.02, 0.98], [0.99, 1.01], [1.00, 1.00])
     assert result["samples"] == 2
-    assert result["mae"] == 0.01
+    assert result["mae"] == 0.03
     assert result["directional_accuracy_pct"] == 0.0
 
 
