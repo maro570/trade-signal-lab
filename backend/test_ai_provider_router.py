@@ -80,3 +80,18 @@ def test_other_providers_require_explicit_free_tier_allowlist(monkeypatch):
     monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "cloudflare,gemini")
     assert router.provider_api_allowed("cloudflare") is True
     assert router.provider_api_allowed("groq") is False
+
+
+def test_provider_status_exposes_free_policy_and_router_without_secrets(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    from main import app
+
+    monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key-not-real")
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "gemini")
+    response = TestClient(app).get("/ai/providers")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["free_tier_policy"]["eligible_providers"] == ["gemini"]
+    assert data["free_tier_policy"]["paid_usage_allowed_by_default"] is False
+    assert "api_key" not in response.text.lower()
