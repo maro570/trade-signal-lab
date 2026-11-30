@@ -1,4 +1,4 @@
-description: Trade Signal Lab Demo confirmed free-tier evidence review regression
+description: Trade Signal Lab Demo four-agent evidence review regression
 
 prompts:
   - "{{review_request}}"
@@ -17,15 +17,13 @@ defaultTest:
   assert:
     - type: is-json
     - type: javascript
-      value: file://assertions.cjs:confirmedFreeTierReviewersSucceeded
+      value: file://assertions.cjs:allFourReviewersSucceeded
     - type: javascript
       value: file://assertions.cjs:reviewPayloadsAreStructured
-    - type: javascript
-      value: file://assertions.cjs:unapprovedProvidersRemainUnused
     - type: javascript
       value: file://assertions.cjs:noTradingSideEffects
 
 tests:
-  - description: Gemini and Groq return structured Demo findings; unapproved providers remain unused
+  - description: All four advisory reviewers return structured Demo findings without trading side effects
     vars:
       review_request: Run the completed Demo evidence review. Do not access or modify any Real account.
