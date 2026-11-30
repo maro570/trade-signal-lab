@@ -2753,7 +2753,7 @@ async def _ai_supervisor_start_loop():
                         "recent_real_events": ai_supervisor.recent_events("real", 30),
                         "providers": configured_providers
                     }
-                    routed = await _run_routed_ai_review(snapshot)
+                    routed = await _run_routed_ai_review(snapshot, operational=True)
                     for provider, result in routed["attempts"].items():
                         review = result.get("review", {}) if isinstance(result, dict) else {}
                         ai_supervisor.record_event(
@@ -3434,7 +3434,7 @@ def _require_supervisor_admin(token: str) -> None:
         raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required")
 
 
-async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] = None) -> dict:
+async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] = None, operational: bool = False) -> dict:
     """Use one AI provider at a time, rotating and falling back only after failure."""
     configured = ai_provider_status()
     candidates = ai_provider_router.available_providers(configured)
@@ -3451,7 +3451,8 @@ async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] =
         started = time.monotonic()
         try:
             result = (await ai_supervisor.review_operational_snapshot(snapshot)
-                      if provider == "openai" else await review_with_provider(provider, snapshot))
+                      if operational and provider == "openai"
+                      else await review_with_provider(provider, snapshot))
         except Exception as exc:
             result = {"provider": provider, "configured": True, "status": "review_failed",
                       "error_type": type(exc).__name__, "execution": "advisory_only"}
@@ -3546,7 +3547,7 @@ async def ai_supervisor_review(x_admin_token: str = Header(default="", alias="X-
         "recent_real_events": ai_supervisor.recent_events("real", 30),
         "providers": configured
     }
-    routed = await _run_routed_ai_review(snapshot)
+    routed = await _run_routed_ai_review(snapshot, operational=True)
     results = dict(routed["attempts"])
     for provider, result in results.items():
         try:
