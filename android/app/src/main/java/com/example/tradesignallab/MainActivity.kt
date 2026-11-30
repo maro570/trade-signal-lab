@@ -168,6 +168,7 @@ private fun TradeDashboard() {
     var supervisorReviewText by remember { mutableStateOf("ستظهر هنا مراجعة مزودي AI المجهزين لحالة الخادم والمحركات والتجارب.") }
     var supervisorReviewBusy by remember { mutableStateOf(false) }
     var chatProvider by remember { mutableStateOf(prefs.getString("ai_chat_provider", "cloudflare") ?: "cloudflare") }
+    var eligibleAiProviders by remember { mutableStateOf(emptySet<String>()) }
     var chatInput by remember { mutableStateOf("") }
     var chatBusy by remember { mutableStateOf(false) }
     var chatStatus by remember { mutableStateOf("اختر OpenAI أو Gemini أو GroqCloud أو Cloudflare وابدأ المحادثة.") }
@@ -201,6 +202,9 @@ private fun TradeDashboard() {
                     val journal = payload.optJSONObject("supervisor") ?: JSONObject()
                     val automaticReview = payload.optJSONObject("automatic_review") ?: JSONObject()
                     val configuredProviders = automaticReview.optJSONObject("providers") ?: JSONObject()
+                    eligibleAiProviders = configuredProviders.keys().asSequence()
+                        .filter { key -> configuredProviders.optJSONObject(key)?.optBoolean("configured", false) == true }
+                        .toSet()
                     val allProviders = payload.optJSONObject("providers") ?: JSONObject()
                     val hasConfiguredProvider = configuredProviders.keys().asSequence().any { key ->
                         configuredProviders.optJSONObject(key)?.optBoolean("configured", false) == true
@@ -898,8 +902,13 @@ private fun TradeDashboard() {
                                     FilterChip(selected = chatProvider == providerId, onClick = {
                                         chatProvider = providerId
                                         prefs.edit().putString("ai_chat_provider", providerId).apply()
-                                    }, enabled = !chatBusy, label = { Text(providerTitle) })
+                                    }, enabled = !chatBusy && providerId in eligibleAiProviders, label = { Text(providerTitle) })
                                 }
+                            }
+                            if (eligibleAiProviders.isEmpty()) {
+                                Text("لا يوجد مزود محادثة مؤهل حاليًا. يجب إعداد مفتاح المزود وتأكيد أن الحساب يعمل بالخطة المجانية فقط في Environment على Blitz.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                            } else {
+                                Text("المزودون المؤهلون: ${eligibleAiProviders.joinToString("، ")}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                             }
                             if (chatMessages.isEmpty()) {
                                 Text("مرحبًا! اسألني عن السوق أو التحليل أو المحركات أو إدارة المخاطر. لا أرى أسعارًا حية أو تفاصيل حسابك إلا إذا وفرها التطبيق أو كتبتها هنا.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
