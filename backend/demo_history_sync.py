@@ -239,7 +239,7 @@ def sync(
                     raise ValueError("demo_history_rate_limit_checkpoint_corrupt") from None
                 if wait_seconds > 0:
                     time.sleep(wait_seconds)
-            state["last_page_requested_at"] = _iso(datetime.now(timezone.utc))
+            state["last_page_requested_at"] = datetime.now(timezone.utc).isoformat()
             db.execute("BEGIN IMMEDIATE")
             try:
                 _write_state(db, account_key, state)
