@@ -180,6 +180,10 @@ private fun TradeDashboard() {
     var strategyConfigHistory by remember { mutableStateOf(JSONArray()) }
     var strategyConfigStatus by remember { mutableStateOf("إعدادات الاستراتيجيات لم تُحمّل بعد.") }
     var strategyConfigBusy by remember { mutableStateOf(false) }
+    var engineConfig by remember { mutableStateOf<JSONObject?>(null) }
+    var engineConfigHistory by remember { mutableStateOf(JSONArray()) }
+    var engineConfigStatus by remember { mutableStateOf("إعدادات المحركات لم تُحمّل بعد.") }
+    var engineConfigBusy by remember { mutableStateOf(false) }
     var statsAiEvents by remember { mutableStateOf<JSONArray?>(null) }
     var statsLoadText by remember { mutableStateOf("لم يتم تحميل تقارير الأداء بعد.") }
     var statsLoading by remember { mutableStateOf(false) }
@@ -258,6 +262,8 @@ private fun TradeDashboard() {
                     var events: JSONArray? = null
                     var controls: JSONObject? = null
                     var controlHistory = JSONArray()
+                    var engines: JSONObject? = null
+                    var engineHistory = JSONArray()
                     if (appConfigToken.isNotBlank()) {
                         runCatching { TradeApiClient.aiSupervisorStrategies(baseUrl, appConfigToken) }
                             .onSuccess { strategies = it.optJSONArray("items") ?: JSONArray() }
@@ -267,8 +273,12 @@ private fun TradeDashboard() {
                             .onSuccess { controls = it }
                         runCatching { TradeApiClient.getStrategyConfigHistory(baseUrl, appConfigToken) }
                             .onSuccess { controlHistory = it.optJSONArray("items") ?: JSONArray() }
+                        runCatching { TradeApiClient.getEngineConfig(baseUrl, appConfigToken) }
+                            .onSuccess { engines = it }
+                        runCatching { TradeApiClient.getEngineConfigHistory(baseUrl, appConfigToken) }
+                            .onSuccess { engineHistory = it.optJSONArray("items") ?: JSONArray() }
                     }
-                    arrayOf(forecast, runtime, providers, strategies, events, controls, controlHistory)
+                    arrayOf(forecast, runtime, providers, strategies, events, controls, controlHistory, engines, engineHistory)
                 }
             }
             result.onSuccess { values ->
@@ -280,6 +290,9 @@ private fun TradeDashboard() {
                 strategyConfig = values[5] as? JSONObject
                 strategyConfigHistory = values[6] as? JSONArray ?: JSONArray()
                 strategyConfigStatus = if (strategyConfig != null) "تم تحميل الإعدادات المحفوظة • الإصدار ${strategyConfig?.optInt("revision", 0)}" else "تعذر تحميل إعدادات الاستراتيجيات؛ تحقق من APP_CONFIG_TOKEN."
+                engineConfig = values[7] as? JSONObject
+                engineConfigHistory = values[8] as? JSONArray ?: JSONArray()
+                engineConfigStatus = if (engineConfig != null) "تم تحميل إعدادات المحركات • الإصدار ${engineConfig?.optInt("revision", 0)}" else "تعذر تحميل إعدادات المحركات؛ تحقق من APP_CONFIG_TOKEN."
                 statsLoadText = if (appConfigToken.isBlank()) {
                     "تم تحميل أداء المحركات ومزودي AI. أدخل APP_CONFIG_TOKEN لعرض نتائج الاستراتيجيات وسجل مراجعات AI."
                 } else {
