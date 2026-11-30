@@ -146,7 +146,12 @@ def status(account_id: str) -> dict[str, Any]:
                 "deals_stored": int(totals["total"]), "deal_types": by_type,
                 "oldest_event_time": totals["oldest"], "newest_event_time": totals["newest"],
                 "close_deals_pending_learning": int(pending),
-                "raw_history_is_complete": bool(state and state.get("completed")),
+                "api_allowed_window_complete": bool(state and state.get("completed")),
+                "account_lifetime_complete": False,
+                "coverage_scope": "current_exness_published_history_age_window_only",
+                "coverage_note": "Completion covers only the current API-published history_age_days window; it does not prove lifetime history retention or account-lifetime completeness.",
+                "account_lifetime_complete": False,
+                "coverage_scope": "current_exness_published_history_age_window_only",
                 "execution": "read_only_history_no_orders_sent"}
     finally:
         db.close()
