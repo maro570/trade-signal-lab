@@ -39,7 +39,7 @@ def _defaults() -> dict[str, Any]:
         "global": {"minimum_agreement": 0.67, "minimum_weighted_score": 3.0},
         "strategies": {
             key: {"enabled": True, "weight": 1.0, "markets": ["forex", "metals"],
-                  "regimes": ["trend", "range", "transition"],
+                  "regimes": ["trend", "range"],
                   "timeframes": list(TIMEFRAMES), "minimum_strength": 1}
             for key in STRATEGY_IDS
         },
