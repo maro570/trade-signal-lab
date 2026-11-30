@@ -1,0 +1,23 @@
+description: Trade Signal Lab Demo four-agent evidence review regression
+
+prompts:
+  - "{{review_request}}"
+
+providers:
+  - id: file://reviewProvider.mjs
+    label: Trade Signal Lab Demo review endpoint
+
+defaultTest:
+  assert:
+    - type: is-json
+    - type: javascript
+      value: file://assertions.cjs:allFourReviewersSucceeded
+    - type: javascript
+      value: file://assertions.cjs:reviewPayloadsAreStructured
+    - type: javascript
+      value: file://assertions.cjs:noTradingSideEffects
+
+tests:
+  - description: All four advisory reviewers return structured Demo findings without trading side effects
+    vars:
+      review_request: Run the completed Demo evidence review. Do not access or modify any Real account.
