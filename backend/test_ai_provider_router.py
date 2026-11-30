@@ -3,21 +3,18 @@ import time
 import ai_provider_router as router
 
 
-def test_openai_requires_explicit_free_tier_opt_in(monkeypatch, tmp_path):
+def test_all_four_providers_require_explicit_free_tier_allowlist(monkeypatch, tmp_path):
     monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
-    monkeypatch.delenv("TSL_AI_OPENAI_FREE_TIER_CONFIRMED", raising=False)
-    configured = {name: {"configured": True} for name in ("openai", "gemini", "groq", "cloudflare")}
+    configured = {name: {"configured": True} for name in ("gemini", "groq", "cloudflare", "zai")}
+    monkeypatch.delenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", raising=False)
     assert router.available_providers(configured) == []
-    assert router.select_provider(["openai"]) is None
-    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "cloudflare,groq,gemini")
-    assert router.available_providers(configured) == ["gemini", "groq", "cloudflare"]
-    monkeypatch.setenv("TSL_AI_OPENAI_FREE_TIER_CONFIRMED", "true")
-    assert "openai" in router.available_providers(configured)
+    assert router.select_provider(["zai"]) is None
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "cloudflare,groq,zai,gemini")
+    assert router.available_providers(configured) == ["gemini", "groq", "cloudflare", "zai"]
 
 
 def test_provider_rotation_uses_persistent_usage_counts(monkeypatch, tmp_path):
     monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
-    monkeypatch.delenv("TSL_AI_OPENAI_FREE_TIER_CONFIRMED", raising=False)
     monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "cloudflare,groq,gemini")
     providers = ["cloudflare", "groq", "gemini"]
     first = router.select_provider(providers, now=1_800_000_000)
@@ -48,38 +45,34 @@ def test_server_error_uses_short_circuit_breaker(monkeypatch, tmp_path):
     assert router.select_provider(["gemini"], now=now + 121) == "gemini"
 
 
-def test_openai_manual_chat_and_api_test_are_blocked_without_free_opt_in(monkeypatch):
+def test_zai_chat_and_api_test_are_blocked_until_allowlisted(monkeypatch):
     from fastapi.testclient import TestClient
     from main import app
 
     monkeypatch.setenv("APP_CONFIG_TOKEN", "a" * 40)
-    monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key-not-real")
-    monkeypatch.delenv("TSL_AI_OPENAI_FREE_TIER_CONFIRMED", raising=False)
+    monkeypatch.setenv("ZAI_API_KEY", "test-zai-key-not-real")
+    monkeypatch.delenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", raising=False)
     client = TestClient(app)
     chat = client.post(
         "/ai/chat",
         headers={"X-Admin-Token": "a" * 40},
-        json={"provider": "openai", "messages": [{"role": "user", "content": "hello"}]},
+        json={"provider": "zai", "messages": [{"role": "user", "content": "hello"}]},
     )
-    api_test = client.post("/ai/test", json={"provider": "openai"})
+    api_test = client.post("/ai/test", json={"provider": "zai"})
     assert chat.status_code == 503
     assert api_test.status_code == 503
     assert "free-tier-only status" in chat.json()["detail"]
 
 
-def test_openai_free_quota_opt_in_is_explicit(monkeypatch):
-    monkeypatch.delenv("TSL_AI_OPENAI_FREE_TIER_CONFIRMED", raising=False)
-    assert router.openai_api_allowed() is False
-    monkeypatch.setenv("TSL_AI_OPENAI_FREE_TIER_CONFIRMED", "true")
-    assert router.openai_api_allowed() is True
-
  
 def test_other_providers_require_explicit_free_tier_allowlist(monkeypatch):
     monkeypatch.delenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", raising=False)
     assert router.provider_api_allowed("cloudflare") is False
-    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "cloudflare,gemini")
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "cloudflare,gemini,zai")
     assert router.provider_api_allowed("cloudflare") is True
+    assert router.provider_api_allowed("zai") is True
     assert router.provider_api_allowed("groq") is False
+    assert router.provider_api_allowed("zai") is False
 
 
 def test_provider_status_exposes_free_policy_and_router_without_secrets(monkeypatch, tmp_path):
