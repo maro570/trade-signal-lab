@@ -2101,7 +2101,19 @@ def _auto_live_cycle() -> dict:
         # Always execute the full eight-engine batch and all six strategies on the
         # same closed-candle window. A strategy WAIT is evidence for fusion, not
         # permission to skip the independent model ensemble.
-        strategy_report = evaluate_strategies(candles[-512:], timeframe)
+        from exness_universe import infer_category
+        category, _category_source = infer_category(instrument)
+        strategy_market = {
+            "forex_candidate": "forex", "commodities_candidate": "metals",
+            "indices_candidate": "indices", "crypto_candidate": "crypto",
+        }.get(category, "unknown")
+        if strategy_market == "metals" and instrument.upper().startswith(("USOIL", "UKOIL", "XNG", "NGAS")):
+            strategy_market = "energies"
+        saved_strategy_config = strategy_config_store.get_config()
+        strategy_report = evaluate_strategies(candles[-512:], timeframe,
+            config={"global": saved_strategy_config["global"],
+                    "strategies": saved_strategy_config["strategies"]},
+            market=strategy_market)
         engine_report = run_eight_engine_ensemble(candles[-512:], timeframe, prediction_length=3)
         from forecast_monitor import record_engine_ensemble_forecasts
         calibration_journal = record_engine_ensemble_forecasts(
@@ -3991,7 +4003,19 @@ def eight_engine_strategy_consensus_endpoint(
         from forecast_monitor import record_engine_ensemble_forecasts
         calibration_journal = record_engine_ensemble_forecasts(
             symbol=req.symbol, timeframe=req.timeframe, candles=req.candles, ensemble=engine_report)
-        strategy_report = evaluate_strategies(req.candles[-512:], req.timeframe)
+        from exness_universe import infer_category
+        category, category_source = infer_category(req.symbol)
+        strategy_market = {
+            "forex_candidate": "forex", "commodities_candidate": "metals",
+            "indices_candidate": "indices", "crypto_candidate": "crypto",
+        }.get(category, "unknown")
+        if strategy_market == "metals" and req.symbol.upper().startswith(("USOIL", "UKOIL", "XNG", "NGAS")):
+            strategy_market = "energies"
+        saved_strategy_config = strategy_config_store.get_config()
+        strategy_report = evaluate_strategies(req.candles[-512:], req.timeframe,
+            config={"global": saved_strategy_config["global"],
+                    "strategies": saved_strategy_config["strategies"]},
+            market=strategy_market)
         consensus = fuse_research_decisions(engine_report, strategy_report)
         return {
             "symbol": req.symbol,
