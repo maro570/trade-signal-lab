@@ -184,6 +184,8 @@ private fun TradeDashboard() {
     var engineConfigHistory by remember { mutableStateOf(JSONArray()) }
     var engineConfigStatus by remember { mutableStateOf("إعدادات المحركات لم تُحمّل بعد.") }
     var engineConfigBusy by remember { mutableStateOf(false) }
+    var demoOptimization by remember { mutableStateOf<JSONObject?>(null) }
+    var demoOptimizationStatus by remember { mutableStateOf("اقتراحات التحسين لم تُحمّل بعد.") }
     var statsAiEvents by remember { mutableStateOf<JSONArray?>(null) }
     var statsLoadText by remember { mutableStateOf("لم يتم تحميل تقارير الأداء بعد.") }
     var statsLoading by remember { mutableStateOf(false) }
@@ -264,6 +266,7 @@ private fun TradeDashboard() {
                     var controlHistory = JSONArray()
                     var engines: JSONObject? = null
                     var engineHistory = JSONArray()
+                    var optimization: JSONObject? = null
                     if (appConfigToken.isNotBlank()) {
                         runCatching { TradeApiClient.aiSupervisorStrategies(baseUrl, appConfigToken) }
                             .onSuccess { strategies = it.optJSONArray("items") ?: JSONArray() }
@@ -277,8 +280,10 @@ private fun TradeDashboard() {
                             .onSuccess { engines = it }
                         runCatching { TradeApiClient.getEngineConfigHistory(baseUrl, appConfigToken) }
                             .onSuccess { engineHistory = it.optJSONArray("items") ?: JSONArray() }
+                        runCatching { TradeApiClient.getDemoOptimizationProposals(baseUrl, appConfigToken) }
+                            .onSuccess { optimization = it }
                     }
-                    arrayOf(forecast, runtime, providers, strategies, events, controls, controlHistory, engines, engineHistory)
+                    arrayOf(forecast, runtime, providers, strategies, events, controls, controlHistory, engines, engineHistory, optimization)
                 }
             }
             result.onSuccess { values ->
@@ -293,6 +298,8 @@ private fun TradeDashboard() {
                 engineConfig = values[7] as? JSONObject
                 engineConfigHistory = values[8] as? JSONArray ?: JSONArray()
                 engineConfigStatus = if (engineConfig != null) "تم تحميل إعدادات المحركات • الإصدار ${engineConfig?.optInt("revision", 0)}" else "تعذر تحميل إعدادات المحركات؛ تحقق من APP_CONFIG_TOKEN."
+                demoOptimization = values[9] as? JSONObject
+                demoOptimizationStatus = if (demoOptimization != null) "اقتراحات مبنية على صفقات Demo المغلقة فقط • لا تغييرات تلقائية" else "لا توجد بيانات كافية أو تعذر تحميل الاقتراحات."
                 statsLoadText = if (appConfigToken.isBlank()) {
                     "تم تحميل أداء المحركات ومزودي AI. أدخل APP_CONFIG_TOKEN لعرض نتائج الاستراتيجيات وسجل مراجعات AI."
                 } else {
@@ -1340,6 +1347,32 @@ private fun TradeDashboard() {
                                 } else {
                                     Text("أدخل APP_CONFIG_TOKEN ثم حدّث تقارير الأداء لتحميل إعدادات المحركات.", style = MaterialTheme.typography.bodySmall)
                                 }
+                            }
+                        }
+                        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("تحسين الإعدادات من نتائج Demo", fontWeight = FontWeight.Bold)
+                                Text(demoOptimizationStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                                val suggestions = demoOptimization?.optJSONArray("suggestions")
+                                if (suggestions != null && suggestions.length() > 0) {
+                                    for (i in 0 until suggestions.length()) {
+                                        val item = suggestions.optJSONObject(i) ?: continue
+                                        Text(item.optString("strategy_key"), fontWeight = FontWeight.SemiBold)
+                                        Text("الوزن الحالي: ${item.optDouble("current_weight")} • المقترح: ${item.optDouble("suggested_weight")} • ${item.optString("action")}", style = MaterialTheme.typography.bodySmall)
+                                        Text(item.optString("reason"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        val segments = item.optJSONArray("by_instrument_timeframe")
+                                        if (segments != null) {
+                                            for (j in 0 until segments.length()) {
+                                                val segment = segments.optJSONObject(j) ?: continue
+                                                Text("  ${segment.optString("instrument_timeframe")}: ${segment.optInt("closed_demo_trades")} صفقات • WR ${segment.opt("win_rate") ?: "—"} • PF ${segment.opt("profit_factor") ?: "—"} • صافي ${segment.opt("net_profit") ?: "—"}", style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                        Divider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    }
+                                } else {
+                                    Text("لا توجد نتائج موثقة كافية لاقتراح تغيير آمن. يجب أن تكون الصفقات مغلقة ومطابقة مع Exness وتشمل التكاليف.", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Text("هذه اقتراحات فقط. لا يغيّر النظام الأوزان تلقائيًا ولا يستخدم نتائج Real للتعلم. راجعها ثم عدّلها واحفظها يدويًا من مركز الاستراتيجيات.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                             }
                         }
                         Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
