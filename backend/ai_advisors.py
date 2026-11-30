@@ -9,7 +9,6 @@ import httpx
 PROVIDERS = {
     "openai": {"env": "OPENAI_API_KEY", "default_model": "gpt-6.2-astra", "endpoint": "https://api.openai.com/v1/responses"},
     "gemini": {"env": "GEMINI_API_KEY", "default_model": "gemini-3.8-flash", "endpoint": "https://generativelanguage.googleapis.com/v1beta/models"},
-    "anthropic": {"env": "ANTHROPIC_API_KEY", "default_model": "claude-sonnet-4-6", "endpoint": "https://api.anthropic.com/v1/messages"},
     "openai_compatible": {"env": "AI_COMPAT_API_KEY", "default_model": "llama-3.3-70b-versatile", "endpoint": ""},
 }
 
@@ -70,10 +69,6 @@ def _extract_gemini(payload: dict) -> str:
     return "\n".join(chunks)
 
 
-def _extract_anthropic(payload: dict) -> str:
-    return "\n".join(x.get("text", "") for x in payload.get("content", []) if x.get("type") == "text")
-
-
 def _validate_review(text: str) -> dict[str, Any]:
     try:
         data=json.loads(text.strip().removeprefix("```json").removesuffix("```").strip())
@@ -120,9 +115,6 @@ async def review_with_provider(name: str, snapshot: dict[str, Any]) -> dict[str,
             "required":["bias","risk_level","red_flags","missing_data","summary"]}
         body={"model":model,"system_instruction":SYSTEM,"input":user,
               "response_format":{"type":"text","mime_type":"application/json","schema":schema}}
-    elif name=="anthropic":
-        headers.update({"x-api-key":key,"anthropic-version":"2023-06-01"})
-        body={"model":model,"max_tokens":500,"system":SYSTEM,"messages":[{"role":"user","content":user}]}
     else:
         headers["Authorization"]="Bearer "+key
         body={"model":model,"temperature":0,"max_tokens":500,"messages":[{"role":"system","content":SYSTEM},{"role":"user","content":user}]}
@@ -150,7 +142,7 @@ async def review_with_provider(name: str, snapshot: dict[str, Any]) -> dict[str,
         return {"provider":name,"configured":True,"status":"provider_error","http_status":response.status_code,
                 "message":"Check provider model, API key, billing and quota. Response body is intentionally not exposed."}
     payload=response.json()
-    output=(_extract_openai(payload) if name=="openai" else _extract_gemini(payload) if name=="gemini" else _extract_anthropic(payload) if name=="anthropic" else str((payload.get("choices") or [{}])[0].get("message",{}).get("content", "")))
+    output=(_extract_openai(payload) if name=="openai" else _extract_gemini(payload) if name=="gemini" else str((payload.get("choices") or [{}])[0].get("message",{}).get("content", "")))
     return {"provider":name,"configured":True,"status":"ok","model":model,"review":_validate_review(output)}
 
 
