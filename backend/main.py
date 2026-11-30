@@ -3702,14 +3702,15 @@ async def ai_review_endpoint(req: AIReviewRequest):
     # with the deterministic engine. Stop early if the second opinion agrees cleanly.
     escalation_reason = None
     while valid and len(attempted) < 4 and (high_risk or disagreement or engine_disagreement or neutral_review):
-        if high_risk:
-            escalation_reason = "high_risk_review"
-        elif disagreement:
-            escalation_reason = "provider_disagreement"
-        elif engine_disagreement:
-            escalation_reason = "engine_disagreement"
-        else:
-            escalation_reason = "neutral_or_uncertain_review"
+        if escalation_reason is None:
+            if high_risk:
+                escalation_reason = "high_risk_review"
+            elif disagreement:
+                escalation_reason = "provider_disagreement"
+            elif engine_disagreement:
+                escalation_reason = "engine_disagreement"
+            else:
+                escalation_reason = "neutral_or_uncertain_review"
         followup = await _run_routed_ai_review(
             snapshot, req.providers or None, exclude=attempted
         )
