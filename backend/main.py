@@ -28,6 +28,7 @@ import engine_config_store
 import ai_supervisor
 import demo_history_sync
 import demo_order_history_sync
+import research_evidence_store
 from model_registry import model_registry
 from ai_integration_audit import ai_integration_audit
 from security import install_security
@@ -218,6 +219,10 @@ class VisionReconstructionRequest(BaseModel):
         if self.timeframe not in INTERVALS:
             raise ValueError("Supported timeframes: 1m, 5m, 15m, 1h")
         return self
+
+
+class ResearchEvidenceRequest(BaseModel):
+    bundle: Dict[str, Any] = Field(default_factory=dict)
 
 
 class AIReviewRequest(BaseModel):
@@ -1060,6 +1065,25 @@ async def ai_supervisor_demo_history_sync(
         raise HTTPException(502, str(exc)) from None
 
 
+@app.post("/ai/supervisor/research-evidence")
+def ai_supervisor_store_research_evidence(
+        req: ResearchEvidenceRequest,
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Accept only a bounded, sanitized report from the isolated research worker."""
+    _require_supervisor_admin(x_admin_token)
+    try:
+        return research_evidence_store.save_bundle(req.bundle)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@app.get("/ai/supervisor/research-evidence")
+def ai_supervisor_latest_research_evidence(
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    return research_evidence_store.latest_bundle()
+
+
 @app.get("/ai/supervisor/demo-history/report")
 def ai_supervisor_demo_history_report(
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
@@ -1073,6 +1097,7 @@ def ai_supervisor_demo_history_report(
         if str(account.get("account_id", "")) != str(client.account_id):
             raise ValueError("Exness Demo account identity did not match the saved profile")
         report = demo_history_sync.evidence_report(client.account_id)
+        report["research_evidence"] = research_evidence_store.latest_bundle()
         report["strategy_performance"] = ai_supervisor.strategy_family_metrics()
         strategy_config = strategy_config_store.get_config()
         engine_config = engine_config_store.get_config()
@@ -1120,6 +1145,7 @@ async def ai_supervisor_demo_history_review(
         snapshot = {
             "account_mode": "demo",
             "demo_history_evidence": history_report,
+            "research_evidence": research_evidence_store.latest_bundle(),
             "strategy_performance": ai_supervisor.strategy_family_metrics(),
             "configuration_snapshot": {
                 "strategy_revision": strategy_config["revision"],
