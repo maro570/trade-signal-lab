@@ -238,6 +238,12 @@ def evidence_report(account_id: str) -> dict[str, Any]:
                 except (InvalidOperation, TypeError, ValueError):
                     close_cost_gaps["invalid_profit_amount"] += 1
 
+    try:
+        import demo_order_history_sync
+        order_ledger = demo_order_history_sync.status(account_id)
+    except Exception:
+        order_ledger = {"orders_total": 0, "api_allowed_window_complete": False,
+                        "account_lifetime_complete": False, "order_state_counts": {}}
     coverage = {
         "api_allowed_window_complete": bool(state and state.get("completed")),
         "account_lifetime_complete": False,
@@ -260,6 +266,10 @@ def evidence_report(account_id: str) -> dict[str, Any]:
         },
         "gross_profit_is_not_net_pnl": True,
         "close_cost_completeness_gaps": dict(sorted(close_cost_gaps.items())),
+        "historical_closed_orders_total": order_ledger.get("orders_total", 0),
+        "historical_order_state_counts": order_ledger.get("order_state_counts", {}),
+        "order_history_api_window_complete": order_ledger.get("api_allowed_window_complete", False),
+        "order_history_account_lifetime_complete": False,
         "unattributed_or_manual_activity_included_in_raw_ledger": True,
         "raw_deals_and_identifiers_sent_to_ai": False,
         "execution": "read_only_evidence_report_no_orders_sent",
