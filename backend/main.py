@@ -20,7 +20,7 @@ import re
 from datetime import datetime, timezone, timedelta
 from indicators import calculate_indicators, calculate_indicator_series, detect_divergences
 from advanced import (classify_regime, risk_decision, monte_carlo_risk)
-from ai_advisors import provider_status as ai_provider_status, review_with_provider, chat_with_provider
+from ai_advisors import provider_status as ai_provider_status, review_with_provider, chat_with_provider, compact_chat_messages
 import ai_provider_router
 import ai_supervisor
 from model_registry import model_registry
@@ -3563,9 +3563,9 @@ async def ai_supervisor_review(x_admin_token: str = Header(default="", alias="X-
     snapshot = {
         "journal": ai_supervisor.status(),
         "strategies": ai_supervisor.list_strategies(),
-        "recent_system_events": ai_supervisor.recent_events("system", 30),
-        "recent_demo_events": ai_supervisor.recent_events("demo", 30),
-        "recent_real_events": ai_supervisor.recent_events("real", 30),
+        "recent_system_events": ai_supervisor.recent_events("system", 12),
+        "recent_demo_events": ai_supervisor.recent_events("demo", 12),
+        "recent_real_events": ai_supervisor.recent_events("real", 12),
         "providers": configured
     }
     routed = await _run_routed_ai_review(snapshot, operational=True)
@@ -3597,8 +3597,8 @@ async def ai_chat_endpoint(req: AIChatRequest,
     _require_supervisor_admin(x_admin_token)
     if not ai_provider_router.provider_api_allowed(req.provider):
         raise HTTPException(503, "This AI provider is blocked until its free-tier-only status is explicitly confirmed in Blitz Environment.")
-    messages = [{"role": item.role, "content": item.content} for item in req.messages]
-    estimated_tokens = _estimate_ai_tokens(messages, 900)
+    messages = compact_chat_messages([{"role": item.role, "content": item.content} for item in req.messages])
+    estimated_tokens = _estimate_ai_tokens(messages, 1100)
     if not ai_provider_router.reserve_request(req.provider, estimated_tokens):
         raise HTTPException(429, "This provider is cooling down or its configured daily AI request/token budget is exhausted; choose another eligible provider or wait for quota reset.")
     started = time.monotonic()
