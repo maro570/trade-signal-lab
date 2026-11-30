@@ -25,6 +25,7 @@ def test_engine_config_rejects_unsafe_or_stale_settings(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="4_to_8"):
         store.save_config(payload, 0)
     payload = {"global": config["global"], "engines": config["engines"]}
+    payload["global"]["minimum_active_engines"] = 5
     payload["engines"]["tirex"]["weight"] = 9
     with pytest.raises(ValueError, match="weight"):
         store.save_config(payload, 0)
