@@ -539,7 +539,7 @@ def test_ai_review_accepts_all_five_server_adapters():
                "candles": [c.model_dump() for c in make_candles(60)]}
     request = AIReviewRequest(analysis=payload,
                               providers=["openai", "gemini", "groq", "cloudflare", "openrouter"])
-    assert len(request.providers) == 4
+    assert len(request.providers) == 5
     import pytest
     with pytest.raises(ValidationError):
         AIReviewRequest(analysis=payload, providers=["unknown_provider"])
