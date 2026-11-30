@@ -370,7 +370,7 @@ def test_ai_advisor_conflict_with_engine_can_only_add_wait(monkeypatch, tmp_path
         reasons=["test"], data_source="manual", is_live_data=False, disclaimer="research only; no broker orders",
         regime="trend", quality="accepted", indicator_values={"rsi": 55})
     monkeypatch.setattr(main, "analyze", lambda _: engine)
-    async def fake_review(provider, snapshot):
+    async def fake_review(provider, snapshot, system_prompt=None):
         assert "candles" not in snapshot
         return {"provider": provider, "configured": True, "status": "ok", "model": "test",
             "review": {"bias": "bearish", "risk_level": "low", "red_flags": [], "missing_data": [], "summary": "Opposes engine"}}
@@ -765,7 +765,7 @@ def test_ai_review_escalates_on_engine_conflict_and_never_upgrades_signal(monkey
     monkeypatch.setattr(main, "analyze", lambda _: engine)
     calls = []
 
-    async def fake_review(provider, snapshot):
+    async def fake_review(provider, snapshot, system_prompt=None):
         calls.append(provider)
         bias = "bearish" if provider == "gemini" else "bullish"
         return {"provider": provider, "configured": True, "status": "ok", "model": "test",
@@ -806,7 +806,7 @@ def test_ai_review_uses_one_provider_when_primary_agrees_and_risk_is_low(monkeyp
     monkeypatch.setattr(main, "analyze", lambda _: engine)
     calls = []
 
-    async def fake_review(provider, snapshot):
+    async def fake_review(provider, snapshot, system_prompt=None):
         calls.append(provider)
         return {"provider": provider, "configured": True, "status": "ok", "model": "test",
                 "review": {"bias": "bullish", "risk_level": "low", "red_flags": [],
