@@ -3751,7 +3751,7 @@ async def ai_supervisor_review(x_admin_token: str = Header(default="", alias="X-
         "recent_real_events": ai_supervisor.recent_events("real", 30),
         "providers": configured
     }
-    routed = await _run_routed_ai_review(snapshot, operational=True)
+    routed = await _run_routed_ai_review(snapshot, operational=True, preferred_provider="zai")
     results = dict(routed["attempts"])
     for provider, result in results.items():
         try:
@@ -3814,6 +3814,7 @@ def ai_providers_endpoint():
     confirmed_free_tier = [name for name in ("gemini", "groq", "cloudflare", "zai")
                            if ai_provider_router.provider_api_allowed(name)]
     return {"providers": providers,
+            "provider_roles": PROVIDER_ROLES,
             "provider_router": ai_provider_router.status(),
             "free_tier_policy": {
                 "confirmed_providers": confirmed_free_tier,
