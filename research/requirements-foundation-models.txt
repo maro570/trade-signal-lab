@@ -1,0 +1,3 @@
+# OPTIONAL model-adapter sandbox only. Do not install in Blitz or the default research image.
+# This wrapper may install heavy model runtimes and checkpoint-specific dependencies.
+foundationforecast>=0.1,<0.2
