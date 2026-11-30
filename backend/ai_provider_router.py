@@ -190,6 +190,9 @@ def reserve_request(provider: str, estimated_tokens: int = 0,
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT * FROM provider_state WHERE provider=?", (provider,)).fetchone()
         values = dict(row) if row else {}
+        if row and float(values.get("cooldown_until", 0) or 0) > moment:
+            db.rollback()
+            return False
         same_day = values.get("request_day") == day
         requests = int(values.get("requests_today", 0)) if same_day else 0
         tokens = int(values.get("tokens_today", 0)) if same_day else 0
@@ -295,25 +298,28 @@ def status(now: float | None = None) -> dict[str, dict]:
     day = time.strftime("%Y-%m-%d", time.gmtime(moment))
     db = _connect()
     try:
-        rows = db.execute("SELECT * FROM provider_state").fetchall()
+        rows = {item["provider"]: item for item in db.execute("SELECT * FROM provider_state").fetchall()}
         durable = os.getenv("TSL_AI_ROUTER_PERSISTENT", "false").strip().lower() in {"1", "true", "yes", "on"}
         result = {}
-        for row in rows:
-            same_day = row["request_day"] == day
-            name = row["provider"]
+        for name in PROVIDER_ORDER:
+            row = rows.get(name)
+            same_day = bool(row and row["request_day"] == day)
             request_cap, token_cap = _cap(name, "request"), _cap(name, "token")
             requests = row["requests_today"] if same_day else 0
             tokens = row["tokens_today"] if same_day else 0
             reserved_requests = row["reserved_requests_today"] if same_day else 0
             reserved_tokens = row["reserved_tokens_today"] if same_day else 0
+            cooldown_until = float(row["cooldown_until"] or 0) if row else 0
             request_remaining = max(0, request_cap - requests - reserved_requests) if request_cap else None
             token_remaining = max(0, token_cap - tokens - reserved_tokens) if token_cap else None
             result[name] = {
-                "requests_today": requests, "successes": row["successes"],
-                "failures": row["failures"], "last_status": row["last_status"],
-                "last_http_status": row["last_http_status"],
-                "last_latency_ms": row["last_latency_ms"],
-                "tokens_today": tokens, "input_tokens_today": row["input_tokens_today"] if same_day else 0,
+                "requests_today": requests, "successes": row["successes"] if row else 0,
+                "failures": row["failures"] if row else 0,
+                "last_status": row["last_status"] if row else "not_called",
+                "last_http_status": row["last_http_status"] if row else None,
+                "last_latency_ms": row["last_latency_ms"] if row else None,
+                "tokens_today": tokens,
+                "input_tokens_today": row["input_tokens_today"] if same_day else 0,
                 "output_tokens_today": row["output_tokens_today"] if same_day else 0,
                 "reserved_requests_today": reserved_requests,
                 "reserved_tokens_today": reserved_tokens,
@@ -323,8 +329,8 @@ def status(now: float | None = None) -> dict[str, dict]:
                 "quota_cap_configured": bool(request_cap or token_cap),
                 "quota_limited": bool((request_cap and requests + reserved_requests >= request_cap) or
                                       (token_cap and tokens + reserved_tokens >= token_cap)),
-                "circuit_open": row["cooldown_until"] > moment,
-                "cooldown_until": row["cooldown_until"] or None,
+                "circuit_open": cooldown_until > moment,
+                "cooldown_until": cooldown_until or None,
                 "storage": "sqlite_configured_path",
                 "durability_confirmed": durable,
                 "durability_warning": None if durable else "Verify the SQLite path is on a durable mounted volume before setting TSL_AI_ROUTER_PERSISTENT=true.",
