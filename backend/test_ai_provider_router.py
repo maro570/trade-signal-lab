@@ -200,7 +200,6 @@ def test_chat_context_compaction_keeps_latest_user_message(monkeypatch):
 
 def test_gemini_is_primary_and_groq_is_fallback_when_both_free_confirmed(monkeypatch, tmp_path):
     monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
-    monkeypatch.delenv("TSL_AI_OPENAI_FREE_TIER_CONFIRMED", raising=False)
     monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "gemini,groq")
     configured = {"gemini": {"configured": True}, "groq": {"configured": True}}
     providers = router.available_providers(configured)
