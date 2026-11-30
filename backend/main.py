@@ -1041,7 +1041,9 @@ def ai_supervisor_demo_history_status(
         account = client.read_account()
         if str(account.get("account_id", "")) != str(client.account_id):
             raise ValueError("Exness Demo account identity did not match the saved profile")
-        return demo_history_sync.status(client.account_id)
+        deal_status = demo_history_sync.status(client.account_id)
+        deal_status["order_history"] = demo_order_history_sync.status(client.account_id)
+        return deal_status
     except (ExnessConfigError, ExnessAPIError, ValueError) as exc:
         raise HTTPException(502, str(exc)) from None
 
