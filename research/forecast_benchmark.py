@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Offline, read-only, chronological benchmark for the existing forecast journal.
+
+This tool never calls Exness, changes engine weights, creates signals, or places orders.
+It evaluates each symbol/timeframe/horizon/regime/model cohort separately.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import sqlite3
+import time
+from pathlib import Path
+from typing import Any, Iterable
+
+
+DEFAULT_DB = Path(__file__).resolve().parents[1] / "backend" / "data" / "forecast_monitor.sqlite3"
+GROUP_FIELDS = ("symbol", "timeframe", "horizon_candles", "market_regime", "model")
+
+
+def _read_rows(db_path: Path) -> list[dict[str, Any]]:
+    if not db_path.is_file():
+        raise FileNotFoundError(f"Forecast journal not found: {db_path}")
+    uri = db_path.resolve().as_uri() + "?mode=ro"
+    conn = sqlite3.connect(uri, uri=True, timeout=10)
+    conn.row_factory = sqlite3.Row
+    try:
+        tables = {row["name"] for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'")}
+        if "forecast_observations" not in tables:
+            raise ValueError("forecast_observations table is missing")
+        columns = {row["name"] for row in conn.execute(
+            "PRAGMA table_info(forecast_observations)")}
+        required = {"symbol", "timeframe", "model", "horizon_candles",
+                    "origin_close", "forecast_close", "actual_close",
+                    "created_at", "resolved_at"}
+        missing = sorted(required - columns)
+        if missing:
+            raise ValueError("forecast journal schema missing: " + ",".join(missing))
+        regime_expr = "market_regime" if "market_regime" in columns else "'unknown' AS market_regime"
+        target_expr = "target_timestamp" if "target_timestamp" in columns else "NULL AS target_timestamp"
+        query = f"""SELECT symbol,timeframe,model,horizon_candles,origin_close,
+                           forecast_close,actual_close,created_at,resolved_at,
+                           {target_expr},{regime_expr}
+                    FROM forecast_observations
+                    WHERE actual_close IS NOT NULL
+                    ORDER BY COALESCE(target_timestamp,resolved_at,created_at) ASC"""
+        return [dict(row) for row in conn.execute(query)]
+    finally:
+        conn.close()
+
+
+def _valid_row(row: dict[str, Any]) -> bool:
+    try:
+        values = [float(row[k]) for k in ("origin_close", "forecast_close", "actual_close")]
+        horizon = int(row["horizon_candles"])
+        return (all(math.isfinite(v) and v > 0 for v in values)
+                and 1 <= horizon <= 12
+                and all(str(row.get(k, "")).strip() for k in ("symbol", "timeframe", "model")))
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return False
+
+
+def metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    if not rows:
+        return {"samples": 0, "mae": None, "smape_pct": None,
+                "directional_accuracy_pct": None}
+    errors: list[float] = []
+    smapes: list[float] = []
+    correct = 0
+    for row in rows:
+        origin = float(row["origin_close"])
+        forecast = float(row["forecast_close"])
+        actual = float(row["actual_close"])
+        errors.append(abs(forecast - actual))
+        denom = abs(forecast) + abs(actual)
+        if denom > 1e-15:
+            smapes.append(200.0 * abs(forecast - actual) / denom)
+        correct += int((forecast >= origin) == (actual >= origin))
+    return {
+        "samples": len(rows),
+        "mae": round(sum(errors) / len(errors), 10),
+        "smape_pct": round(sum(smapes) / len(smapes), 6) if smapes else None,
+        "directional_accuracy_pct": round(100.0 * correct / len(rows), 4),
+    }
+
+
+def chronological_split(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """60/20/20 time-ordered split. Holdout is report-only and never tuned against."""
+    ordered = sorted(rows, key=lambda r: (
+        int(r.get("target_timestamp") or r.get("resolved_at") or r.get("created_at") or 0),
+        int(r.get("created_at") or 0)))
+    n = len(ordered)
+    train_end = int(n * 0.60)
+    validation_end = int(n * 0.80)
+    return {
+        "train": ordered[:train_end],
+        "validation": ordered[train_end:validation_end],
+        "holdout": ordered[validation_end:],
+    }
+
+
+def evaluate_rows(rows: Iterable[dict[str, Any]], minimum_samples: int = 30) -> dict[str, Any]:
+    valid = [dict(row) for row in rows if _valid_row(dict(row))]
+    groups: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
+    for row in valid:
+        key = tuple(row.get(field) if row.get(field) not in (None, "") else "unknown"
+                    for field in GROUP_FIELDS)
+        groups.setdefault(key, []).append(row)
+
+    reports = []
+    for key, cohort in sorted(groups.items(), key=lambda item: tuple(map(str, item[0]))):
+        splits = chronological_split(cohort)
+        reports.append({
+            "cohort": dict(zip(GROUP_FIELDS, key)),
+            "eligible_for_comparison": len(cohort) >= minimum_samples,
+            "eligibility_reason": None if len(cohort) >= minimum_samples else "insufficient_samples",
+            "total": metrics(cohort),
+            "train": metrics(splits["train"]),
+            "validation": metrics(splits["validation"]),
+            "holdout": metrics(splits["holdout"]),
+            "holdout_policy": "untouched_report_only_no_parameter_tuning",
+        })
+    return {
+        "schema_version": 1,
+        "created_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "source": "forecast_observations_read_only",
+        "rows_seen": sum(1 for _ in rows) if not isinstance(rows, list) else len(rows),
+        "valid_rows": len(valid),
+        "invalid_rows": max(0, (sum(1 for _ in rows) if not isinstance(rows, list) else len(rows)) - len(valid)),
+        "minimum_samples": minimum_samples,
+        "grouping": list(GROUP_FIELDS),
+        "groups": reports,
+        "engine_count_changed": False,
+        "engine_weights_changed": False,
+        "orders_sent": False,
+        "warning": "Forecast accuracy is not trading profitability. Groups are not pooled across symbols, timeframes, horizons, regimes, or models.",
+    }
+
+
+def _log_mlflow(report: dict[str, Any]) -> None:
+    tracking_uri = os.getenv("MLFLOW_TRACKING_URI", "").strip()
+    if not tracking_uri:
+        return
+    import mlflow  # Optional and only available in the isolated research image.
+    mlflow.set_tracking_uri(tracking_uri)
+    mlflow.set_experiment(os.getenv("MLFLOW_EXPERIMENT_NAME", "trade-signal-lab-forecast"))
+    with mlflow.start_run(run_name="chronological-forecast-benchmark"):
+        mlflow.log_param("minimum_samples", report["minimum_samples"])
+        mlflow.log_param("group_count", len(report["groups"]))
+        mlflow.log_metric("valid_rows", report["valid_rows"])
+        for index, group in enumerate(report["groups"]):
+            prefix = f"group_{index}"
+            mlflow.log_param(f"{prefix}_cohort", json.dumps(group["cohort"], sort_keys=True))
+            for split in ("train", "validation", "holdout"):
+                for metric_name, value in group[split].items():
+                    if metric_name != "samples" and isinstance(value, (int, float)):
+                        mlflow.log_metric(f"{prefix}_{split}_{metric_name}", value)
+        mlflow.log_dict(report, "aggregate_forecast_benchmark.json")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--db-path", type=Path, default=Path(os.getenv("TSL_RESEARCH_DB", DEFAULT_DB)))
+    parser.add_argument("--output", type=Path, default=Path("research-output/forecast-benchmark.json"))
+    parser.add_argument("--minimum-samples", type=int, default=30)
+    parser.add_argument("--mlflow", action="store_true", help="Log aggregate metrics only when MLFLOW_TRACKING_URI is set.")
+    args = parser.parse_args()
+    if args.minimum_samples < 10:
+        parser.error("--minimum-samples must be at least 10")
+    rows = _read_rows(args.db_path)
+    report = evaluate_rows(rows, minimum_samples=args.minimum_samples)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    temporary = args.output.with_suffix(args.output.suffix + ".tmp")
+    temporary.write_text(json.dumps(report, indent=2, sort_keys=True), encoding="utf-8")
+    temporary.replace(args.output)
+    if args.mlflow:
+        _log_mlflow(report)
+    print(json.dumps({k: report[k] for k in ("rows_seen", "valid_rows", "invalid_rows", "minimum_samples")}, sort_keys=True))
+    print(f"Report written to {args.output}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
