@@ -198,53 +198,78 @@ def test_demo_close_without_complete_broker_costs_is_not_learned(tmp_path, monke
     assert ai_supervisor.strategy_metrics("ens8six-v1-5m-b2c3d4e5")["closed_demo_trades"] == 0
 
 
-def test_demo_history_sync_reads_demo_only_and_resumes_pages(monkeypatch):
+def test_demo_history_sync_reads_demo_only_and_resumes_pages(tmp_path, monkeypatch):
     import main
+    import demo_history_sync
 
-    calls = []
+    monkeypatch.setenv("TSL_DEMO_HISTORY_DB_PATH", str(tmp_path / "demo-history.sqlite3"))
     monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": True}})
+    calls = []
     class FakeClient:
+        account_id = "123456"
         @classmethod
         def from_profile(cls, mode):
             assert mode == "demo"
             return cls()
-        def read_deals(self, from_time=None, cursor=None, limit=200):
-            calls.append({"from_time": from_time, "cursor": cursor, "limit": limit})
+        def read_account(self):
+            return {"account_id": self.account_id}
+        def read_limits(self):
+            return {"limits": {"rest": {"methods": [{
+                "api_operation_id": "getDealsHistory",
+                "rate_limit": {"limit": 1000, "window_seconds": 1},
+                "limits": {"history_age_days": 30, "history_range_days": 30}
+            }], "global_account_rate": {"limit": 1000, "window_seconds": 1}}}}
+        def read_deals(self, from_time=None, to_time=None, cursor=None, limit=200):
+            calls.append({"from_time": from_time, "to_time": to_time, "cursor": cursor, "limit": limit})
             if cursor is None:
-                return {"items": [{"deal": {"deal_id": "1"}}], "has_more": True, "next_cursor": "next-1"}
+                return {"items": [
+                    {"event_time": "2026-01-01T00:00:00Z", "deal": {"deal_id": "1", "type": "open"}},
+                    {"event_time": "2026-01-01T00:05:00Z", "deal": {"deal_id": "2", "type": "close"}}
+                ], "has_more": True, "next_cursor": "next-1"}
             assert cursor == "next-1"
-            return {"items": [{"deal": {"deal_id": "2"}}], "has_more": False}
+            return {"items": [
+                {"event_time": "2026-01-01T00:10:00Z", "deal": {"deal_id": "3", "type": "balance"}}
+            ], "has_more": False}
     monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeClient)
     imported = {}
     def fake_ingest(items):
         imported["items"] = items
-        return {"closed_deals_observed": 0, "outcomes_imported": 0, "outcomes_skipped": 0}
+        return {"closed_deals_observed": len(items), "outcomes_imported": 0, "outcomes_skipped": len(items)}
     monkeypatch.setattr(main, "_ingest_demo_closed_deals", fake_ingest)
-    monkeypatch.setattr(main, "_AI_DEMO_SYNC_LAST_AT", None)
-    monkeypatch.setattr(main, "_AI_DEMO_SYNC_CURSOR", None)
 
     result = main._sync_demo_learning_history()
     assert result["pages_read"] == 2
-    assert result["items_scanned"] == 2
+    assert result["items_scanned"] == 3
     assert len(calls) == 2
-    assert calls[0]["from_time"] is not None
+    assert calls[0]["from_time"] and calls[0]["to_time"]
     assert calls[1]["cursor"] == "next-1"
-    assert len(imported["items"]) == 2
+    assert len(imported["items"]) == 1
+    ledger = demo_history_sync.status("123456")
+    assert ledger["deals_stored"] == 3
+    assert ledger["deal_types"] == {"balance": 1, "close": 1, "open": 1}
+    assert result["pagination_resumable"] is True
 
 
-def test_demo_history_sync_rejects_missing_pagination_cursor(monkeypatch):
+def test_demo_history_sync_rejects_missing_pagination_cursor(tmp_path, monkeypatch):
     import main
-
+    monkeypatch.setenv("TSL_DEMO_HISTORY_DB_PATH", str(tmp_path / "demo-history.sqlite3"))
     monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": True}})
     class FakeClient:
+        account_id = "123456"
         @classmethod
         def from_profile(cls, mode):
             return cls()
-        def read_deals(self, from_time=None, cursor=None, limit=200):
+        def read_account(self):
+            return {"account_id": self.account_id}
+        def read_limits(self):
+            return {"limits": {"rest": {"methods": [{
+                "api_operation_id": "getDealsHistory",
+                "rate_limit": {"limit": 1000, "window_seconds": 1},
+                "limits": {"history_age_days": 30, "history_range_days": 30}
+            }], "global_account_rate": {"limit": 1000, "window_seconds": 1}}}}
+        def read_deals(self, **kwargs):
             return {"items": [], "has_more": True, "next_cursor": None}
     monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeClient)
-    monkeypatch.setattr(main, "_AI_DEMO_SYNC_LAST_AT", None)
-    monkeypatch.setattr(main, "_AI_DEMO_SYNC_CURSOR", None)
     with pytest.raises(ValueError, match="pagination_cursor_missing"):
         main._sync_demo_learning_history()
 

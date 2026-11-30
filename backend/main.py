@@ -26,6 +26,7 @@ import ai_provider_router
 import strategy_config_store
 import engine_config_store
 import ai_supervisor
+import demo_history_sync
 from model_registry import model_registry
 from ai_integration_audit import ai_integration_audit
 from security import install_security
@@ -65,8 +66,6 @@ MONITOR_AI_CACHE: Dict[str, tuple[float, dict]] = {}
 _AUTO_SCAN_UNIVERSE_CACHE: Dict[str, tuple[float, list[str]]] = {}
 _EXNESS_UNIVERSE_AUDIT_CACHE: Dict[str, tuple[float, dict]] = {}
 _ai_supervisor_task: Optional[asyncio.Task] = None
-_AI_DEMO_SYNC_LAST_AT: Optional[datetime] = None
-_AI_DEMO_SYNC_CURSOR: Optional[str] = None
 
 
 ENGINE_INDICATOR_SUPPORT = {
@@ -990,39 +989,190 @@ def _ingest_demo_closed_deals(items: list[dict[str, Any]]) -> dict[str, int]:
 
 
 def _sync_demo_learning_history() -> dict[str, Any]:
-    """Read recent Demo deal history and import only correlated, cost-complete closes."""
-    global _AI_DEMO_SYNC_LAST_AT, _AI_DEMO_SYNC_CURSOR
+    """Durably ingest every deal type inside Exness-published history age/range limits."""
     if os.getenv("TSL_AI_DEMO_HISTORY_SYNC_ENABLED", "true").strip().lower() in {"0", "false", "no", "off"}:
         return {"status": "disabled", "pages_read": 0, "outcomes_imported": 0}
     if not exness_profile_status().get("demo", {}).get("configured"):
         return {"status": "skipped_no_demo_profile", "pages_read": 0, "outcomes_imported": 0}
     client = ExnessReadOnlyClient.from_profile("demo")
-    if _AI_DEMO_SYNC_CURSOR:
-        data = client.read_deals(cursor=_AI_DEMO_SYNC_CURSOR, limit=200)
-    else:
-        start = (_AI_DEMO_SYNC_LAST_AT - timedelta(minutes=5) if _AI_DEMO_SYNC_LAST_AT
-                 else datetime.now(timezone.utc) - timedelta(days=30))
-        data = client.read_deals(from_time=start.astimezone(timezone.utc).isoformat(), limit=200)
-    items = list(data.get("items", []))
-    pages_read = 1
-    cursor = data.get("next_cursor")
-    has_more = bool(data.get("has_more", False))
-    while has_more and cursor and pages_read < 10:
-        page = client.read_deals(cursor=cursor, limit=200)
-        items.extend(page.get("items", []))
-        pages_read += 1
-        cursor = page.get("next_cursor")
-        has_more = bool(page.get("has_more", False))
-    if has_more and not cursor:
-        raise ValueError("demo_history_pagination_cursor_missing")
-    sync = _ingest_demo_closed_deals(items)
-    if has_more and cursor:
-        _AI_DEMO_SYNC_CURSOR = cursor
-    else:
-        _AI_DEMO_SYNC_CURSOR = None
-        _AI_DEMO_SYNC_LAST_AT = datetime.now(timezone.utc)
-    return {"status": "synced", "pages_read": pages_read,
-            "items_scanned": len(items), **sync}
+    account = client.read_account()
+    if str(account.get("account_id", "")) != str(client.account_id):
+        raise ValueError("Exness Demo account identity did not match the saved profile")
+    limits = client.read_limits()
+    result = demo_history_sync.sync(
+        account_id=client.account_id,
+        limits_response=limits,
+        read_page=client.read_deals,
+        ingest_closes=_ingest_demo_closed_deals,
+        max_pages=10,
+    )
+    result["history_ledger"] = demo_history_sync.status(client.account_id)
+    return result
+
+
+@app.get("/ai/supervisor/demo-history/status")
+def ai_supervisor_demo_history_status(
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Show durable Demo history coverage and event-type counts; no orders are sent."""
+    _require_supervisor_admin(x_admin_token)
+    if not exness_profile_status().get("demo", {}).get("configured"):
+        return {"status": "skipped_no_demo_profile", "api_allowed_window_complete": False,
+                "account_lifetime_complete": False}
+    try:
+        client = ExnessReadOnlyClient.from_profile("demo")
+        account = client.read_account()
+        if str(account.get("account_id", "")) != str(client.account_id):
+            raise ValueError("Exness Demo account identity did not match the saved profile")
+        return demo_history_sync.status(client.account_id)
+    except (ExnessConfigError, ExnessAPIError, ValueError) as exc:
+        raise HTTPException(502, str(exc)) from None
+
+
+@app.post("/ai/supervisor/demo-history/sync")
+async def ai_supervisor_demo_history_sync(
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Manually advance a bounded, read-only Demo history sync batch."""
+    _require_supervisor_admin(x_admin_token)
+    try:
+        result = await asyncio.to_thread(_sync_demo_learning_history)
+        return result
+    except (ExnessConfigError, ExnessAPIError, ValueError, OSError) as exc:
+        raise HTTPException(502, str(exc)) from None
+
+
+@app.get("/ai/supervisor/demo-history/report")
+def ai_supervisor_demo_history_report(
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Preview the aggregate Demo evidence report; raw deals and IDs are never returned."""
+    _require_supervisor_admin(x_admin_token)
+    if not exness_profile_status().get("demo", {}).get("configured"):
+        return {"status": "skipped_no_demo_profile", "account_mode": "demo"}
+    try:
+        client = ExnessReadOnlyClient.from_profile("demo")
+        account = client.read_account()
+        if str(account.get("account_id", "")) != str(client.account_id):
+            raise ValueError("Exness Demo account identity did not match the saved profile")
+        report = demo_history_sync.evidence_report(client.account_id)
+        report["strategy_performance"] = ai_supervisor.strategy_family_metrics()
+        strategy_config = strategy_config_store.get_config()
+        engine_config = engine_config_store.get_config()
+        report["configuration_snapshot"] = {
+            "strategy_revision": strategy_config["revision"],
+            "strategy_weights": {key: value.get("weight") for key, value in strategy_config["strategies"].items()},
+            "strategy_enabled": {key: value.get("enabled") for key, value in strategy_config["strategies"].items()},
+            "engine_revision": engine_config["revision"],
+            "engine_weights": {key: value.get("weight") for key, value in engine_config["engines"].items()},
+            "engine_enabled": {key: value.get("enabled") for key, value in engine_config["engines"].items()},
+        }
+        return report
+    except (ExnessConfigError, ExnessAPIError, ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(502, str(exc)) from None
+
+
+@app.post("/ai/supervisor/demo-history/review")
+async def ai_supervisor_demo_history_review(
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Ask each eligible AI reviewer to audit the same aggregate Demo evidence, sequentially."""
+    _require_supervisor_admin(x_admin_token)
+    if not exness_profile_status().get("demo", {}).get("configured"):
+        return {"status": "skipped_no_demo_profile", "reviewers": {},
+                "settings_changed": False, "orders_sent": False}
+    try:
+        client = ExnessReadOnlyClient.from_profile("demo")
+        account = client.read_account()
+        if str(account.get("account_id", "")) != str(client.account_id):
+            raise ValueError("Exness Demo account identity did not match the saved profile")
+        history_report = demo_history_sync.evidence_report(client.account_id)
+        coverage = history_report.get("coverage", {})
+        if not isinstance(coverage, dict) or not coverage.get("api_allowed_window_complete"):
+            return {
+                "status": "demo_history_sync_incomplete",
+                "coverage": coverage if isinstance(coverage, dict) else {},
+                "reviewers": {}, "settings_changed": False, "orders_sent": False,
+                "real_trading_enabled_by_ai": False,
+                "next_step": "Finish the authenticated Demo history sync before requesting the four-agent review.",
+            }
+        strategy_config = strategy_config_store.get_config()
+        engine_config = engine_config_store.get_config()
+        snapshot = {
+            "account_mode": "demo",
+            "demo_history_evidence": history_report,
+            "strategy_performance": ai_supervisor.strategy_family_metrics(),
+            "configuration_snapshot": {
+                "strategy_revision": strategy_config["revision"],
+                "strategy_weights": {key: value.get("weight") for key, value in strategy_config["strategies"].items()},
+                "strategy_enabled": {key: value.get("enabled") for key, value in strategy_config["strategies"].items()},
+                "engine_revision": engine_config["revision"],
+                "engine_weights": {key: value.get("weight") for key, value in engine_config["engines"].items()},
+                "engine_enabled": {key: value.get("enabled") for key, value in engine_config["engines"].items()},
+            },
+            "review_constraints": {
+                "advisory_only": True, "may_recommend_settings": True,
+                "may_change_settings": False, "may_execute_orders": False,
+                "real_account_data_used": False, "raw_deals_or_identifiers_included": False,
+            },
+        }
+        configured = ai_provider_status()
+        eligible = set(ai_provider_router.available_providers(configured))
+        estimated_tokens = _estimate_ai_tokens(snapshot, 900)
+        run_id = str(time.time_ns())
+        reviewers = {}
+        for provider in ("gemini", "groq", "cloudflare", "zai"):
+            if not configured.get(provider, {}).get("configured"):
+                reviewers[provider] = {"status": "skipped_not_configured"}
+                continue
+            if provider not in eligible:
+                reviewers[provider] = {"status": "skipped_free_tier_not_confirmed_or_unavailable"}
+                continue
+            if not ai_provider_router.reserve_request(provider, estimated_tokens):
+                reviewers[provider] = {"status": "skipped_quota_or_cooldown"}
+                continue
+            started = time.monotonic()
+            try:
+                prompt = provider_system_prompt(provider, operational=True) + (
+                    " Audit the supplied Exness Demo evidence and configuration snapshot. "
+                    "Identify evidence gaps, strategy/engine configuration risks, and conservative "
+                    "testable recommendations. Never invent net PnL when costs are incomplete. "
+                    "Do not authorize or execute Real trading. Return the required review JSON."
+                )
+                result = await review_with_provider(provider, snapshot, system_prompt=prompt)
+            except Exception as exc:
+                result = {"provider": provider, "status": "review_failed",
+                          "error_type": type(exc).__name__, "execution": "advisory_only"}
+            ai_provider_router.record_result(
+                provider, result.get("status", "unknown"),
+                http_status=result.get("http_status"),
+                latency_ms=int((time.monotonic() - started) * 1000),
+                usage=result.get("usage"), estimated_tokens=estimated_tokens, reserved=True,
+                retry_after_seconds=result.get("retry_after_seconds")
+            )
+            reviewers[provider] = result
+            review = result.get("review", {}) if isinstance(result, dict) else {}
+            try:
+                ai_supervisor.record_event(
+                    event_id=f"demo-history-review:{run_id}:{provider}",
+                    account_mode="system", event_type="ai_review",
+                    payload={"status": result.get("status", "unknown"),
+                             "component": f"{provider}_demo_history_reviewer",
+                             "reason": review.get("risk_level", "unavailable"),
+                             "details": {"summary": str(review.get("summary", ""))[:160]}}
+                )
+            except Exception as exc:
+                logging.warning("Demo history review event write failed: %s", type(exc).__name__)
+        successful = [name for name, value in reviewers.items()
+                      if isinstance(value, dict) and value.get("status") in {"ok", "reviewed"}]
+        return {
+            "status": "reviewed" if successful else "no_successful_reviewer",
+            "reviewers": reviewers, "successful_reviewers": successful,
+            "all_four_reviewers_succeeded": len(successful) == 4,
+            "provider_router": ai_provider_router.status(),
+            "raw_deals_or_identifiers_sent_to_ai": False,
+            "settings_changed": False, "settings_recommendations_require_manual_review": True,
+            "orders_sent": False, "real_trading_enabled_by_ai": False,
+            "execution": "sequential_advisory_review_only",
+        }
+    except (ExnessConfigError, ExnessAPIError, ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(502, str(exc)) from None
 
 
 @app.get("/exness/accounts/{account_mode}/deals")
