@@ -579,6 +579,61 @@ object TradeApiClient {
         }
     }
 
+    fun getStrategyConfig(baseUrl: String, adminToken: String): JSONObject {
+        require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لعرض إعدادات الاستراتيجيات." }
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/research/strategy-config")
+            .header("X-Admin-Token", adminToken.trim()).get().build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(300)}")
+            return JSONObject(body)
+        }
+    }
+
+    fun saveStrategyConfig(baseUrl: String, adminToken: String, config: JSONObject,
+                           expectedRevision: Int, reason: String = "android_strategy_center"): JSONObject {
+        require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لحفظ إعدادات الاستراتيجيات." }
+        requireServerReady(baseUrl)
+        val body = JSONObject(config.toString())
+            .put("expected_revision", expectedRevision).put("reason", reason)
+        val req = request(baseUrl, "/research/strategy-config")
+            .header("X-Admin-Token", adminToken.trim())
+            .put(body.toString().toRequestBody(jsonType)).build()
+        http.newCall(req).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${text.take(300)}")
+            return JSONObject(text)
+        }
+    }
+
+    fun getStrategyConfigHistory(baseUrl: String, adminToken: String): JSONObject {
+        require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لعرض سجل الإعدادات." }
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/research/strategy-config/history")
+            .header("X-Admin-Token", adminToken.trim()).get().build()
+        http.newCall(req).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${text.take(300)}")
+            return JSONObject(text)
+        }
+    }
+
+    fun rollbackStrategyConfig(baseUrl: String, adminToken: String,
+                               revision: Int, expectedRevision: Int): JSONObject {
+        require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم للتراجع عن الإعدادات." }
+        requireServerReady(baseUrl)
+        val body = JSONObject().put("revision", revision).put("expected_revision", expectedRevision)
+        val req = request(baseUrl, "/research/strategy-config/rollback")
+            .header("X-Admin-Token", adminToken.trim())
+            .post(body.toString().toRequestBody(jsonType)).build()
+        http.newCall(req).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${text.take(300)}")
+            return JSONObject(text)
+        }
+    }
+
     fun runAISupervisorReview(baseUrl: String, adminToken: String): JSONObject {
         require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لتشغيل مراجعة الذكاء الاصطناعي." }
         requireServerReady(baseUrl)
