@@ -83,7 +83,7 @@ def test_supervisor_endpoints_require_admin_and_never_enable_execution(tmp_path,
 
     review = client.post("/ai/supervisor/review", headers={"X-Admin-Token": "x" * 40})
     assert review.status_code == 200
-    assert review.json()["status"] == "skipped_no_api_key"
+    assert review.json()["status"] == "skipped_no_eligible_provider"
     assert review.json()["execution"] == "advisory_only"
 
 
