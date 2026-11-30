@@ -95,3 +95,60 @@ def test_provider_status_exposes_free_policy_and_router_without_secrets(monkeypa
     assert data["free_tier_policy"]["eligible_providers"] == ["gemini"]
     assert data["free_tier_policy"]["paid_usage_allowed_by_default"] is False
     assert "api_key" not in response.text.lower()
+
+
+def test_daily_request_cap_is_reserved_atomically_before_provider_call(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "groq")
+    monkeypatch.setenv("TSL_AI_GROQ_DAILY_REQUEST_CAP", "1")
+    monkeypatch.setenv("TSL_AI_GROQ_DAILY_TOKEN_CAP", "1000")
+    assert router.reserve_request("groq", estimated_tokens=200, now=1_800_000_000)
+    assert not router.reserve_request("groq", estimated_tokens=10, now=1_800_000_001)
+    router.record_result("groq", "ok", http_status=200, latency_ms=50,
+                         usage={"input_tokens": 80, "output_tokens": 20},
+                         estimated_tokens=200, reserved=True, now=1_800_000_002)
+    state = router.status(now=1_800_000_003)["groq"]
+    assert state["requests_today"] == 1
+    assert state["tokens_today"] == 100
+    assert state["requests_remaining"] == 0
+    assert state["quota_limited"] is True
+
+
+def test_daily_token_cap_blocks_over_budget_estimate(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "gemini")
+    monkeypatch.setenv("TSL_AI_GEMINI_DAILY_TOKEN_CAP", "150")
+    assert router.reserve_request("gemini", estimated_tokens=100, now=1_800_000_000)
+    assert not router.reserve_request("gemini", estimated_tokens=51, now=1_800_000_001)
+    router.record_result("gemini", "ok", usage={"input_tokens": 90, "output_tokens": 20},
+                         estimated_tokens=100, reserved=True, now=1_800_000_002)
+    assert not router.reserve_request("gemini", estimated_tokens=41, now=1_800_000_003)
+    assert router.status(now=1_800_000_003)["gemini"]["tokens_today"] == 110
+
+
+def test_retry_after_controls_circuit_cooldown(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "cloudflare")
+    now = 1_800_000_000
+    router.record_result("cloudflare", "provider_error", http_status=429,
+                         retry_after_seconds=2400, now=now)
+    state = router.status(now=now + 1)["cloudflare"]
+    assert state["circuit_open"] is True
+    assert state["cooldown_until"] == now + 2400
+
+
+def test_daily_counters_reset_on_utc_day_rollover(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "groq")
+    day_one = 1_800_000_000
+    day_two = day_one + 86400
+    router.record_result("groq", "ok", usage={"input_tokens": 20, "output_tokens": 10}, now=day_one)
+    assert router.reserve_request("groq", estimated_tokens=50, now=day_two)
+    state = router.status(now=day_two)["groq"]
+    assert state["requests_today"] == 0
+    assert state["reserved_requests_today"] == 1
+    router.record_result("groq", "ok", usage={"input_tokens": 15, "output_tokens": 5},
+                         estimated_tokens=50, reserved=True, now=day_two + 1)
+    state = router.status(now=day_two + 1)["groq"]
+    assert state["requests_today"] == 1
+    assert state["tokens_today"] == 20
