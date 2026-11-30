@@ -108,6 +108,20 @@ def run_cycle(args: argparse.Namespace) -> dict[str, Any]:
     output_dir.mkdir(parents=True, exist_ok=True)
 
     forecast = _run_forecast(args.forecast_db, output_dir, args.minimum_samples)
+    forecast_report = json.loads((output_dir / "forecast-benchmark.json").read_text(encoding="utf-8"))
+    if __package__:
+        from .engine_weight_proposals import build_proposals
+    else:
+        from engine_weight_proposals import build_proposals
+    engine_proposals = build_proposals(forecast_report)
+    _write_json(output_dir / "engine-weight-proposals.json", engine_proposals)
+    strategy_proposals = {
+        "status": "blocked",
+        "reason": "Strategy net PnL remains blocked until Exness commission, fee, swap and account-currency semantics are independently verified.",
+        "optimization_started": False,
+        "production_settings_changed": False,
+    }
+    _write_json(output_dir / "strategy-proposals.json", strategy_proposals)
     drift = _run_drift(args.drift_reference, args.drift_current, output_dir)
     statsforecast = {"status": "not_provided"}
     if args.statsforecast_input:
@@ -170,6 +184,8 @@ def run_cycle(args: argparse.Namespace) -> dict[str, Any]:
     return {
         "status": "completed",
         "forecast_benchmark": forecast,
+        "engine_weight_proposals": engine_proposals,
+        "strategy_proposals": strategy_proposals,
         "evidently_drift": drift,
         "statsforecast_baseline": statsforecast,
         "duckdb_quality": duckdb,
