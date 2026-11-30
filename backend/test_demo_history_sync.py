@@ -6,8 +6,9 @@ import demo_history_sync
 def _limits(age=9, span=3):
     return {"limits": {"rest": {"methods": [{
         "api_operation_id": "getDealsHistory",
+        "rate_limit": {"limit": 1000, "window_seconds": 1},
         "limits": {"history_age_days": age, "history_range_days": span}
-    }]}}}
+    }], "global_account_rate": {"limit": 1000, "window_seconds": 1}}}}}
 
 
 def test_history_limits_must_be_explicit_and_account_specific():
