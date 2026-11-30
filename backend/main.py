@@ -140,6 +140,28 @@ class AnalyzeRequest(BaseModel):
 
 
 
+class HistoricalValidationRequest(BaseModel):
+    symbol: str = Field(min_length=1, max_length=32)
+    timeframe: str
+    market: str = "forex"
+    candles: List[Candle] = Field(min_length=120, max_length=2000)
+    split_ratio: float = Field(default=0.6, ge=0.5, le=0.85)
+    round_trip_cost_bps: float = Field(default=2.0, ge=0.0, le=500.0)
+
+    @model_validator(mode="after")
+    def validate_historical_request(self):
+        if self.timeframe not in INTERVALS:
+            raise ValueError("Unsupported timeframe")
+        if self.market not in {"forex", "metals", "energies", "indices", "crypto"}:
+            raise ValueError("Unsupported historical market")
+        if not self.symbol.strip():
+            raise ValueError("symbol cannot be blank")
+        _validate_request_candles(self.candles)
+        if any(c.timestamp is None for c in self.candles):
+            raise ValueError("historical candles require timestamps")
+        return self
+
+
 class MultiTimeframeRequest(BaseModel):
     symbol: str
     mode: str = "forex"
@@ -3338,6 +3360,25 @@ async def rollback_strategy_config(request: Request,
         return strategy_config_store.rollback(payload["revision"], expected_revision=payload["expected_revision"])
     except ValueError as exc:
         raise HTTPException(409 if "revision_conflict" in str(exc) else 422, str(exc)) from None
+
+
+@app.post("/research/walk-forward")
+def historical_walk_forward_endpoint(
+    req: HistoricalValidationRequest,
+    x_admin_token: str = Header(default="", alias="X-Admin-Token"),
+):
+    """Evaluate supplied timestamped OHLC data chronologically with explicit costs; never trades."""
+    _require_supervisor_admin(x_admin_token)
+    try:
+        from historical_validation import walk_forward_evaluate
+        saved = strategy_config_store.get_config()
+        return walk_forward_evaluate(
+            req.candles, req.symbol, req.timeframe, market=req.market,
+            split_ratio=req.split_ratio, round_trip_cost_bps=req.round_trip_cost_bps,
+            strategy_config={"global": saved["global"], "strategies": saved["strategies"]},
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
 
 
 @app.post("/research/strategy-ensemble")
