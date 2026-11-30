@@ -202,12 +202,15 @@ def evidence_report(account_id: str) -> dict[str, Any]:
     month_counts: Counter[str] = Counter()
     gross_profit: dict[str, Decimal] = {}
     close_cost_gaps = Counter()
+    position_events: list[dict[str, Any]] = []
     for row in rows:
         deal_type = str(row["deal_type"])
         type_counts[deal_type] += 1
         try:
             item = json.loads(row["payload_json"])
             deal = item.get("deal", {}) if isinstance(item, dict) else {}
+            if isinstance(item, dict) and isinstance(deal, dict):
+                position_events.append(item)
         except (TypeError, ValueError):
             close_cost_gaps["malformed_stored_event"] += 1
             continue
@@ -244,6 +247,13 @@ def evidence_report(account_id: str) -> dict[str, Any]:
     except Exception:
         order_ledger = {"orders_total": 0, "api_allowed_window_complete": False,
                         "account_lifetime_complete": False, "order_state_counts": {}}
+    try:
+        import demo_position_ledger
+        position_ledger = demo_position_ledger.build_position_ledger(position_events)
+        position_summary = {key: value for key, value in position_ledger.items() if key != "positions"}
+    except Exception:
+        position_summary = {"positions_seen": 0, "net_pnl_calculated": False,
+                            "status": "position_ledger_unavailable"}
     coverage = {
         "api_allowed_window_complete": bool(state and state.get("completed")),
         "account_lifetime_complete": False,
@@ -266,6 +276,7 @@ def evidence_report(account_id: str) -> dict[str, Any]:
         },
         "gross_profit_is_not_net_pnl": True,
         "close_cost_completeness_gaps": dict(sorted(close_cost_gaps.items())),
+        "position_lifecycle_summary": position_summary,
         "historical_closed_orders_total": order_ledger.get("orders_total", 0),
         "historical_order_state_counts": order_ledger.get("order_state_counts", {}),
         "order_history_api_window_complete": order_ledger.get("api_allowed_window_complete", False),
