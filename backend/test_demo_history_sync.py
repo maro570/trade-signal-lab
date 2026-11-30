@@ -64,7 +64,8 @@ def test_pages_are_persisted_with_cursor_and_resume_after_restart(tmp_path, monk
     report = demo_history_sync.status("123456")
     assert report["deals_stored"] == 4
     assert report["deal_types"] == {"balance": 1, "close": 1, "open": 1, "swap_fee": 1}
-    assert report["raw_history_is_complete"] is True
+    assert report["api_allowed_window_complete"] is True
+    assert report["account_lifetime_complete"] is False
     assert len(imported) == 1
 
 
