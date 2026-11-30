@@ -183,7 +183,7 @@ def history(limit: int = 30) -> list[dict[str, Any]]:
 
 
 def rollback(revision: int, *, expected_revision: int) -> dict[str, Any]:
-    if not isinstance(revision, int) or revision < 0:
+    if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
         raise ValueError("rollback_revision_invalid")
     db = _connect()
     try:
