@@ -2754,7 +2754,7 @@ def _fail_closed_after_backend_restart() -> None:
 
 @app.on_event("startup")
 async def _ai_supervisor_start_loop():
-    """Run periodic read-only OpenAI operations reviews when a server-side key exists."""
+    """Run periodic read-only operations reviews through the quota-aware provider router."""
     global _ai_supervisor_task
     if _ai_supervisor_task is not None and not _ai_supervisor_task.done():
         return
