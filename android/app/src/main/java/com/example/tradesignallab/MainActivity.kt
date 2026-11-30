@@ -1424,7 +1424,12 @@ private fun TradeDashboard() {
                                             val dailyRequestCap = routed.optInt("daily_request_cap", 0)
                                             val tokenUsage = if (dailyTokenCap > 0) "${routed.optInt("tokens_today")}/$dailyTokenCap tokens • متبقي ${routed.optInt("tokens_remaining")}" else "${routed.optInt("tokens_today")} tokens • السقف غير مضبوط"
                                             val requestUsage = if (dailyRequestCap > 0) "${routed.optInt("requests_today")}/$dailyRequestCap طلب • متبقي ${routed.optInt("requests_remaining")}" else "${routed.optInt("requests_today")} طلب • السقف غير مضبوط"
-                                            Text("ميزانية اليوم: $tokenUsage | $requestUsage | ${if (routed.optBoolean("quota_limited")) "بلغ الحد" else "متاحة"}", style = MaterialTheme.typography.bodySmall, color = if (routed.optBoolean("quota_limited")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary)
+                                            val quotaStatus = when {
+                                                routed.optBoolean("quota_limited") -> "بلغ الحد"
+                                                dailyTokenCap <= 0 && dailyRequestCap <= 0 -> "السقف غير مضبوط"
+                                                else -> "ضمن السقف"
+                                            }
+                                            Text("ميزانية اليوم: $tokenUsage | $requestUsage | $quotaStatus", style = MaterialTheme.typography.bodySmall, color = if (routed.optBoolean("quota_limited")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary)
                                             Text("دوام سجل الراوتر: ${if (routed.optBoolean("durability_confirmed")) "مؤكد على التخزين الدائم" else "غير مؤكد؛ تحقق من وحدة التخزين على Blitz"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                                         }
                                         if (provider == "cloudflare") {
