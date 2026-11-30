@@ -452,9 +452,6 @@ def test_read_orders_cursor_request_only_contains_cursor_and_limit(monkeypatch):
     client = _test_client()
     client.access_point = "https://ap-test.exness.com"
     captured = {}
-    monkeypatch.setattr(client, "_get_json",
-                        lambda host, path: captured.setdefault("path", path) or {"items": []})
-    # The lambda above returns the captured string, so use an explicit response instead.
     def fake_get(host, path):
         captured["path"] = path
         return {"items": [], "has_more": False}
