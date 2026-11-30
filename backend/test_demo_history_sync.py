@@ -122,9 +122,9 @@ def test_evidence_report_aggregates_without_exposing_raw_deal_ids(tmp_path, monk
     monkeypatch.setenv("TSL_DEMO_HISTORY_DB_PATH", str(tmp_path / "history.sqlite3"))
     page = {"items": [
         {"event_time": "2026-01-01T00:00:00Z", "deal": {
-            "deal_id": "201", "type": "open", "instrument": "EURUSD", "position_id": "p1"}},
+            "deal_id": "201", "order_id": "900", "type": "open", "instrument": "EURUSD", "position_id": "p1"}},
         {"event_time": "2026-01-01T00:10:00Z", "deal": {
-            "deal_id": "202", "type": "close", "instrument": "EURUSD", "position_id": "p1",
+            "deal_id": "202", "order_id": "901", "type": "close", "instrument": "EURUSD", "position_id": "p1",
             "volume": "0.01", "commission": "-0.10",
             "profit": {"amount": "2.50", "currency": "USD"}}},
         {"event_time": "2026-01-01T00:11:00Z", "deal": {
@@ -150,6 +150,12 @@ def test_evidence_report_aggregates_without_exposing_raw_deal_ids(tmp_path, monk
     assert report["gross_close_profit_by_currency"] == {"USD": "2.50"}
     assert report["gross_profit_is_not_net_pnl"] is True
     assert report["historical_closed_orders_total"] == 1
+    assert report["order_deal_linkage"]["deal_order_id_count"] == 2
+    assert report["order_deal_linkage"]["closed_order_id_count"] == 1
+    assert report["order_deal_linkage"]["matched_order_id_count"] == 1
+    assert report["order_deal_linkage"]["unmatched_deal_order_id_count"] == 1
+    assert report["order_deal_linkage"]["matched_position_id_count"] == 1
+    assert report["order_deal_linkage"]["raw_identifiers_exposed"] is False
     assert report["position_lifecycle_summary"]["net_pnl_calculated"] is False
     assert report["raw_deals_and_identifiers_sent_to_ai"] is False
     assert '"deal_id"' not in encoded and '"position_id"' not in encoded and '"order_id"' not in encoded
