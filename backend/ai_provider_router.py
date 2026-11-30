@@ -77,11 +77,24 @@ def _connect() -> sqlite3.Connection:
 
 def _cap(provider: str, kind: str) -> int:
     key = f"TSL_AI_{provider.upper()}_DAILY_{kind.upper()}_CAP"
-    default = "45" if provider == "openrouter" and kind == "request" else "0"
+    if provider == "openrouter" and kind == "request":
+        try:
+            configured = os.getenv(key)
+            return min(45, max(1, int(configured))) if configured is not None else 45
+        except (TypeError, ValueError):
+            return 45
     try:
-        return max(0, int(os.getenv(key, default).strip()))
+        return max(0, int(os.getenv(key, "0").strip()))
     except (TypeError, ValueError):
         return 0
+
+
+def _openrouter_rpm_cap() -> int:
+    """Never exceed the documented 20 RPM free-model ceiling; keep a safety margin."""
+    try:
+        return min(15, max(1, int(os.getenv("TSL_AI_OPENROUTER_RPM_CAP", "15"))))
+    except (TypeError, ValueError):
+        return 15
 
 
 def _usage_counts(usage: dict | None) -> tuple[int, int]:
@@ -198,7 +211,7 @@ def reserve_request(provider: str, estimated_tokens: int = 0,
     try:
         db.execute("BEGIN IMMEDIATE")
         if provider == "openrouter":
-            rpm_cap = max(0, int(os.getenv("TSL_AI_OPENROUTER_RPM_CAP", "15")))
+            rpm_cap = _openrouter_rpm_cap()
             minute_bucket = int(moment // 60)
             minute_row = db.execute(
                 "SELECT requests FROM provider_minute_state WHERE provider=? AND minute_bucket=?",
@@ -343,7 +356,7 @@ def status(now: float | None = None) -> dict[str, dict]:
             minute_requests = 0
             minute_cap = None
             if name == "openrouter":
-                minute_cap = max(0, int(os.getenv("TSL_AI_OPENROUTER_RPM_CAP", "15")))
+                minute_cap = _openrouter_rpm_cap()
                 minute_row = db.execute(
                     "SELECT requests FROM provider_minute_state WHERE provider=? AND minute_bucket=?",
                     (name, int(moment // 60))
