@@ -71,7 +71,6 @@ def test_other_providers_require_explicit_free_tier_allowlist(monkeypatch):
     assert router.provider_api_allowed("cloudflare") is True
     assert router.provider_api_allowed("zai") is True
     assert router.provider_api_allowed("groq") is False
-    assert router.provider_api_allowed("zai") is False
 
 
 def test_provider_status_exposes_free_policy_and_router_without_secrets(monkeypatch, tmp_path):
