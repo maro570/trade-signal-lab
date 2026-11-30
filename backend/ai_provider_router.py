@@ -237,7 +237,7 @@ def record_result(provider: str, status: str, http_status: int | None = None,
     day = time.strftime("%Y-%m-%d", time.gmtime(moment))
     transient = http_status is not None and (http_status == 429 or 500 <= http_status <= 599)
     retry_delay = max(0, min(3600, int(retry_after_seconds or 0)))
-    cooldown_seconds = retry_delay if retry_delay else (900 if http_status == 429 else 120 if transient else 60 if status == "review_failed" else 0)
+    cooldown_seconds = retry_delay if retry_delay else (900 if http_status == 429 else 120 if transient else 60 if status in {"review_failed", "connection_failed"} else 0)
     cooldown = moment + cooldown_seconds
     ok = status in {"ok", "reviewed"}
     input_tokens, output_tokens = _usage_counts(usage)
