@@ -24,13 +24,13 @@ def test_demo_reconciler_rejects_partial_or_cost_incomplete_close(
     )
     record_execution_fill(
         account_mode="demo", client_request_id="request-cost-check",
-        deal_id="open-cost-check", position_id="position-cost-check",
+        deal_id="10001", position_id="position-cost-check",
         instrument="EURUSD", direction="buy", fill_price=1.1001,
         fill_timestamp="2026-01-01T00:00:01Z", volume="0.01",
         commission=0.1, swap=0.0, fee=0.0
     )
     deal = {"event_time": "2026-01-01T00:10:00Z", "deal": {
-        "deal_id": "close-cost-check", "position_id": "position-cost-check",
+        "deal_id": "10002", "position_id": "position-cost-check",
         "type": "close", "instrument": "EURUSD", "volume": close_volume,
         "profit": {"amount": "2.00", "currency": "USD"},
         "commission": "0.10", "swap": close_swap, "fee": close_fee,
