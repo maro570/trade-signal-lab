@@ -64,7 +64,7 @@ def test_openai_manual_chat_and_api_test_are_blocked_without_free_opt_in(monkeyp
     api_test = client.post("/ai/test", json={"provider": "openai"})
     assert chat.status_code == 503
     assert api_test.status_code == 503
-    assert "free API quota" in chat.json()["detail"]
+    assert "free-tier-only status" in chat.json()["detail"]
 
 
 def test_openai_free_quota_opt_in_is_explicit(monkeypatch):
