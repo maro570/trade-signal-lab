@@ -20,7 +20,8 @@ import re
 from datetime import datetime, timezone, timedelta
 from indicators import calculate_indicators, calculate_indicator_series, detect_divergences
 from advanced import (classify_regime, risk_decision, monte_carlo_risk)
-from ai_advisors import provider_status as ai_provider_status, review_with_provider, chat_with_provider, compact_chat_messages
+from ai_advisors import (provider_status as ai_provider_status, review_with_provider,
+    chat_with_provider, compact_chat_messages, SUPERVISOR_SYSTEM)
 import ai_provider_router
 import strategy_config_store
 import engine_config_store
@@ -3596,7 +3597,10 @@ async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] =
         try:
             result = (await ai_supervisor.review_operational_snapshot(snapshot)
                       if operational and provider == "openai"
-                      else await review_with_provider(provider, snapshot))
+                      else await review_with_provider(
+                          provider, snapshot,
+                          system_prompt=SUPERVISOR_SYSTEM if operational else None
+                      ))
         except Exception as exc:
             result = {"provider": provider, "configured": True, "status": "review_failed",
                       "error_type": type(exc).__name__, "execution": "advisory_only"}
