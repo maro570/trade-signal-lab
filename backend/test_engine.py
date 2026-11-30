@@ -765,7 +765,7 @@ def test_ai_review_escalates_on_engine_conflict_and_never_upgrades_signal(monkey
 
     async def fake_review(provider, snapshot):
         calls.append(provider)
-        bias = "bearish" if provider == "groq" else "bullish"
+        bias = "bearish" if provider == "gemini" else "bullish"
         return {"provider": provider, "configured": True, "status": "ok", "model": "test",
                 "review": {"bias": bias, "risk_level": "low", "red_flags": [],
                            "missing_data": [], "summary": "test opinion"}}
