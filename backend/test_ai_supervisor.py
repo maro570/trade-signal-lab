@@ -117,54 +117,27 @@ def test_supervisor_interval_is_bounded_and_invalid_values_fall_back(monkeypatch
     assert _ai_supervisor_interval_seconds() == 900
 
 
-def test_broker_confirmed_demo_close_is_attributed_and_imported_once(tmp_path, monkeypatch):
+def test_demo_close_is_not_learned_until_exness_cost_semantics_are_verified(tmp_path, monkeypatch):
     import main
-    from live_execution_store import record_execution_quote, record_execution_fill
 
     monkeypatch.setenv("TSL_AI_LEARNING_DB_PATH", str(tmp_path / "ai.sqlite3"))
-    monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "live.sqlite3"))
-    assert ai_supervisor.record_candidate_attribution(
-        "candidate-1", "tsl-candidate-1", "ens8six-v1-5m-a1b2c3d4",
-        "EURUSD", "5m", "buy", 1767225600,
-        {"pipeline": "eight_engine_six_strategy_v1",
-         "market_regime": "trend",
-         "strategy_signals": [{"strategy": "ema_directional_efficiency_trend",
-                               "direction": "BUY", "strength": 2}]}
-    )
-    record_execution_quote(
-        account_mode="demo", client_request_id="tsl-candidate-1",
-        instrument="EURUSD", action="open", bid=1.1, ask=1.1001,
-        quote_timestamp="2026-01-01T00:00:00Z", point_digits=5
-    )
-    record_execution_fill(
-        account_mode="demo", client_request_id="tsl-candidate-1",
-        deal_id="10001", position_id="90001", instrument="EURUSD",
-        direction="buy", fill_price=1.1001,
-        fill_timestamp="2026-01-01T00:00:01Z", volume="0.01",
-        commission=0.10, swap=0.0, fee=0.0
-    )
     item = {"event_time": "2026-01-01T00:10:00Z", "deal": {
         "deal_id": "10002", "position_id": "90001", "type": "close",
-        "instrument": "EURUSD", "volume": "0.01", "profit": {"amount": "2.00", "currency": "USD"},
+        "instrument": "EURUSD", "volume": "0.01",
+        "profit": {"amount": "2.00", "currency": "USD"},
         "commission": "0.10", "swap": "0.00", "fee": "0.00"
     }}
     first = main._ingest_demo_closed_deals([item])
     second = main._ingest_demo_closed_deals([item])
-    assert first["outcomes_imported"] == 1
+    assert first["closed_deals_observed"] == 1
+    assert first["outcomes_imported"] == 0
+    assert first["outcomes_skipped"] == 1
+    assert first["net_pnl_enabled"] is False
+    assert first["blocker"] == "broker_cost_sign_and_currency_semantics_unverified"
     assert second["outcomes_imported"] == 0
-    metrics = ai_supervisor.strategy_metrics("ens8six-v1-5m-a1b2c3d4")
-    assert metrics["closed_demo_trades"] == 1
-    assert metrics["net_profit"] == 1.8
-    assert metrics["eligible_for_real_review"] is False
-    family_report = ai_supervisor.strategy_family_metrics()
-    trend = next(item for item in family_report["results"]
-                 if item["strategy_key"] == "ema_directional_efficiency_trend")
-    assert trend["closed_demo_trades"] == 1
-    assert trend["by_instrument_timeframe"][0]["instrument_timeframe"] == "EURUSD|5m"
-    assert trend["eligible_for_adjustment"] is False
-    assert family_report["real_account_data_used"] is False
-    assert metrics["strategy_signatures"][0]["market_regime"] == "trend"
-    assert metrics["strategy_signatures"][0]["strategy_signals"][0]["strategy"] == "ema_directional_efficiency_trend"
+    assert ai_supervisor.strategy_metrics("ens8six-v1-5m-a1b2c3d4")["closed_demo_trades"] == 0
+    events = ai_supervisor.recent_events("demo")
+    assert any(event["payload"].get("status") == "closed_cost_semantics_unverified" for event in events)
 
 
 def test_demo_close_without_complete_broker_costs_is_not_learned(tmp_path, monkeypatch):
