@@ -196,7 +196,7 @@ class VisionReconstructionRequest(BaseModel):
 
 class AIReviewRequest(BaseModel):
     analysis: AnalyzeRequest
-    providers: List[str] = Field(default_factory=lambda: ["gemini", "openai"])
+    providers: List[str] = Field(default_factory=lambda: ["openai", "gemini", "groq", "cloudflare"])
 
     @model_validator(mode="after")
     def validate_providers(self):
