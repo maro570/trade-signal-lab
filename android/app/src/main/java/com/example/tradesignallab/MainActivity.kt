@@ -167,11 +167,11 @@ private fun TradeDashboard() {
     var supervisorJournalText by remember { mutableStateOf("سجل التعلم لم يتم تحميله بعد.") }
     var supervisorReviewText by remember { mutableStateOf("ستظهر هنا مراجعة مزودي AI المجهزين لحالة الخادم والمحركات والتجارب.") }
     var supervisorReviewBusy by remember { mutableStateOf(false) }
-    var chatProvider by remember { mutableStateOf(prefs.getString("ai_chat_provider", "gemini")?.takeIf { it == "gemini" || it == "groq" } ?: "gemini") }
+    var chatProvider by remember { mutableStateOf(prefs.getString("ai_chat_provider", "gemini")?.takeIf { it in setOf("gemini", "groq", "cloudflare", "zai") } ?: "gemini") }
     var eligibleAiProviders by remember { mutableStateOf(emptySet<String>()) }
     var chatInput by remember { mutableStateOf("") }
     var chatBusy by remember { mutableStateOf(false) }
-    var chatStatus by remember { mutableStateOf("Gemini هو المزود الأساسي وGroqCloud احتياطي للمحادثة؛ الاختيار يتبع المزودين المجازين على الخادم.") }
+    var chatStatus by remember { mutableStateOf("المحادثة تستخدم أحد مزودي AI الأربعة وفق الإعدادات والحصص المتاحة على الخادم.") }
     var statsForecast by remember { mutableStateOf<JSONObject?>(null) }
     var statsRuntime by remember { mutableStateOf<JSONObject?>(null) }
     var statsProviders by remember { mutableStateOf<JSONObject?>(null) }
@@ -931,7 +931,7 @@ private fun TradeDashboard() {
                                 }) { Text("مسح") }
                             }
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("openai" to "OpenAI", "gemini" to "Gemini", "groq" to "GroqCloud", "cloudflare" to "Cloudflare AI").forEach { (providerId, providerTitle) ->
+                                listOf("gemini" to "Gemini", "groq" to "GroqCloud", "cloudflare" to "Cloudflare AI", "zai" to "Z.AI").forEach { (providerId, providerTitle) ->
                                     FilterChip(selected = chatProvider == providerId, onClick = {
                                         chatProvider = providerId
                                         prefs.edit().putString("ai_chat_provider", providerId).apply()
@@ -1013,7 +1013,7 @@ private fun TradeDashboard() {
                                 }
                             ) { Text(if (chatBusy) "جارٍ الرد…" else "إرسال الرسالة") }
                             if (appConfigToken.length < 32) {
-                                Text("أدخل APP_CONFIG_TOKEN المحفوظ في إعدادات الاتصال لاستخدام المحادثة. مفاتيح OpenAI وGemini وGroqCloud وCloudflare تبقى في Environment على الخادم ولا تُحفظ على الهاتف.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                                Text("أدخل APP_CONFIG_TOKEN المحفوظ في إعدادات الاتصال لاستخدام المحادثة. مفاتيح Gemini وGroqCloud وCloudflare وZ.AI تبقى في Environment على الخادم ولا تُحفظ على الهاتف.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                             }
                         }
                     }
@@ -1405,11 +1405,10 @@ private fun TradeDashboard() {
                                         val provider = providerNames.next()
                                         val item = providers.optJSONObject(provider) ?: continue
                                         val providerLabel = when (provider) {
-                                            "openai" -> "OpenAI"
                                             "gemini" -> "Gemini"
                                             "groq" -> "GroqCloud"
                                             "cloudflare" -> "Cloudflare Workers AI"
-                                            "openai_compatible" -> "OpenAI-compatible"
+                                            "zai" -> "Z.AI"
                                             else -> provider
                                         }
                                         val metrics = item.optJSONObject("metrics") ?: JSONObject()
