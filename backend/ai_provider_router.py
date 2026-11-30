@@ -2,8 +2,6 @@
 
 Only one provider is selected for a normal review. Providers are rotated by
 persisted request counts; 429 and transient 5xx responses open a circuit breaker.
-OpenAI API calls require an explicit operator opt-in because ChatGPT Free does
-not imply free API usage.
 """
 from __future__ import annotations
 
@@ -13,7 +11,7 @@ import time
 from pathlib import Path
 from typing import Iterable
 
-PROVIDER_ORDER = ("gemini", "groq", "cloudflare", "openai")
+PROVIDER_ORDER = ("gemini", "groq", "cloudflare", "zai")
 
 
 def _db_path() -> Path:
@@ -93,20 +91,8 @@ def _usage_counts(usage: dict | None) -> tuple[int, int]:
         return 0, 0
 
 
-def _openai_allowed() -> bool:
-    return os.getenv("TSL_AI_OPENAI_FREE_TIER_CONFIRMED", "false").strip().lower() in {
-        "1", "true", "yes", "on"
-    }
-
-
-def openai_api_allowed() -> bool:
-    """Whether the owner explicitly confirmed this API account has free quota/credit."""
-    return _openai_allowed()
-
 def provider_api_allowed(name: str) -> bool:
-    """Require an explicit free-tier allowlist entry for every external API."""
-    if name == "openai":
-        return _openai_allowed()
+    """Require an explicit free-tier allowlist entry for every supported external API."""
     if name not in PROVIDER_ORDER:
         return False
     confirmed = {
@@ -120,7 +106,7 @@ def provider_api_allowed(name: str) -> bool:
 
 
 def available_providers(configured: dict[str, dict]) -> list[str]:
-    """Return configured providers in safe priority order; OpenAI is opt-in."""
+    """Return configured providers in safe priority order after explicit free-tier allowlisting."""
     result = []
     for name in PROVIDER_ORDER:
         if not provider_api_allowed(name):
