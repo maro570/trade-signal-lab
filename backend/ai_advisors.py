@@ -130,7 +130,7 @@ def _normalized_usage(payload: dict[str, Any]) -> dict[str, int]:
 
 
 def _retry_after_seconds(response: httpx.Response) -> int | None:
-    value = response.headers.get("Retry-After", "").strip()
+    value = getattr(response, "headers", {}).get("Retry-After", "").strip()
     if not value:
         return None
     try:
