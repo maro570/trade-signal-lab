@@ -3434,9 +3434,17 @@ def _require_supervisor_admin(token: str) -> None:
         raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required")
 
 
+def _estimate_ai_tokens(value: Any, output_reserve: int = 500) -> int:
+    try:
+        encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    except (TypeError, ValueError):
+        encoded = str(value)
+    return max(1, (len(encoded) + 3) // 4 + max(0, int(output_reserve)))
+
+
 async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] = None,
                               operational: bool = False, exclude: Optional[List[str]] = None) -> dict:
-    """Use one AI provider at a time, rotating and falling back only after failure."""
+    """Use one provider at a time with atomic daily request/token reservations."""
     configured = ai_provider_status()
     candidates = ai_provider_router.available_providers(configured)
     if requested:
@@ -3446,11 +3454,16 @@ async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] =
     candidates = [name for name in candidates if name not in excluded]
     attempts = {}
     remaining = list(candidates)
+    estimated_tokens = _estimate_ai_tokens(snapshot, 500)
     while remaining:
         provider = ai_provider_router.select_provider(remaining)
         if provider is None:
             break
         remaining.remove(provider)
+        if not ai_provider_router.reserve_request(provider, estimated_tokens):
+            attempts[provider] = {"provider": provider, "status": "quota_exhausted",
+                                  "message": "Configured daily request/token budget is exhausted."}
+            continue
         started = time.monotonic()
         try:
             result = (await ai_supervisor.review_operational_snapshot(snapshot)
@@ -3462,7 +3475,12 @@ async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] =
         elapsed_ms = int((time.monotonic() - started) * 1000)
         status = result.get("status", "unknown") if isinstance(result, dict) else "invalid_response"
         http_status = result.get("http_status") if isinstance(result, dict) else None
-        ai_provider_router.record_result(provider, status, http_status=http_status, latency_ms=elapsed_ms)
+        ai_provider_router.record_result(
+            provider, status, http_status=http_status, latency_ms=elapsed_ms,
+            usage=result.get("usage") if isinstance(result, dict) else None,
+            estimated_tokens=estimated_tokens, reserved=True,
+            retry_after_seconds=result.get("retry_after_seconds") if isinstance(result, dict) else None
+        )
         attempts[provider] = result
         if status in {"ok", "reviewed"}:
             break
@@ -3580,18 +3598,31 @@ async def ai_chat_endpoint(req: AIChatRequest,
     if not ai_provider_router.provider_api_allowed(req.provider):
         raise HTTPException(503, "This AI provider is blocked until its free-tier-only status is explicitly confirmed in Blitz Environment.")
     messages = [{"role": item.role, "content": item.content} for item in req.messages]
+    estimated_tokens = _estimate_ai_tokens(messages, 900)
+    if not ai_provider_router.reserve_request(req.provider, estimated_tokens):
+        raise HTTPException(429, "Daily AI request/token budget for this provider is exhausted; choose another eligible provider or wait for quota reset.")
+    started = time.monotonic()
     try:
         result = await chat_with_provider(req.provider, messages)
-    except (ValueError, httpx.HTTPError):
+    except (ValueError, httpx.HTTPError) as exc:
+        ai_provider_router.record_result(req.provider, "review_failed", latency_ms=int((time.monotonic() - started) * 1000),
+                                         estimated_tokens=estimated_tokens, reserved=True)
         raise HTTPException(502, "AI provider request failed. Check provider configuration and server connectivity.")
+    ai_provider_router.record_result(
+        req.provider, result.get("status", "unknown"),
+        http_status=result.get("http_status"),
+        latency_ms=int((time.monotonic() - started) * 1000),
+        usage=result.get("usage"), estimated_tokens=estimated_tokens, reserved=True,
+        retry_after_seconds=result.get("retry_after_seconds")
+    )
     if result.get("status") == "skipped_no_api_key":
         raise HTTPException(503, f"{req.provider} API key is not configured on the backend.")
     if result.get("status") != "ok":
         raise HTTPException(502, result.get("message", "AI provider returned no usable answer."))
     return {"provider": result["provider"], "model": result.get("model"),
-            "reply": result["reply"], "advisory_only": True,
-            "can_execute_orders": False, "can_change_settings": False,
-            "can_enable_real_trading": False}
+            "reply": result["reply"], "usage": result.get("usage", {}),
+            "advisory_only": True, "can_execute_orders": False,
+            "can_change_settings": False, "can_enable_real_trading": False}
 
 
 @app.get("/ai/providers")
@@ -3658,11 +3689,25 @@ async def ai_test_endpoint(req: AIProviderTestRequest):
              "engine_direction": "WAIT", "engine_score": 0, "quality": "test",
              "regime": "unknown", "indicators": {}, "risk_notes": ["Connectivity test only"],
              "data_source": "synthetic_test", "is_live_data": False}
+    estimated_tokens = _estimate_ai_tokens(probe, 500)
+    if not ai_provider_router.reserve_request(req.provider, estimated_tokens):
+        return {"provider": req.provider, "connected": False, "status": "quota_exhausted",
+                "message": "Configured daily AI request/token budget is exhausted."}
+    started = time.monotonic()
     try:
         result = await review_with_provider(req.provider, probe)
     except Exception as exc:
+        ai_provider_router.record_result(req.provider, "review_failed",
+                                         latency_ms=int((time.monotonic() - started) * 1000),
+                                         estimated_tokens=estimated_tokens, reserved=True)
         return {"provider": req.provider, "connected": False, "status": "connection_failed",
                 "message": "Provider request failed. Check key, model, quota and server network."}
+    ai_provider_router.record_result(
+        req.provider, result.get("status", "unknown"), http_status=result.get("http_status"),
+        latency_ms=int((time.monotonic() - started) * 1000), usage=result.get("usage"),
+        estimated_tokens=estimated_tokens, reserved=True,
+        retry_after_seconds=result.get("retry_after_seconds")
+    )
     connected = result.get("status") == "ok"
     return {"provider": req.provider, "connected": connected, "status": result.get("status"),
             "model": result.get("model"), "http_status": result.get("http_status"),
