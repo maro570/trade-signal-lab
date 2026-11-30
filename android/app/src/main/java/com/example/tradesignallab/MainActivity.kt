@@ -1048,6 +1048,11 @@ private fun TradeDashboard() {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 Text("مزودو الذكاء الاصطناعي عبر API", fontWeight = FontWeight.Bold)
                                 val providers = statsProviders?.optJSONObject("providers")
+                                val providerRouter = statsProviders?.optJSONObject("provider_router") ?: JSONObject()
+                                val freeTierPolicy = statsProviders?.optJSONObject("free_tier_policy") ?: JSONObject()
+                                val eligibleProviders = freeTierPolicy.optJSONArray("eligible_providers") ?: JSONArray()
+                                val eligibleLabels = (0 until eligibleProviders.length()).joinToString("، ") { eligibleProviders.optString(it) }
+                                Text("المزودون المسموحون وفق تأكيد الخطة المجانية: ${eligibleLabels.ifBlank { "لا يوجد" }}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                                 if (providers != null) {
                                     val providerNames = providers.keys()
                                     while (providerNames.hasNext()) {
@@ -1065,12 +1070,17 @@ private fun TradeDashboard() {
                                         val configured = item.optBoolean("configured", false)
                                         Text("• $providerLabel — ${if (configured) "مُعدّ" else "بانتظار الإعداد"} | النموذج: ${item.optString("model", "غير معلن")}", fontWeight = FontWeight.SemiBold)
                                         Text("الطلبات: ${metrics.optInt("requests")} | ناجحة: ${metrics.optInt("successes")} | فاشلة: ${metrics.optInt("failures")} | آخر استجابة: ${metrics.opt("last_latency_ms")?.toString() ?: "—"} ms", style = MaterialTheme.typography.bodySmall)
-                                        Text("Tokens المسجلة: إدخال ${metrics.optInt("input_tokens")} • إخراج ${metrics.optInt("output_tokens")} • الإجمالي ${metrics.optInt("total_tokens")} | آخر حالة: ${metrics.optString("last_status", "لم يُختبر")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("Tokens المسجلة منذ آخر تشغيل: إدخال ${metrics.optInt("input_tokens")} • إخراج ${metrics.optInt("output_tokens")} • الإجمالي ${metrics.optInt("total_tokens")} | آخر حالة: ${metrics.optString("last_status", "لم يُختبر")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        val routed = providerRouter.optJSONObject(provider)
+                                        if (routed != null) {
+                                            Text("عداد الراوتر المحفوظ اليوم: ${routed.optInt("requests_today")} طلب • نجاح ${routed.optInt("successes")} • فشل ${routed.optInt("failures")} • القاطع: ${if (routed.optBoolean("circuit_open")) "مفتوح مؤقتًا" else "مغلق"}", style = MaterialTheme.typography.bodySmall)
+                                            Text("دوام سجل الراوتر: ${if (routed.optBoolean("durability_confirmed")) "مؤكد على التخزين الدائم" else "غير مؤكد؛ تحقق من وحدة التخزين على Blitz"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                                        }
                                         if (provider == "cloudflare") {
                                             Text("معرّف الحساب: ${if (item.optBoolean("account_id_configured")) "مُعدّ" else "مفقود"}", style = MaterialTheme.typography.bodySmall)
                                         }
                                     }
-                                    Text("عدادات الطلبات وTokens مؤقتة منذ آخر تشغيل للخادم، ولا تمثل إجمالي الفوترة لدى المزود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                                    Text("عدادات Tokens مؤقتة منذ آخر تشغيل؛ عدادات الراوتر للطلبات محفوظة في SQLite، لكن بقاؤها بعد إعادة تشغيل الحاوية يتطلب تأكيد التخزين الدائم. هذه الأرقام لا تمثل إجمالي الفوترة لدى المزود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                                 } else {
                                     Text("تعذر قراءة حالة مزودي API من الخادم.", style = MaterialTheme.typography.bodySmall)
                                 }
