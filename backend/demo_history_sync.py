@@ -269,6 +269,8 @@ def evidence_report(account_id: str) -> dict[str, Any]:
         "account_mode": "demo",
         "account_fingerprint": account_key[:12],
         "coverage": coverage,
+        "order_history_api_window_complete": bool(order_ledger.get("api_allowed_window_complete")),
+        "order_history_account_lifetime_complete": False,
         "deals_total": len(rows),
         "deal_type_counts": dict(sorted(type_counts.items())),
         "instrument_activity_counts": dict(instrument_counts.most_common(25)),
