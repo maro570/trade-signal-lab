@@ -100,7 +100,10 @@ def _validate(config: dict[str, Any]) -> dict[str, Any]:
             raise ValueError("invalid_minimum_strength:" + key)
         for field, allowed in (("markets", MARKETS), ("regimes", REGIMES), ("timeframes", TIMEFRAMES)):
             values = item[field]
-            if not isinstance(values, list) or not values or len(values) != len(set(values)) or any(v not in allowed for v in values):
+            if (not isinstance(values, list) or not values
+                    or any(not isinstance(v, str) for v in values)
+                    or len(values) != len(set(values))
+                    or any(v not in allowed for v in values)):
                 raise ValueError("invalid_" + field + ":" + key)
         clean["strategies"][key] = {
             "enabled": item["enabled"], "weight": float(weight),
