@@ -199,11 +199,14 @@ private fun TradeDashboard() {
                 }
                 result.onSuccess { payload ->
                     val journal = payload.optJSONObject("supervisor") ?: JSONObject()
-                    val openAi = payload.optJSONObject("openai") ?: JSONObject()
                     val automaticReview = payload.optJSONObject("automatic_review") ?: JSONObject()
+                    val configuredProviders = automaticReview.optJSONObject("providers") ?: JSONObject()
+                    val hasConfiguredProvider = configuredProviders.keys().asSequence().any { key ->
+                        configuredProviders.optJSONObject(key)?.optBoolean("configured", false) == true
+                    }
                     val demoSync = payload.optJSONObject("demo_history_sync") ?: JSONObject()
                     val demoSyncLabel = if (demoSync.optBoolean("enabled", false) && demoSync.optBoolean("demo_profile_configured", false)) "مزامنة سجل Demo مفعلة" else "مزامنة Demo بانتظار إعداد الحساب"
-                    supervisorStatusText = if (openAi.optBoolean("configured", false) && automaticReview.optBoolean("enabled", false)) {
+                    supervisorStatusText = if (hasConfiguredProvider && automaticReview.optBoolean("enabled", false)) {
                         "مراجعة AI متعددة المزودين تعمل • كل ${automaticReview.optInt("interval_seconds", 900) / 60} دقيقة • $demoSyncLabel"
                     } else {
                         "سجل المراقبة يعمل • لم يتم إعداد أي مزود AI • $demoSyncLabel"
