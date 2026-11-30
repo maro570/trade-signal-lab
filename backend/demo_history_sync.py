@@ -150,8 +150,6 @@ def status(account_id: str) -> dict[str, Any]:
                 "account_lifetime_complete": False,
                 "coverage_scope": "current_exness_published_history_age_window_only",
                 "coverage_note": "Completion covers only the current API-published history_age_days window; it does not prove lifetime history retention or account-lifetime completeness.",
-                "account_lifetime_complete": False,
-                "coverage_scope": "current_exness_published_history_age_window_only",
                 "execution": "read_only_history_no_orders_sent"}
     finally:
         db.close()
@@ -290,6 +288,8 @@ def sync(
                 "outcomes_imported": total_imported, "outcomes_skipped": total_skipped,
                 "closed_deals_observed": total_observed,
                 "pagination_resumable": True, "cursor_storage": "durable_sqlite",
+                "account_lifetime_complete": False,
+                "coverage_scope": "current_exness_published_history_age_window_only",
                 "execution": "read_only_history_no_orders_sent"}
     finally:
         db.close()
