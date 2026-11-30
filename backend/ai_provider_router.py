@@ -57,12 +57,27 @@ def openai_api_allowed() -> bool:
     """Whether the owner explicitly confirmed this API account has free quota/credit."""
     return _openai_allowed()
 
+def provider_api_allowed(name: str) -> bool:
+    """Require an explicit free-tier allowlist entry for every external API."""
+    if name == "openai":
+        return _openai_allowed()
+    if name not in PROVIDER_ORDER:
+        return False
+    confirmed = {
+        item.strip().lower()
+        for item in os.getenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "").split(",")
+        if item.strip()
+    }
+    return name in confirmed
+
+
+
 
 def available_providers(configured: dict[str, dict]) -> list[str]:
     """Return configured providers in safe priority order; OpenAI is opt-in."""
     result = []
     for name in PROVIDER_ORDER:
-        if name == "openai" and not _openai_allowed():
+        if not provider_api_allowed(name):
             continue
         if configured.get(name, {}).get("configured", False):
             result.append(name)
@@ -72,8 +87,7 @@ def available_providers(configured: dict[str, dict]) -> list[str]:
 def select_provider(providers: Iterable[str], now: float | None = None) -> str | None:
     """Choose one least-used eligible provider, excluding open circuit breakers."""
     candidates = [p for p in providers if p in PROVIDER_ORDER]
-    if not _openai_allowed():
-        candidates = [p for p in candidates if p != "openai"]
+    candidates = [p for p in candidates if provider_api_allowed(p)]
     if not candidates:
         return None
     moment = time.time() if now is None else float(now)
