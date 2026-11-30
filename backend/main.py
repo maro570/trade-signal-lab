@@ -23,6 +23,7 @@ from advanced import (classify_regime, risk_decision, monte_carlo_risk)
 from ai_advisors import provider_status as ai_provider_status, review_with_provider, chat_with_provider
 import ai_provider_router
 import strategy_config_store
+import engine_config_store
 import ai_supervisor
 from model_registry import model_registry
 from ai_integration_audit import ai_integration_audit
@@ -3799,12 +3800,58 @@ async def ai_review_endpoint(req: AIReviewRequest):
             "disclaimer":"LLMs can hallucinate and are not calibrated trading predictors. AI output is advisory, not a probability of profit."}
 
 
+@app.get("/research/engine-config")
+def get_engine_config(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    return engine_config_store.get_config()
+
+
+@app.get("/research/engine-config/history")
+def get_engine_config_history(limit: int = 30,
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    try:
+        return {"items": engine_config_store.history(limit)}
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@app.put("/research/engine-config")
+async def update_engine_config(request: Request,
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict):
+            raise ValueError("engine_config_must_be_object")
+        expected_revision = payload.pop("expected_revision", None)
+        reason = payload.pop("reason", "user_update")
+        if set(payload) != {"global", "engines"}:
+            raise ValueError("engine_config_requires_global_and_engines")
+        return engine_config_store.save_config(payload, expected_revision, reason)
+    except ValueError as exc:
+        raise HTTPException(409 if "revision_conflict" in str(exc) else 422, str(exc)) from None
+
+
+@app.post("/research/engine-config/rollback")
+async def rollback_engine_config(request: Request,
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict) or set(payload) != {"revision", "expected_revision"}:
+            raise ValueError("engine_rollback_requires_revision_and_expected_revision")
+        return engine_config_store.rollback(payload["revision"], payload["expected_revision"])
+    except ValueError as exc:
+        raise HTTPException(409 if "revision_conflict" in str(exc) else 422, str(exc)) from None
+
+
 @app.post("/research/eight-engine-ensemble")
 def eight_engine_ensemble_endpoint(
     req: AnalyzeRequest,
     x_admin_token: str = Header(default="", alias="X-Admin-Token"),
 ):
-    """Run all eight local engines sequentially in isolated processes; research only."""
+    """Run the configured subset of local engines in isolated processes; research only."""
     expected = os.getenv("APP_CONFIG_TOKEN", "").strip()
     if len(expected) < 32 or not hmac.compare_digest(x_admin_token, expected):
         raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required for eight-engine inference")
