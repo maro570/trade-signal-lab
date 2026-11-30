@@ -152,3 +152,39 @@ def test_daily_counters_reset_on_utc_day_rollover(monkeypatch, tmp_path):
     state = router.status(now=day_two + 1)["groq"]
     assert state["requests_today"] == 1
     assert state["tokens_today"] == 20
+
+
+def test_cooldown_prevents_manual_reservation(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "groq")
+    now = 1_800_000_000
+    router.record_result("groq", "provider_error", http_status=429, now=now)
+    assert not router.reserve_request("groq", estimated_tokens=10, now=now + 1)
+    assert router.reserve_request("groq", estimated_tokens=10, now=now + 901)
+
+
+def test_chat_endpoint_records_provider_usage_and_enforces_daily_budget(monkeypatch, tmp_path):
+    import asyncio
+    import main
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "c" * 40)
+    monkeypatch.setenv("GROQ_API_KEY", "test-groq-key-not-real")
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "groq")
+    monkeypatch.setenv("TSL_AI_GROQ_DAILY_REQUEST_CAP", "1")
+    async def fake_chat(provider, messages):
+        return {"provider": provider, "status": "ok", "model": "test-model",
+                "reply": "تم", "usage": {"input_tokens": 30, "output_tokens": 10}}
+    monkeypatch.setattr(main, "chat_with_provider", fake_chat)
+    client = TestClient(main.app)
+    headers = {"X-Admin-Token": "c" * 40}
+    payload = {"provider": "groq", "messages": [{"role": "user", "content": "مرحبا"}]}
+    first = client.post("/ai/chat", headers=headers, json=payload)
+    second = client.post("/ai/chat", headers=headers, json=payload)
+    assert first.status_code == 200
+    assert first.json()["usage"] == {"input_tokens": 30, "output_tokens": 10}
+    assert second.status_code == 429
+    state = router.status()["groq"]
+    assert state["requests_today"] == 1
+    assert state["tokens_today"] == 40
