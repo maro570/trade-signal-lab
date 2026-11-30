@@ -35,7 +35,7 @@ from live_execution_store import (reserve_request, update_request, recent_reques
 from exness_profiles import save_profile as save_exness_profile, profile_status as exness_profile_status
 import auto_live
 
-app = FastAPI(title="Trade Signal Lab API", version="1.34.18")
+app = FastAPI(title="Trade Signal Lab API", version="1.34.19")
 # Compress larger JSON responses (candles, research reports) to cut mobile data use and latency.
 from starlette.middleware.gzip import GZipMiddleware
 app.add_middleware(GZipMiddleware, minimum_size=1024)
@@ -2938,7 +2938,7 @@ async def exness_api_transaction_events(websocket: WebSocket, account_mode: str 
 
 @app.get("/engine/info")
 def engine_info():
-    return {"version":"1.34.18","timeframes":["1m","5m","15m","1h"],
+    return {"version":"1.34.19","timeframes":["1m","5m","15m","1h"],
       "modes":["forex"],"risk_profile":"low",
             "strategies":["EMA trend","MACD momentum","RSI filter","Bollinger mean context","Stochastic filter","Pin Bar","Engulfing","Breakout/Retest context","Liquidity sweep heuristic","ADX regime filter","Supertrend","Ichimoku context","CCI momentum","Williams %R filter","Aroon trend","Donchian breakout","Keltner breakout","DeMarker pressure","Bulls/Bears Power","ROC momentum","Awesome Oscillator"],
       "indicator_calculation_endpoint":"indicator_values is included in POST /analyze responses",
