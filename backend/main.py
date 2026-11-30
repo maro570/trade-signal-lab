@@ -27,6 +27,7 @@ import strategy_config_store
 import engine_config_store
 import ai_supervisor
 import demo_history_sync
+import demo_order_history_sync
 from model_registry import model_registry
 from ai_integration_audit import ai_integration_audit
 from security import install_security
@@ -1007,6 +1008,23 @@ def _sync_demo_learning_history() -> dict[str, Any]:
         max_pages=10,
     )
     result["history_ledger"] = demo_history_sync.status(client.account_id)
+    try:
+        order_result = demo_order_history_sync.sync(
+            account_id=client.account_id,
+            limits_response=limits,
+            read_page=client.read_orders,
+            max_pages=10,
+        )
+    except (ExnessConfigError, ExnessAPIError, ValueError, OSError) as exc:
+        order_result = {
+            "status": "unavailable_or_limits_not_published",
+            "error_type": type(exc).__name__,
+            "completed": False,
+            "orders_total": demo_order_history_sync.status(client.account_id).get("orders_total", 0),
+            "execution": "read_only_no_orders_sent",
+        }
+    result["order_history"] = order_result
+    result["order_ledger"] = demo_order_history_sync.status(client.account_id)
     return result
 
 
