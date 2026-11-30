@@ -226,7 +226,7 @@ class AIReviewRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_providers(self):
-        allowed={"openai", "gemini", "groq", "cloudflare"}
+        allowed={"gemini", "groq", "cloudflare", "zai"}
         if len(set(self.providers)) != len(self.providers) or any(p not in allowed for p in self.providers):
             raise ValueError("providers must be a unique list of supported AI providers; an empty list uses the quota-aware router")
         return self
@@ -238,13 +238,13 @@ class AIChatMessage(BaseModel):
 
 
 class AIChatRequest(BaseModel):
-    provider: str = "openai"
+    provider: str = "gemini"
     messages: List[AIChatMessage] = Field(min_length=1, max_length=16)
 
     @model_validator(mode="after")
     def validate_chat(self):
-        if self.provider not in {"openai", "gemini", "groq", "cloudflare"}:
-            raise ValueError("provider must be OpenAI, Gemini, GroqCloud or Cloudflare Workers AI")
+        if self.provider not in {"gemini", "groq", "cloudflare", "zai"}:
+            raise ValueError("provider must be Gemini, GroqCloud, Cloudflare Workers AI or Z.AI")
         if any(item.role not in {"user", "assistant"} for item in self.messages):
             raise ValueError("chat roles must be user or assistant")
         if self.messages[-1].role != "user":
@@ -258,8 +258,8 @@ class AIProviderConfigRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_config(self):
-        if self.provider not in {"openai", "gemini"}:
-            raise ValueError("In-app configuration supports OpenAI and Gemini only")
+        if self.provider not in {"gemini", "zai"}:
+            raise ValueError("In-app configuration supports Gemini and Z.AI only")
         if self.api_key != self.api_key.strip() or any(ch.isspace() for ch in self.api_key):
             raise ValueError("API key must not contain whitespace")
         return self
@@ -270,8 +270,8 @@ class AIProviderTestRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_provider(self):
-        if self.provider not in {"openai", "gemini", "groq", "cloudflare"}:
-            raise ValueError("provider must be openai, gemini, groq, or cloudflare")
+        if self.provider not in {"gemini", "groq", "cloudflare", "zai"}:
+            raise ValueError("provider must be gemini, groq, cloudflare, or zai")
         return self
 
 
@@ -1660,7 +1660,7 @@ class AutoLiveStartRequest(BaseModel):
     timeframe: str = "5m"
     min_score: int = Field(default=90, ge=50, le=100)
     position_value: str = Field(default="100.00", min_length=1, max_length=24)
-    ai_provider: str = ""  # optional advisory veto layer: openai|gemini|groq|cloudflare|openai_compatible, empty = off
+    ai_provider: str = ""  # optional advisory veto layer: gemini|groq|cloudflare|zai, empty = off
     scan_all_assets: bool = False
     require_trade_approval: bool = True
 
@@ -3511,8 +3511,8 @@ def _persist_provider_key(provider: str, api_key: str, model: str | None = None)
     env_path.parent.mkdir(parents=True, exist_ok=True)
     lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
     provider_settings = {
-        "openai": ("OPENAI_API_KEY", "OPENAI_MODEL", "gpt-6.2-astra"),
         "gemini": ("GEMINI_API_KEY", "GEMINI_MODEL", "gemini-3.8-flash"),
+        "zai": ("ZAI_API_KEY", "ZAI_MODEL", "glm-4.7-flash"),
     }
     if provider not in provider_settings:
         raise ValueError("Unsupported provider")
@@ -3595,9 +3595,7 @@ async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] =
             continue
         started = time.monotonic()
         try:
-            if operational and provider == "openai":
-                result = await ai_supervisor.review_operational_snapshot(snapshot)
-            elif operational:
+            if operational:
                 result = await review_with_provider(
                     provider, snapshot, system_prompt=SUPERVISOR_SYSTEM
                 )
@@ -3633,7 +3631,7 @@ def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-
     providers = ai_provider_status()
     active_review_providers = {name: providers.get(name, {}) for name in ai_provider_router.available_providers(providers)}
     return {"supervisor": ai_supervisor.status(),
-            "openai": providers.get("openai", {}), "gemini": providers.get("gemini", {}),
+            "gemini": providers.get("gemini", {}), "zai": providers.get("zai", {}),
             "providers": providers,
             "provider_router": ai_provider_router.status(),
             "automatic_review": {
@@ -3809,16 +3807,13 @@ async def ai_chat_endpoint(req: AIChatRequest,
 def ai_providers_endpoint():
     """Show optional AI providers and persistent routing telemetry without exposing API keys."""
     providers = ai_provider_status()
-    confirmed_free_tier = [name for name in ("cloudflare", "groq", "gemini")
+    confirmed_free_tier = [name for name in ("gemini", "groq", "cloudflare", "zai")
                            if ai_provider_router.provider_api_allowed(name)]
-    if ai_provider_router.openai_api_allowed():
-        confirmed_free_tier.append("openai")
     return {"providers": providers,
             "provider_router": ai_provider_router.status(),
             "free_tier_policy": {
                 "confirmed_providers": confirmed_free_tier,
                 "eligible_providers": ai_provider_router.available_providers(providers),
-                "openai_api_allowed": ai_provider_router.openai_api_allowed(),
                 "paid_usage_allowed_by_default": False
             },
             "role": "independent_advisory_review_only",
@@ -3843,13 +3838,13 @@ async def ai_configure_endpoint(request: Request, x_admin_token: str = Header(de
         raise HTTPException(400, "Invalid configuration request")
     provider = payload.get("provider") if isinstance(payload, dict) else None
     api_key = payload.get("api_key") if isinstance(payload, dict) else None
-    if provider not in {"openai", "gemini"} or not isinstance(api_key, str):
-        raise HTTPException(422, "In-app key setup supports OpenAI and Gemini only; configure GroqCloud and Cloudflare in Blitz Environment")
+    if provider not in {"gemini", "zai"} or not isinstance(api_key, str):
+        raise HTTPException(422, "In-app key setup supports Gemini and Z.AI only; configure GroqCloud and Cloudflare in Blitz Environment")
     if not 20 <= len(api_key) <= 512 or api_key != api_key.strip() or any(ch.isspace() for ch in api_key):
         raise HTTPException(422, "API key format is invalid; the submitted value is not echoed for safety")
     model = payload.get("model")
     if model is None:
-        model = {"openai": "gpt-6.2-astra", "gemini": "gemini-3.8-flash"}[provider]
+        model = {"gemini": "gemini-3.8-flash", "zai": "glm-4.7-flash"}[provider]
     if not isinstance(model, str) or not 1 <= len(model) <= 100 or not re.fullmatch(r"[A-Za-z0-9._:/-]+", model):
         raise HTTPException(422, "Model identifier format is invalid")
     try:
