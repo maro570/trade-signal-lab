@@ -111,7 +111,7 @@ private fun TradeDashboard() {
     var serverConnected by remember { mutableStateOf(false) }
     var serverProbeTrigger by remember { mutableIntStateOf(0) }
     var analysisText by remember { mutableStateOf("لا توجد نتيجة تحليل بعد") }
-    var aiReviewText by remember { mutableStateOf("يمكن مراجعة التحليل بواسطة OpenAI وGemini وGroqCloud وCloudflare Workers AI بشكل مستقل.") }
+    var aiReviewText by remember { mutableStateOf("يختار الخادم مزود AI واحدًا للمراجعة، مع تدوير الاستخدام والانتقال إلى بديل عند نفاد الحصة أو فشل الاتصال.") }
     var appConfigToken by remember { mutableStateOf(SecureTokenStore.readAppConfigToken(context)) }
     var mlResearchText by remember { mutableStateOf("نموذج ML المحلي اختياري ويتطلب 320 شمعة وتثبيت requirements-ml.txt على الخادم.") }
     var chronosForecastText by remember { mutableStateOf("Chronos-2 اختياري ويتطلب تثبيت requirements-ml-chronos2.txt وتنزيل أوزان النموذج عند أول طلب.") }
@@ -201,15 +201,21 @@ private fun TradeDashboard() {
                     val journal = payload.optJSONObject("supervisor") ?: JSONObject()
                     val automaticReview = payload.optJSONObject("automatic_review") ?: JSONObject()
                     val configuredProviders = automaticReview.optJSONObject("providers") ?: JSONObject()
+                    val allProviders = payload.optJSONObject("providers") ?: JSONObject()
                     val hasConfiguredProvider = configuredProviders.keys().asSequence().any { key ->
                         configuredProviders.optJSONObject(key)?.optBoolean("configured", false) == true
                     }
+                    val hasAnyConfiguredProvider = allProviders.keys().asSequence().any { key ->
+                        allProviders.optJSONObject(key)?.optBoolean("configured", false) == true
+                    }
                     val demoSync = payload.optJSONObject("demo_history_sync") ?: JSONObject()
                     val demoSyncLabel = if (demoSync.optBoolean("enabled", false) && demoSync.optBoolean("demo_profile_configured", false)) "مزامنة سجل Demo مفعلة" else "مزامنة Demo بانتظار إعداد الحساب"
-                    supervisorStatusText = if (hasConfiguredProvider && automaticReview.optBoolean("enabled", false)) {
-                        "مراجعة AI متعددة المزودين تعمل • كل ${automaticReview.optInt("interval_seconds", 900) / 60} دقيقة • $demoSyncLabel"
-                    } else {
-                        "سجل المراقبة يعمل • لم يتم إعداد أي مزود AI • $demoSyncLabel"
+                    supervisorStatusText = when {
+                        hasConfiguredProvider && automaticReview.optBoolean("enabled", false) ->
+                            "مراجعة AI بمزود واحد مع تدوير الاستخدام والبدائل • كل ${automaticReview.optInt("interval_seconds", 900) / 60} دقيقة • $demoSyncLabel"
+                        hasAnyConfiguredProvider ->
+                            "مفاتيح AI موجودة، لكن لا يوجد مزود مسموح للمراجعة التلقائية حاليًا. تحقق من سياسة الحصة المجانية • $demoSyncLabel"
+                        else -> "سجل المراقبة يعمل • لم يتم إعداد أي مزود AI • $demoSyncLabel"
                     }
                     supervisorJournalText = "الأحداث: ${journal.optInt("events_recorded")} • إشارات Demo المرتبطة: ${journal.optInt("demo_candidate_attributions_recorded")} • صفقات Demo المغلقة: ${journal.optInt("demo_closed_trades_recorded")} • الاستراتيجيات: ${journal.optInt("strategies_tracked")} • التخزين الدائم: ${if (journal.optBoolean("durability_confirmed")) "مؤكد" else "غير مؤكد"}"
                 }
@@ -739,19 +745,24 @@ private fun TradeDashboard() {
                                     }
                                 }
                                 result.onSuccess { payload ->
-                                    val review = payload.optJSONObject("review")
+                                    val selectedProvider = payload.optString("selected_provider", "")
+                                    val providerResult = payload.optJSONObject(selectedProvider) ?: JSONObject()
+                                    val review = providerResult.optJSONObject("review")
                                     supervisorReviewText = if (review != null) {
-                                        "${review.optString("severity", "info").uppercase()}: ${review.optString("summary", "اكتملت المراجعة")}\n" +
-                                            (review.optJSONArray("findings")?.let { arr -> (0 until arr.length()).joinToString(" • ") { arr.optString(it) } } ?: "")
+                                        val summary = review.optString("summary", "اكتملت المراجعة")
+                                        val severity = review.optString("severity", review.optString("risk_level", "info")).uppercase()
+                                        "${selectedProvider.uppercase()} • $severity: $summary\n" +
+                                            (review.optJSONArray("findings")?.let { arr -> (0 until arr.length()).joinToString(" • ") { arr.optString(it) } }
+                                                ?: review.optJSONArray("red_flags")?.let { arr -> (0 until arr.length()).joinToString(" • ") { arr.optString(it) } }.orEmpty())
                                     } else {
-                                        "حالة المراجعة: ${payload.optString("status", "غير متاحة")} • ${payload.optString("message", "")}"
+                                        "المزود المختار: ${selectedProvider.ifBlank { "لا يوجد" }} • الحالة: ${providerResult.optString("status", payload.optString("status", "غير متاحة"))} • ${providerResult.optString("message", "")}"
                                     }
                                 }.onFailure { supervisorReviewText = "فشلت المراجعة: ${it.message ?: "خطأ اتصال"}" }
                                 supervisorReviewBusy = false
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text(if (supervisorReviewBusy) "جارٍ فحص النظام..." else "راجع النظام الآن بواسطة مزودي AI") }
+                    ) { Text(if (supervisorReviewBusy) "جارٍ فحص النظام..." else "راجع النظام الآن بواسطة مزود AI") }
                     Text(supervisorReviewText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("الوكيل يراقب ويقدم توصيات فقط. لا يفتح صفقات ولا يغير إعدادات ولا يفعّل الحساب الحقيقي.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                 }
