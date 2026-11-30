@@ -250,13 +250,13 @@ def test_gemini_review_uses_official_interactions_api_contract(monkeypatch):
     assert calls["body"]["response_format"]["schema"]["type"] == "object"
 
 
-def test_ai_review_defaults_to_both_advisors():
+def test_ai_review_defaults_to_all_supported_providers():
     from main import AIReviewRequest
     req = AIReviewRequest(analysis={"symbol":"EUR/USD","timeframe":"1m","candles":[
         {"timestamp":1700000000+i*60,"open":1.1+i*0.0001,"high":1.1003+i*0.0001,
          "low":1.0998+i*0.0001,"close":1.1001+i*0.0001} for i in range(60)
     ]})
-    assert req.providers == ["gemini", "openai"]
+    assert req.providers == ["openai", "gemini", "groq", "cloudflare"]
 
 
 
