@@ -462,6 +462,7 @@ def test_read_orders_cursor_request_only_contains_cursor_and_limit(monkeypatch):
 
 @pytest.mark.parametrize("kwargs", [
     {"order_state": "pending"},
+    {"order_state": []},
     {"instrument": "../EURUSD"},
     {"cursor": "opaque", "from_time": "2026-01-01T00:00:00Z"},
     {"from_time": "2026-01-01T00:00:00Z", "limit": 201},
