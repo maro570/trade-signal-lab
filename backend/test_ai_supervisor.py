@@ -271,8 +271,9 @@ def test_supervisor_review_uses_sequential_fallback_not_parallel_fanout(tmp_path
             "recommended_checks": [], "strategy_observations": []},
             "execution": "advisory_only"}
 
-    async def fake_gemini(provider, snapshot):
+    async def fake_gemini(provider, snapshot, system_prompt=None):
         calls.append(provider)
+        assert system_prompt is not None and "read-only production reliability supervisor" in system_prompt
         return {"provider": "gemini", "configured": True, "status": "provider_error",
                 "http_status": 429, "message": "quota limited"}
 
