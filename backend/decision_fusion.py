@@ -18,24 +18,32 @@ APPROVED_REGIMES = {"trend", "range"}
 
 def fuse_research_decisions(engine_report: dict[str, Any],
                             strategy_report: dict[str, Any]) -> dict[str, Any]:
-    """Require eight distinct approved engines and matching strategy direction."""
+    """Require the configured minimum of distinct approved engines and matching strategy direction."""
     engine_rows = engine_report.get("engines")
     reported_ids = (
         [row.get("engine_id") for row in engine_rows if isinstance(row, dict)]
         if isinstance(engine_rows, list) else []
     )
+    expected_count = engine_report.get("engines_expected")
+    active_ids = engine_report.get("active_engine_ids", reported_ids)
+    minimum_active = engine_report.get("minimum_active_engines", 8)
     engine_inventory_valid = (
         isinstance(engine_rows, list)
-        and engine_report.get("engines_expected") == 8
-        and len(engine_rows) == 8
-        and len(reported_ids) == 8
+        and isinstance(expected_count, int) and not isinstance(expected_count, bool)
+        and isinstance(minimum_active, int) and not isinstance(minimum_active, bool)
+        and 4 <= minimum_active <= 8 and expected_count >= minimum_active
+        and len(engine_rows) == expected_count
+        and len(reported_ids) == expected_count
+        and isinstance(active_ids, list) and len(active_ids) == expected_count
+        and all(isinstance(engine_id, str) for engine_id in active_ids)
         and all(isinstance(engine_id, str) for engine_id in reported_ids)
-        and set(reported_ids) == APPROVED_ENGINE_IDS
-        and len(set(reported_ids)) == 8
+        and set(reported_ids) <= APPROVED_ENGINE_IDS
+        and set(reported_ids) == set(active_ids)
+        and len(set(reported_ids)) == expected_count
     )
     engine_complete = (
         engine_report.get("complete") is True
-        and engine_report.get("engines_succeeded") == 8
+        and engine_report.get("engines_succeeded") == expected_count
         and not engine_report.get("failures")
         and engine_inventory_valid
     )

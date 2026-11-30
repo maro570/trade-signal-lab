@@ -111,7 +111,7 @@ private fun TradeDashboard() {
     var serverConnected by remember { mutableStateOf(false) }
     var serverProbeTrigger by remember { mutableIntStateOf(0) }
     var analysisText by remember { mutableStateOf("لا توجد نتيجة تحليل بعد") }
-    var aiReviewText by remember { mutableStateOf("يمكن مراجعة التحليل بواسطة OpenAI وGemini وGroqCloud وCloudflare Workers AI بشكل مستقل.") }
+    var aiReviewText by remember { mutableStateOf("يختار الخادم مزود AI واحدًا للمراجعة، مع تدوير الاستخدام والانتقال إلى بديل عند نفاد الحصة أو فشل الاتصال.") }
     var appConfigToken by remember { mutableStateOf(SecureTokenStore.readAppConfigToken(context)) }
     var mlResearchText by remember { mutableStateOf("نموذج ML المحلي اختياري ويتطلب 320 شمعة وتثبيت requirements-ml.txt على الخادم.") }
     var chronosForecastText by remember { mutableStateOf("Chronos-2 اختياري ويتطلب تثبيت requirements-ml-chronos2.txt وتنزيل أوزان النموذج عند أول طلب.") }
@@ -167,7 +167,8 @@ private fun TradeDashboard() {
     var supervisorJournalText by remember { mutableStateOf("سجل التعلم لم يتم تحميله بعد.") }
     var supervisorReviewText by remember { mutableStateOf("ستظهر هنا مراجعة مزودي AI المجهزين لحالة الخادم والمحركات والتجارب.") }
     var supervisorReviewBusy by remember { mutableStateOf(false) }
-    var chatProvider by remember { mutableStateOf(prefs.getString("ai_chat_provider", "openai") ?: "openai") }
+    var chatProvider by remember { mutableStateOf(prefs.getString("ai_chat_provider", "cloudflare") ?: "cloudflare") }
+    var eligibleAiProviders by remember { mutableStateOf(emptySet<String>()) }
     var chatInput by remember { mutableStateOf("") }
     var chatBusy by remember { mutableStateOf(false) }
     var chatStatus by remember { mutableStateOf("اختر OpenAI أو Gemini أو GroqCloud أو Cloudflare وابدأ المحادثة.") }
@@ -175,6 +176,16 @@ private fun TradeDashboard() {
     var statsRuntime by remember { mutableStateOf<JSONObject?>(null) }
     var statsProviders by remember { mutableStateOf<JSONObject?>(null) }
     var statsStrategies by remember { mutableStateOf<JSONArray?>(null) }
+    var strategyConfig by remember { mutableStateOf<JSONObject?>(null) }
+    var strategyConfigHistory by remember { mutableStateOf(JSONArray()) }
+    var strategyConfigStatus by remember { mutableStateOf("إعدادات الاستراتيجيات لم تُحمّل بعد.") }
+    var strategyConfigBusy by remember { mutableStateOf(false) }
+    var engineConfig by remember { mutableStateOf<JSONObject?>(null) }
+    var engineConfigHistory by remember { mutableStateOf(JSONArray()) }
+    var engineConfigStatus by remember { mutableStateOf("إعدادات المحركات لم تُحمّل بعد.") }
+    var engineConfigBusy by remember { mutableStateOf(false) }
+    var demoOptimization by remember { mutableStateOf<JSONObject?>(null) }
+    var demoOptimizationStatus by remember { mutableStateOf("اقتراحات التحسين لم تُحمّل بعد.") }
     var statsAiEvents by remember { mutableStateOf<JSONArray?>(null) }
     var statsLoadText by remember { mutableStateOf("لم يتم تحميل تقارير الأداء بعد.") }
     var statsLoading by remember { mutableStateOf(false) }
@@ -201,15 +212,24 @@ private fun TradeDashboard() {
                     val journal = payload.optJSONObject("supervisor") ?: JSONObject()
                     val automaticReview = payload.optJSONObject("automatic_review") ?: JSONObject()
                     val configuredProviders = automaticReview.optJSONObject("providers") ?: JSONObject()
+                    eligibleAiProviders = configuredProviders.keys().asSequence()
+                        .filter { key -> configuredProviders.optJSONObject(key)?.optBoolean("configured", false) == true }
+                        .toSet()
+                    val allProviders = payload.optJSONObject("providers") ?: JSONObject()
                     val hasConfiguredProvider = configuredProviders.keys().asSequence().any { key ->
                         configuredProviders.optJSONObject(key)?.optBoolean("configured", false) == true
                     }
+                    val hasAnyConfiguredProvider = allProviders.keys().asSequence().any { key ->
+                        allProviders.optJSONObject(key)?.optBoolean("configured", false) == true
+                    }
                     val demoSync = payload.optJSONObject("demo_history_sync") ?: JSONObject()
                     val demoSyncLabel = if (demoSync.optBoolean("enabled", false) && demoSync.optBoolean("demo_profile_configured", false)) "مزامنة سجل Demo مفعلة" else "مزامنة Demo بانتظار إعداد الحساب"
-                    supervisorStatusText = if (hasConfiguredProvider && automaticReview.optBoolean("enabled", false)) {
-                        "مراجعة AI متعددة المزودين تعمل • كل ${automaticReview.optInt("interval_seconds", 900) / 60} دقيقة • $demoSyncLabel"
-                    } else {
-                        "سجل المراقبة يعمل • لم يتم إعداد أي مزود AI • $demoSyncLabel"
+                    supervisorStatusText = when {
+                        hasConfiguredProvider && automaticReview.optBoolean("enabled", false) ->
+                            "مراجعة AI بمزود واحد مع تدوير الاستخدام والبدائل • كل ${automaticReview.optInt("interval_seconds", 900) / 60} دقيقة • $demoSyncLabel"
+                        hasAnyConfiguredProvider ->
+                            "مفاتيح AI موجودة، لكن لا يوجد مزود مسموح للمراجعة التلقائية حاليًا. تحقق من سياسة الحصة المجانية • $demoSyncLabel"
+                        else -> "سجل المراقبة يعمل • لم يتم إعداد أي مزود AI • $demoSyncLabel"
                     }
                     supervisorJournalText = "الأحداث: ${journal.optInt("events_recorded")} • إشارات Demo المرتبطة: ${journal.optInt("demo_candidate_attributions_recorded")} • صفقات Demo المغلقة: ${journal.optInt("demo_closed_trades_recorded")} • الاستراتيجيات: ${journal.optInt("strategies_tracked")} • التخزين الدائم: ${if (journal.optBoolean("durability_confirmed")) "مؤكد" else "غير مؤكد"}"
                 }
@@ -242,13 +262,28 @@ private fun TradeDashboard() {
                     val providers = TradeApiClient.aiProviderStatus(baseUrl)
                     var strategies: JSONArray? = null
                     var events: JSONArray? = null
+                    var controls: JSONObject? = null
+                    var controlHistory = JSONArray()
+                    var engines: JSONObject? = null
+                    var engineHistory = JSONArray()
+                    var optimization: JSONObject? = null
                     if (appConfigToken.isNotBlank()) {
                         runCatching { TradeApiClient.aiSupervisorStrategies(baseUrl, appConfigToken) }
                             .onSuccess { strategies = it.optJSONArray("items") ?: JSONArray() }
                         runCatching { TradeApiClient.aiSupervisorEvents(baseUrl, appConfigToken, "system", 100) }
                             .onSuccess { events = it.optJSONArray("items") ?: JSONArray() }
+                        runCatching { TradeApiClient.getStrategyConfig(baseUrl, appConfigToken) }
+                            .onSuccess { controls = it }
+                        runCatching { TradeApiClient.getStrategyConfigHistory(baseUrl, appConfigToken) }
+                            .onSuccess { controlHistory = it.optJSONArray("items") ?: JSONArray() }
+                        runCatching { TradeApiClient.getEngineConfig(baseUrl, appConfigToken) }
+                            .onSuccess { engines = it }
+                        runCatching { TradeApiClient.getEngineConfigHistory(baseUrl, appConfigToken) }
+                            .onSuccess { engineHistory = it.optJSONArray("items") ?: JSONArray() }
+                        runCatching { TradeApiClient.getDemoOptimizationProposals(baseUrl, appConfigToken) }
+                            .onSuccess { optimization = it }
                     }
-                    arrayOf(forecast, runtime, providers, strategies, events)
+                    arrayOf(forecast, runtime, providers, strategies, events, controls, controlHistory, engines, engineHistory, optimization)
                 }
             }
             result.onSuccess { values ->
@@ -257,6 +292,14 @@ private fun TradeDashboard() {
                 statsProviders = values[2] as JSONObject
                 statsStrategies = values[3] as? JSONArray
                 statsAiEvents = values[4] as? JSONArray
+                strategyConfig = values[5] as? JSONObject
+                strategyConfigHistory = values[6] as? JSONArray ?: JSONArray()
+                strategyConfigStatus = if (strategyConfig != null) "تم تحميل الإعدادات المحفوظة • الإصدار ${strategyConfig?.optInt("revision", 0)}" else "تعذر تحميل إعدادات الاستراتيجيات؛ تحقق من APP_CONFIG_TOKEN."
+                engineConfig = values[7] as? JSONObject
+                engineConfigHistory = values[8] as? JSONArray ?: JSONArray()
+                engineConfigStatus = if (engineConfig != null) "تم تحميل إعدادات المحركات • الإصدار ${engineConfig?.optInt("revision", 0)}" else "تعذر تحميل إعدادات المحركات؛ تحقق من APP_CONFIG_TOKEN."
+                demoOptimization = values[9] as? JSONObject
+                demoOptimizationStatus = if (demoOptimization != null) "اقتراحات مبنية على صفقات Demo المغلقة فقط • لا تغييرات تلقائية" else "لا توجد بيانات كافية أو تعذر تحميل الاقتراحات."
                 statsLoadText = if (appConfigToken.isBlank()) {
                     "تم تحميل أداء المحركات ومزودي AI. أدخل APP_CONFIG_TOKEN لعرض نتائج الاستراتيجيات وسجل مراجعات AI."
                 } else {
@@ -739,19 +782,24 @@ private fun TradeDashboard() {
                                     }
                                 }
                                 result.onSuccess { payload ->
-                                    val review = payload.optJSONObject("review")
+                                    val selectedProvider = payload.optString("selected_provider", "")
+                                    val providerResult = payload.optJSONObject(selectedProvider) ?: JSONObject()
+                                    val review = providerResult.optJSONObject("review")
                                     supervisorReviewText = if (review != null) {
-                                        "${review.optString("severity", "info").uppercase()}: ${review.optString("summary", "اكتملت المراجعة")}\n" +
-                                            (review.optJSONArray("findings")?.let { arr -> (0 until arr.length()).joinToString(" • ") { arr.optString(it) } } ?: "")
+                                        val summary = review.optString("summary", "اكتملت المراجعة")
+                                        val severity = review.optString("severity", review.optString("risk_level", "info")).uppercase()
+                                        "${selectedProvider.uppercase()} • $severity: $summary\n" +
+                                            (review.optJSONArray("findings")?.let { arr -> (0 until arr.length()).joinToString(" • ") { arr.optString(it) } }
+                                                ?: review.optJSONArray("red_flags")?.let { arr -> (0 until arr.length()).joinToString(" • ") { arr.optString(it) } }.orEmpty())
                                     } else {
-                                        "حالة المراجعة: ${payload.optString("status", "غير متاحة")} • ${payload.optString("message", "")}"
+                                        "المزود المختار: ${selectedProvider.ifBlank { "لا يوجد" }} • الحالة: ${providerResult.optString("status", payload.optString("status", "غير متاحة"))} • ${providerResult.optString("message", "")}"
                                     }
                                 }.onFailure { supervisorReviewText = "فشلت المراجعة: ${it.message ?: "خطأ اتصال"}" }
                                 supervisorReviewBusy = false
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text(if (supervisorReviewBusy) "جارٍ فحص النظام..." else "راجع النظام الآن بواسطة مزودي AI") }
+                    ) { Text(if (supervisorReviewBusy) "جارٍ فحص النظام..." else "راجع النظام الآن بواسطة مزود AI") }
                     Text(supervisorReviewText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("الوكيل يراقب ويقدم توصيات فقط. لا يفتح صفقات ولا يغير إعدادات ولا يفعّل الحساب الحقيقي.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                 }
@@ -887,8 +935,13 @@ private fun TradeDashboard() {
                                     FilterChip(selected = chatProvider == providerId, onClick = {
                                         chatProvider = providerId
                                         prefs.edit().putString("ai_chat_provider", providerId).apply()
-                                    }, enabled = !chatBusy, label = { Text(providerTitle) })
+                                    }, enabled = !chatBusy && providerId in eligibleAiProviders, label = { Text(providerTitle) })
                                 }
+                            }
+                            if (eligibleAiProviders.isEmpty()) {
+                                Text("لا يوجد مزود محادثة مؤهل حاليًا. يجب إعداد مفتاح المزود وتأكيد أن الحساب يعمل بالخطة المجانية فقط في Environment على Blitz.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                            } else {
+                                Text("المزودون المؤهلون: ${eligibleAiProviders.joinToString("، ")}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                             }
                             if (chatMessages.isEmpty()) {
                                 Text("مرحبًا! اسألني عن السوق أو التحليل أو المحركات أو إدارة المخاطر. لا أرى أسعارًا حية أو تفاصيل حسابك إلا إذا وفرها التطبيق أو كتبتها هنا.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -919,7 +972,7 @@ private fun TradeDashboard() {
                             )
                             Button(
                                 modifier = Modifier.fillMaxWidth(),
-                                enabled = !chatBusy && chatInput.isNotBlank() && appConfigToken.length >= 32 && serverConnected,
+                                enabled = !chatBusy && chatInput.isNotBlank() && appConfigToken.length >= 32 && serverConnected && chatProvider in eligibleAiProviders,
                                 onClick = {
                                     val question = chatInput.trim()
                                     if (question.isNotEmpty()) {
@@ -1034,9 +1087,318 @@ private fun TradeDashboard() {
                             }
                         }
                         Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                Text("مركز التحكم بالاستراتيجيات", fontWeight = FontWeight.Bold)
+                                Text(strategyConfigStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                                val config = strategyConfig
+                                val strategyRows = listOf(
+                                    "ema_directional_efficiency_trend" to "اتجاه EMA والكفاءة",
+                                    "donchian_atr_breakout" to "اختراق Donchian وATR",
+                                    "bollinger_rsi_mean_reversion" to "ارتداد Bollinger وRSI",
+                                    "macd_roc_momentum" to "زخم MACD وROC",
+                                    "volatility_expansion" to "توسع التقلب",
+                                    "liquidity_sweep_reversal" to "استرداد القمم والقيعان"
+                                )
+                                if (config != null) {
+                                    val revision = config.optInt("revision", 0)
+                                    val rules = config.optJSONObject("strategies") ?: JSONObject()
+                                    strategyRows.forEach { (key, label) ->
+                                        val rule = rules.optJSONObject(key) ?: JSONObject()
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(label, fontWeight = FontWeight.SemiBold)
+                                                Text("الوزن: ${"%.1f".format(rule.optDouble("weight", 1.0))} / 5", style = MaterialTheme.typography.labelSmall)
+                                            }
+                                            Switch(
+                                                checked = rule.optBoolean("enabled", true),
+                                                onCheckedChange = { enabled ->
+                                                    val copy = JSONObject((strategyConfig ?: config).toString())
+                                                    copy.optJSONObject("strategies")?.optJSONObject(key)?.put("enabled", enabled)
+                                                    strategyConfig = copy
+                                                },
+                                                enabled = !strategyConfigBusy
+                                            )
+                                        }
+                                        Slider(
+                                            value = rule.optDouble("weight", 1.0).toFloat().coerceIn(0f, 5f),
+                                            onValueChange = { weight ->
+                                                val copy = JSONObject((strategyConfig ?: config).toString())
+                                                copy.optJSONObject("strategies")?.optJSONObject(key)?.put("weight", weight.toDouble())
+                                                strategyConfig = copy
+                                            },
+                                            valueRange = 0f..5f,
+                                            enabled = !strategyConfigBusy
+                                        )
+                                        Text("الأسواق", style = MaterialTheme.typography.labelSmall)
+                                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                                            listOf("forex" to "فوركس", "metals" to "معادن", "energies" to "طاقة", "indices" to "مؤشرات", "crypto" to "عملات رقمية").forEach { (marketId, marketLabel) ->
+                                                val selected = (0 until (rule.optJSONArray("markets")?.length() ?: 0)).any { rule.optJSONArray("markets")?.optString(it) == marketId }
+                                                FilterChip(selected = selected, onClick = {
+                                                    val copy = JSONObject((strategyConfig ?: config).toString())
+                                                    val target = copy.optJSONObject("strategies")?.optJSONObject(key) ?: JSONObject()
+                                                    val old = target.optJSONArray("markets") ?: JSONArray()
+                                                    val values = (0 until old.length()).map { old.optString(it) }.toMutableList()
+                                                    if (selected) values.remove(marketId) else values.add(marketId)
+                                                    if (values.isNotEmpty()) target.put("markets", JSONArray(values))
+                                                    strategyConfig = copy
+                                                }, enabled = !strategyConfigBusy, label = { Text(marketLabel) })
+                                            }
+                                        }
+                                        Text("ظروف السوق", style = MaterialTheme.typography.labelSmall)
+                                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                                            listOf("trend" to "اتجاه", "range" to "عرضي", "transition" to "انتقالي", "high_volatility" to "تقلب مرتفع").forEach { (regimeId, regimeLabel) ->
+                                                val selected = (0 until (rule.optJSONArray("regimes")?.length() ?: 0)).any { rule.optJSONArray("regimes")?.optString(it) == regimeId }
+                                                FilterChip(selected = selected, onClick = {
+                                                    val copy = JSONObject((strategyConfig ?: config).toString())
+                                                    val target = copy.optJSONObject("strategies")?.optJSONObject(key) ?: JSONObject()
+                                                    val old = target.optJSONArray("regimes") ?: JSONArray()
+                                                    val values = (0 until old.length()).map { old.optString(it) }.toMutableList()
+                                                    if (selected) values.remove(regimeId) else values.add(regimeId)
+                                                    if (values.isNotEmpty()) target.put("regimes", JSONArray(values))
+                                                    strategyConfig = copy
+                                                }, enabled = !strategyConfigBusy, label = { Text(regimeLabel) })
+                                            }
+                                        }
+                                        Text("الأطر الزمنية", style = MaterialTheme.typography.labelSmall)
+                                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                                            listOf("1m", "5m", "15m", "1h").forEach { frame ->
+                                                val selected = (0 until (rule.optJSONArray("timeframes")?.length() ?: 0)).any { rule.optJSONArray("timeframes")?.optString(it) == frame }
+                                                FilterChip(selected = selected, onClick = {
+                                                    val copy = JSONObject((strategyConfig ?: config).toString())
+                                                    val target = copy.optJSONObject("strategies")?.optJSONObject(key) ?: JSONObject()
+                                                    val old = target.optJSONArray("timeframes") ?: JSONArray()
+                                                    val values = (0 until old.length()).map { old.optString(it) }.toMutableList()
+                                                    if (selected) values.remove(frame) else values.add(frame)
+                                                    if (values.isNotEmpty()) target.put("timeframes", JSONArray(values))
+                                                    strategyConfig = copy
+                                                }, enabled = !strategyConfigBusy, label = { Text(frame) })
+                                            }
+                                        }
+                                        Text("الحد الأدنى لقوة الإشارة: ${rule.optInt("minimum_strength", 1)}", style = MaterialTheme.typography.labelSmall)
+                                        Slider(value = rule.optInt("minimum_strength", 1).toFloat().coerceIn(0f, 5f),
+                                            onValueChange = { value ->
+                                                val copy = JSONObject((strategyConfig ?: config).toString())
+                                                copy.optJSONObject("strategies")?.optJSONObject(key)?.put("minimum_strength", value.toInt())
+                                                strategyConfig = copy
+                                            }, valueRange = 0f..5f, steps = 4, enabled = !strategyConfigBusy)
+                                        Divider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    }
+                                    val strategyGlobal = config.optJSONObject("global") ?: JSONObject()
+                                    Text("الحد الأدنى لاتفاق الاستراتيجيات: ${"%.2f".format(strategyGlobal.optDouble("minimum_agreement", 0.67))}", style = MaterialTheme.typography.labelSmall)
+                                    Slider(value = strategyGlobal.optDouble("minimum_agreement", 0.67).toFloat().coerceIn(0.5f, 1f),
+                                        onValueChange = { value ->
+                                            val copy = JSONObject((strategyConfig ?: config).toString())
+                                            copy.optJSONObject("global")?.put("minimum_agreement", value.toDouble())
+                                            strategyConfig = copy
+                                        }, valueRange = 0.5f..1f, steps = 49, enabled = !strategyConfigBusy)
+                                    Text("الحد الأدنى لمجموع النقاط الموزونة: ${"%.1f".format(strategyGlobal.optDouble("minimum_weighted_score", 3.0))}", style = MaterialTheme.typography.labelSmall)
+                                    Slider(value = strategyGlobal.optDouble("minimum_weighted_score", 3.0).toFloat().coerceIn(1f, 20f),
+                                        onValueChange = { value ->
+                                            val copy = JSONObject((strategyConfig ?: config).toString())
+                                            copy.optJSONObject("global")?.put("minimum_weighted_score", value.toDouble())
+                                            strategyConfig = copy
+                                        }, valueRange = 1f..20f, enabled = !strategyConfigBusy)
+                                    Text("الأسواق والأطر الزمنية قابلة للتخصيص. تظل ظروف الانتقال والتقلب المرتفع في حالة WAIT بقيد أمان ثابت حتى اعتماد اختبار مستقل.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Button(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        enabled = !strategyConfigBusy && appConfigToken.isNotBlank() && serverConnected,
+                                        onClick = {
+                                            strategyConfigBusy = true
+                                            scope.launch {
+                                                val payload = JSONObject()
+                                                    .put("global", config.optJSONObject("global") ?: JSONObject())
+                                                    .put("strategies", config.optJSONObject("strategies") ?: JSONObject())
+                                                val result = withContext(Dispatchers.IO) {
+                                                    runCatching { TradeApiClient.saveStrategyConfig(baseUrl, appConfigToken, payload, revision) }
+                                                }
+                                                result.onSuccess {
+                                                    strategyConfig = it
+                                                    strategyConfigStatus = "تم حفظ الإصدار ${it.optInt("revision")} على الخادم."
+                                                    statsRefreshTrigger++
+                                                }.onFailure { strategyConfigStatus = "تعذر الحفظ: ${it.message ?: "خطأ اتصال"}" }
+                                                strategyConfigBusy = false
+                                            }
+                                        }
+                                    ) { Text(if (strategyConfigBusy) "جارٍ الحفظ..." else "حفظ إعدادات الاستراتيجيات") }
+                                    val priorRevision = (0 until strategyConfigHistory.length())
+                                        .mapNotNull { strategyConfigHistory.optJSONObject(it)?.optInt("revision") }
+                                        .filter { it < revision }.maxOrNull()
+                                    OutlinedButton(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        enabled = !strategyConfigBusy && priorRevision != null && serverConnected,
+                                        onClick = {
+                                            val target = priorRevision ?: return@OutlinedButton
+                                            strategyConfigBusy = true
+                                            scope.launch {
+                                                val result = withContext(Dispatchers.IO) {
+                                                    runCatching { TradeApiClient.rollbackStrategyConfig(baseUrl, appConfigToken, target, revision) }
+                                                }
+                                                result.onSuccess {
+                                                    strategyConfig = it
+                                                    strategyConfigStatus = "تم إنشاء إصدار جديد بالتراجع إلى إعدادات الإصدار $target."
+                                                    statsRefreshTrigger++
+                                                }.onFailure { strategyConfigStatus = "فشل التراجع: ${it.message ?: "خطأ اتصال"}" }
+                                                strategyConfigBusy = false
+                                            }
+                                        }
+                                    ) { Text("التراجع إلى آخر إصدار محفوظ") }
+                                    Text("الإصدار الحالي: $revision • عدد الإصدارات المسجلة: ${strategyConfigHistory.length()} • التنفيذ: بحثي فقط", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                                } else {
+                                    Text("أدخل APP_CONFIG_TOKEN ثم حدّث تقارير الأداء لتحميل إعدادات الاستراتيجيات.", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                Text("مركز التحكم بالمحركات الثمانية", fontWeight = FontWeight.Bold)
+                                Text(engineConfigStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                                val config = engineConfig
+                                val engineRows = listOf(
+                                    "chronos_bolt_tiny" to "Chronos Bolt Tiny",
+                                    "chronos_2" to "Chronos-2",
+                                    "granite_ttm_r2" to "Granite TTM R2",
+                                    "kronos_mini" to "Kronos Mini",
+                                    "toto_2_22m" to "Toto 2.0 22M",
+                                    "toto_2_4m" to "Toto 2.0 4M",
+                                    "tirex" to "TiRex",
+                                    "sundial_base_128m" to "Sundial Base 128M"
+                                )
+                                if (config != null) {
+                                    val revision = config.optInt("revision", 0)
+                                    val rules = config.optJSONObject("engines") ?: JSONObject()
+                                    engineRows.forEach { (key, label) ->
+                                        val rule = rules.optJSONObject(key) ?: JSONObject()
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(label, fontWeight = FontWeight.SemiBold)
+                                                Text("الوزن: ${"%.1f".format(rule.optDouble("weight", 1.0))} / 5", style = MaterialTheme.typography.labelSmall)
+                                            }
+                                            Switch(checked = rule.optBoolean("enabled", true), onCheckedChange = { enabled ->
+                                                val copy = JSONObject((engineConfig ?: config).toString())
+                                                copy.optJSONObject("engines")?.optJSONObject(key)?.put("enabled", enabled)
+                                                engineConfig = copy
+                                            }, enabled = !engineConfigBusy)
+                                        }
+                                        Slider(value = rule.optDouble("weight", 1.0).toFloat().coerceIn(0f, 5f),
+                                            onValueChange = { weight ->
+                                                val copy = JSONObject((engineConfig ?: config).toString())
+                                                copy.optJSONObject("engines")?.optJSONObject(key)?.put("weight", weight.toDouble())
+                                                engineConfig = copy
+                                            }, valueRange = 0f..5f, enabled = !engineConfigBusy)
+                                        Text("الأطر الزمنية", style = MaterialTheme.typography.labelSmall)
+                                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                                            listOf("1m", "5m", "15m", "1h").forEach { frame ->
+                                                val selected = (0 until (rule.optJSONArray("timeframes")?.length() ?: 0)).any { rule.optJSONArray("timeframes")?.optString(it) == frame }
+                                                FilterChip(selected = selected, onClick = {
+                                                    val copy = JSONObject((engineConfig ?: config).toString())
+                                                    val target = copy.optJSONObject("engines")?.optJSONObject(key) ?: JSONObject()
+                                                    val old = target.optJSONArray("timeframes") ?: JSONArray()
+                                                    val values = (0 until old.length()).map { old.optString(it) }.toMutableList()
+                                                    if (selected) values.remove(frame) else values.add(frame)
+                                                    if (values.isNotEmpty()) target.put("timeframes", JSONArray(values))
+                                                    engineConfig = copy
+                                                }, enabled = !engineConfigBusy, label = { Text(frame) })
+                                            }
+                                        }
+                                        Divider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    }
+                                    val global = config.optJSONObject("global") ?: JSONObject()
+                                    Text("الحد الأدنى للمحركات الفعالة: ${global.optInt("minimum_active_engines", 5)} من 8", style = MaterialTheme.typography.labelSmall)
+                                    Slider(value = global.optInt("minimum_active_engines", 5).toFloat().coerceIn(4f, 8f),
+                                        onValueChange = { value ->
+                                            val copy = JSONObject((engineConfig ?: config).toString())
+                                            copy.optJSONObject("global")?.put("minimum_active_engines", value.toInt())
+                                            engineConfig = copy
+                                        }, valueRange = 4f..8f, steps = 3, enabled = !engineConfigBusy)
+                                    Text("أقصى تشتت مسموح: ${"%.1f".format(global.optDouble("maximum_dispersion_pct", 2.0))}%", style = MaterialTheme.typography.labelSmall)
+                                    Slider(value = global.optDouble("maximum_dispersion_pct", 2.0).toFloat().coerceIn(0.1f, 20f),
+                                        onValueChange = { value ->
+                                            val copy = JSONObject((engineConfig ?: config).toString())
+                                            copy.optJSONObject("global")?.put("maximum_dispersion_pct", value.toDouble())
+                                            engineConfig = copy
+                                        }, valueRange = 0.1f..20f, enabled = !engineConfigBusy)
+                                    Button(modifier = Modifier.fillMaxWidth(),
+                                        enabled = !engineConfigBusy && appConfigToken.isNotBlank() && serverConnected,
+                                        onClick = {
+                                            engineConfigBusy = true
+                                            scope.launch {
+                                                val payload = JSONObject()
+                                                    .put("global", config.optJSONObject("global") ?: JSONObject())
+                                                    .put("engines", config.optJSONObject("engines") ?: JSONObject())
+                                                val result = withContext(Dispatchers.IO) {
+                                                    runCatching { TradeApiClient.saveEngineConfig(baseUrl, appConfigToken, payload, revision) }
+                                                }
+                                                result.onSuccess {
+                                                    engineConfig = it
+                                                    engineConfigStatus = "تم حفظ إعدادات المحركات بالإصدار ${it.optInt("revision")}."
+                                                    statsRefreshTrigger++
+                                                }.onFailure { engineConfigStatus = "تعذر الحفظ: ${it.message ?: "خطأ اتصال"}" }
+                                                engineConfigBusy = false
+                                            }
+                                        }
+                                    ) { Text(if (engineConfigBusy) "جارٍ الحفظ..." else "حفظ إعدادات المحركات") }
+                                    val priorRevision = (0 until engineConfigHistory.length())
+                                        .mapNotNull { engineConfigHistory.optJSONObject(it)?.optInt("revision") }
+                                        .filter { it < revision }.maxOrNull()
+                                    OutlinedButton(modifier = Modifier.fillMaxWidth(),
+                                        enabled = !engineConfigBusy && priorRevision != null && serverConnected,
+                                        onClick = {
+                                            val target = priorRevision ?: return@OutlinedButton
+                                            engineConfigBusy = true
+                                            scope.launch {
+                                                val result = withContext(Dispatchers.IO) {
+                                                    runCatching { TradeApiClient.rollbackEngineConfig(baseUrl, appConfigToken, target, revision) }
+                                                }
+                                                result.onSuccess {
+                                                    engineConfig = it
+                                                    engineConfigStatus = "تم التراجع إلى إعدادات الإصدار $target بإنشاء إصدار جديد."
+                                                    statsRefreshTrigger++
+                                                }.onFailure { engineConfigStatus = "فشل التراجع: ${it.message ?: "خطأ اتصال"}" }
+                                                engineConfigBusy = false
+                                            }
+                                        }
+                                    ) { Text("التراجع إلى آخر إعدادات محفوظة") }
+                                    Text("الإصدار الحالي: $revision • أقل عدد للمحركات الفعالة: ${global.optInt("minimum_active_engines", 5)} • الاستدلال بحثي فقط؛ لا أوامر تداول.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                                } else {
+                                    Text("أدخل APP_CONFIG_TOKEN ثم حدّث تقارير الأداء لتحميل إعدادات المحركات.", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("تحسين الإعدادات من نتائج Demo", fontWeight = FontWeight.Bold)
+                                Text(demoOptimizationStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                                val suggestions = demoOptimization?.optJSONArray("suggestions")
+                                if (suggestions != null && suggestions.length() > 0) {
+                                    for (i in 0 until suggestions.length()) {
+                                        val item = suggestions.optJSONObject(i) ?: continue
+                                        Text(item.optString("strategy_key"), fontWeight = FontWeight.SemiBold)
+                                        Text("الوزن الحالي: ${item.optDouble("current_weight")} • المقترح: ${item.optDouble("suggested_weight")} • ${item.optString("action")}", style = MaterialTheme.typography.bodySmall)
+                                        Text(item.optString("reason"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        val segments = item.optJSONArray("by_instrument_timeframe")
+                                        if (segments != null) {
+                                            for (j in 0 until segments.length()) {
+                                                val segment = segments.optJSONObject(j) ?: continue
+                                                Text("  ${segment.optString("instrument_timeframe")}: ${segment.optInt("closed_demo_trades")} صفقات • WR ${segment.opt("win_rate") ?: "—"} • PF ${segment.opt("profit_factor") ?: "—"} • صافي ${segment.opt("net_profit") ?: "—"}", style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                        Divider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    }
+                                } else {
+                                    Text("لا توجد نتائج موثقة كافية لاقتراح تغيير آمن. يجب أن تكون الصفقات مغلقة ومطابقة مع Exness وتشمل التكاليف.", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Text("هذه اقتراحات فقط. لا يغيّر النظام الأوزان تلقائيًا ولا يستخدم نتائج Real للتعلم. راجعها ثم عدّلها واحفظها يدويًا من مركز الاستراتيجيات.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                            }
+                        }
+                        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 Text("مزودو الذكاء الاصطناعي عبر API", fontWeight = FontWeight.Bold)
                                 val providers = statsProviders?.optJSONObject("providers")
+                                val providerRouter = statsProviders?.optJSONObject("provider_router") ?: JSONObject()
+                                val freeTierPolicy = statsProviders?.optJSONObject("free_tier_policy") ?: JSONObject()
+                                val eligibleProviders = freeTierPolicy.optJSONArray("eligible_providers") ?: JSONArray()
+                                val eligibleLabels = (0 until eligibleProviders.length()).joinToString("، ") { eligibleProviders.optString(it) }
+                                Text("المزودون المسموحون وفق تأكيد الخطة المجانية: ${eligibleLabels.ifBlank { "لا يوجد" }}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                                 if (providers != null) {
                                     val providerNames = providers.keys()
                                     while (providerNames.hasNext()) {
@@ -1054,12 +1416,27 @@ private fun TradeDashboard() {
                                         val configured = item.optBoolean("configured", false)
                                         Text("• $providerLabel — ${if (configured) "مُعدّ" else "بانتظار الإعداد"} | النموذج: ${item.optString("model", "غير معلن")}", fontWeight = FontWeight.SemiBold)
                                         Text("الطلبات: ${metrics.optInt("requests")} | ناجحة: ${metrics.optInt("successes")} | فاشلة: ${metrics.optInt("failures")} | آخر استجابة: ${metrics.opt("last_latency_ms")?.toString() ?: "—"} ms", style = MaterialTheme.typography.bodySmall)
-                                        Text("Tokens المسجلة: إدخال ${metrics.optInt("input_tokens")} • إخراج ${metrics.optInt("output_tokens")} • الإجمالي ${metrics.optInt("total_tokens")} | آخر حالة: ${metrics.optString("last_status", "لم يُختبر")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("Tokens المسجلة منذ آخر تشغيل: إدخال ${metrics.optInt("input_tokens")} • إخراج ${metrics.optInt("output_tokens")} • الإجمالي ${metrics.optInt("total_tokens")} | آخر حالة: ${metrics.optString("last_status", "لم يُختبر")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        val routed = providerRouter.optJSONObject(provider)
+                                        if (routed != null) {
+                                            Text("عداد الراوتر المحفوظ اليوم: ${routed.optInt("requests_today")} طلب • نجاح ${routed.optInt("successes")} • فشل ${routed.optInt("failures")} • القاطع: ${if (routed.optBoolean("circuit_open")) "مفتوح مؤقتًا" else "مغلق"}", style = MaterialTheme.typography.bodySmall)
+                                            val dailyTokenCap = routed.optInt("daily_token_cap", 0)
+                                            val dailyRequestCap = routed.optInt("daily_request_cap", 0)
+                                            val tokenUsage = if (dailyTokenCap > 0) "${routed.optInt("tokens_today")}/$dailyTokenCap رمز محتسب • متبقي ${routed.optInt("tokens_remaining")}" else "${routed.optInt("tokens_today")} رمز محتسب • السقف غير مضبوط"
+                                            val requestUsage = if (dailyRequestCap > 0) "${routed.optInt("requests_today")}/$dailyRequestCap طلب • متبقي ${routed.optInt("requests_remaining")}" else "${routed.optInt("requests_today")} طلب • السقف غير مضبوط"
+                                            val quotaStatus = when {
+                                                routed.optBoolean("quota_limited") -> "بلغ الحد"
+                                                dailyTokenCap <= 0 && dailyRequestCap <= 0 -> "السقف غير مضبوط"
+                                                else -> "ضمن السقف"
+                                            }
+                                            Text("ميزانية اليوم: $tokenUsage | $requestUsage | $quotaStatus", style = MaterialTheme.typography.bodySmall, color = if (routed.optBoolean("quota_limited")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary)
+                                            Text("دوام سجل الراوتر: ${if (routed.optBoolean("durability_confirmed")) "مؤكد على التخزين الدائم" else "غير مؤكد؛ تحقق من وحدة التخزين على Blitz"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                                        }
                                         if (provider == "cloudflare") {
                                             Text("معرّف الحساب: ${if (item.optBoolean("account_id_configured")) "مُعدّ" else "مفقود"}", style = MaterialTheme.typography.bodySmall)
                                         }
                                     }
-                                    Text("عدادات الطلبات وTokens مؤقتة منذ آخر تشغيل للخادم، ولا تمثل إجمالي الفوترة لدى المزود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                                    Text("عدادات Tokens مؤقتة منذ آخر تشغيل؛ عدادات الراوتر للطلبات محفوظة في SQLite، لكن بقاؤها بعد إعادة تشغيل الحاوية يتطلب تأكيد التخزين الدائم. هذه الأرقام لا تمثل إجمالي الفوترة لدى المزود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                                 } else {
                                     Text("تعذر قراءة حالة مزودي API من الخادم.", style = MaterialTheme.typography.bodySmall)
                                 }

@@ -8,7 +8,6 @@ def test_historical_backtest_and_optimizer_routes_are_not_exposed():
     paths = TestClient(main.app).get("/openapi.json").json()["paths"]
     retired = {
         "/research/backtest",
-        "/research/walk-forward",
         "/research/optuna-tune",
         "/research/forecast-evaluation",
         "/research/forecast-oos-validation",

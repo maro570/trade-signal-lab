@@ -250,13 +250,13 @@ def test_gemini_review_uses_official_interactions_api_contract(monkeypatch):
     assert calls["body"]["response_format"]["schema"]["type"] == "object"
 
 
-def test_ai_review_defaults_to_all_supported_providers():
+def test_ai_review_defaults_to_router_selection_not_provider_fanout():
     from main import AIReviewRequest
     req = AIReviewRequest(analysis={"symbol":"EUR/USD","timeframe":"1m","candles":[
         {"timestamp":1700000000+i*60,"open":1.1+i*0.0001,"high":1.1003+i*0.0001,
          "low":1.0998+i*0.0001,"close":1.1001+i*0.0001} for i in range(60)
     ]})
-    assert req.providers == ["openai", "gemini", "groq", "cloudflare"]
+    assert req.providers == []
 
 
 
@@ -287,12 +287,12 @@ def test_ai_config_rejects_unsupported_provider_and_whitespace_key():
         AIProviderConfigRequest(provider="openai", api_key="api key with spaces and long enough")
 
 
-def test_ai_review_defaults_to_both_advisors_and_blocks_duplicates():
+def test_ai_review_defaults_to_router_and_blocks_duplicate_explicit_providers():
     import pytest
     from pydantic import ValidationError
     from main import AIReviewRequest
     request = AIReviewRequest(analysis={"symbol": "EUR/USD", "timeframe": "1m", "mode": "forex", "candles": [c.model_dump() for c in make_candles(60)]})
-    assert request.providers == ["openai", "gemini", "groq", "cloudflare"]
+    assert request.providers == []
     with pytest.raises(ValidationError):
         AIReviewRequest(analysis={"symbol": "EUR/USD", "timeframe": "1m", "mode": "forex", "candles": [c.model_dump() for c in make_candles(60)]}, providers=["gemini", "gemini"])
 
@@ -300,6 +300,7 @@ def test_ai_review_defaults_to_both_advisors_and_blocks_duplicates():
 def test_ai_test_endpoint_reports_missing_key_without_claiming_connection(monkeypatch):
     from fastapi.testclient import TestClient
     from main import app
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "gemini")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     response = TestClient(app).post("/ai/test", json={"provider": "gemini"})
     assert response.status_code == 200
@@ -355,10 +356,13 @@ def test_persist_provider_key_writes_restrictive_env_file_and_preserves_other_va
         assert (env_path.stat().st_mode & 0o777) == 0o600
 
 
-def test_ai_advisor_conflict_with_engine_can_only_add_wait(monkeypatch):
+def test_ai_advisor_conflict_with_engine_can_only_add_wait(monkeypatch, tmp_path):
     import asyncio
     import main
     from main import AIReviewRequest, AnalysisResponse
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key-not-real")
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "gemini")
+    monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
     req = AIReviewRequest(analysis=AnalyzeRequest(symbol="EUR/USD", timeframe="1m", mode="forex", candles=make_candles(80)), providers=["gemini"])
     engine = AnalysisResponse(symbol="EUR/USD", timeframe="1m", mode="forex", direction="BUY", score=72,
         reasons=["test"], data_source="manual", is_live_data=False, disclaimer="research only; no broker orders",
@@ -390,30 +394,27 @@ def test_ai_config_validation_never_echoes_secret_value(monkeypatch):
 
 
 
-def test_ai_provider_retries_transient_503_before_success(monkeypatch):
+def test_ai_provider_does_not_retry_transient_503_inside_adapter(monkeypatch):
     import asyncio
     import ai_advisors
     calls = {"count": 0}
     class FakeResponse:
-        def __init__(self, status_code): self.status_code = status_code
-        def json(self):
-            return {"steps": [{"type": "model_output", "content": [{"type": "text", "text":
-                '{"bias":"neutral","risk_level":"medium","red_flags":[],"missing_data":[],"summary":"Wait"}'
-            }]}]}
+        status_code = 503
+        headers = {"Retry-After": "120"}
     class FakeClient:
         def __init__(self, *args, **kwargs): pass
         async def __aenter__(self): return self
         async def __aexit__(self, *args): return False
         async def post(self, *args, **kwargs):
             calls["count"] += 1
-            return FakeResponse(503 if calls["count"] < 3 else 200)
-    async def no_wait(_): return None
+            return FakeResponse()
     monkeypatch.setattr(ai_advisors.httpx, "AsyncClient", FakeClient)
-    monkeypatch.setattr(ai_advisors.asyncio, "sleep", no_wait)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key-not-real")
     result = asyncio.run(ai_advisors.review_with_provider("gemini", {"symbol": "TEST"}))
-    assert result["status"] == "ok"
-    assert calls["count"] == 3
+    assert calls["count"] == 1
+    assert result["status"] == "provider_error"
+    assert result["http_status"] == 503
+    assert result["retry_after_seconds"] == 120
 
 
 def test_automatic_ai_gate_blocks_neutral_opposing_or_high_risk_reviews():
@@ -428,7 +429,7 @@ def test_automatic_ai_gate_blocks_neutral_opposing_or_high_risk_reviews():
 def test_engine_info_reports_current_release_and_modes():
     from main import engine_info
     info = engine_info()
-    assert info["version"] == "1.34.18"
+    assert info["version"] == "1.34.20"
     assert info["timeframes"] == ["1m", "5m", "15m", "1h"]
     assert info["modes"] == ["forex"]
 
@@ -738,3 +739,80 @@ def test_cloudflare_provider_requires_account_id(monkeypatch):
     monkeypatch.delenv("CLOUDFLARE_ACCOUNT_ID", raising=False)
     result = asyncio.run(ai_advisors.review_with_provider("cloudflare", {"symbol": "TEST"}))
     assert result["status"] == "skipped_missing_account_id"
+
+
+def test_ai_review_escalates_on_engine_conflict_and_never_upgrades_signal(monkeypatch, tmp_path):
+    import asyncio
+    import main
+    from main import AIReviewRequest, AnalysisResponse
+
+    monkeypatch.setenv("GROQ_API_KEY", "test-groq-key-not-real")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key-not-real")
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "groq,gemini")
+    monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
+    req = AIReviewRequest(
+        analysis=AnalyzeRequest(symbol="EUR/USD", timeframe="1m", mode="forex", candles=make_candles(80)),
+        providers=["groq", "gemini"],
+    )
+    engine = AnalysisResponse(
+        symbol="EUR/USD", timeframe="1m", mode="forex", direction="BUY", score=72,
+        reasons=["test"], data_source="manual", is_live_data=False,
+        disclaimer="research only; no broker orders", regime="trend", quality="accepted",
+        indicator_values={"rsi": 55},
+    )
+    monkeypatch.setattr(main, "analyze", lambda _: engine)
+    calls = []
+
+    async def fake_review(provider, snapshot):
+        calls.append(provider)
+        bias = "bearish" if provider == "groq" else "bullish"
+        return {"provider": provider, "configured": True, "status": "ok", "model": "test",
+                "review": {"bias": bias, "risk_level": "low", "red_flags": [],
+                           "missing_data": [], "summary": "test opinion"}}
+
+    monkeypatch.setattr(main, "review_with_provider", fake_review)
+    result = asyncio.run(main.ai_review_endpoint(req))
+    assert calls == ["groq", "gemini"]
+    assert len(result["ai_reviews"]) == 2
+    assert result["ai_provider_routing"]["escalation_reason"] == "engine_disagreement"
+    assert result["ai_consensus"]["disagreement"] is True
+    assert result["ai_consensus"]["engine_disagreement"] is True
+    assert result["ai_consensus"]["advisory_stop"] is True
+    assert result["engine_analysis"]["direction"] == "BUY"
+    assert result["execution"] == "analysis_only"
+
+
+def test_ai_review_uses_one_provider_when_primary_agrees_and_risk_is_low(monkeypatch, tmp_path):
+    import asyncio
+    import main
+    from main import AIReviewRequest, AnalysisResponse
+
+    monkeypatch.setenv("GROQ_API_KEY", "test-groq-key-not-real")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key-not-real")
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "groq,gemini")
+    monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
+    req = AIReviewRequest(
+        analysis=AnalyzeRequest(symbol="EUR/USD", timeframe="1m", mode="forex", candles=make_candles(80)),
+        providers=["groq", "gemini"],
+    )
+    engine = AnalysisResponse(
+        symbol="EUR/USD", timeframe="1m", mode="forex", direction="BUY", score=72,
+        reasons=["test"], data_source="manual", is_live_data=False,
+        disclaimer="research only; no broker orders", regime="trend", quality="accepted",
+        indicator_values={"rsi": 55},
+    )
+    monkeypatch.setattr(main, "analyze", lambda _: engine)
+    calls = []
+
+    async def fake_review(provider, snapshot):
+        calls.append(provider)
+        return {"provider": provider, "configured": True, "status": "ok", "model": "test",
+                "review": {"bias": "bullish", "risk_level": "low", "red_flags": [],
+                           "missing_data": [], "summary": "aligned opinion"}}
+
+    monkeypatch.setattr(main, "review_with_provider", fake_review)
+    result = asyncio.run(main.ai_review_endpoint(req))
+    assert calls == ["groq"]
+    assert len(result["ai_reviews"]) == 1
+    assert result["ai_provider_routing"]["escalation_reason"] is None
+    assert result["ai_consensus"]["advisory_stop"] is False

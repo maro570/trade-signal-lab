@@ -20,7 +20,10 @@ import re
 from datetime import datetime, timezone, timedelta
 from indicators import calculate_indicators, calculate_indicator_series, detect_divergences
 from advanced import (classify_regime, risk_decision, monte_carlo_risk)
-from ai_advisors import provider_status as ai_provider_status, review_with_provider, chat_with_provider
+from ai_advisors import provider_status as ai_provider_status, review_with_provider, chat_with_provider, compact_chat_messages
+import ai_provider_router
+import strategy_config_store
+import engine_config_store
 import ai_supervisor
 from model_registry import model_registry
 from ai_integration_audit import ai_integration_audit
@@ -34,7 +37,7 @@ from live_execution_store import (reserve_request, update_request, recent_reques
 from exness_profiles import save_profile as save_exness_profile, profile_status as exness_profile_status
 import auto_live
 
-app = FastAPI(title="Trade Signal Lab API", version="1.34.18")
+app = FastAPI(title="Trade Signal Lab API", version="1.34.20")
 # Compress larger JSON responses (candles, research reports) to cut mobile data use and latency.
 from starlette.middleware.gzip import GZipMiddleware
 app.add_middleware(GZipMiddleware, minimum_size=1024)
@@ -137,6 +140,28 @@ class AnalyzeRequest(BaseModel):
 
 
 
+class HistoricalValidationRequest(BaseModel):
+    symbol: str = Field(min_length=1, max_length=32)
+    timeframe: str
+    market: str = "forex"
+    candles: List[Candle] = Field(min_length=120, max_length=2000)
+    split_ratio: float = Field(default=0.6, ge=0.5, le=0.85)
+    round_trip_cost_bps: float = Field(default=2.0, ge=0.0, le=500.0)
+
+    @model_validator(mode="after")
+    def validate_historical_request(self):
+        if self.timeframe not in INTERVALS:
+            raise ValueError("Unsupported timeframe")
+        if self.market not in {"forex", "metals", "energies", "indices", "crypto"}:
+            raise ValueError("Unsupported historical market")
+        if not self.symbol.strip():
+            raise ValueError("symbol cannot be blank")
+        _validate_request_candles(self.candles)
+        if any(c.timestamp is None for c in self.candles):
+            raise ValueError("historical candles require timestamps")
+        return self
+
+
 class MultiTimeframeRequest(BaseModel):
     symbol: str
     mode: str = "forex"
@@ -196,13 +221,13 @@ class VisionReconstructionRequest(BaseModel):
 
 class AIReviewRequest(BaseModel):
     analysis: AnalyzeRequest
-    providers: List[str] = Field(default_factory=lambda: ["openai", "gemini", "groq", "cloudflare"])
+    providers: List[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_providers(self):
-        allowed={"openai", "gemini", "groq", "cloudflare", "openai_compatible"}
-        if not self.providers or len(set(self.providers)) != len(self.providers) or any(p not in allowed for p in self.providers):
-            raise ValueError("providers must be a unique non-empty list of configured supported AI adapters")
+        allowed={"openai", "gemini", "groq", "cloudflare"}
+        if len(set(self.providers)) != len(self.providers) or any(p not in allowed for p in self.providers):
+            raise ValueError("providers must be a unique list of supported AI providers; an empty list uses the quota-aware router")
         return self
 
 
@@ -874,22 +899,33 @@ def _ingest_demo_closed_deals(items: list[dict[str, Any]]) -> dict[str, int]:
                 )
                 skipped += 1
                 continue
+            if str(deal.get("instrument", "")).upper() != str(fill.get("instrument", "")).upper():
+                raise ValueError("broker_close_instrument_does_not_match_open_fill")
+            # Only a single, fully matched close is admitted here. Partial-close
+            # aggregation needs a complete position-level deal ledger; never count
+            # a partial close as a complete trade or deduct opening costs repeatedly.
+            open_volume = float(fill.get("volume"))
+            close_volume = float(deal.get("volume"))
+            if not math.isfinite(open_volume) or not math.isfinite(close_volume) or open_volume <= 0 or not math.isclose(open_volume, close_volume, rel_tol=1e-9, abs_tol=1e-12):
+                raise ValueError("partial_or_unmatched_close_volume_not_learned")
             profit = deal.get("profit")
             if not isinstance(profit, dict) or profit.get("amount") in (None, ""):
                 raise ValueError("broker_profit_missing")
             if deal.get("commission") in (None, "") or fill.get("commission") is None:
                 raise ValueError("broker_open_or_close_commission_missing")
-            # Require an explicit closing swap/storage field; silently assuming zero
-            # would make the strategy evidence incomplete for overnight positions.
+            # All cost fields must be explicit; missing values are not silently
+            # interpreted as zero in Demo learning evidence.
             swap_raw = deal.get("swap", deal.get("storage", deal.get("rollover")))
-            if swap_raw in (None, ""):
-                raise ValueError("broker_swap_cost_missing")
+            if swap_raw in (None, "") or fill.get("swap") is None:
+                raise ValueError("broker_open_or_close_swap_cost_missing")
+            if deal.get("fee") in (None, "") or fill.get("fee") is None:
+                raise ValueError("broker_open_or_close_fee_missing")
             profit_amount = float(profit["amount"])
             opening_commission = abs(float(fill["commission"]))
             closing_commission = abs(float(deal["commission"]))
-            opening_fee = abs(float(fill.get("fee") or 0))
-            closing_fee = abs(float(deal.get("fee", 0) or 0))
-            opening_swap = float(fill.get("swap") or 0)
+            opening_fee = abs(float(fill["fee"]))
+            closing_fee = abs(float(deal["fee"]))
+            opening_swap = float(fill["swap"])
             closing_swap = float(swap_raw)
             # Exness commission/fee are cost magnitudes; swap is signed carry.
             net_pnl = (profit_amount - opening_commission - closing_commission
@@ -2065,7 +2101,20 @@ def _auto_live_cycle() -> dict:
         # Always execute the full eight-engine batch and all six strategies on the
         # same closed-candle window. A strategy WAIT is evidence for fusion, not
         # permission to skip the independent model ensemble.
-        strategy_report = evaluate_strategies(candles[-512:], timeframe)
+        from exness_universe import infer_category
+        category, _category_source = infer_category(instrument.upper().removesuffix("M").removesuffix("C"))
+        strategy_market = {
+            "forex_candidate": "forex", "commodities_candidate": "metals",
+            "indices_candidate": "indices", "crypto_candidate": "crypto",
+        }.get(category, "unknown")
+        if strategy_market == "metals" and instrument.upper().startswith(("USOIL", "UKOIL", "XNG", "NGAS")):
+            strategy_market = "energies"
+        saved_strategy_config = strategy_config_store.get_config()
+        strategy_report = evaluate_strategies(candles[-512:], timeframe,
+            config={"global": saved_strategy_config["global"],
+                    "strategies": saved_strategy_config["strategies"]},
+            market=strategy_market)
+        strategy_report["strategy_config_revision"] = int(saved_strategy_config["revision"])
         engine_report = run_eight_engine_ensemble(candles[-512:], timeframe, prediction_length=3)
         from forecast_monitor import record_engine_ensemble_forecasts
         calibration_journal = record_engine_ensemble_forecasts(
@@ -2741,29 +2790,19 @@ async def _ai_supervisor_start_loop():
                     pass
 
             configured_providers = ai_provider_status()
-            provider_names = [name for name in ("openai", "gemini", "groq", "cloudflare")
-                              if configured_providers.get(name, {}).get("configured", False)]
+            provider_names = ai_provider_router.available_providers(configured_providers)
             if provider_names:
                 try:
                     snapshot = {
                         "journal": ai_supervisor.status(),
                         "strategies": ai_supervisor.list_strategies(),
-                        "recent_system_events": ai_supervisor.recent_events("system", 30),
-                        "recent_demo_events": ai_supervisor.recent_events("demo", 30),
-                        "recent_real_events": ai_supervisor.recent_events("real", 30),
+                        "recent_system_events": ai_supervisor.recent_events("system", 12),
+                        "recent_demo_events": ai_supervisor.recent_events("demo", 12),
+                        "recent_real_events": ai_supervisor.recent_events("real", 12),
                         "providers": configured_providers
                     }
-                    async def run_scheduled_review(provider: str):
-                        if provider == "openai":
-                            return await ai_supervisor.review_operational_snapshot(snapshot)
-                        return await review_with_provider(provider, snapshot)
-                    review_results = await asyncio.gather(
-                        *(run_scheduled_review(provider) for provider in provider_names),
-                        return_exceptions=True
-                    )
-                    for provider, result in zip(provider_names, review_results):
-                        if isinstance(result, Exception):
-                            result = {"status": "review_failed", "error_type": type(result).__name__}
+                    routed = await _run_routed_ai_review(snapshot, operational=True)
+                    for provider, result in routed["attempts"].items():
                         review = result.get("review", {}) if isinstance(result, dict) else {}
                         ai_supervisor.record_event(
                             event_id=f"ai-supervisor-auto:{provider}:{time.time_ns()}",
@@ -2782,12 +2821,12 @@ async def _ai_supervisor_start_loop():
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
-                    logging.warning("AI supervisor scheduled multi-provider review failed: %s", type(exc).__name__)
+                    logging.warning("AI supervisor scheduled provider review failed: %s", type(exc).__name__)
                     try:
                         ai_supervisor.record_event(
                             event_id=f"ai-supervisor-error:{time.time_ns()}",
                             account_mode="system", event_type="exception",
-                            payload={"component": "multi_provider_ai_supervisor",
+                            payload={"component": "quota_aware_ai_supervisor",
                                      "error_type": type(exc).__name__, "status": "review_failed"}
                         )
                     except Exception:
@@ -2947,7 +2986,7 @@ async def exness_api_transaction_events(websocket: WebSocket, account_mode: str 
 
 @app.get("/engine/info")
 def engine_info():
-    return {"version":"1.34.18","timeframes":["1m","5m","15m","1h"],
+    return {"version":"1.34.20","timeframes":["1m","5m","15m","1h"],
       "modes":["forex"],"risk_profile":"low",
             "strategies":["EMA trend","MACD momentum","RSI filter","Bollinger mean context","Stochastic filter","Pin Bar","Engulfing","Breakout/Retest context","Liquidity sweep heuristic","ADX regime filter","Supertrend","Ichimoku context","CCI momentum","Williams %R filter","Aroon trend","Donchian breakout","Keltner breakout","DeMarker pressure","Bulls/Bears Power","ROC momentum","Awesome Oscillator"],
       "indicator_calculation_endpoint":"indicator_values is included in POST /analyze responses",
@@ -3288,13 +3327,93 @@ def reconstruct_screen_candles(req: ScreenshotCandleRequest):
         raise HTTPException(503, "Screenshot vision dependencies are unavailable") from exc
 
 
+@app.get("/research/strategy-config")
+def get_strategy_config(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Read versioned strategy controls; these settings are research-only."""
+    _require_supervisor_admin(x_admin_token)
+    return strategy_config_store.get_config()
+
+
+@app.get("/research/strategy-config/history")
+def get_strategy_config_history(limit: int = 30,
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    try:
+        return {"items": strategy_config_store.history(limit)}
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@app.put("/research/strategy-config")
+async def update_strategy_config(request: Request,
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Atomically save a full strategy configuration using optimistic revision control."""
+    _require_supervisor_admin(x_admin_token)
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict):
+            raise ValueError("request_must_be_object")
+        expected_revision = payload.pop("expected_revision", None)
+        reason = payload.pop("reason", "user_update")
+        if set(payload) != {"global", "strategies"}:
+            raise ValueError("config_must_contain_global_and_strategies_only")
+        return strategy_config_store.save_config(payload, expected_revision=expected_revision, reason=reason)
+    except ValueError as exc:
+        raise HTTPException(409 if "revision_conflict" in str(exc) else 422, str(exc)) from None
+
+
+@app.post("/research/strategy-config/rollback")
+async def rollback_strategy_config(request: Request,
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict) or set(payload) != {"revision", "expected_revision"}:
+            raise ValueError("rollback_requires_revision_and_expected_revision")
+        return strategy_config_store.rollback(payload["revision"], expected_revision=payload["expected_revision"])
+    except ValueError as exc:
+        raise HTTPException(409 if "revision_conflict" in str(exc) else 422, str(exc)) from None
+
+
+@app.post("/research/walk-forward")
+def historical_walk_forward_endpoint(
+    req: HistoricalValidationRequest,
+    x_admin_token: str = Header(default="", alias="X-Admin-Token"),
+):
+    """Evaluate supplied timestamped OHLC data chronologically with explicit costs; never trades."""
+    _require_supervisor_admin(x_admin_token)
+    try:
+        from historical_validation import walk_forward_evaluate
+        saved = strategy_config_store.get_config()
+        return walk_forward_evaluate(
+            req.candles, req.symbol, req.timeframe, market=req.market,
+            split_ratio=req.split_ratio, round_trip_cost_bps=req.round_trip_cost_bps,
+            strategy_config={"global": saved["global"], "strategies": saved["strategies"]},
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
 @app.post("/research/strategy-ensemble")
 def strategy_ensemble_endpoint(req: AnalyzeRequest):
     """Run the independent six-family strategy research layer; never executes trades."""
     try:
         from strategy_engine import evaluate_strategies
-        report = evaluate_strategies(req.candles, req.timeframe)
-        return {"symbol": req.symbol, "timeframe": req.timeframe,
+        from exness_universe import infer_category
+        category, category_source = infer_category(req.symbol.upper().removesuffix("M").removesuffix("C"))
+        market = {
+            "forex_candidate": "forex", "commodities_candidate": "metals",
+            "indices_candidate": "indices", "crypto_candidate": "crypto",
+        }.get(category, "unknown")
+        if market == "metals" and req.symbol.upper().startswith(("USOIL", "UKOIL", "XNG", "NGAS")):
+            market = "energies"
+        saved_config = strategy_config_store.get_config()
+        report = evaluate_strategies(req.candles, req.timeframe,
+            config={"global": saved_config["global"], "strategies": saved_config["strategies"]},
+            market=market)
+        return {"symbol": req.symbol, "timeframe": req.timeframe, "market": market,
+                "market_classification_source": category_source,
+                "strategy_config_revision": saved_config["revision"],
                 "execution": "analysis_only", "research": report}
     except ValueError as exc:
         raise HTTPException(422, str(exc))
@@ -3443,19 +3562,79 @@ def _require_supervisor_admin(token: str) -> None:
         raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required")
 
 
+def _estimate_ai_tokens(value: Any, output_reserve: int = 500) -> int:
+    try:
+        encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    except (TypeError, ValueError):
+        encoded = str(value)
+    return max(1, (len(encoded) + 3) // 4 + max(0, int(output_reserve)))
+
+
+async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] = None,
+                              operational: bool = False, exclude: Optional[List[str]] = None) -> dict:
+    """Use one provider at a time with atomic daily request/token reservations."""
+    configured = ai_provider_status()
+    candidates = ai_provider_router.available_providers(configured)
+    if requested:
+        requested_set = set(requested)
+        candidates = [name for name in candidates if name in requested_set]
+    excluded = set(exclude or [])
+    candidates = [name for name in candidates if name not in excluded]
+    attempts = {}
+    remaining = list(candidates)
+    estimated_tokens = _estimate_ai_tokens(snapshot, 500)
+    while remaining:
+        provider = ai_provider_router.select_provider(remaining)
+        if provider is None:
+            break
+        remaining.remove(provider)
+        if not ai_provider_router.reserve_request(provider, estimated_tokens):
+            attempts[provider] = {"provider": provider, "status": "quota_exhausted",
+                                  "message": "Configured daily request/token budget is exhausted."}
+            continue
+        started = time.monotonic()
+        try:
+            result = (await ai_supervisor.review_operational_snapshot(snapshot)
+                      if operational and provider == "openai"
+                      else await review_with_provider(provider, snapshot))
+        except Exception as exc:
+            result = {"provider": provider, "configured": True, "status": "review_failed",
+                      "error_type": type(exc).__name__, "execution": "advisory_only"}
+        elapsed_ms = int((time.monotonic() - started) * 1000)
+        status = result.get("status", "unknown") if isinstance(result, dict) else "invalid_response"
+        http_status = result.get("http_status") if isinstance(result, dict) else None
+        ai_provider_router.record_result(
+            provider, status, http_status=http_status, latency_ms=elapsed_ms,
+            usage=result.get("usage") if isinstance(result, dict) else None,
+            estimated_tokens=estimated_tokens, reserved=True,
+            retry_after_seconds=result.get("retry_after_seconds") if isinstance(result, dict) else None
+        )
+        attempts[provider] = result
+        if status in {"ok", "reviewed"}:
+            break
+    return {"attempts": attempts, "selected_provider": next(
+                (name for name, value in attempts.items()
+                 if isinstance(value, dict) and value.get("status") in {"ok", "reviewed"}), None),
+            "provider_router": ai_provider_router.status(),
+            "fallback_exhausted": bool(candidates) and not any(
+                isinstance(value, dict) and value.get("status") in {"ok", "reviewed"}
+                for value in attempts.values())}
+
+
 @app.get("/ai/supervisor/status")
 def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
     providers = ai_provider_status()
-    active_review_providers = {name: providers.get(name, {}) for name in ("openai", "gemini", "groq", "cloudflare")}
+    active_review_providers = {name: providers.get(name, {}) for name in ai_provider_router.available_providers(providers)}
     return {"supervisor": ai_supervisor.status(),
             "openai": providers.get("openai", {}), "gemini": providers.get("gemini", {}),
             "providers": providers,
+            "provider_router": ai_provider_router.status(),
             "automatic_review": {
                 "enabled": any(item.get("configured", False) for item in active_review_providers.values()),
                 "providers": active_review_providers,
                 "interval_seconds": _ai_supervisor_interval_seconds(),
-                "mode": "scheduled_multi_provider_read_only_review"
+                "mode": "scheduled_single_provider_quota_aware_review"
             },
             "demo_history_sync": {
                 "enabled": os.getenv("TSL_AI_DEMO_HISTORY_SYNC_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"},
@@ -3464,6 +3643,53 @@ def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-
             },
             "role": "read_only_system_supervisor",
             "real_trading_enabled_by_ai": False}
+
+
+@app.get("/ai/supervisor/strategy-family-performance")
+def ai_supervisor_strategy_family_performance(
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    return ai_supervisor.strategy_family_metrics()
+
+
+@app.get("/ai/supervisor/optimization/proposals")
+def ai_supervisor_demo_optimization_proposals(
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Return conservative Demo-evidence suggestions; never writes settings automatically."""
+    _require_supervisor_admin(x_admin_token)
+    evidence = ai_supervisor.strategy_family_metrics()
+    current = strategy_config_store.get_config()
+    proposed = {"global": current["global"], "strategies": current["strategies"]}
+    suggestions = []
+    for row in evidence["results"]:
+        key = row["strategy_key"]
+        current_weight = float(current["strategies"][key]["weight"])
+        segments = row.get("by_instrument_timeframe", [])
+        strong_segments = [item for item in segments if item.get("eligible_for_adjustment")]
+        if row.get("eligible_for_adjustment") and strong_segments and row.get("expectancy_per_trade", 0) > 0:
+            suggested_weight = min(2.0, round(current_weight + 0.1, 2))
+            action = "suggest_small_weight_increase" if suggested_weight > current_weight else "hold_at_cap"
+            reason = "cost-inclusive Demo evidence met minimum trade/day, expectancy, PF and win-rate gates"
+        elif (row.get("closed_demo_trades", 0) >= 30 and row.get("observed_days", 0) >= 7
+              and row.get("expectancy_per_trade", 0) < 0
+              and (row.get("profit_factor") or 0) < 1.0):
+            suggested_weight = max(0.5, round(current_weight - 0.1, 2))
+            action = "suggest_small_weight_decrease" if suggested_weight < current_weight else "hold_at_floor"
+            reason = "negative cost-inclusive Demo expectancy and profit factor below one"
+        else:
+            suggested_weight = current_weight
+            action = "hold_insufficient_or_mixed_segment_evidence"
+            reason = "no sufficiently strong per-instrument/timeframe evidence for a safe adjustment"
+        proposed["strategies"][key]["weight"] = suggested_weight
+        suggestions.append({"strategy_key": key, "current_weight": current_weight,
+                            "suggested_weight": suggested_weight, "action": action,
+                            "reason": reason, "qualified_segments": len(strong_segments),
+                            "by_instrument_timeframe": segments})
+    return {"account_mode": "demo", "current_config_revision": current["revision"],
+            "suggestions": suggestions, "proposed_config": proposed,
+            "automatic_changes_applied": False, "user_approval_required": True,
+            "real_trading_enabled": False,
+            "attribution_basis": evidence["attribution_basis"]}
 
 
 @app.get("/ai/supervisor/events")
@@ -3503,10 +3729,10 @@ def ai_supervisor_strategies(x_admin_token: str = Header(default="", alias="X-Ad
 async def ai_supervisor_review(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
     configured = ai_provider_status()
-    provider_names = [name for name in ("openai", "gemini", "groq", "cloudflare")
-                      if configured.get(name, {}).get("configured", False)]
+    provider_names = ai_provider_router.available_providers(configured)
     if not provider_names:
-        return {"status": "skipped_no_api_key", "execution": "advisory_only",
+        return {"status": "skipped_no_eligible_provider", "execution": "advisory_only",
+                "provider_router": ai_provider_router.status(),
                 "can_execute_orders": False, "can_change_settings": False,
                 "can_enable_real_trading": False}
     snapshot = {
@@ -3517,21 +3743,9 @@ async def ai_supervisor_review(x_admin_token: str = Header(default="", alias="X-
         "recent_real_events": ai_supervisor.recent_events("real", 30),
         "providers": configured
     }
-    async def run_review(provider: str):
-        if provider == "openai":
-            return await ai_supervisor.review_operational_snapshot(snapshot)
-        return await review_with_provider(provider, snapshot)
-    gathered = await asyncio.gather(*(run_review(name) for name in provider_names), return_exceptions=True)
-    results = {}
-    for provider, result in zip(provider_names, gathered):
-        if isinstance(result, Exception):
-            result = {"provider": provider, "configured": True, "status": "review_failed",
-                      "error_type": type(result).__name__, "execution": "advisory_only"}
-        results[provider] = result
-    results.update({"execution": "advisory_only", "can_execute_orders": False,
-                    "can_change_settings": False, "can_enable_real_trading": False})
-    for provider in provider_names:
-        result = results[provider]
+    routed = await _run_routed_ai_review(snapshot, operational=True)
+    results = dict(routed["attempts"])
+    for provider, result in results.items():
         try:
             review = result.get("review", {}) if isinstance(result, dict) else {}
             ai_supervisor.record_event(
@@ -3543,6 +3757,11 @@ async def ai_supervisor_review(x_admin_token: str = Header(default="", alias="X-
             )
         except Exception as exc:
             logging.warning("AI supervisor %s review journal write failed: %s", provider, type(exc).__name__)
+    results.update({"selected_provider": routed["selected_provider"],
+                    "provider_router": routed["provider_router"],
+                    "fallback_exhausted": routed["fallback_exhausted"],
+                    "execution": "advisory_only", "can_execute_orders": False,
+                    "can_change_settings": False, "can_enable_real_trading": False})
     return results
 
 
@@ -3551,25 +3770,52 @@ async def ai_chat_endpoint(req: AIChatRequest,
                            x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     """Authenticated conversational AI. Advisory only; no tools or trading permissions."""
     _require_supervisor_admin(x_admin_token)
-    messages = [{"role": item.role, "content": item.content} for item in req.messages]
+    if not ai_provider_router.provider_api_allowed(req.provider):
+        raise HTTPException(503, "This AI provider is blocked until its free-tier-only status is explicitly confirmed in Blitz Environment.")
+    messages = compact_chat_messages([{"role": item.role, "content": item.content} for item in req.messages])
+    estimated_tokens = _estimate_ai_tokens(messages, 1100)
+    if not ai_provider_router.reserve_request(req.provider, estimated_tokens):
+        raise HTTPException(429, "This provider is cooling down or its configured daily AI request/token budget is exhausted; choose another eligible provider or wait for quota reset.")
+    started = time.monotonic()
     try:
         result = await chat_with_provider(req.provider, messages)
     except (ValueError, httpx.HTTPError):
+        ai_provider_router.record_result(req.provider, "review_failed", latency_ms=int((time.monotonic() - started) * 1000),
+                                         estimated_tokens=estimated_tokens, reserved=True)
         raise HTTPException(502, "AI provider request failed. Check provider configuration and server connectivity.")
+    ai_provider_router.record_result(
+        req.provider, result.get("status", "unknown"), http_status=result.get("http_status"),
+        latency_ms=int((time.monotonic() - started) * 1000), usage=result.get("usage"),
+        estimated_tokens=estimated_tokens, reserved=True,
+        retry_after_seconds=result.get("retry_after_seconds")
+    )
     if result.get("status") == "skipped_no_api_key":
         raise HTTPException(503, f"{req.provider} API key is not configured on the backend.")
     if result.get("status") != "ok":
         raise HTTPException(502, result.get("message", "AI provider returned no usable answer."))
     return {"provider": result["provider"], "model": result.get("model"),
-            "reply": result["reply"], "advisory_only": True,
-            "can_execute_orders": False, "can_change_settings": False,
-            "can_enable_real_trading": False}
+            "reply": result["reply"], "usage": result.get("usage", {}),
+            "advisory_only": True, "can_execute_orders": False,
+            "can_change_settings": False, "can_enable_real_trading": False}
 
 
 @app.get("/ai/providers")
 def ai_providers_endpoint():
-    """Show optional AI providers without exposing API keys."""
-    return {"providers": ai_provider_status(), "role": "independent_advisory_review_only",
+    """Show optional AI providers and persistent routing telemetry without exposing API keys."""
+    providers = ai_provider_status()
+    confirmed_free_tier = [name for name in ("cloudflare", "groq", "gemini")
+                           if ai_provider_router.provider_api_allowed(name)]
+    if ai_provider_router.openai_api_allowed():
+        confirmed_free_tier.append("openai")
+    return {"providers": providers,
+            "provider_router": ai_provider_router.status(),
+            "free_tier_policy": {
+                "confirmed_providers": confirmed_free_tier,
+                "eligible_providers": ai_provider_router.available_providers(providers),
+                "openai_api_allowed": ai_provider_router.openai_api_allowed(),
+                "paid_usage_allowed_by_default": False
+            },
+            "role": "independent_advisory_review_only",
             "keys_location": "backend/.env", "keys_exposed": False,
             "configuration_available": len(os.getenv("APP_CONFIG_TOKEN", "").strip()) >= 32,
             "note": "LLM reviews cannot create, modify, or override a trading signal."}
@@ -3611,15 +3857,31 @@ async def ai_configure_endpoint(request: Request, x_admin_token: str = Header(de
 @app.post("/ai/test")
 async def ai_test_endpoint(req: AIProviderTestRequest):
     """Perform a real minimal provider request, independent of market data."""
+    if not ai_provider_router.provider_api_allowed(req.provider):
+        raise HTTPException(503, "AI provider testing is blocked until its free-tier-only status is explicitly confirmed in Blitz Environment.")
     probe = {"symbol": "CONNECTION_TEST", "timeframe": "1m", "mode": "test",
              "engine_direction": "WAIT", "engine_score": 0, "quality": "test",
              "regime": "unknown", "indicators": {}, "risk_notes": ["Connectivity test only"],
              "data_source": "synthetic_test", "is_live_data": False}
+    estimated_tokens = _estimate_ai_tokens(probe, 500)
+    if not ai_provider_router.reserve_request(req.provider, estimated_tokens):
+        return {"provider": req.provider, "connected": False, "status": "quota_exhausted",
+                "message": "Configured daily AI request/token budget is exhausted."}
+    started = time.monotonic()
     try:
         result = await review_with_provider(req.provider, probe)
     except Exception as exc:
+        ai_provider_router.record_result(req.provider, "review_failed",
+                                         latency_ms=int((time.monotonic() - started) * 1000),
+                                         estimated_tokens=estimated_tokens, reserved=True)
         return {"provider": req.provider, "connected": False, "status": "connection_failed",
                 "message": "Provider request failed. Check key, model, quota and server network."}
+    ai_provider_router.record_result(
+        req.provider, result.get("status", "unknown"), http_status=result.get("http_status"),
+        latency_ms=int((time.monotonic() - started) * 1000), usage=result.get("usage"),
+        estimated_tokens=estimated_tokens, reserved=True,
+        retry_after_seconds=result.get("retry_after_seconds")
+    )
     connected = result.get("status") == "ok"
     return {"provider": req.provider, "connected": connected, "status": result.get("status"),
             "model": result.get("model"), "http_status": result.get("http_status"),
@@ -3639,27 +3901,105 @@ async def ai_review_endpoint(req: AIReviewRequest):
               "indicators":{k:v for k,v in iv.items() if isinstance(v,(str,int,float,bool)) or v is None},
               "risk_notes":result.risk_notes[:8],"data_source":result.data_source,
               "is_live_data":result.is_live_data}
-    reviews=[]
-    for provider in req.providers:
-        try:
-            reviews.append(await review_with_provider(provider,snapshot))
-        except (ValueError, httpx.HTTPError, json.JSONDecodeError):
-            reviews.append({"provider":provider,"status":"unavailable_or_invalid_response"})
-    valid=[x.get("review") for x in reviews if x.get("status")=="ok" and x.get("review")]
-    # A disagreement or a high-risk assessment can only make the result more conservative.
-    high_risk=any(x.get("risk_level")=="high" for x in valid)
-    biases={x.get("bias") for x in valid}
-    disagreement=len(biases)>1
     expected_bias = "bullish" if result.direction in {"CALL", "BUY"} else "bearish" if result.direction in {"PUT", "SELL"} else "neutral"
-    engine_disagreement = any(x.get("bias") not in {"neutral", expected_bias} for x in valid)
-    advisory_stop=high_risk or disagreement or engine_disagreement or any(x.get("bias")=="neutral" for x in valid)
+    routed = await _run_routed_ai_review(snapshot, req.providers or None)
+    reviews = list(routed["attempts"].values())
+    attempted = list(routed["attempts"].keys())
+
+    def _review_state(items):
+        valid_items = [item.get("review") for item in items
+                       if isinstance(item, dict) and item.get("status") == "ok" and item.get("review")]
+        high = any(item.get("risk_level") == "high" for item in valid_items)
+        biases_now = {item.get("bias") for item in valid_items}
+        disagrees = len(biases_now) > 1
+        engine_conflict = any(bias not in {"neutral", expected_bias} for bias in biases_now)
+        neutral = any(bias == "neutral" for bias in biases_now)
+        return valid_items, high, biases_now, disagrees, engine_conflict, neutral
+
+    valid, high_risk, biases, disagreement, engine_disagreement, neutral_review = _review_state(reviews)
+    # Escalate only when the first usable opinion is uncertain, high-risk or conflicts
+    # with the deterministic engine. Stop early if the second opinion agrees cleanly.
+    escalation_reason = None
+    while valid and len(attempted) < 4 and (high_risk or disagreement or engine_disagreement or neutral_review):
+        if escalation_reason is None:
+            if high_risk:
+                escalation_reason = "high_risk_review"
+            elif disagreement:
+                escalation_reason = "provider_disagreement"
+            elif engine_disagreement:
+                escalation_reason = "engine_disagreement"
+            else:
+                escalation_reason = "neutral_or_uncertain_review"
+        followup = await _run_routed_ai_review(
+            snapshot, req.providers or None, exclude=attempted
+        )
+        if not followup["attempts"]:
+            break
+        reviews.extend(followup["attempts"].values())
+        attempted.extend(followup["attempts"].keys())
+        routed["provider_router"] = followup["provider_router"]
+        valid, high_risk, biases, disagreement, engine_disagreement, neutral_review = _review_state(reviews)
+        if not followup["selected_provider"]:
+            break
+    advisory_stop=high_risk or disagreement or engine_disagreement or neutral_review
     return {"engine_analysis":result.model_dump(),"ai_reviews":reviews,
             "ai_consensus":{"available_reviews":len(valid),"biases":sorted(biases),
                             "disagreement":disagreement,"engine_disagreement":engine_disagreement,
                             "advisory_stop":advisory_stop,
                             "effect":"may recommend WAIT only; never upgrades or overrides engine signal"},
             "raw_candles_sent_to_ai":False,"execution":"analysis_only",
+            "ai_provider_routing":{"selected_provider":routed["selected_provider"],
+                                   "attempted_providers":attempted,
+                                   "escalation_reason":escalation_reason,
+                                   "fallback_exhausted":routed["fallback_exhausted"],
+                                   "provider_router":routed["provider_router"]},
             "disclaimer":"LLMs can hallucinate and are not calibrated trading predictors. AI output is advisory, not a probability of profit."}
+
+
+@app.get("/research/engine-config")
+def get_engine_config(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    return engine_config_store.get_config()
+
+
+@app.get("/research/engine-config/history")
+def get_engine_config_history(limit: int = 30,
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    try:
+        return {"items": engine_config_store.history(limit)}
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@app.put("/research/engine-config")
+async def update_engine_config(request: Request,
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict):
+            raise ValueError("engine_config_must_be_object")
+        expected_revision = payload.pop("expected_revision", None)
+        reason = payload.pop("reason", "user_update")
+        if set(payload) != {"global", "engines"}:
+            raise ValueError("engine_config_requires_global_and_engines")
+        return engine_config_store.save_config(payload, expected_revision, reason)
+    except ValueError as exc:
+        raise HTTPException(409 if "revision_conflict" in str(exc) else 422, str(exc)) from None
+
+
+@app.post("/research/engine-config/rollback")
+async def rollback_engine_config(request: Request,
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict) or set(payload) != {"revision", "expected_revision"}:
+            raise ValueError("engine_rollback_requires_revision_and_expected_revision")
+        return engine_config_store.rollback(payload["revision"], payload["expected_revision"])
+    except ValueError as exc:
+        raise HTTPException(409 if "revision_conflict" in str(exc) else 422, str(exc)) from None
 
 
 @app.post("/research/eight-engine-ensemble")
@@ -3667,7 +4007,7 @@ def eight_engine_ensemble_endpoint(
     req: AnalyzeRequest,
     x_admin_token: str = Header(default="", alias="X-Admin-Token"),
 ):
-    """Run all eight local engines sequentially in isolated processes; research only."""
+    """Run the configured subset of local engines in isolated processes; research only."""
     expected = os.getenv("APP_CONFIG_TOKEN", "").strip()
     if len(expected) < 32 or not hmac.compare_digest(x_admin_token, expected):
         raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required for eight-engine inference")
@@ -3708,7 +4048,20 @@ def eight_engine_strategy_consensus_endpoint(
         from forecast_monitor import record_engine_ensemble_forecasts
         calibration_journal = record_engine_ensemble_forecasts(
             symbol=req.symbol, timeframe=req.timeframe, candles=req.candles, ensemble=engine_report)
-        strategy_report = evaluate_strategies(req.candles[-512:], req.timeframe)
+        from exness_universe import infer_category
+        category, category_source = infer_category(req.symbol.upper().removesuffix("M").removesuffix("C"))
+        strategy_market = {
+            "forex_candidate": "forex", "commodities_candidate": "metals",
+            "indices_candidate": "indices", "crypto_candidate": "crypto",
+        }.get(category, "unknown")
+        if strategy_market == "metals" and req.symbol.upper().startswith(("USOIL", "UKOIL", "XNG", "NGAS")):
+            strategy_market = "energies"
+        saved_strategy_config = strategy_config_store.get_config()
+        strategy_report = evaluate_strategies(req.candles[-512:], req.timeframe,
+            config={"global": saved_strategy_config["global"],
+                    "strategies": saved_strategy_config["strategies"]},
+            market=strategy_market)
+        strategy_report["strategy_config_revision"] = int(saved_strategy_config["revision"])
         consensus = fuse_research_decisions(engine_report, strategy_report)
         return {
             "symbol": req.symbol,
@@ -3757,9 +4110,15 @@ def research_methods():
             "Risk staging, daily-loss limits, position checks and broker-rule validation",
             "Restart reconciliation of broker operations and attached stop-loss/take-profit protection",
         ],
+        "research_controls": [
+            "Versioned strategy enablement, weights, markets, regimes, timeframes and thresholds with rollback",
+            "Versioned eight-engine enablement, weights, timeframe filters and configurable quorum",
+            "Chronological cost-aware holdout evaluation on caller-supplied timestamped OHLC",
+            "Demo-only strategy-family attribution and read-only weight suggestions by instrument/timeframe",
+        ],
         "not_implemented_or_not_claimed": [
             "guaranteed-profit strategy",
-            "Historical backtesting, archived-data optimization or retrospective model tuning",
+            "Verified Exness tick-history ingestion, bid/ask-aware intrabar backtesting and archived-data optimization",
             "Guaranteed-profit strategy or calibrated probability of profit",
             "Validated execution-cost model before matched slippage evidence exists",
             "Automatic promotion of a model or threshold based on its own evaluation data",

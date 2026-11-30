@@ -77,3 +77,31 @@ def test_fusion_waits_for_unapproved_regimes():
         assert result["direction"] == "WAIT"
         assert result["live_eligible"] is False
         assert "market_regime_not_approved_for_research_consensus" in result["blockers"]
+
+
+
+def test_fusion_accepts_configured_subset_of_approved_engines():
+    selected = ["chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini", "toto_2_22m"]
+    report = {
+        "complete": True, "engines_expected": 5, "engines_succeeded": 5,
+        "minimum_active_engines": 5, "active_engine_ids": selected,
+        "engines": [{"engine_id": engine_id} for engine_id in selected],
+        "failures": [], "research_direction": "BUY",
+    }
+    result = fuse_research_decisions(report, _strategy())
+    assert result["direction"] == "BUY"
+    assert result["engine_count"] == 5
+    assert result["engine_inventory_valid"] is True
+    assert result["live_eligible"] is False
+
+
+def test_fusion_rejects_engine_subset_below_configured_minimum():
+    selected = ["chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini"]
+    report = {
+        "complete": False, "engines_expected": 4, "engines_succeeded": 0,
+        "minimum_active_engines": 5, "active_engine_ids": selected,
+        "engines": [], "failures": [], "research_direction": "WAIT",
+    }
+    result = fuse_research_decisions(report, _strategy())
+    assert result["direction"] == "WAIT"
+    assert result["engine_inventory_valid"] is False

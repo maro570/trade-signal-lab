@@ -42,7 +42,7 @@ def test_combined_consensus_runs_both_layers_and_never_sends_orders(monkeypatch)
                 "engines": [{"engine_id": item} for item in engine_ids],
                 "failures": [], "research_direction": "BUY", "live_eligible": False}
 
-    def fake_strategies(candles, timeframe):
+    def fake_strategies(candles, timeframe, **kwargs):
         calls["strategies"] = (len(candles), timeframe)
         return {"direction": "BUY", "market_regime": "trend",
                 "agreement_ratio": 0.8, "score": 5,
