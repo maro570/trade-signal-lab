@@ -11,6 +11,7 @@ PROVIDERS = {
     "gemini": {"env": "GEMINI_API_KEY", "default_model": "gemini-3.8-flash", "endpoint": "https://generativelanguage.googleapis.com/v1beta/models"},
     "groq": {"env": "GROQ_API_KEY", "default_model": "openai/gpt-oss-20b", "endpoint": "https://api.groq.com/openai/v1/chat/completions"},
     "cloudflare": {"env": "CLOUDFLARE_API_TOKEN", "default_model": "@cf/qwen/qwen3.8-27b", "endpoint": ""},
+    "openrouter": {"env": "OPENROUTER_API_KEY", "default_model": "openrouter/free", "endpoint": "https://openrouter.ai/api/v1/chat/completions"},
     "openai_compatible": {"env": "AI_COMPAT_API_KEY", "default_model": "llama-3.3-70b-versatile", "endpoint": ""},
 }
 
@@ -140,6 +141,12 @@ def _normalized_usage(payload: dict[str, Any]) -> dict[str, int]:
     }
 
 
+def _openrouter_model_is_free(model: str) -> bool:
+    """Accept only OpenRouter free router or an explicitly free model variant."""
+    value = str(model or "").strip()
+    return value == "openrouter/free" or value.endswith(":free")
+
+
 def _retry_after_seconds(response: httpx.Response) -> int | None:
     value = getattr(response, "headers", {}).get("Retry-After", "").strip()
     if not value:
@@ -179,6 +186,9 @@ async def review_with_provider(name: str, snapshot: dict[str, Any],
     instructions = system_prompt or SYSTEM
     if not key: return {"provider":name,"configured":False,"status":"skipped_no_api_key"}
     model=os.getenv("CLOUDFLARE_AI_MODEL" if name == "cloudflare" else name.upper()+"_MODEL", cfg["default_model"])
+    if name == "openrouter" and not _openrouter_model_is_free(model):
+        return {"provider": name, "configured": True, "status": "blocked_non_free_model",
+                "message": "OpenRouter is restricted to openrouter/free or model IDs ending in :free."}
     if name=="openai_compatible":
         base=os.getenv("AI_COMPAT_BASE_URL", "").strip().rstrip("/")
         if not base.startswith("https://") and not base.startswith("http://127.0.0.1") and not base.startswith("http://localhost"):
@@ -195,6 +205,9 @@ async def review_with_provider(name: str, snapshot: dict[str, Any],
         endpoint=cfg["endpoint"]
     user="Review this sanitized technical snapshot. It is not a request to execute or place a trade:\n"+json.dumps(snapshot, ensure_ascii=False, allow_nan=False)
     headers={"Content-Type":"application/json"}
+    if name == "openrouter":
+        headers["HTTP-Referer"] = "https://github.com/maro570/trade-signal-lab"
+        headers["X-Title"] = "Trade Signal Lab"
     if name=="openai":
         headers["Authorization"]="Bearer "+key
         body={"model":model,"instructions":instructions,"input":user,"max_output_tokens":500}
@@ -277,13 +290,16 @@ def compact_chat_messages(messages: list[dict[str, str]]) -> list[dict[str, str]
 
 async def chat_with_provider(name: str, messages: list[dict[str, str]]) -> dict[str, Any]:
     """Bounded conversational adapter. The model has no tools and cannot execute actions."""
-    if name not in {"openai", "gemini", "groq", "cloudflare"}:
-        raise ValueError("chat supports OpenAI, Gemini, GroqCloud and Cloudflare Workers AI")
+    if name not in {"openai", "gemini", "groq", "cloudflare", "openrouter"}:
+        raise ValueError("chat supports OpenAI, Gemini, GroqCloud, Cloudflare Workers AI and OpenRouter free models")
     cfg = PROVIDERS[name]
     key = os.getenv(cfg["env"], "").strip()
     if not key:
         return {"provider": name, "status": "skipped_no_api_key"}
     model = os.getenv("CLOUDFLARE_AI_MODEL" if name == "cloudflare" else name.upper() + "_MODEL", cfg["default_model"])
+    if name == "openrouter" and not _openrouter_model_is_free(model):
+        return {"provider": name, "status": "blocked_non_free_model",
+                "message": "OpenRouter is restricted to openrouter/free or model IDs ending in :free."}
     safe_messages = compact_chat_messages(messages)
     if not safe_messages or safe_messages[-1]["role"] != "user":
         raise ValueError("last chat message must be a user message")
