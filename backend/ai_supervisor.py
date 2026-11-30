@@ -410,8 +410,14 @@ async def review_operational_snapshot(snapshot: dict[str, Any]) -> dict[str, Any
         return {"configured": True, "status": "connection_failed",
                 "error_type": type(exc).__name__, "execution": "advisory_only"}
     if response.status_code >= 400:
+        retry_after = response.headers.get("Retry-After", "").strip()
+        try:
+            retry_after_seconds = max(0, min(3600, int(float(retry_after)))) if retry_after else None
+        except (TypeError, ValueError):
+            retry_after_seconds = None
         return {"configured": True, "status": "provider_error",
-                "http_status": response.status_code, "execution": "advisory_only",
+                "http_status": response.status_code, "retry_after_seconds": retry_after_seconds,
+                "execution": "advisory_only",
                 "message": "Check OpenAI model access, API billing and quota; response body is withheld."}
     try:
         payload = response.json()
@@ -434,6 +440,11 @@ async def review_operational_snapshot(snapshot: dict[str, Any]) -> dict[str, Any
         review["summary"] = str(review.get("summary", ""))[:800]
     except (ValueError, TypeError, json.JSONDecodeError):
         return {"configured": True, "status": "invalid_model_response", "execution": "advisory_only"}
+    usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
+    normalized_usage = {
+        "input_tokens": max(0, int(usage.get("input_tokens", 0) or 0)),
+        "output_tokens": max(0, int(usage.get("output_tokens", 0) or 0)),
+    }
     return {"configured": True, "status": "reviewed", "model": model,
-            "review": review, "execution": "advisory_only",
+            "review": review, "usage": normalized_usage, "execution": "advisory_only",
             "can_execute_orders": False, "can_change_settings": False}
