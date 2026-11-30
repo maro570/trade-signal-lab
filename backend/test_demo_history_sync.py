@@ -93,3 +93,19 @@ def test_duplicate_pages_do_not_duplicate_broker_deals(tmp_path, monkeypatch):
                                lambda **kwargs: payload,
                                lambda items: {"outcomes_imported": 0}, max_pages=1)
     assert demo_history_sync.status("789012")["deals_stored"] == 1
+
+def test_demo_history_admin_endpoints_are_protected_and_read_only(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("TSL_DEMO_HISTORY_DB_PATH", str(tmp_path / "history.sqlite3"))
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "h" * 40)
+    monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": False}})
+    client = TestClient(main.app)
+    assert client.get("/ai/supervisor/demo-history/status").status_code == 403
+    response = client.get("/ai/supervisor/demo-history/status",
+                          headers={"X-Admin-Token": "h" * 40})
+    assert response.status_code == 200
+    assert response.json()["status"] == "skipped_no_demo_profile"
+    assert client.post("/ai/supervisor/demo-history/sync",
+                       headers={"X-Admin-Token": "wrong"}).status_code == 403
