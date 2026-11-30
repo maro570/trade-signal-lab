@@ -41,8 +41,10 @@ def _clean(value: Any, depth: int = 0) -> Any:
             raise ValueError("research_evidence_list_too_large")
         return [_clean(item, depth + 1) for item in value]
     if isinstance(value, str):
-        if len(value) > 160 or any(ord(ch) < 32 and ch not in "\n\t" for ch in value):
-            raise ValueError("research_evidence_string_invalid")
+        if (len(value) > 160 or any(ord(ch) < 32 and ch not in "\n\t" for ch in value)
+                or re.search(r"(?i)(https?://|www\.|\bBearer\s|AIza[0-9A-Za-z_-]{20,}|gsk_[0-9A-Za-z]{20,}|sk-[A-Za-z0-9_-]{16,}|[0-9]{20,})", value)
+                or "@" in value):
+            raise ValueError("research_evidence_string_invalid_or_sensitive")
         return value
     if value is None or isinstance(value, (bool, int)):
         return value
