@@ -218,7 +218,17 @@ def test_demo_history_sync_reads_demo_only_and_resumes_pages(tmp_path, monkeypat
                 "api_operation_id": "getDealsHistory",
                 "rate_limit": {"limit": 1000, "window_seconds": 1},
                 "limits": {"history_age_days": 30, "history_range_days": 30}
+            }, {
+                "api_operation_id": "getOrdersHistory",
+                "rate_limit": {"limit": 1000, "window_seconds": 1},
+                "limits": {"history_age_days": 30, "history_range_days": 30}
             }], "global_account_rate": {"limit": 1000, "window_seconds": 1}}}}
+        def read_orders(self, from_time=None, to_time=None, cursor=None, limit=200):
+            return {"items": [{"event_time": "2026-01-01T00:11:00Z", "order": {
+                "order_id": "501", "position_id": "10", "order_type": "market",
+                "state": "filled", "direction": "buy", "instrument": "EURUSD",
+                "price": "1.1000", "volume": "0.01",
+                "create_time": "2026-01-01T00:10:00Z"}}], "has_more": False}
         def read_deals(self, from_time=None, to_time=None, cursor=None, limit=200):
             calls.append({"from_time": from_time, "to_time": to_time, "cursor": cursor, "limit": limit})
             if cursor is None:
