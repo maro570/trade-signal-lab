@@ -110,6 +110,41 @@ def _extract_gemini(payload: dict) -> str:
     return "\n".join(chunks)
 
 
+def _normalized_usage(payload: dict[str, Any]) -> dict[str, int]:
+    usage = payload.get("usage") or payload.get("usageMetadata") or {}
+    if not isinstance(usage, dict):
+        return {"input_tokens": 0, "output_tokens": 0}
+    def _number(*keys):
+        for key in keys:
+            value = usage.get(key)
+            if value is not None:
+                try:
+                    return max(0, int(value))
+                except (TypeError, ValueError):
+                    pass
+        return 0
+    return {
+        "input_tokens": _number("input_tokens", "prompt_tokens", "promptTokenCount"),
+        "output_tokens": _number("output_tokens", "completion_tokens", "candidatesTokenCount"),
+    }
+
+
+def _retry_after_seconds(response: httpx.Response) -> int | None:
+    value = response.headers.get("Retry-After", "").strip()
+    if not value:
+        return None
+    try:
+        return max(0, min(3600, int(float(value))))
+    except (TypeError, ValueError):
+        try:
+            from email.utils import parsedate_to_datetime
+            from datetime import datetime, timezone
+            target = parsedate_to_datetime(value)
+            return max(0, min(3600, int((target - datetime.now(timezone.utc)).total_seconds())))
+        except Exception:
+            return None
+
+
 def _validate_review(text: str) -> dict[str, Any]:
     try:
         data=json.loads(text.strip().removeprefix("```json").removesuffix("```").strip())
@@ -166,35 +201,23 @@ async def review_with_provider(name: str, snapshot: dict[str, Any]) -> dict[str,
         body={"model":model,"temperature":0,"max_tokens":500,"messages":[{"role":"system","content":SYSTEM},{"role":"user","content":user}]}
     started = time.monotonic()
     async with httpx.AsyncClient(timeout=httpx.Timeout(25.0, connect=8.0)) as client:
-        response = None
-        for attempt in range(3):
-            try:
-                response = await client.post(endpoint, headers=headers, json=body)
-            except httpx.TransportError:
-                if attempt == 2:
-                    raise
-                await asyncio.sleep(0.5 * (2 ** attempt))
-                continue
-            if response.status_code not in {408, 429, 500, 502, 503, 504} or attempt == 2:
-                break
-            retry_after = getattr(response, "headers", {}).get("Retry-After", "")
-            try:
-                delay = min(max(float(retry_after), 0.0), 4.0) if retry_after else 0.5 * (2 ** attempt)
-            except (TypeError, ValueError):
-                delay = 0.5 * (2 ** attempt)
-            await asyncio.sleep(delay)
-    if response is None:
-        raise httpx.ConnectError("AI provider did not return a response")
+        response = await client.post(endpoint, headers=headers, json=body)
     elapsed_ms = int((time.monotonic() - started) * 1000)
-    if response.status_code>=400:
+    if response.status_code >= 400:
         _record_provider_metric(name, "provider_error", elapsed_ms)
-        return {"provider":name,"configured":True,"status":"provider_error","http_status":response.status_code,
-                "message":"Check provider model, API key, billing and quota. Response body is intentionally not exposed."}
-    payload=response.json()
-    output=(_extract_openai(payload) if name=="openai" else _extract_gemini(payload) if name=="gemini" else str((payload.get("choices") or [{}])[0].get("message",{}).get("content", "")))
+        return {"provider": name, "configured": True, "status": "provider_error",
+                "http_status": response.status_code,
+                "retry_after_seconds": _retry_after_seconds(response),
+                "message": "Check provider model, API key, billing and quota. Response body is intentionally not exposed."}
+    payload = response.json()
+    usage = _normalized_usage(payload)
+    output = (_extract_openai(payload) if name == "openai" else
+              _extract_gemini(payload) if name == "gemini" else
+              str((payload.get("choices") or [{}])[0].get("message", {}).get("content", "")))
     review = _validate_review(output)
-    _record_provider_metric(name, "ok", elapsed_ms, payload.get("usage") or payload.get("usageMetadata"))
-    return {"provider":name,"configured":True,"status":"ok","model":model,"review":review}
+    _record_provider_metric(name, "ok", elapsed_ms, usage)
+    return {"provider": name, "configured": True, "status": "ok", "model": model,
+            "review": review, "usage": usage}
 
 
 CHAT_SYSTEM = (
@@ -260,8 +283,10 @@ async def chat_with_provider(name: str, messages: list[dict[str, str]]) -> dict[
         _record_provider_metric(name, "provider_error", elapsed_ms)
         return {"provider": name, "status": "provider_error",
                 "http_status": response.status_code,
+                "retry_after_seconds": _retry_after_seconds(response),
                 "message": "تعذر على مزود AI الرد. تحقق من المفتاح والنموذج والرصيد والحصة."}
     payload = response.json()
+    usage = _normalized_usage(payload)
     if name == "openai":
         answer = _extract_openai(payload)
     elif name == "gemini":
@@ -275,7 +300,7 @@ async def chat_with_provider(name: str, messages: list[dict[str, str]]) -> dict[
         answer = str((payload.get("choices") or [{}])[0].get("message", {}).get("content", ""))
     answer = answer.strip()
     if not answer:
-        _record_provider_metric(name, "empty_response", elapsed_ms, payload.get("usage"))
+        _record_provider_metric(name, "empty_response", elapsed_ms, usage)
         return {"provider": name, "status": "empty_response"}
-    _record_provider_metric(name, "ok", elapsed_ms, payload.get("usage") or payload.get("usageMetadata"))
-    return {"provider": name, "status": "ok", "model": model, "reply": answer[:7000]}
+    _record_provider_metric(name, "ok", elapsed_ms, usage)
+    return {"provider": name, "status": "ok", "model": model, "reply": answer[:7000], "usage": usage}
