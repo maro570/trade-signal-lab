@@ -216,8 +216,9 @@ def test_demo_history_sync_reads_demo_only_and_resumes_pages(tmp_path, monkeypat
         def read_limits(self):
             return {"limits": {"rest": {"methods": [{
                 "api_operation_id": "getDealsHistory",
+                "rate_limit": {"limit": 1000, "window_seconds": 1},
                 "limits": {"history_age_days": 30, "history_range_days": 30}
-            }]}}}
+            }], "global_account_rate": {"limit": 1000, "window_seconds": 1}}}}
         def read_deals(self, from_time=None, to_time=None, cursor=None, limit=200):
             calls.append({"from_time": from_time, "to_time": to_time, "cursor": cursor, "limit": limit})
             if cursor is None:
