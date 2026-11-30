@@ -250,13 +250,13 @@ def test_gemini_review_uses_official_interactions_api_contract(monkeypatch):
     assert calls["body"]["response_format"]["schema"]["type"] == "object"
 
 
-def test_ai_review_defaults_to_all_supported_providers():
+def test_ai_review_defaults_to_router_selection_not_provider_fanout():
     from main import AIReviewRequest
     req = AIReviewRequest(analysis={"symbol":"EUR/USD","timeframe":"1m","candles":[
         {"timestamp":1700000000+i*60,"open":1.1+i*0.0001,"high":1.1003+i*0.0001,
          "low":1.0998+i*0.0001,"close":1.1001+i*0.0001} for i in range(60)
     ]})
-    assert req.providers == ["openai", "gemini", "groq", "cloudflare"]
+    assert req.providers == []
 
 
 
@@ -287,12 +287,12 @@ def test_ai_config_rejects_unsupported_provider_and_whitespace_key():
         AIProviderConfigRequest(provider="openai", api_key="api key with spaces and long enough")
 
 
-def test_ai_review_defaults_to_both_advisors_and_blocks_duplicates():
+def test_ai_review_defaults_to_router_and_blocks_duplicate_explicit_providers():
     import pytest
     from pydantic import ValidationError
     from main import AIReviewRequest
     request = AIReviewRequest(analysis={"symbol": "EUR/USD", "timeframe": "1m", "mode": "forex", "candles": [c.model_dump() for c in make_candles(60)]})
-    assert request.providers == ["openai", "gemini", "groq", "cloudflare"]
+    assert request.providers == []
     with pytest.raises(ValidationError):
         AIReviewRequest(analysis={"symbol": "EUR/USD", "timeframe": "1m", "mode": "forex", "candles": [c.model_dump() for c in make_candles(60)]}, providers=["gemini", "gemini"])
 
@@ -355,10 +355,12 @@ def test_persist_provider_key_writes_restrictive_env_file_and_preserves_other_va
         assert (env_path.stat().st_mode & 0o777) == 0o600
 
 
-def test_ai_advisor_conflict_with_engine_can_only_add_wait(monkeypatch):
+def test_ai_advisor_conflict_with_engine_can_only_add_wait(monkeypatch, tmp_path):
     import asyncio
     import main
     from main import AIReviewRequest, AnalysisResponse
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key-not-real")
+    monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
     req = AIReviewRequest(analysis=AnalyzeRequest(symbol="EUR/USD", timeframe="1m", mode="forex", candles=make_candles(80)), providers=["gemini"])
     engine = AnalysisResponse(symbol="EUR/USD", timeframe="1m", mode="forex", direction="BUY", score=72,
         reasons=["test"], data_source="manual", is_live_data=False, disclaimer="research only; no broker orders",
