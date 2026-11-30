@@ -47,3 +47,9 @@ def test_non_finite_numbers_rejected():
     value["reports"]["forecast_benchmark"]["summary"] = {"mae": float("nan")}
     with pytest.raises(ValueError):
         store.validate_bundle(value)
+
+def test_secret_like_values_rejected():
+    value = bundle()
+    value["reports"]["forecast_benchmark"]["summary"] = {"note": "Bearer abcdefghijklmnopqrstuvwxyz"}
+    with pytest.raises(ValueError):
+        store.validate_bundle(value)
