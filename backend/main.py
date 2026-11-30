@@ -200,7 +200,7 @@ class AIReviewRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_providers(self):
-        allowed={"openai", "gemini", "anthropic", "openai_compatible"}
+        allowed={"openai", "gemini", "openai_compatible"}
         if not self.providers or len(set(self.providers)) != len(self.providers) or any(p not in allowed for p in self.providers):
             raise ValueError("providers must be a unique non-empty list of configured supported AI adapters")
         return self
@@ -232,8 +232,8 @@ class AIProviderConfigRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_config(self):
-        if self.provider not in {"openai", "gemini", "anthropic"}:
-            raise ValueError("Supported in-app providers: OpenAI, Gemini, Anthropic")
+        if self.provider not in {"openai", "gemini"}:
+            raise ValueError("Supported in-app providers: OpenAI or Gemini")
         if self.api_key != self.api_key.strip() or any(ch.isspace() for ch in self.api_key):
             raise ValueError("API key must not contain whitespace")
         return self
@@ -244,8 +244,8 @@ class AIProviderTestRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_provider(self):
-        if self.provider not in {"openai", "gemini", "anthropic"}:
-            raise ValueError("provider must be openai, gemini, or anthropic")
+        if self.provider not in {"openai", "gemini"}:
+            raise ValueError("provider must be openai or gemini")
         return self
 
 
@@ -1623,7 +1623,7 @@ class AutoLiveStartRequest(BaseModel):
     timeframe: str = "5m"
     min_score: int = Field(default=90, ge=50, le=100)
     position_value: str = Field(default="100.00", min_length=1, max_length=24)
-    ai_provider: str = ""  # optional veto layer: openai|gemini|anthropic|openai_compatible, empty = off
+    ai_provider: str = ""  # optional veto layer: openai|gemini|openai_compatible, empty = off
     scan_all_assets: bool = False
     require_trade_approval: bool = True
 
@@ -3386,7 +3386,6 @@ def _persist_provider_key(provider: str, api_key: str, model: str | None = None)
     provider_settings = {
         "openai": ("OPENAI_API_KEY", "OPENAI_MODEL", "gpt-6.2-astra"),
         "gemini": ("GEMINI_API_KEY", "GEMINI_MODEL", "gemini-3.8-flash"),
-        "anthropic": ("ANTHROPIC_API_KEY", "ANTHROPIC_MODEL", "claude-sonnet-4-6"),
     }
     if provider not in provider_settings:
         raise ValueError("Unsupported provider")
@@ -3582,13 +3581,13 @@ async def ai_configure_endpoint(request: Request, x_admin_token: str = Header(de
         raise HTTPException(400, "Invalid configuration request")
     provider = payload.get("provider") if isinstance(payload, dict) else None
     api_key = payload.get("api_key") if isinstance(payload, dict) else None
-    if provider not in {"openai", "gemini", "anthropic"} or not isinstance(api_key, str):
-        raise HTTPException(422, "Choose OpenAI, Gemini, or Anthropic and provide a valid API key")
+    if provider not in {"openai", "gemini"} or not isinstance(api_key, str):
+        raise HTTPException(422, "Choose OpenAI or Gemini and provide a valid API key")
     if not 20 <= len(api_key) <= 512 or api_key != api_key.strip() or any(ch.isspace() for ch in api_key):
         raise HTTPException(422, "API key format is invalid; the submitted value is not echoed for safety")
     model = payload.get("model")
     if model is None:
-        model = {"openai": "gpt-6.2-astra", "gemini": "gemini-3.8-flash", "anthropic": "claude-sonnet-4-6"}[provider]
+        model = {"openai": "gpt-6.2-astra", "gemini": "gemini-3.8-flash": "claude-sonnet-4-6"}[provider]
     if not isinstance(model, str) or not 1 <= len(model) <= 100 or not re.fullmatch(r"[A-Za-z0-9._:/-]+", model):
         raise HTTPException(422, "Model identifier format is invalid")
     try:
