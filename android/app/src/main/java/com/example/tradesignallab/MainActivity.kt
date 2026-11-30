@@ -113,7 +113,6 @@ private fun TradeDashboard() {
     var analysisText by remember { mutableStateOf("لا توجد نتيجة تحليل بعد") }
     var aiReviewText by remember { mutableStateOf("يمكن مراجعة التحليل بواسطة OpenAI وGemini وAnthropic بشكل مستقل.") }
     var appConfigToken by remember { mutableStateOf(SecureTokenStore.readAppConfigToken(context)) }
-    var aiConnectionText by remember { mutableStateOf("يتم تحميل حالة OpenAI من خادم Blitz؛ لا يُدخل مفتاح OpenAI على الهاتف.") }
     var mlResearchText by remember { mutableStateOf("نموذج ML المحلي اختياري ويتطلب 320 شمعة وتثبيت requirements-ml.txt على الخادم.") }
     var chronosForecastText by remember { mutableStateOf("Chronos-2 اختياري ويتطلب تثبيت requirements-ml-chronos2.txt وتنزيل أوزان النموذج عند أول طلب.") }
     var ttmForecastText by remember { mutableStateOf("TinyTimeMixer اختياري ويتطلب تثبيت requirements-ml-ttm.txt وتنزيل checkpoint عند أول طلب، ويحتاج 512 شمعة.") }
@@ -973,9 +972,9 @@ private fun TradeDashboard() {
                                     }
                                 }
                             }
-                            Button(onClick = { showAccountSettings = true }, modifier = Modifier.fillMaxWidth()) { Text("الخادم وحسابات Exness وواجهات AI") }
+                            Button(onClick = { showAccountSettings = true }, modifier = Modifier.fillMaxWidth()) { Text("اتصال الخادم وحسابات Exness") }
                             Button(onClick = { activeScreen = "notifications" }, modifier = Modifier.fillMaxWidth()) { Text("إعدادات الإشعارات") }
-                            Text("احفظ رابط الخادم وBearer Token وبيانات Exness من شاشة الحسابات. مفاتيح OpenAI وGemini محفوظة في Blitz فقط، ولا تضعها في الهاتف أو ملفات عامة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("يُحفظ رابط الخادم تلقائيًا، وتُدار رموز الاتصال وملفات حسابات Exness من هذه الشاشة."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -995,14 +994,14 @@ private fun TradeDashboard() {
             title = { Text("الحسابات والاتصال") },
             text = {
                 Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("رمز Bearer يصادق التطبيق مع الخادم، أما APP_CONFIG_TOKEN فيسمح بحفظ مفاتيح Exness. يجب أن يكونا مختلفين. مفاتيح Exness تحفظ مشفرة على الخادم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("أدخل رموز الخادم كما هي مسماة في Environment على Blitz. يجب أن يكون TSL_API_TOKEN وAPP_CONFIG_TOKEN مختلفين. تحفظ بيانات حسابات Exness مشفرة على الخادم."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = exnessAccountMode == "demo", onClick = { exnessAccountMode = "demo"; exnessUniverseNextCursor = prefs.getInt("exness_universe_cursor_demo", 0); exnessUniverseAuditTrigger++ }, label = { Text("Demo") })
                         FilterChip(selected = exnessAccountMode == "real", onClick = { exnessAccountMode = "real"; exnessUniverseNextCursor = prefs.getInt("exness_universe_cursor_real", 0); exnessUniverseAuditTrigger++ }, label = { Text("حقيقي") })
                     }
                     Text("رابط خادم Blitz الافتراضي: https://bakar.prod.page. يُحمّل تلقائيًا عند أول تشغيل، ويمكن تغييره هنا عند الحاجة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it; prefs.edit().putString("backend_url", it.trim()).apply() }, label = { Text("رابط خادم Blitz") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = backendApiToken, onValueChange = { backendApiToken = it; SecureTokenStore.saveApiToken(context, it); TradeApiClient.setApiToken(it) }, label = { Text("Bearer Token للخادم") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = backendApiToken, onValueChange = { backendApiToken = it; SecureTokenStore.saveApiToken(context, it); TradeApiClient.setApiToken(it) }, label = { Text("TSL_API_TOKEN") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     Divider()
                     Text("بيانات Exness API", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     OutlinedTextField(value = exnessApiKeyInput, onValueChange = { exnessApiKeyInput = it }, label = { Text("API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
@@ -1046,18 +1045,6 @@ private fun TradeDashboard() {
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("حفظ واختبار ملف Exness ${exnessAccountMode.uppercase()}") }
-                    Divider()
-                    Text("مفاتيح الذكاء الاصطناعي", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Text("يقرأ الخادم المفتاحين OPENAI_API_KEY وGEMINI_API_KEY من أسرار Blitz فقط. لا تُدخل مفاتيح API في الهاتف. غيّر النموذج من متغيرات الخادم OPENAI_SUPERVISOR_MODEL وGEMINI_MODEL.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Divider()
-                    Text("أسماء متغيرات البيئة في Blitz", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Text("هذه أسماء المتغيرات كما تظهر في لوحة Blitz. أضف أو عدّل قيمها يدويًا من Environment في Blitz؛ عرضها هنا مرجعي فقط ولا يرسل القيم من الهاتف إلى الخادم. اترك القيم السرية على الخادم ولا تضعها في التطبيق أو GitHub.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(
-                        "EXN_CREDENTIALS_ENCRYPTED\nEXN_DISCOVERY_BASE_URL\\nHF_HUB_OFFLINE\\nKRONOS_REPO_PATH\\nTOKENIZERS_PARALLELISM\\nTRANSFORMERS_OFFLINE\\nTSL_ENGINE_CHECKPOINT\\nAPP_CONFIG_TOKEN\\nGEMINI_API_KEY\\nLIVE_AUTO_MAX_DAILY_LOSS_PCT\\nLIVE_AUTO_POLL_SECONDS\\nLIVE_AUTO_REAL_ENABLED\\nLIVE_AUTO_SCAN_BATCH_SIZE\\nLIVE_TRADING_DEMO_ENABLED\\nLIVE_TRADING_ENABLED\\nLIVE_TRADING_REAL_ENABLED\\nOPENAI_API_KEY\\nTSL_AI_DEMO_HISTORY_SYNC_ENABLED\\nTSL_AI_LEARNING_DB_PATH\\nTSL_AI_LEARNING_PERSISTENT\\nTSL_API_TOKEN\\nTSL_DATA_DIR\\nTSL_JOURNAL_PERSISTENT\\nTSL_REQUIRE_AUTH\\nTSL_TRUST_PROXY_HEADERS",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(aiConnectionText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     Text(accountSaveStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
