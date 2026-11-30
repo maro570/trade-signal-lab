@@ -264,8 +264,9 @@ def test_demo_history_sync_rejects_missing_pagination_cursor(tmp_path, monkeypat
         def read_limits(self):
             return {"limits": {"rest": {"methods": [{
                 "api_operation_id": "getDealsHistory",
+                "rate_limit": {"limit": 1000, "window_seconds": 1},
                 "limits": {"history_age_days": 30, "history_range_days": 30}
-            }]}}}
+            }], "global_account_rate": {"limit": 1000, "window_seconds": 1}}}}
         def read_deals(self, **kwargs):
             return {"items": [], "has_more": True, "next_cursor": None}
     monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeClient)
