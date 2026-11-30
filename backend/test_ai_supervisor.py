@@ -71,9 +71,7 @@ def test_supervisor_endpoints_require_admin_and_never_enable_execution(tmp_path,
 
     monkeypatch.setenv("TSL_AI_LEARNING_DB_PATH", str(tmp_path / "journal.sqlite3"))
     monkeypatch.setenv("APP_CONFIG_TOKEN", "x" * 40)
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", raising=False)
-    monkeypatch.delenv("TSL_AI_OPENAI_FREE_TIER_CONFIRMED", raising=False)
     client = TestClient(app)
 
     assert client.get("/ai/supervisor/status").status_code == 403
@@ -258,35 +256,32 @@ def test_supervisor_review_uses_sequential_fallback_not_parallel_fanout(tmp_path
     monkeypatch.setenv("TSL_AI_LEARNING_DB_PATH", str(tmp_path / "dual.sqlite3"))
     monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
     monkeypatch.setenv("APP_CONFIG_TOKEN", "z" * 40)
-    monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key-not-real")
     monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key-not-real")
-    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "gemini")
-    monkeypatch.setenv("TSL_AI_OPENAI_FREE_TIER_CONFIRMED", "true")
+    monkeypatch.setenv("ZAI_API_KEY", "test-zai-key-not-real")
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "gemini,zai")
     calls = []
 
-    async def fake_openai(snapshot):
-        calls.append("openai")
-        return {"configured": True, "status": "reviewed", "review": {
-            "severity": "warning", "summary": "OpenAI fallback", "findings": [],
-            "recommended_checks": [], "strategy_observations": []},
-            "execution": "advisory_only"}
-
-    async def fake_gemini(provider, snapshot, system_prompt=None):
+    async def fake_review(provider, snapshot, system_prompt=None):
         calls.append(provider)
         assert system_prompt is not None and "read-only production reliability supervisor" in system_prompt
-        return {"provider": "gemini", "configured": True, "status": "provider_error",
-                "http_status": 429, "message": "quota limited"}
+        if provider == "gemini":
+            return {"provider": provider, "configured": True, "status": "provider_error",
+                    "http_status": 429, "message": "quota limited"}
+        return {"provider": provider, "configured": True, "status": "ok",
+                "review": {"bias": "neutral", "risk_level": "low", "red_flags": [],
+                           "missing_data": [], "summary": "Supervisor fallback succeeded"},
+                "usage": {"input_tokens": 20, "output_tokens": 10},
+                "execution": "advisory_only"}
 
-    monkeypatch.setattr(main.ai_supervisor, "review_operational_snapshot", fake_openai)
-    monkeypatch.setattr(main, "review_with_provider", fake_gemini)
+    monkeypatch.setattr(main, "review_with_provider", fake_review)
     client = TestClient(main.app)
     response = client.post("/ai/supervisor/review", headers={"X-Admin-Token": "z" * 40})
     assert response.status_code == 200
     data = response.json()
-    assert calls == ["gemini", "openai"]
+    assert calls == ["gemini", "zai"]
     assert data["gemini"]["http_status"] == 429
-    assert data["openai"]["status"] == "reviewed"
-    assert data["selected_provider"] == "openai"
+    assert data["zai"]["status"] == "ok"
+    assert data["selected_provider"] == "zai"
     assert data["can_execute_orders"] is False
     assert data["can_change_settings"] is False
     assert data["can_enable_real_trading"] is False
@@ -297,14 +292,13 @@ def test_supervisor_status_reports_both_provider_configurations(monkeypatch):
     from main import ai_supervisor_status
 
     monkeypatch.setenv("APP_CONFIG_TOKEN", "s" * 40)
-    monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key-not-real")
+    monkeypatch.setenv("ZAI_API_KEY", "test-zai-key-not-real")
     monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key-not-real")
-    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "gemini")
-    monkeypatch.delenv("TSL_AI_OPENAI_FREE_TIER_CONFIRMED", raising=False)
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "gemini,zai")
     result = ai_supervisor_status(x_admin_token="s" * 40)
-    assert result["openai"]["configured"] is True
+    assert result["zai"]["configured"] is True
     assert result["gemini"]["configured"] is True
     assert result["automatic_review"]["enabled"] is True
     assert result["automatic_review"]["mode"] == "scheduled_single_provider_quota_aware_review"
-    assert "openai" not in result["automatic_review"]["providers"]
+    assert set(result["automatic_review"]["providers"]) == {"gemini", "zai"}
     assert result["real_trading_enabled_by_ai"] is False
