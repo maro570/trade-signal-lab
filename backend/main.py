@@ -21,7 +21,7 @@ from datetime import datetime, timezone, timedelta
 from indicators import calculate_indicators, calculate_indicator_series, detect_divergences
 from advanced import (classify_regime, risk_decision, monte_carlo_risk)
 from ai_advisors import (provider_status as ai_provider_status, review_with_provider,
-    chat_with_provider, compact_chat_messages, SUPERVISOR_SYSTEM)
+    chat_with_provider, compact_chat_messages, provider_system_prompt, PROVIDER_ROLES)
 import ai_provider_router
 import strategy_config_store
 import engine_config_store
@@ -2802,7 +2802,7 @@ async def _ai_supervisor_start_loop():
                         "recent_real_events": ai_supervisor.recent_events("real", 12),
                         "providers": configured_providers
                     }
-                    routed = await _run_routed_ai_review(snapshot, operational=True)
+                    routed = await _run_routed_ai_review(snapshot, operational=True, preferred_provider="zai")
                     for provider, result in routed["attempts"].items():
                         review = result.get("review", {}) if isinstance(result, dict) else {}
                         ai_supervisor.record_event(
@@ -3572,7 +3572,8 @@ def _estimate_ai_tokens(value: Any, output_reserve: int = 500) -> int:
 
 
 async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] = None,
-                              operational: bool = False, exclude: Optional[List[str]] = None) -> dict:
+                              operational: bool = False, exclude: Optional[List[str]] = None,
+                              preferred_provider: Optional[str] = None) -> dict:
     """Use one provider at a time with atomic daily request/token reservations."""
     configured = ai_provider_status()
     candidates = ai_provider_router.available_providers(configured)
@@ -3585,7 +3586,10 @@ async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] =
     remaining = list(candidates)
     estimated_tokens = _estimate_ai_tokens(snapshot, 500)
     while remaining:
-        provider = ai_provider_router.select_provider(remaining)
+        preferred = preferred_provider or ("zai" if operational else "gemini")
+        provider = (preferred if preferred in remaining
+                    and ai_provider_router.select_provider([preferred]) == preferred
+                    else ai_provider_router.select_provider(remaining))
         if provider is None:
             break
         remaining.remove(provider)
@@ -3595,12 +3599,10 @@ async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] =
             continue
         started = time.monotonic()
         try:
-            if operational:
-                result = await review_with_provider(
-                    provider, snapshot, system_prompt=SUPERVISOR_SYSTEM
-                )
-            else:
-                result = await review_with_provider(provider, snapshot)
+            result = await review_with_provider(
+                provider, snapshot,
+                system_prompt=provider_system_prompt(provider, operational=operational)
+            )
         except Exception as exc:
             result = {"provider": provider, "configured": True, "status": "review_failed",
                       "error_type": type(exc).__name__, "execution": "advisory_only"}
@@ -3633,12 +3635,14 @@ def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-
     return {"supervisor": ai_supervisor.status(),
             "gemini": providers.get("gemini", {}), "zai": providers.get("zai", {}),
             "providers": providers,
+            "provider_roles": PROVIDER_ROLES,
             "provider_router": ai_provider_router.status(),
             "automatic_review": {
                 "enabled": any(item.get("configured", False) for item in active_review_providers.values()),
                 "providers": active_review_providers,
                 "interval_seconds": _ai_supervisor_interval_seconds(),
-                "mode": "scheduled_single_provider_quota_aware_review"
+                "mode": "zai_primary_single_provider_quota_aware_fallback",
+                "primary_provider": "zai"
             },
             "demo_history_sync": {
                 "enabled": os.getenv("TSL_AI_DEMO_HISTORY_SYNC_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"},
@@ -3747,7 +3751,7 @@ async def ai_supervisor_review(x_admin_token: str = Header(default="", alias="X-
         "recent_real_events": ai_supervisor.recent_events("real", 30),
         "providers": configured
     }
-    routed = await _run_routed_ai_review(snapshot, operational=True)
+    routed = await _run_routed_ai_review(snapshot, operational=True, preferred_provider="zai")
     results = dict(routed["attempts"])
     for provider, result in results.items():
         try:
@@ -3810,6 +3814,7 @@ def ai_providers_endpoint():
     confirmed_free_tier = [name for name in ("gemini", "groq", "cloudflare", "zai")
                            if ai_provider_router.provider_api_allowed(name)]
     return {"providers": providers,
+            "provider_roles": PROVIDER_ROLES,
             "provider_router": ai_provider_router.status(),
             "free_tier_policy": {
                 "confirmed_providers": confirmed_free_tier,
@@ -3903,7 +3908,7 @@ async def ai_review_endpoint(req: AIReviewRequest):
               "risk_notes":result.risk_notes[:8],"data_source":result.data_source,
               "is_live_data":result.is_live_data}
     expected_bias = "bullish" if result.direction in {"CALL", "BUY"} else "bearish" if result.direction in {"PUT", "SELL"} else "neutral"
-    routed = await _run_routed_ai_review(snapshot, req.providers or None)
+    routed = await _run_routed_ai_review(snapshot, req.providers or None, preferred_provider="gemini")
     reviews = list(routed["attempts"].values())
     attempted = list(routed["attempts"].keys())
 

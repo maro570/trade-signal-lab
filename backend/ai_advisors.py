@@ -64,6 +64,34 @@ SUPERVISOR_SYSTEM = (
     "arrays of short strings; summary is a concise operational assessment."
 )
 
+PROVIDER_ROLES = {
+    "gemini": "المحلل الأساسي للسوق: يقرأ اتجاه الإشارة والسياق الفني والمؤشرات ويحدد ما ينقص قبل الاستنتاج.",
+    "groq": "المراجع السريع: يفحص اتساق الإشارة بسرعة، ويلتقط التناقضات والمخاطر الواضحة عند الحاجة للاحتياط.",
+    "cloudflare": "المراجع المستقل الثاني: يتحدى الافتراضات، ويبحث عن تفسير بديل أو بيانات ناقصة قبل قبول النتيجة.",
+    "zai": "المراجع النقدي والمشرف: يراجع الاستنتاج النهائي ويكشف التعارضات؛ وهو المشرف التشغيلي الأساسي للنظام."
+}
+
+
+def provider_system_prompt(name: str, operational: bool = False) -> str:
+    """Return a distinct, least-privilege instruction set for each provider role."""
+    if name not in PROVIDER_ROLES:
+        raise ValueError("unsupported AI provider role")
+    if operational:
+        role = {
+            "zai": "You are the lead read-only production supervisor. Audit the whole sanitized system snapshot, identify the most important operational blockers, and prioritize concrete verification steps.",
+            "gemini": "You are the first backup operations auditor. Independently verify readiness evidence and identify missing proof; do not discuss market direction.",
+            "groq": "You are the rapid backup operations checker. Focus on urgent service, quota, and reconciliation failures; do not discuss market direction.",
+            "cloudflare": "You are the second independent backup operations auditor. Challenge optimistic assumptions and identify durability, monitoring, or evidence gaps; do not discuss market direction."
+        }[name]
+        return SUPERVISOR_SYSTEM + " Assigned role: " + role
+    role = {
+        "gemini": "You are the lead technical market analyst. Assess the supplied indicators, regime, direction, and timeframe context. State what supports or weakens the engine view.",
+        "groq": "You are the rapid independent signal checker. Check internal consistency, obvious contradictions, stale or missing inputs, and immediate risk flags.",
+        "cloudflare": "You are the second independent market reviewer. Challenge the initial interpretation, consider a plausible alternative reading, and identify evidence that would invalidate the bias.",
+        "zai": "You are the senior critical reviewer. Audit the prior technical conclusion for hidden assumptions, conflicting evidence, and reasons to abstain; be conservative and favor neutral when evidence is incomplete."
+    }[name]
+    return SYSTEM + " Assigned role: " + role
+
 
 def provider_status() -> dict[str, Any]:
     result={}
