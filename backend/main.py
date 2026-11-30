@@ -4066,9 +4066,15 @@ def research_methods():
             "Risk staging, daily-loss limits, position checks and broker-rule validation",
             "Restart reconciliation of broker operations and attached stop-loss/take-profit protection",
         ],
+        "research_controls": [
+            "Versioned strategy enablement, weights, markets, regimes, timeframes and thresholds with rollback",
+            "Versioned eight-engine enablement, weights, timeframe filters and configurable quorum",
+            "Chronological cost-aware holdout evaluation on caller-supplied timestamped OHLC",
+            "Demo-only strategy-family attribution and read-only weight suggestions by instrument/timeframe",
+        ],
         "not_implemented_or_not_claimed": [
             "guaranteed-profit strategy",
-            "Historical backtesting, archived-data optimization or retrospective model tuning",
+            "Verified Exness tick-history ingestion, bid/ask-aware intrabar backtesting and archived-data optimization",
             "Guaranteed-profit strategy or calibrated probability of profit",
             "Validated execution-cost model before matched slippage evidence exists",
             "Automatic promotion of a model or threshold based on its own evaluation data",
