@@ -166,7 +166,7 @@ async def review_with_provider(name: str, snapshot: dict[str, Any],
     instructions = system_prompt or SYSTEM
     if not key: return {"provider":name,"configured":False,"status":"skipped_no_api_key"}
     model=os.getenv("CLOUDFLARE_AI_MODEL" if name == "cloudflare" else name.upper()+"_MODEL", cfg["default_model"])
-    elif name=="cloudflare":
+    if name=="cloudflare":
         account_id=os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
         if not account_id:
             return {"provider":name,"configured":False,"status":"skipped_missing_account_id"}
