@@ -3596,8 +3596,21 @@ async def ai_chat_endpoint(req: AIChatRequest,
 
 @app.get("/ai/providers")
 def ai_providers_endpoint():
-    """Show optional AI providers without exposing API keys."""
-    return {"providers": ai_provider_status(), "role": "independent_advisory_review_only",
+    """Show optional AI providers and persistent routing telemetry without exposing API keys."""
+    providers = ai_provider_status()
+    confirmed_free_tier = [name for name in ("cloudflare", "groq", "gemini")
+                           if ai_provider_router.provider_api_allowed(name)]
+    if ai_provider_router.openai_api_allowed():
+        confirmed_free_tier.append("openai")
+    return {"providers": providers,
+            "provider_router": ai_provider_router.status(),
+            "free_tier_policy": {
+                "confirmed_providers": confirmed_free_tier,
+                "eligible_providers": ai_provider_router.available_providers(providers),
+                "openai_api_allowed": ai_provider_router.openai_api_allowed(),
+                "paid_usage_allowed_by_default": False
+            },
+            "role": "independent_advisory_review_only",
             "keys_location": "backend/.env", "keys_exposed": False,
             "configuration_available": len(os.getenv("APP_CONFIG_TOKEN", "").strip()) >= 32,
             "note": "LLM reviews cannot create, modify, or override a trading signal."}
