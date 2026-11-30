@@ -8,7 +8,7 @@
 - It walks the full currently API-permitted age window in date chunks no longer than the published range limit, then follows opaque cursors without combining filters.
 - Every deal type returned by Exness is persisted, including open/close and balance/fee-related deal types. This is broader than the strategy-learning cohort.
 - Each page's raw deal records and its next cursor are committed in the same SQLite transaction. A process restart resumes from the durable cursor; duplicate deal IDs are idempotent.
-- The sync is bounded to ten pages per invocation and runs from the existing periodic supervisor. It can also be advanced manually with the authenticated endpoint below.
+- The sync is bounded to ten pages per invocation, paces requests using the account-wide and `getDealsHistory` rate limits (with spare capacity reserved for other app calls), and runs from the existing periodic supervisor. It can also be advanced manually with the authenticated endpoint below.
 - Closed deals are separately offered to the existing conservative strategy importer. It only learns fully matched, cost-complete, locally attributed closes. Missing fees, swap, commission, or a complete close volume are never silently treated as zero.
 
 ## Endpoints
