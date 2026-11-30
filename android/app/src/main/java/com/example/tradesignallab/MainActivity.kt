@@ -1037,9 +1037,11 @@ private fun TradeDashboard() {
                                 Text("مزودو الذكاء الاصطناعي عبر API", fontWeight = FontWeight.Bold)
                                 val providers = statsProviders
                                 if (providers != null) {
-                                    for (provider in listOf("openai", "gemini", "anthropic")) {
+                                    val providerNames = providers.keys()
+                                    while (providerNames.hasNext()) {
+                                        val provider = providerNames.next()
                                         val item = providers.optJSONObject(provider) ?: continue
-                                        Text("• $provider — ${if (item.optBoolean("configured", false)) "مُعدّ" else "غير مُعدّ"} | النموذج: ${item.optString("model", "غير معلن")} | الحالة: ${item.optString("status", "غير متاحة")}", style = MaterialTheme.typography.bodySmall)
+                                        Text("• $provider — ${if (item.optBoolean("configured", false)) "مُعدّ" else "غير مُعدّ"} | النموذج: ${item.optString("model", "غير معلن")} | نمط التشغيل: ${item.optString("execution", "غير معلن")} | عنوان مخصص: ${if (item.optBoolean("base_url_configured")) "مُعدّ" else "—"}", style = MaterialTheme.typography.bodySmall)
                                     }
                                 } else {
                                     Text("تعذر قراءة حالة مزودي API.", style = MaterialTheme.typography.bodySmall)
