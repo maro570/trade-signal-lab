@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from typing import Iterable
 
-PROVIDER_ORDER = ("cloudflare", "groq", "gemini", "openai")
+PROVIDER_ORDER = ("gemini", "groq", "cloudflare", "openai")
 
 
 def _db_path() -> Path:

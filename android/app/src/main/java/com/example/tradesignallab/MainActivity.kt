@@ -167,11 +167,11 @@ private fun TradeDashboard() {
     var supervisorJournalText by remember { mutableStateOf("سجل التعلم لم يتم تحميله بعد.") }
     var supervisorReviewText by remember { mutableStateOf("ستظهر هنا مراجعة مزودي AI المجهزين لحالة الخادم والمحركات والتجارب.") }
     var supervisorReviewBusy by remember { mutableStateOf(false) }
-    var chatProvider by remember { mutableStateOf(prefs.getString("ai_chat_provider", "cloudflare") ?: "cloudflare") }
+    var chatProvider by remember { mutableStateOf(prefs.getString("ai_chat_provider", "gemini")?.takeIf { it == "gemini" || it == "groq" } ?: "gemini") }
     var eligibleAiProviders by remember { mutableStateOf(emptySet<String>()) }
     var chatInput by remember { mutableStateOf("") }
     var chatBusy by remember { mutableStateOf(false) }
-    var chatStatus by remember { mutableStateOf("اختر OpenAI أو Gemini أو GroqCloud أو Cloudflare وابدأ المحادثة.") }
+    var chatStatus by remember { mutableStateOf("Gemini هو المزود الأساسي وGroqCloud احتياطي للمحادثة؛ الاختيار يتبع المزودين المجازين على الخادم.") }
     var statsForecast by remember { mutableStateOf<JSONObject?>(null) }
     var statsRuntime by remember { mutableStateOf<JSONObject?>(null) }
     var statsProviders by remember { mutableStateOf<JSONObject?>(null) }
