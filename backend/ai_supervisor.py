@@ -344,7 +344,9 @@ def strategy_family_metrics() -> dict[str, Any]:
                 key = signal.get("strategy")
                 if key not in grouped or str(signal.get("direction", "")).lower() != row["direction"]:
                     continue
-                if signal.get("enabled", True) is not True or signal.get("applicable", True) is not True:
+                if (signal.get("enabled", True) is not True
+                        or signal.get("applicable", True) is not True
+                        or float(signal.get("weight", 1.0)) <= 0):
                     continue
                 grouped[key].append({
                     "deal_id": row["deal_id"], "instrument": row["instrument"],
