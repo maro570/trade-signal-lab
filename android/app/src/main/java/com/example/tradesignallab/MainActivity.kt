@@ -101,7 +101,7 @@ private fun TradeDashboard() {
     val activity = context as? MainActivity
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE) }
-    var baseUrl by remember { mutableStateOf(prefs.getString("backend_url", "https://bakar.prod.page") ?: "https://bakar.prod.page") }
+    var baseUrl by remember { mutableStateOf(prefs.getString("backend_url", null)?.trim()?.takeIf { it.isNotEmpty() } ?: "https://bakar.prod.page") }
     var backendApiToken by remember { mutableStateOf(SecureTokenStore.readApiToken(context)) }
     var backendStatus by remember { mutableStateOf("لم يتم الاتصال بالمحرك بعد") }
     var serverStatusTitle by remember { mutableStateOf("لم يتم فحص الخادم") }
@@ -111,9 +111,8 @@ private fun TradeDashboard() {
     var serverConnected by remember { mutableStateOf(false) }
     var serverProbeTrigger by remember { mutableIntStateOf(0) }
     var analysisText by remember { mutableStateOf("لا توجد نتيجة تحليل بعد") }
-    var aiReviewText by remember { mutableStateOf("يمكن مراجعة التحليل بواسطة OpenAI وGemini وAnthropic بشكل مستقل.") }
+    var aiReviewText by remember { mutableStateOf("يمكن مراجعة التحليل بواسطة OpenAI وGemini وGroqCloud وCloudflare Workers AI بشكل مستقل.") }
     var appConfigToken by remember { mutableStateOf(SecureTokenStore.readAppConfigToken(context)) }
-    var aiConnectionText by remember { mutableStateOf("يتم تحميل حالة OpenAI من خادم Blitz؛ لا يُدخل مفتاح OpenAI على الهاتف.") }
     var mlResearchText by remember { mutableStateOf("نموذج ML المحلي اختياري ويتطلب 320 شمعة وتثبيت requirements-ml.txt على الخادم.") }
     var chronosForecastText by remember { mutableStateOf("Chronos-2 اختياري ويتطلب تثبيت requirements-ml-chronos2.txt وتنزيل أوزان النموذج عند أول طلب.") }
     var ttmForecastText by remember { mutableStateOf("TinyTimeMixer اختياري ويتطلب تثبيت requirements-ml-ttm.txt وتنزيل checkpoint عند أول طلب، ويحتاج 512 شمعة.") }
@@ -166,12 +165,20 @@ private fun TradeDashboard() {
     var demoAccountSummary by remember { mutableStateOf("لم يتم تحميل رصيد الحساب التجريبي بعد.") }
     var supervisorStatusText by remember { mutableStateOf("مراقبة الذكاء الاصطناعي لم تبدأ بعد.") }
     var supervisorJournalText by remember { mutableStateOf("سجل التعلم لم يتم تحميله بعد.") }
-    var supervisorReviewText by remember { mutableStateOf("ستظهر هنا مراجعة OpenAI لحالة الخادم والمحركات والتجارب.") }
+    var supervisorReviewText by remember { mutableStateOf("ستظهر هنا مراجعة مزودي AI المجهزين لحالة الخادم والمحركات والتجارب.") }
     var supervisorReviewBusy by remember { mutableStateOf(false) }
     var chatProvider by remember { mutableStateOf(prefs.getString("ai_chat_provider", "openai") ?: "openai") }
     var chatInput by remember { mutableStateOf("") }
     var chatBusy by remember { mutableStateOf(false) }
-    var chatStatus by remember { mutableStateOf("اختر OpenAI أو Gemini وابدأ المحادثة.") }
+    var chatStatus by remember { mutableStateOf("اختر OpenAI أو Gemini أو GroqCloud أو Cloudflare وابدأ المحادثة.") }
+    var statsForecast by remember { mutableStateOf<JSONObject?>(null) }
+    var statsRuntime by remember { mutableStateOf<JSONObject?>(null) }
+    var statsProviders by remember { mutableStateOf<JSONObject?>(null) }
+    var statsStrategies by remember { mutableStateOf<JSONArray?>(null) }
+    var statsAiEvents by remember { mutableStateOf<JSONArray?>(null) }
+    var statsLoadText by remember { mutableStateOf("لم يتم تحميل تقارير الأداء بعد.") }
+    var statsLoading by remember { mutableStateOf(false) }
+    var statsRefreshTrigger by remember { mutableIntStateOf(0) }
     var chatMessages by remember {
         mutableStateOf(runCatching {
             val saved = JSONArray(prefs.getString("ai_chat_messages", "[]") ?: "[]")
@@ -192,14 +199,17 @@ private fun TradeDashboard() {
                 }
                 result.onSuccess { payload ->
                     val journal = payload.optJSONObject("supervisor") ?: JSONObject()
-                    val openAi = payload.optJSONObject("openai") ?: JSONObject()
                     val automaticReview = payload.optJSONObject("automatic_review") ?: JSONObject()
+                    val configuredProviders = automaticReview.optJSONObject("providers") ?: JSONObject()
+                    val hasConfiguredProvider = configuredProviders.keys().asSequence().any { key ->
+                        configuredProviders.optJSONObject(key)?.optBoolean("configured", false) == true
+                    }
                     val demoSync = payload.optJSONObject("demo_history_sync") ?: JSONObject()
                     val demoSyncLabel = if (demoSync.optBoolean("enabled", false) && demoSync.optBoolean("demo_profile_configured", false)) "مزامنة سجل Demo مفعلة" else "مزامنة Demo بانتظار إعداد الحساب"
-                    supervisorStatusText = if (openAi.optBoolean("configured", false) && automaticReview.optBoolean("enabled", false)) {
-                        "وكيل OpenAI يعمل • مراجعة آلية كل ${automaticReview.optInt("interval_seconds", 900) / 60} دقيقة • $demoSyncLabel"
+                    supervisorStatusText = if (hasConfiguredProvider && automaticReview.optBoolean("enabled", false)) {
+                        "مراجعة AI متعددة المزودين تعمل • كل ${automaticReview.optInt("interval_seconds", 900) / 60} دقيقة • $demoSyncLabel"
                     } else {
-                        "سجل المراقبة يعمل • لم يتم إعداد مفتاح OpenAI • $demoSyncLabel"
+                        "سجل المراقبة يعمل • لم يتم إعداد أي مزود AI • $demoSyncLabel"
                     }
                     supervisorJournalText = "الأحداث: ${journal.optInt("events_recorded")} • إشارات Demo المرتبطة: ${journal.optInt("demo_candidate_attributions_recorded")} • صفقات Demo المغلقة: ${journal.optInt("demo_closed_trades_recorded")} • الاستراتيجيات: ${journal.optInt("strategies_tracked")} • التخزين الدائم: ${if (journal.optBoolean("durability_confirmed")) "مؤكد" else "غير مؤكد"}"
                 }
@@ -217,6 +227,45 @@ private fun TradeDashboard() {
                 }
             }
             delay(60_000L)
+        }
+    }
+
+    LaunchedEffect(activeScreen, baseUrl, backendApiToken, appConfigToken, statsRefreshTrigger) {
+        if (activeScreen == "stats") {
+            statsLoading = true
+            statsLoadText = "جارٍ تحميل تقارير الأداء من الخادم..."
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    TradeApiClient.setApiToken(backendApiToken)
+                    val forecast = TradeApiClient.forecastPerformance(baseUrl)
+                    val runtime = TradeApiClient.modelRuntimeStatus(baseUrl)
+                    val providers = TradeApiClient.aiProviderStatus(baseUrl)
+                    var strategies: JSONArray? = null
+                    var events: JSONArray? = null
+                    if (appConfigToken.isNotBlank()) {
+                        runCatching { TradeApiClient.aiSupervisorStrategies(baseUrl, appConfigToken) }
+                            .onSuccess { strategies = it.optJSONArray("items") ?: JSONArray() }
+                        runCatching { TradeApiClient.aiSupervisorEvents(baseUrl, appConfigToken, "system", 100) }
+                            .onSuccess { events = it.optJSONArray("items") ?: JSONArray() }
+                    }
+                    arrayOf(forecast, runtime, providers, strategies, events)
+                }
+            }
+            result.onSuccess { values ->
+                statsForecast = values[0] as JSONObject
+                statsRuntime = values[1] as JSONObject
+                statsProviders = values[2] as JSONObject
+                statsStrategies = values[3] as? JSONArray
+                statsAiEvents = values[4] as? JSONArray
+                statsLoadText = if (appConfigToken.isBlank()) {
+                    "تم تحميل أداء المحركات ومزودي AI. أدخل APP_CONFIG_TOKEN لعرض نتائج الاستراتيجيات وسجل مراجعات AI."
+                } else {
+                    "تم تحديث تقارير الأداء • ${java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())}"
+                }
+            }.onFailure { error ->
+                statsLoadText = "تعذر تحميل بعض تقارير الأداء: ${error.message ?: "خطأ اتصال"}"
+            }
+            statsLoading = false
         }
     }
 
@@ -702,7 +751,7 @@ private fun TradeDashboard() {
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text(if (supervisorReviewBusy) "جارٍ فحص النظام..." else "راجع النظام الآن بواسطة OpenAI") }
+                    ) { Text(if (supervisorReviewBusy) "جارٍ فحص النظام..." else "راجع النظام الآن بواسطة مزودي AI") }
                     Text(supervisorReviewText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("الوكيل يراقب ويقدم توصيات فقط. لا يفتح صفقات ولا يغير إعدادات ولا يفعّل الحساب الحقيقي.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                 }
@@ -833,15 +882,13 @@ private fun TradeDashboard() {
                                     chatStatus = "تم مسح سجل المحادثة من هذا الجهاز."
                                 }) { Text("مسح") }
                             }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(selected = chatProvider == "openai", onClick = {
-                                    chatProvider = "openai"
-                                    prefs.edit().putString("ai_chat_provider", "openai").apply()
-                                }, enabled = !chatBusy, label = { Text("OpenAI") }, modifier = Modifier.weight(1f))
-                                FilterChip(selected = chatProvider == "gemini", onClick = {
-                                    chatProvider = "gemini"
-                                    prefs.edit().putString("ai_chat_provider", "gemini").apply()
-                                }, enabled = !chatBusy, label = { Text("Gemini") }, modifier = Modifier.weight(1f))
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("openai" to "OpenAI", "gemini" to "Gemini", "groq" to "GroqCloud", "cloudflare" to "Cloudflare AI").forEach { (providerId, providerTitle) ->
+                                    FilterChip(selected = chatProvider == providerId, onClick = {
+                                        chatProvider = providerId
+                                        prefs.edit().putString("ai_chat_provider", providerId).apply()
+                                    }, enabled = !chatBusy, label = { Text(providerTitle) })
+                                }
                             }
                             if (chatMessages.isEmpty()) {
                                 Text("مرحبًا! اسألني عن السوق أو التحليل أو المحركات أو إدارة المخاطر. لا أرى أسعارًا حية أو تفاصيل حسابك إلا إذا وفرها التطبيق أو كتبتها هنا.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -913,21 +960,117 @@ private fun TradeDashboard() {
                                 }
                             ) { Text(if (chatBusy) "جارٍ الرد…" else "إرسال الرسالة") }
                             if (appConfigToken.length < 32) {
-                                Text("أدخل APP_CONFIG_TOKEN المحفوظ في إعدادات الاتصال لاستخدام المحادثة. لا تضع مفاتيح OpenAI أو Gemini في الهاتف؛ تُحفظ على الخادم فقط.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                                Text("أدخل APP_CONFIG_TOKEN المحفوظ في إعدادات الاتصال لاستخدام المحادثة. مفاتيح OpenAI وGemini وGroqCloud وCloudflare تبقى في Environment على الخادم ولا تُحفظ على الهاتف.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                             }
                         }
                     }
                 }
                 "stats" -> {
-                    Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("الإحصائيات", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text("حالة الخادم: ${if (serverConnected) "متصل" else "غير متصل"}")
-                            Text("حالة Exness: ${if (exnessDataConnected) "متصل" else "غير متحقق"}")
-                            Text("حالة محرك التداول: ${if (liveArmed) "يعمل" else "متوقف"}")
-                            Text("آخر نتيجة: $analysisText", style = MaterialTheme.typography.bodySmall)
-                            Text("ملاحظة: لا تعرض هذه الشاشة أرباحًا مؤكدة؛ بيانات النتائج تعتمد على السجل الذي يرجعه الخادم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("مركز مراقبة الأداء", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                    TextButton(onClick = { statsRefreshTrigger++ }, enabled = !statsLoading) { Text(if (statsLoading) "جارٍ التحديث…" else "تحديث") }
+                                }
+                                Text("حالة الخادم: ${if (serverConnected) "متصل" else "غير متصل"} • Exness: ${if (exnessDataConnected) "متصل" else "غير متحقق"} • محرك التداول: ${if (liveArmed) "يعمل" else "متوقف"}")
+                                Text(statsLoadText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("آخر نتيجة تحليل: $analysisText", style = MaterialTheme.typography.bodySmall)
+                            }
                         }
+                        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Text("أداء محركات التنبؤ", fontWeight = FontWeight.Bold)
+                                val metrics = statsForecast?.optJSONObject("metrics")
+                                Text("العينات المكتملة: ${metrics?.optInt("samples", 0) ?: 0} • MAE: ${metrics?.opt("mae")?.toString() ?: "—"} • sMAPE: ${metrics?.opt("smape_pct")?.toString() ?: "—"}% • دقة الاتجاه: ${metrics?.opt("directional_accuracy_pct")?.toString() ?: "—"}%")
+                                Text("توقعات بانتظار تحقق السعر: ${statsForecast?.optInt("pending_observations", 0) ?: 0}")
+                                val byModel = statsForecast?.optJSONObject("breakdowns")?.optJSONArray("by_model")
+                                if (byModel != null && byModel.length() > 0) {
+                                    for (i in 0 until byModel.length()) {
+                                        val row = byModel.optJSONObject(i) ?: continue
+                                        val m = row.optJSONObject("metrics") ?: JSONObject()
+                                        Text("• ${row.optString("group")} — عينات ${m.optInt("samples")} | MAE ${m.opt("mae")} | sMAPE ${m.opt("smape_pct")}% | اتجاه ${m.opt("directional_accuracy_pct")}%", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                } else {
+                                    Text("لا توجد نتائج تنبؤ مكتملة كافية للعرض بعد.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text("تنبيه: لا يُرتّب أي محرك قبل بلوغ الحد الأدنى للعينة؛ المقاييس تصف السجل فقط ولا تضمن الربحية.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                            }
+                        }
+                        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Text("حالة المحركات والاعتمادات", fontWeight = FontWeight.Bold)
+                                Text("بيانات التشخيص: ${statsRuntime?.optString("status", "تم الاستعلام") ?: "لم يتم التحميل"}")
+                                val activeEight = statsRuntime?.optJSONArray("active_eight_engines")
+                                if (activeEight != null && activeEight.length() > 0) {
+                                    for (i in 0 until activeEight.length()) {
+                                        val item = activeEight.optJSONObject(i) ?: continue
+                                        Text("• ${item.optString("id", "محرك")}: ${item.optString("status", "غير محدد")} | ملفات الأوزان: ${item.optInt("weight_file_count")} | بيئة Python: ${if (item.optBoolean("environment_python_present")) "موجودة" else "غير موجودة"}", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                } else {
+                                    Text("قائمة المحركات الثمانية غير متاحة في استجابة الخادم.", style = MaterialTheme.typography.bodySmall)
+                                }
+                                val optionalModels = statsRuntime?.optJSONArray("models")
+                                if (optionalModels != null && optionalModels.length() > 0) {
+                                    Text("نماذج إضافية اختيارية:", fontWeight = FontWeight.SemiBold)
+                                    for (i in 0 until optionalModels.length()) {
+                                        val item = optionalModels.optJSONObject(i) ?: continue
+                                        Text("• ${item.optString("model_id", item.optString("name", "نموذج"))} — الحزم: ${if (item.optBoolean("packages_ready")) "جاهزة" else "ناقصة"} | الأوزان: ${if (item.optBoolean("checkpoint_files_present")) "موجودة" else "غير موجودة"}", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                            }
+                        }
+                        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Text("أداء الاستراتيجيات", fontWeight = FontWeight.Bold)
+                                if (statsStrategies != null && statsStrategies!!.length() > 0) {
+                                    for (i in 0 until statsStrategies!!.length()) {
+                                        val item = statsStrategies!!.optJSONObject(i) ?: continue
+                                        Text("• ${item.optString("strategy_key")} — صفقات مغلقة: ${item.optInt("closed_demo_trades")} | نجاح: ${item.opt("win_rate")?.toString() ?: "—"} | صافي: ${item.opt("net_profit")?.toString() ?: "—"} ${item.optString("currency")} | PF: ${item.opt("profit_factor")?.toString() ?: "—"} | DD: ${item.opt("max_drawdown_currency")?.toString() ?: "—"} | الحالة: ${item.optString("status")}", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                } else {
+                                    Text("لا توجد نتائج استراتيجيات مغلقة ومثبتة في سجل Demo بعد، أو أن APP_CONFIG_TOKEN غير متوفر. لا تُحتسب نتائج Real ضمن تعلم الاستراتيجيات.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Text("مزودو الذكاء الاصطناعي عبر API", fontWeight = FontWeight.Bold)
+                                val providers = statsProviders?.optJSONObject("providers")
+                                if (providers != null) {
+                                    val providerNames = providers.keys()
+                                    while (providerNames.hasNext()) {
+                                        val provider = providerNames.next()
+                                        val item = providers.optJSONObject(provider) ?: continue
+                                        val providerLabel = when (provider) {
+                                            "openai" -> "OpenAI"
+                                            "gemini" -> "Gemini"
+                                            "groq" -> "GroqCloud"
+                                            "cloudflare" -> "Cloudflare Workers AI"
+                                            "openai_compatible" -> "OpenAI-compatible"
+                                            else -> provider
+                                        }
+                                        val metrics = item.optJSONObject("metrics") ?: JSONObject()
+                                        val configured = item.optBoolean("configured", false)
+                                        Text("• $providerLabel — ${if (configured) "مُعدّ" else "بانتظار الإعداد"} | النموذج: ${item.optString("model", "غير معلن")}", fontWeight = FontWeight.SemiBold)
+                                        Text("الطلبات: ${metrics.optInt("requests")} | ناجحة: ${metrics.optInt("successes")} | فاشلة: ${metrics.optInt("failures")} | آخر استجابة: ${metrics.opt("last_latency_ms")?.toString() ?: "—"} ms", style = MaterialTheme.typography.bodySmall)
+                                        Text("Tokens المسجلة: إدخال ${metrics.optInt("input_tokens")} • إخراج ${metrics.optInt("output_tokens")} • الإجمالي ${metrics.optInt("total_tokens")} | آخر حالة: ${metrics.optString("last_status", "لم يُختبر")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (provider == "cloudflare") {
+                                            Text("معرّف الحساب: ${if (item.optBoolean("account_id_configured")) "مُعدّ" else "مفقود"}", style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
+                                    Text("عدادات الطلبات وTokens مؤقتة منذ آخر تشغيل للخادم، ولا تمثل إجمالي الفوترة لدى المزود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                                } else {
+                                    Text("تعذر قراءة حالة مزودي API من الخادم.", style = MaterialTheme.typography.bodySmall)
+                                }
+                                val aiReviewCount = (0 until (statsAiEvents?.length() ?: 0)).count { index ->
+                                    statsAiEvents?.optJSONObject(index)?.optString("event_type") == "ai_review"
+                                }
+                                Text("مراجعات AI المسجلة في سجل النظام: $aiReviewCount من آخر ${statsAiEvents?.length() ?: 0} حدث. عدادات Tokens تعرض ما أعادته استجابات المزودين فقط؛ لا تعرض التكلفة لأن أسعار الخطط والفوترة تختلف ولا توفر الواجهات الحالية قيمة موحدة موثوقة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("هذه شاشة مراقبة منفصلة عن محادثة AI؛ لا ترسل طلبات للمزودين ولا تغيّر مفاتيحهم أو إعداداتهم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                            }
+                        }
+                        Text("النتائج البحثية ومقاييس Demo لا تثبت أداء Real أو ربحية مستقبلية. هذه الشاشة للقراءة فقط ولا تنفذ أوامر تداول.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 "notifications" -> {
@@ -973,9 +1116,9 @@ private fun TradeDashboard() {
                                     }
                                 }
                             }
-                            Button(onClick = { showAccountSettings = true }, modifier = Modifier.fillMaxWidth()) { Text("الخادم وحسابات Exness وواجهات AI") }
+                            Button(onClick = { showAccountSettings = true }, modifier = Modifier.fillMaxWidth()) { Text("اتصال الخادم وحسابات Exness") }
                             Button(onClick = { activeScreen = "notifications" }, modifier = Modifier.fillMaxWidth()) { Text("إعدادات الإشعارات") }
-                            Text("احفظ رابط الخادم وBearer Token وبيانات Exness من شاشة الحسابات. مفاتيح OpenAI وGemini محفوظة في Blitz فقط، ولا تضعها في الهاتف أو ملفات عامة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("يُحفظ رابط الخادم تلقائيًا، وتُدار رموز الاتصال وملفات حسابات Exness من هذه الشاشة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -995,13 +1138,14 @@ private fun TradeDashboard() {
             title = { Text("الحسابات والاتصال") },
             text = {
                 Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("رمز Bearer يصادق التطبيق مع الخادم، أما APP_CONFIG_TOKEN فيسمح بحفظ مفاتيح Exness. يجب أن يكونا مختلفين. مفاتيح Exness تحفظ مشفرة على الخادم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("أدخل رموز الخادم كما هي مسماة في Environment على Blitz. يجب أن يكون TSL_API_TOKEN وAPP_CONFIG_TOKEN مختلفين. تحفظ بيانات حسابات Exness مشفرة على الخادم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = exnessAccountMode == "demo", onClick = { exnessAccountMode = "demo"; exnessUniverseNextCursor = prefs.getInt("exness_universe_cursor_demo", 0); exnessUniverseAuditTrigger++ }, label = { Text("Demo") })
                         FilterChip(selected = exnessAccountMode == "real", onClick = { exnessAccountMode = "real"; exnessUniverseNextCursor = prefs.getInt("exness_universe_cursor_real", 0); exnessUniverseAuditTrigger++ }, label = { Text("حقيقي") })
                     }
-                    OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it; prefs.edit().putString("backend_url", it.trim()).apply() }, label = { Text("Backend URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = backendApiToken, onValueChange = { backendApiToken = it; SecureTokenStore.saveApiToken(context, it); TradeApiClient.setApiToken(it) }, label = { Text("Bearer Token للخادم") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    Text("رابط خادم Blitz الافتراضي: https://bakar.prod.page. يُحمّل تلقائيًا عند أول تشغيل، ويمكن تغييره هنا عند الحاجة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it; prefs.edit().putString("backend_url", it.trim()).apply() }, label = { Text("رابط خادم Blitz") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = backendApiToken, onValueChange = { backendApiToken = it; SecureTokenStore.saveApiToken(context, it); TradeApiClient.setApiToken(it) }, label = { Text("TSL_API_TOKEN") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     Divider()
                     Text("بيانات Exness API", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     OutlinedTextField(value = exnessApiKeyInput, onValueChange = { exnessApiKeyInput = it }, label = { Text("API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
@@ -1009,7 +1153,7 @@ private fun TradeDashboard() {
                     OutlinedTextField(value = exnessAccountIdInput, onValueChange = { exnessAccountIdInput = it }, label = { Text("Account ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = exnessGatewayInput, onValueChange = { exnessGatewayInput = it }, label = { Text("Exness Gateway") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Text(exnessUniverseAuditText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedTextField(value = appConfigToken, onValueChange = { appConfigToken = it; SecureTokenStore.saveAppConfigToken(context, it) }, label = { Text("APP_CONFIG_TOKEN (مختلف عن Bearer Token)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = appConfigToken, onValueChange = { appConfigToken = it; SecureTokenStore.saveAppConfigToken(context, it) }, label = { Text("APP_CONFIG_TOKEN (مختلف عن TSL_API_TOKEN)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     Button(
                         enabled = !accountSaveBusy && appConfigToken.isNotBlank() && exnessApiKeyInput.isNotBlank() &&
                             exnessPrivateKeyInput.isNotBlank() && exnessAccountIdInput.isNotBlank() && exnessGatewayInput.isNotBlank(),
@@ -1045,10 +1189,6 @@ private fun TradeDashboard() {
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("حفظ واختبار ملف Exness ${exnessAccountMode.uppercase()}") }
-                    Divider()
-                    Text("مفاتيح الذكاء الاصطناعي", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Text("يقرأ الخادم المفتاحين OPENAI_API_KEY وGEMINI_API_KEY من أسرار Blitz فقط. لا تُدخل مفاتيح API في الهاتف. غيّر النموذج من متغيرات الخادم OPENAI_SUPERVISOR_MODEL وGEMINI_MODEL.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(aiConnectionText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     Text(accountSaveStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
@@ -1068,7 +1208,7 @@ private fun TradeDashboard() {
                         SecureTokenStore.saveApiToken(context, backendApiToken)
                         SecureTokenStore.saveAppConfigToken(context, appConfigToken)
                         TradeApiClient.setApiToken(backendApiToken)
-                        accountSaveStatus = "تم حفظ عنوان الخادم ورموز الوصول محليًا بشكل مشفر. حفظ ملف Exness يتم من زر الملف المستقل."
+                        accountSaveStatus = "تم حفظ عنوان الخادم ورموز الوصول محليًا بشكل آمن. ملف Exness محفوظ مشفرًا على الخادم."
                     }
                 }) { Text("حفظ إعدادات الاتصال") }
             },

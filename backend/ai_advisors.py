@@ -2,16 +2,48 @@
 No credentials or candle history are logged or returned.
 """
 from __future__ import annotations
-import asyncio, json, os
+import asyncio, json, os, time
 from typing import Any
 import httpx
 
 PROVIDERS = {
     "openai": {"env": "OPENAI_API_KEY", "default_model": "gpt-6.2-astra", "endpoint": "https://api.openai.com/v1/responses"},
     "gemini": {"env": "GEMINI_API_KEY", "default_model": "gemini-3.8-flash", "endpoint": "https://generativelanguage.googleapis.com/v1beta/models"},
-    "anthropic": {"env": "ANTHROPIC_API_KEY", "default_model": "claude-sonnet-4-6", "endpoint": "https://api.anthropic.com/v1/messages"},
+    "groq": {"env": "GROQ_API_KEY", "default_model": "openai/gpt-oss-20b", "endpoint": "https://api.groq.com/openai/v1/chat/completions"},
+    "cloudflare": {"env": "CLOUDFLARE_API_TOKEN", "default_model": "@cf/qwen/qwen3.8-27b", "endpoint": ""},
     "openai_compatible": {"env": "AI_COMPAT_API_KEY", "default_model": "llama-3.3-70b-versatile", "endpoint": ""},
 }
+
+# In-process telemetry is deliberately non-persistent and resets on backend restart.
+# It never stores prompts, credentials, or provider response bodies.
+_PROVIDER_METRICS: dict[str, dict[str, Any]] = {}
+_PROVIDER_METRICS_LOCK = __import__("threading").Lock()
+
+
+def _record_provider_metric(name: str, status: str, elapsed_ms: int,
+                            usage: dict[str, Any] | None = None) -> None:
+    usage = usage if isinstance(usage, dict) else {}
+    prompt_tokens = usage.get("prompt_tokens", usage.get("input_tokens", usage.get("input_tokens_details", {}).get("total", 0) if isinstance(usage.get("input_tokens_details"), dict) else 0))
+    completion_tokens = usage.get("completion_tokens", usage.get("output_tokens", usage.get("output_tokens_details", {}).get("total", 0) if isinstance(usage.get("output_tokens_details"), dict) else 0))
+    total_tokens = usage.get("total_tokens", prompt_tokens + completion_tokens)
+    with _PROVIDER_METRICS_LOCK:
+        item = _PROVIDER_METRICS.setdefault(name, {"requests": 0, "successes": 0, "failures": 0,
+                                                     "input_tokens": 0, "output_tokens": 0,
+                                                     "total_tokens": 0, "last_latency_ms": None,
+                                                     "last_status": "not_called"})
+        item["requests"] += 1
+        item["successes" if status == "ok" else "failures"] += 1
+        item["input_tokens"] += int(prompt_tokens or 0)
+        item["output_tokens"] += int(completion_tokens or 0)
+        item["total_tokens"] += int(total_tokens or 0)
+        item["last_latency_ms"] = max(0, int(elapsed_ms))
+        item["last_status"] = status
+
+
+def provider_metrics() -> dict[str, dict[str, Any]]:
+    with _PROVIDER_METRICS_LOCK:
+        return {name: dict(values) for name, values in _PROVIDER_METRICS.items()}
+
 
 SYSTEM = (
     "You are a cautious market-risk reviewer, not a trading executor. Analyze only the supplied "
@@ -26,11 +58,19 @@ SYSTEM = (
 def provider_status() -> dict[str, Any]:
     result={}
     for name,cfg in PROVIDERS.items():
-        result[name]={"configured": bool(os.getenv(cfg["env"], "").strip()),
-                      "model": os.getenv(name.upper()+"_MODEL", cfg["default_model"]),
-                      "execution":"advisory_only"}
+        configured = bool(os.getenv(cfg["env"], "").strip())
+        result[name]={"configured": configured,
+                      "model": os.getenv("CLOUDFLARE_AI_MODEL" if name == "cloudflare" else name.upper()+"_MODEL", cfg["default_model"]),
+                      "execution":"advisory_only",
+                      "metrics": provider_metrics().get(name, {"requests": 0, "successes": 0, "failures": 0,
+                          "input_tokens": 0, "output_tokens": 0, "total_tokens": 0,
+                          "last_latency_ms": None, "last_status": "not_called"}),
+                      "metrics_scope": "process_since_restart"}
         if name=="openai_compatible":
             result[name]["base_url_configured"]=bool(os.getenv("AI_COMPAT_BASE_URL", "").strip())
+        if name=="cloudflare":
+            result[name]["account_id_configured"]=bool(os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip())
+            result[name]["configured"] = configured and result[name]["account_id_configured"]
     return result
 
 
@@ -70,10 +110,6 @@ def _extract_gemini(payload: dict) -> str:
     return "\n".join(chunks)
 
 
-def _extract_anthropic(payload: dict) -> str:
-    return "\n".join(x.get("text", "") for x in payload.get("content", []) if x.get("type") == "text")
-
-
 def _validate_review(text: str) -> dict[str, Any]:
     try:
         data=json.loads(text.strip().removeprefix("```json").removesuffix("```").strip())
@@ -94,12 +130,17 @@ async def review_with_provider(name: str, snapshot: dict[str, Any]) -> dict[str,
     if name not in PROVIDERS: raise ValueError("unsupported AI provider")
     cfg=PROVIDERS[name]; key=os.getenv(cfg["env"], "").strip()
     if not key: return {"provider":name,"configured":False,"status":"skipped_no_api_key"}
-    model=os.getenv(name.upper()+"_MODEL", cfg["default_model"])
+    model=os.getenv("CLOUDFLARE_AI_MODEL" if name == "cloudflare" else name.upper()+"_MODEL", cfg["default_model"])
     if name=="openai_compatible":
         base=os.getenv("AI_COMPAT_BASE_URL", "").strip().rstrip("/")
         if not base.startswith("https://") and not base.startswith("http://127.0.0.1") and not base.startswith("http://localhost"):
             return {"provider":name,"configured":True,"status":"invalid_base_url"}
         endpoint=base+"/chat/completions"
+    elif name=="cloudflare":
+        account_id=os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
+        if not account_id:
+            return {"provider":name,"configured":False,"status":"skipped_missing_account_id"}
+        endpoint=f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions"
     elif name=="gemini":
         endpoint="https://generativelanguage.googleapis.com/v1beta/interactions"
     else:
@@ -120,12 +161,10 @@ async def review_with_provider(name: str, snapshot: dict[str, Any]) -> dict[str,
             "required":["bias","risk_level","red_flags","missing_data","summary"]}
         body={"model":model,"system_instruction":SYSTEM,"input":user,
               "response_format":{"type":"text","mime_type":"application/json","schema":schema}}
-    elif name=="anthropic":
-        headers.update({"x-api-key":key,"anthropic-version":"2023-06-01"})
-        body={"model":model,"max_tokens":500,"system":SYSTEM,"messages":[{"role":"user","content":user}]}
     else:
         headers["Authorization"]="Bearer "+key
         body={"model":model,"temperature":0,"max_tokens":500,"messages":[{"role":"system","content":SYSTEM},{"role":"user","content":user}]}
+    started = time.monotonic()
     async with httpx.AsyncClient(timeout=httpx.Timeout(25.0, connect=8.0)) as client:
         response = None
         for attempt in range(3):
@@ -146,12 +185,16 @@ async def review_with_provider(name: str, snapshot: dict[str, Any]) -> dict[str,
             await asyncio.sleep(delay)
     if response is None:
         raise httpx.ConnectError("AI provider did not return a response")
+    elapsed_ms = int((time.monotonic() - started) * 1000)
     if response.status_code>=400:
+        _record_provider_metric(name, "provider_error", elapsed_ms)
         return {"provider":name,"configured":True,"status":"provider_error","http_status":response.status_code,
                 "message":"Check provider model, API key, billing and quota. Response body is intentionally not exposed."}
     payload=response.json()
-    output=(_extract_openai(payload) if name=="openai" else _extract_gemini(payload) if name=="gemini" else _extract_anthropic(payload) if name=="anthropic" else str((payload.get("choices") or [{}])[0].get("message",{}).get("content", "")))
-    return {"provider":name,"configured":True,"status":"ok","model":model,"review":_validate_review(output)}
+    output=(_extract_openai(payload) if name=="openai" else _extract_gemini(payload) if name=="gemini" else str((payload.get("choices") or [{}])[0].get("message",{}).get("content", "")))
+    review = _validate_review(output)
+    _record_provider_metric(name, "ok", elapsed_ms, payload.get("usage") or payload.get("usageMetadata"))
+    return {"provider":name,"configured":True,"status":"ok","model":model,"review":review}
 
 
 CHAT_SYSTEM = (
@@ -166,13 +209,13 @@ CHAT_SYSTEM = (
 
 async def chat_with_provider(name: str, messages: list[dict[str, str]]) -> dict[str, Any]:
     """Bounded conversational adapter. The model has no tools and cannot execute actions."""
-    if name not in {"openai", "gemini"}:
-        raise ValueError("chat supports openai and gemini")
+    if name not in {"openai", "gemini", "groq", "cloudflare"}:
+        raise ValueError("chat supports OpenAI, Gemini, GroqCloud and Cloudflare Workers AI")
     cfg = PROVIDERS[name]
     key = os.getenv(cfg["env"], "").strip()
     if not key:
         return {"provider": name, "status": "skipped_no_api_key"}
-    model = os.getenv(name.upper() + "_MODEL", cfg["default_model"])
+    model = os.getenv("CLOUDFLARE_AI_MODEL" if name == "cloudflare" else name.upper() + "_MODEL", cfg["default_model"])
     safe_messages = []
     for item in messages[-16:]:
         role = item.get("role")
@@ -191,30 +234,48 @@ async def chat_with_provider(name: str, messages: list[dict[str, str]]) -> dict[
                 "input": [{"role": m["role"], "content": [{"type": "input_text", "text": m["content"]}]} for m in safe_messages],
                 "max_output_tokens": 900}
         endpoint = cfg["endpoint"]
-    else:
+    elif name == "gemini":
         headers["x-goog-api-key"] = key
         body = {"system_instruction": {"parts": [{"text": CHAT_SYSTEM}]},
                 "contents": [{"role": "user" if m["role"] == "user" else "model",
                               "parts": [{"text": m["content"]}]} for m in safe_messages],
                 "generationConfig": {"maxOutputTokens": 900, "temperature": 0.4}}
         endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent"
+    else:
+        headers["Authorization"] = "Bearer " + key
+        chat_messages = [{"role": "system", "content": CHAT_SYSTEM}] + safe_messages
+        body = {"model": model, "messages": chat_messages, "max_tokens": 900, "temperature": 0.4}
+        if name == "cloudflare":
+            account_id = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
+            if not account_id:
+                return {"provider": name, "status": "skipped_missing_account_id"}
+            endpoint = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions"
+        else:
+            endpoint = cfg["endpoint"]
+    started = time.monotonic()
     async with httpx.AsyncClient(timeout=httpx.Timeout(35.0, connect=8.0)) as client:
         response = await client.post(endpoint, headers=headers, json=body)
+    elapsed_ms = int((time.monotonic() - started) * 1000)
     if response.status_code >= 400:
+        _record_provider_metric(name, "provider_error", elapsed_ms)
         return {"provider": name, "status": "provider_error",
                 "http_status": response.status_code,
                 "message": "تعذر على مزود AI الرد. تحقق من المفتاح والنموذج والرصيد والحصة."}
     payload = response.json()
     if name == "openai":
         answer = _extract_openai(payload)
-    else:
+    elif name == "gemini":
         answer = "\\n".join(
             part.get("text", "")
             for candidate in payload.get("candidates", [])
             for part in candidate.get("content", {}).get("parts", [])
             if isinstance(part, dict) and isinstance(part.get("text"), str)
         )
+    else:
+        answer = str((payload.get("choices") or [{}])[0].get("message", {}).get("content", ""))
     answer = answer.strip()
     if not answer:
+        _record_provider_metric(name, "empty_response", elapsed_ms, payload.get("usage"))
         return {"provider": name, "status": "empty_response"}
+    _record_provider_metric(name, "ok", elapsed_ms, payload.get("usage") or payload.get("usageMetadata"))
     return {"provider": name, "status": "ok", "model": model, "reply": answer[:7000]}
