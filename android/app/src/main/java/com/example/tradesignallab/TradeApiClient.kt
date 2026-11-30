@@ -560,6 +560,24 @@ object TradeApiClient {
         }
     }
 
+    fun chatWithAI(baseUrl: String, adminToken: String, provider: String,
+                   messages: JSONArray): JSONObject {
+        require(adminToken.isNotBlank()) { "أدخل APP_CONFIG_TOKEN في إعدادات الخادم لاستخدام محادثة AI." }
+        require(provider in setOf("openai", "gemini")) { "اختر OpenAI أو Gemini." }
+        require(messages.length() in 1..16) { "سياق المحادثة غير صالح." }
+        requireServerReady(baseUrl)
+        val body = JSONObject().put("provider", provider).put("messages", messages)
+        val req = request(baseUrl, "/ai/chat")
+            .header("X-Admin-Token", adminToken.trim())
+            .post(body.toString().toRequestBody(jsonType)).build()
+        http.newCall(req).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${text.take(400)}")
+            return JSONObject(text)
+        }
+    }
+
+
     fun reviewWithAI(baseUrl: String, symbol: String, timeframe: String, mode: String, candlesJson: String,
                      providers: List<String> = listOf("gemini", "openai")): JSONObject {
         val candles = JSONArray(candlesJson)

@@ -152,3 +152,69 @@ async def review_with_provider(name: str, snapshot: dict[str, Any]) -> dict[str,
     payload=response.json()
     output=(_extract_openai(payload) if name=="openai" else _extract_gemini(payload) if name=="gemini" else _extract_anthropic(payload) if name=="anthropic" else str((payload.get("choices") or [{}])[0].get("message",{}).get("content", "")))
     return {"provider":name,"configured":True,"status":"ok","model":model,"review":_validate_review(output)}
+
+
+CHAT_SYSTEM = (
+    "You are Trade Signal Lab's cautious, Arabic-friendly market assistant. Answer the user's "
+    "question clearly and honestly. You may explain markets, indicators, risk controls, app status "
+    "and trading concepts, but you cannot place, close or modify trades, access broker credentials, "
+    "change settings, or enable live trading. Never claim to have live prices or account data unless "
+    "the user supplied it in this conversation. Do not promise profit or recommend martingale, "
+    "increasing stakes to recover losses, or bypassing risk controls. State uncertainty plainly."
+)
+
+
+async def chat_with_provider(name: str, messages: list[dict[str, str]]) -> dict[str, Any]:
+    """Bounded conversational adapter. The model has no tools and cannot execute actions."""
+    if name not in {"openai", "gemini"}:
+        raise ValueError("chat supports openai and gemini")
+    cfg = PROVIDERS[name]
+    key = os.getenv(cfg["env"], "").strip()
+    if not key:
+        return {"provider": name, "status": "skipped_no_api_key"}
+    model = os.getenv(name.upper() + "_MODEL", cfg["default_model"])
+    safe_messages = []
+    for item in messages[-16:]:
+        role = item.get("role")
+        content = item.get("content")
+        if role not in {"user", "assistant"} or not isinstance(content, str):
+            continue
+        content = content.strip()
+        if content:
+            safe_messages.append({"role": role, "content": content[:4000]})
+    if not safe_messages or safe_messages[-1]["role"] != "user":
+        raise ValueError("last chat message must be a user message")
+    headers = {"Content-Type": "application/json"}
+    if name == "openai":
+        headers["Authorization"] = "Bearer " + key
+        body = {"model": model, "instructions": CHAT_SYSTEM,
+                "input": [{"role": m["role"], "content": [{"type": "input_text", "text": m["content"]}]} for m in safe_messages],
+                "max_output_tokens": 900}
+        endpoint = cfg["endpoint"]
+    else:
+        headers["x-goog-api-key"] = key
+        body = {"system_instruction": {"parts": [{"text": CHAT_SYSTEM}]},
+                "contents": [{"role": "user" if m["role"] == "user" else "model",
+                              "parts": [{"text": m["content"]}]} for m in safe_messages],
+                "generationConfig": {"maxOutputTokens": 900, "temperature": 0.4}}
+        endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent"
+    async with httpx.AsyncClient(timeout=httpx.Timeout(35.0, connect=8.0)) as client:
+        response = await client.post(endpoint, headers=headers, json=body)
+    if response.status_code >= 400:
+        return {"provider": name, "status": "provider_error",
+                "http_status": response.status_code,
+                "message": "تعذر على مزود AI الرد. تحقق من المفتاح والنموذج والرصيد والحصة."}
+    payload = response.json()
+    if name == "openai":
+        answer = _extract_openai(payload)
+    else:
+        answer = "\\n".join(
+            part.get("text", "")
+            for candidate in payload.get("candidates", [])
+            for part in candidate.get("content", {}).get("parts", [])
+            if isinstance(part, dict) and isinstance(part.get("text"), str)
+        )
+    answer = answer.strip()
+    if not answer:
+        return {"provider": name, "status": "empty_response"}
+    return {"provider": name, "status": "ok", "model": model, "reply": answer[:7000]}
