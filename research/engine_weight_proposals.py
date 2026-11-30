@@ -17,9 +17,9 @@ ENGINE_ALIASES = {
     "granitettmr2": "granite_ttm_r2",
     "kronosmini": "kronos_mini",
     "toto2022m": "toto_2_22m",
-    "toto222m": "toto_2_22m",
+    "toto2022m": "toto_2_22m",
     "toto204m": "toto_2_4m",
-    "toto24m": "toto_2_4m",
+    "toto204m": "toto_2_4m",
     "tirex": "tirex",
     "sundialbase128m": "sundial_base_128m",
 }
