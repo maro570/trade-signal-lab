@@ -177,6 +177,7 @@ def test_demo_history_review_calls_all_four_eligible_agents_without_side_effects
                         lambda account_id: {"account_mode": "demo", "deals_total": 12,
                                             "coverage": {"api_allowed_window_complete": True,
                                                         "account_lifetime_complete": False},
+                                            "order_history_api_window_complete": True,
                                             "raw_deals_and_identifiers_sent_to_ai": False})
     monkeypatch.setattr(main.ai_supervisor, "strategy_family_metrics",
                         lambda: {"account_mode": "demo", "results": []})
