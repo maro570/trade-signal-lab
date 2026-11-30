@@ -176,6 +176,14 @@ def evaluate_strategies(candles, timeframe: str, min_history: int = 60,
             item["strength"] = 0
             continue
         weight = float(rule.get("weight", 1.0))
+        if weight <= 0:
+            item["enabled"] = True
+            item["applicable"] = True
+            item["weight"] = 0.0
+            item["weighted_strength"] = 0.0
+            item["direction"] = "WAIT"
+            item["strength"] = 0
+            continue
         weighted = float(item["strength"]) * weight
         item["enabled"] = True
         item["applicable"] = True
