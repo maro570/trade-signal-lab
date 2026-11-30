@@ -1083,6 +1083,15 @@ async def ai_supervisor_demo_history_review(
         if str(account.get("account_id", "")) != str(client.account_id):
             raise ValueError("Exness Demo account identity did not match the saved profile")
         history_report = demo_history_sync.evidence_report(client.account_id)
+        coverage = history_report.get("coverage", {})
+        if not isinstance(coverage, dict) or not coverage.get("api_allowed_window_complete"):
+            return {
+                "status": "demo_history_sync_incomplete",
+                "coverage": coverage if isinstance(coverage, dict) else {},
+                "reviewers": {}, "settings_changed": False, "orders_sent": False,
+                "real_trading_enabled_by_ai": False,
+                "next_step": "Finish the authenticated Demo history sync before requesting the four-agent review.",
+            }
         strategy_config = strategy_config_store.get_config()
         engine_config = engine_config_store.get_config()
         snapshot = {
