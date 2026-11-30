@@ -772,7 +772,7 @@ def test_ai_review_escalates_on_engine_conflict_and_never_upgrades_signal(monkey
 
     monkeypatch.setattr(main, "review_with_provider", fake_review)
     result = asyncio.run(main.ai_review_endpoint(req))
-    assert calls == ["groq", "gemini"]
+    assert calls == ["gemini", "groq"]
     assert len(result["ai_reviews"]) == 2
     assert result["ai_provider_routing"]["escalation_reason"] == "engine_disagreement"
     assert result["ai_consensus"]["disagreement"] is True
@@ -812,7 +812,7 @@ def test_ai_review_uses_one_provider_when_primary_agrees_and_risk_is_low(monkeyp
 
     monkeypatch.setattr(main, "review_with_provider", fake_review)
     result = asyncio.run(main.ai_review_endpoint(req))
-    assert calls == ["groq"]
+    assert calls == ["gemini"]
     assert len(result["ai_reviews"]) == 1
     assert result["ai_provider_routing"]["escalation_reason"] is None
     assert result["ai_consensus"]["advisory_stop"] is False
