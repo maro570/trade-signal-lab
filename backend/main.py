@@ -37,7 +37,7 @@ from live_execution_store import (reserve_request, update_request, recent_reques
 from exness_profiles import save_profile as save_exness_profile, profile_status as exness_profile_status
 import auto_live
 
-app = FastAPI(title="Trade Signal Lab API", version="1.34.19")
+app = FastAPI(title="Trade Signal Lab API", version="1.34.20")
 # Compress larger JSON responses (candles, research reports) to cut mobile data use and latency.
 from starlette.middleware.gzip import GZipMiddleware
 app.add_middleware(GZipMiddleware, minimum_size=1024)
