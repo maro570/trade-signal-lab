@@ -3587,7 +3587,7 @@ async def ai_configure_endpoint(request: Request, x_admin_token: str = Header(de
         raise HTTPException(422, "API key format is invalid; the submitted value is not echoed for safety")
     model = payload.get("model")
     if model is None:
-        model = {"openai": "gpt-6.2-astra", "gemini": "gemini-3.8-flash": "claude-sonnet-4-6"}[provider]
+        model = {"openai": "gpt-6.2-astra", "gemini": "gemini-3.8-flash"}[provider]
     if not isinstance(model, str) or not 1 <= len(model) <= 100 or not re.fullmatch(r"[A-Za-z0-9._:/-]+", model):
         raise HTTPException(422, "Model identifier format is invalid")
     try:
