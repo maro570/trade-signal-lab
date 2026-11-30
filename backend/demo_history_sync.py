@@ -276,6 +276,7 @@ def evidence_report(account_id: str) -> dict[str, Any]:
     order_ids: set[str] = set()
     order_positions: dict[str, str] = {}
     missing_order_position_id_count = 0
+    order_linkage_available = False
     try:
         order_db = demo_order_history_sync._connect()
         try:
@@ -285,6 +286,7 @@ def evidence_report(account_id: str) -> dict[str, Any]:
             ).fetchall()
         finally:
             order_db.close()
+        order_linkage_available = True
         for order_row in order_rows:
             try:
                 order_item = json.loads(order_row["payload_json"])
@@ -303,6 +305,7 @@ def evidence_report(account_id: str) -> dict[str, Any]:
         order_ids = set()
         order_positions = {}
         missing_order_position_id_count = 0
+        order_linkage_available = False
 
     matched_order_ids = deal_order_ids & order_ids
     matched_position_ids = deal_position_ids & set(order_positions.values())
@@ -312,18 +315,19 @@ def evidence_report(account_id: str) -> dict[str, Any]:
         and deal_order_positions[order_id] != order_positions[order_id]
     )
     order_deal_linkage = {
-        "deal_order_id_count": len(deal_order_ids),
-        "closed_order_id_count": len(order_ids),
-        "matched_order_id_count": len(matched_order_ids),
-        "unmatched_deal_order_id_count": len(deal_order_ids - order_ids),
-        "closed_orders_without_deal_match_count": len(order_ids - deal_order_ids),
-        "deal_position_id_count": len(deal_position_ids),
-        "closed_order_position_id_count": len(set(order_positions.values())),
-        "matched_position_id_count": len(matched_position_ids),
-        "missing_deal_order_id_count": missing_deal_order_id_count,
-        "missing_deal_position_id_count": missing_deal_position_id_count,
-        "missing_order_position_id_count": missing_order_position_id_count,
-        "mismatched_order_position_link_count": mismatched_order_position_links,
+        "status": "available" if order_linkage_available else "unavailable",
+        "deal_order_id_count": len(deal_order_ids) if order_linkage_available else None,
+        "closed_order_id_count": len(order_ids) if order_linkage_available else None,
+        "matched_order_id_count": len(matched_order_ids) if order_linkage_available else None,
+        "unmatched_deal_order_id_count": len(deal_order_ids - order_ids) if order_linkage_available else None,
+        "closed_orders_without_deal_match_count": len(order_ids - deal_order_ids) if order_linkage_available else None,
+        "deal_position_id_count": len(deal_position_ids) if order_linkage_available else None,
+        "closed_order_position_id_count": len(set(order_positions.values())) if order_linkage_available else None,
+        "matched_position_id_count": len(matched_position_ids) if order_linkage_available else None,
+        "missing_deal_order_id_count": missing_deal_order_id_count if order_linkage_available else None,
+        "missing_deal_position_id_count": missing_deal_position_id_count if order_linkage_available else None,
+        "missing_order_position_id_count": missing_order_position_id_count if order_linkage_available else None,
+        "mismatched_order_position_link_count": mismatched_order_position_links if order_linkage_available else None,
         "raw_identifiers_exposed": False,
     }
     coverage = {
