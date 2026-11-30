@@ -2739,7 +2739,10 @@ async def _ai_supervisor_start_loop():
                 except Exception:
                     pass
 
-            if any(os.getenv(name, "").strip() for name in ("OPENAI_API_KEY", "GEMINI_API_KEY")):
+            configured_providers = ai_provider_status()
+            provider_names = [name for name in ("openai", "gemini", "groq", "cloudflare")
+                              if configured_providers.get(name, {}).get("configured", False)]
+            if provider_names:
                 try:
                     snapshot = {
                         "journal": ai_supervisor.status(),
@@ -2747,14 +2750,17 @@ async def _ai_supervisor_start_loop():
                         "recent_system_events": ai_supervisor.recent_events("system", 30),
                         "recent_demo_events": ai_supervisor.recent_events("demo", 30),
                         "recent_real_events": ai_supervisor.recent_events("real", 30),
-                        "providers": ai_provider_status()
+                        "providers": configured_providers
                     }
-                    openai_result, gemini_result = await asyncio.gather(
-                        ai_supervisor.review_operational_snapshot(snapshot),
-                        review_with_provider("gemini", snapshot),
+                    async def run_scheduled_review(provider: str):
+                        if provider == "openai":
+                            return await ai_supervisor.review_operational_snapshot(snapshot)
+                        return await review_with_provider(provider, snapshot)
+                    review_results = await asyncio.gather(
+                        *(run_scheduled_review(provider) for provider in provider_names),
                         return_exceptions=True
                     )
-                    for provider, result in (("openai", openai_result), ("gemini", gemini_result)):
+                    for provider, result in zip(provider_names, review_results):
                         if isinstance(result, Exception):
                             result = {"status": "review_failed", "error_type": type(result).__name__}
                         review = result.get("review", {}) if isinstance(result, dict) else {}
@@ -2775,12 +2781,12 @@ async def _ai_supervisor_start_loop():
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
-                    logging.warning("AI supervisor scheduled dual review failed: %s", type(exc).__name__)
+                    logging.warning("AI supervisor scheduled multi-provider review failed: %s", type(exc).__name__)
                     try:
                         ai_supervisor.record_event(
                             event_id=f"ai-supervisor-error:{time.time_ns()}",
                             account_mode="system", event_type="exception",
-                            payload={"component": "dual_ai_supervisor",
+                            payload={"component": "multi_provider_ai_supervisor",
                                      "error_type": type(exc).__name__, "status": "review_failed"}
                         )
                     except Exception:
@@ -3442,6 +3448,7 @@ def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-
     providers = ai_provider_status()
     active_review_providers = {name: providers.get(name, {}) for name in ("openai", "gemini", "groq", "cloudflare")}
     return {"supervisor": ai_supervisor.status(),
+            "openai": providers.get("openai", {}), "gemini": providers.get("gemini", {}),
             "providers": providers,
             "automatic_review": {
                 "enabled": any(item.get("configured", False) for item in active_review_providers.values()),
