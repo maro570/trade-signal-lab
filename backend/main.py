@@ -1016,7 +1016,8 @@ def ai_supervisor_demo_history_status(
     """Show durable Demo history coverage and event-type counts; no orders are sent."""
     _require_supervisor_admin(x_admin_token)
     if not exness_profile_status().get("demo", {}).get("configured"):
-        return {"status": "skipped_no_demo_profile", "raw_history_is_complete": False}
+        return {"status": "skipped_no_demo_profile", "api_allowed_window_complete": False,
+                "account_lifetime_complete": False}
     try:
         client = ExnessReadOnlyClient.from_profile("demo")
         account = client.read_account()
