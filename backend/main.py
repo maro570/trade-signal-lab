@@ -873,9 +873,8 @@ def exness_execution_cost_diagnostics(
         raise HTTPException(status_code=502, detail=str(exc)) from None
 
 
-def _ingest_demo_closed_deals(items: list[dict[str, Any]]) -> dict[str, int]:
-    """Import only broker-confirmed Demo closes with a matching local strategy attribution."""
-    imported = 0
+def _ingest_demo_closed_deals(items: list[dict[str, Any]]) -> dict[str, Any]:
+    """Retain close-event evidence, but do not calculate or learn net PnL until broker cost semantics are verified."""
     observed = 0
     skipped = 0
     for item in items:
@@ -884,114 +883,30 @@ def _ingest_demo_closed_deals(items: list[dict[str, Any]]) -> dict[str, int]:
         deal = item.get("deal")
         if not isinstance(deal, dict) or str(deal.get("type", "")).lower() != "close":
             continue
+        observed += 1
         deal_id = str(deal.get("deal_id", "")).strip()
-        position_id = str(deal.get("position_id", "")).strip()
-        if not deal_id or not position_id:
+        if not deal_id:
             skipped += 1
             continue
-        observed += 1
         event_id = "demo-close-deal:" + deal_id
-        try:
-            fill = execution_fill_for_position("demo", position_id)
-            attribution = ai_supervisor.strategy_attribution_for_request(
-                fill["client_request_id"] if fill else ""
-            )
-            if not fill or not attribution:
-                ai_supervisor.record_event(
-                    event_id=event_id, account_mode="demo", event_type="execution_status",
-                    payload={"instrument": str(deal.get("instrument", "")),
-                             "status": "closed_unattributed",
-                             "reason": "no_correlated_demo_open_fill_or_strategy_attribution"}
-                )
-                skipped += 1
-                continue
-            if str(deal.get("instrument", "")).upper() != str(fill.get("instrument", "")).upper():
-                raise ValueError("broker_close_instrument_does_not_match_open_fill")
-            # Only a single, fully matched close is admitted here. Partial-close
-            # aggregation needs a complete position-level deal ledger; never count
-            # a partial close as a complete trade or deduct opening costs repeatedly.
-            open_volume = float(fill.get("volume"))
-            close_volume = float(deal.get("volume"))
-            if not math.isfinite(open_volume) or not math.isfinite(close_volume) or open_volume <= 0 or not math.isclose(open_volume, close_volume, rel_tol=1e-9, abs_tol=1e-12):
-                raise ValueError("partial_or_unmatched_close_volume_not_learned")
-            profit = deal.get("profit")
-            if not isinstance(profit, dict) or profit.get("amount") in (None, ""):
-                raise ValueError("broker_profit_missing")
-            if deal.get("commission") in (None, "") or fill.get("commission") is None:
-                raise ValueError("broker_open_or_close_commission_missing")
-            # All cost fields must be explicit; missing values are not silently
-            # interpreted as zero in Demo learning evidence.
-            swap_raw = deal.get("swap", deal.get("storage", deal.get("rollover")))
-            if swap_raw in (None, "") or fill.get("swap") is None:
-                raise ValueError("broker_open_or_close_swap_cost_missing")
-            if deal.get("fee") in (None, "") or fill.get("fee") is None:
-                raise ValueError("broker_open_or_close_fee_missing")
-            profit_amount = float(profit["amount"])
-            opening_commission = abs(float(fill["commission"]))
-            closing_commission = abs(float(deal["commission"]))
-            opening_fee = abs(float(fill["fee"]))
-            closing_fee = abs(float(deal["fee"]))
-            opening_swap = float(fill["swap"])
-            closing_swap = float(swap_raw)
-            # Exness commission/fee are cost magnitudes; swap is signed carry.
-            net_pnl = (profit_amount - opening_commission - closing_commission
-                       - opening_fee - closing_fee + opening_swap + closing_swap)
-            if not all(math.isfinite(x) for x in (
-                profit_amount, opening_commission, closing_commission,
-                opening_fee, closing_fee, opening_swap, closing_swap, net_pnl
-            )):
-                raise ValueError("broker_cost_values_not_finite")
-            currency = str(profit.get("currency", deal.get("currency", ""))).upper()
-            if not currency:
-                raise ValueError("broker_profit_currency_missing")
-            closed_at = str(item.get("event_time", deal.get("event_time", deal.get("close_time", ""))))
-            if not closed_at:
-                raise ValueError("broker_close_timestamp_missing")
-            result = ai_supervisor.record_demo_trade(
-                deal_id=deal_id, strategy_key=attribution["strategy_key"],
-                instrument=attribution["instrument"], timeframe=attribution["timeframe"],
-                direction=attribution["direction"], net_pnl=net_pnl, currency=currency,
-                closed_at=closed_at, execution_costs_included=True,
-                evidence={"details": {
-                    "source": "Exness Demo history",
-                    "position_id": position_id,
-                    "opening_deal_id": fill["deal_id"],
-                    "client_request_id": fill["client_request_id"],
-                    "gross_profit": str(profit_amount),
-                    "opening_commission": str(opening_commission),
-                    "closing_commission": str(closing_commission),
-                    "opening_fee": str(opening_fee), "closing_fee": str(closing_fee),
-                    "opening_swap": str(opening_swap), "closing_swap": str(closing_swap),
-                    "strategy_signature": json.dumps(
-                        attribution.get("strategy_signature", {}),
-                        ensure_ascii=False, sort_keys=True, separators=(",", ":")
-                    )[:900]
-                }}
-            )
-            ai_supervisor.record_event(
-                event_id=event_id, account_mode="demo", event_type="execution_status",
-                payload={"instrument": attribution["instrument"], "timeframe": attribution["timeframe"],
-                         "status": "demo_close_imported", "reason": "broker_verified_cost_inclusive_outcome",
-                         "details": {"strategy_key": attribution["strategy_key"],
-                                     "recorded_for_demo_journal": result["recorded_for_demo_journal"]}}
-            )
-            imported += 1 if result["recorded"] else 0
-        except (KeyError, TypeError, ValueError, OverflowError) as exc:
-            try:
-                ai_supervisor.record_event(
-                    event_id=event_id, account_mode="demo", event_type="execution_status",
-                    payload={"instrument": str(deal.get("instrument", "")),
-                             "status": "closed_not_learned",
-                             "reason": str(exc)[:180]}
-                )
-            except Exception:
-                pass
-            skipped += 1
-        except Exception as exc:
-            logging.warning("Demo outcome import failed: %s", type(exc).__name__)
-            skipped += 1
-    return {"closed_deals_observed": observed, "outcomes_imported": imported,
-            "outcomes_skipped": skipped}
+        ai_supervisor.record_event(
+            event_id=event_id,
+            account_mode="demo",
+            event_type="execution_status",
+            payload={
+                "instrument": str(deal.get("instrument", ""))[:32],
+                "status": "closed_cost_semantics_unverified",
+                "reason": "Exness commission, fee, swap and account-currency semantics have not been independently verified; net PnL and strategy learning are blocked",
+            },
+        )
+        skipped += 1
+    return {
+        "closed_deals_observed": observed,
+        "outcomes_imported": 0,
+        "outcomes_skipped": skipped,
+        "net_pnl_enabled": False,
+        "blocker": "broker_cost_sign_and_currency_semantics_unverified",
+    }
 
 
 def _sync_demo_learning_history() -> dict[str, Any]:
