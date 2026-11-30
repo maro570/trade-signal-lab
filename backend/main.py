@@ -3333,8 +3333,21 @@ def strategy_ensemble_endpoint(req: AnalyzeRequest):
     """Run the independent six-family strategy research layer; never executes trades."""
     try:
         from strategy_engine import evaluate_strategies
-        report = evaluate_strategies(req.candles, req.timeframe)
-        return {"symbol": req.symbol, "timeframe": req.timeframe,
+        from exness_universe import infer_category
+        category, category_source = infer_category(req.symbol)
+        market = {
+            "forex_candidate": "forex", "commodities_candidate": "metals",
+            "indices_candidate": "indices", "crypto_candidate": "crypto",
+        }.get(category, "unknown")
+        if market == "metals" and req.symbol.upper().startswith(("USOIL", "UKOIL", "XNG", "NGAS")):
+            market = "energies"
+        saved_config = strategy_config_store.get_config()
+        report = evaluate_strategies(req.candles, req.timeframe,
+            config={"global": saved_config["global"], "strategies": saved_config["strategies"]},
+            market=market)
+        return {"symbol": req.symbol, "timeframe": req.timeframe, "market": market,
+                "market_classification_source": category_source,
+                "strategy_config_revision": saved_config["revision"],
                 "execution": "analysis_only", "research": report}
     except ValueError as exc:
         raise HTTPException(422, str(exc))
