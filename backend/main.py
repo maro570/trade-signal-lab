@@ -1084,6 +1084,68 @@ def ai_supervisor_latest_research_evidence(
     return research_evidence_store.latest_bundle()
 
 
+def _summarize_demo_current_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Summarize current open positions and active orders without exposing broker IDs or balances."""
+    from collections import Counter
+
+    if not isinstance(snapshot, dict):
+        raise ValueError("exness_demo_snapshot_invalid")
+    orders = snapshot.get("orders")
+    positions = snapshot.get("positions")
+    if not isinstance(orders, list) or not isinstance(positions, list):
+        raise ValueError("exness_demo_snapshot_orders_or_positions_missing")
+
+    order_states: Counter[str] = Counter()
+    order_instruments: Counter[str] = Counter()
+    order_types: Counter[str] = Counter()
+    pending_orders = 0
+    for order in orders:
+        if not isinstance(order, dict):
+            continue
+        state = str(order.get("state", "unknown")).strip().lower()[:32] or "unknown"
+        order_states[state] += 1
+        instrument = str(order.get("instrument", "")).strip().upper()
+        if re.fullmatch(r"[A-Z0-9._-]{1,11}", instrument):
+            order_instruments[instrument] += 1
+        order_type = str(order.get("order_type", "unknown")).strip().lower()[:32] or "unknown"
+        order_types[order_type] += 1
+        if state in {"placed", "pending_new"}:
+            pending_orders += 1
+
+    position_instruments: Counter[str] = Counter()
+    position_directions: Counter[str] = Counter()
+    open_positions = 0
+    for position in positions:
+        if not isinstance(position, dict):
+            continue
+        state = str(position.get("state", "open")).strip().lower()
+        if state != "open":
+            continue
+        open_positions += 1
+        instrument = str(position.get("instrument", "")).strip().upper()
+        if re.fullmatch(r"[A-Z0-9._-]{1,11}", instrument):
+            position_instruments[instrument] += 1
+        direction = str(position.get("direction", "unknown")).strip().lower()
+        position_directions[direction if direction in {"buy", "sell"} else "unknown"] += 1
+
+    return {
+        "status": "available",
+        "observed_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "active_orders_count": len(orders),
+        "pending_orders_count": pending_orders,
+        "orders_by_state": dict(sorted(order_states.items())),
+        "orders_by_type": dict(sorted(order_types.items())),
+        "orders_by_instrument": dict(order_instruments.most_common(25)),
+        "open_positions_count": open_positions,
+        "positions_by_instrument": dict(position_instruments.most_common(25)),
+        "positions_by_direction": dict(sorted(position_directions.items())),
+        "account_state_available": isinstance(snapshot.get("account_state"), dict),
+        "account_balances_or_equity_sent_to_ai": False,
+        "raw_order_or_position_ids_sent_to_ai": False,
+        "execution": "read_only_current_state_summary_no_orders_sent",
+    }
+
+
 @app.get("/ai/supervisor/demo-history/report")
 def ai_supervisor_demo_history_report(
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
@@ -1097,6 +1159,7 @@ def ai_supervisor_demo_history_report(
         if str(account.get("account_id", "")) != str(client.account_id):
             raise ValueError("Exness Demo account identity did not match the saved profile")
         report = demo_history_sync.evidence_report(client.account_id)
+        report["current_snapshot_summary"] = _summarize_demo_current_snapshot(client.read_snapshot())
         report["research_evidence"] = research_evidence_store.latest_bundle()
         report["strategy_performance"] = ai_supervisor.strategy_family_metrics()
         strategy_config = strategy_config_store.get_config()
@@ -1128,6 +1191,7 @@ async def ai_supervisor_demo_history_review(
         if str(account.get("account_id", "")) != str(client.account_id):
             raise ValueError("Exness Demo account identity did not match the saved profile")
         history_report = demo_history_sync.evidence_report(client.account_id)
+        history_report["current_snapshot_summary"] = _summarize_demo_current_snapshot(client.read_snapshot())
         coverage = history_report.get("coverage", {})
         orders_complete = bool(history_report.get("order_history_api_window_complete"))
         if (not isinstance(coverage, dict) or not coverage.get("api_allowed_window_complete")
