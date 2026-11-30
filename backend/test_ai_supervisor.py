@@ -287,5 +287,5 @@ def test_supervisor_status_reports_both_provider_configurations(monkeypatch):
     assert result["openai"]["configured"] is True
     assert result["gemini"]["configured"] is True
     assert result["automatic_review"]["enabled"] is True
-    assert result["automatic_review"]["mode"] == "scheduled_dual_read_only_review"
+    assert result["automatic_review"]["mode"] == "scheduled_multi_provider_read_only_review"
     assert result["real_trading_enabled_by_ai"] is False
