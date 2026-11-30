@@ -8,6 +8,10 @@ def _limits(age=9, span=3):
         "api_operation_id": "getDealsHistory",
         "rate_limit": {"limit": 1000, "window_seconds": 1},
         "limits": {"history_age_days": age, "history_range_days": span}
+    }, {
+        "api_operation_id": "getOrdersHistory",
+        "rate_limit": {"limit": 1000, "window_seconds": 1},
+        "limits": {"history_age_days": age, "history_range_days": span}
     }], "global_account_rate": {"limit": 1000, "window_seconds": 1}}}}
 
 
@@ -130,14 +134,25 @@ def test_evidence_report_aggregates_without_exposing_raw_deal_ids(tmp_path, monk
     demo_history_sync.sync("123456", _limits(age=1, span=1),
                            lambda **kwargs: page,
                            lambda items: {"outcomes_imported": 0}, max_pages=1)
+    import demo_order_history_sync
+    demo_order_history_sync.sync(
+        "123456", _limits(),
+        lambda **kwargs: {"items": [{"event_time": "2026-01-01T00:12:00Z",
+            "order": {"order_id": "901", "position_id": "p1", "order_type": "market",
+                      "state": "filled", "direction": "buy", "instrument": "EURUSD",
+                      "price": "1.1000", "volume": "0.01",
+                      "create_time": "2026-01-01T00:10:00Z"}}], "has_more": False},
+        max_pages=1)
     report = demo_history_sync.evidence_report("123456")
     encoded = json.dumps(report)
     assert report["deals_total"] == 3
     assert report["deal_type_counts"] == {"close": 1, "open": 1, "swap_fee": 1}
     assert report["gross_close_profit_by_currency"] == {"USD": "2.50"}
     assert report["gross_profit_is_not_net_pnl"] is True
+    assert report["historical_closed_orders_total"] == 1
+    assert report["position_lifecycle_summary"]["net_pnl_calculated"] is False
     assert report["raw_deals_and_identifiers_sent_to_ai"] is False
-    assert '"deal_id"' not in encoded and '"position_id"' not in encoded
+    assert '"deal_id"' not in encoded and '"position_id"' not in encoded and '"order_id"' not in encoded
 
 
 def test_demo_history_review_calls_all_four_eligible_agents_without_side_effects(tmp_path, monkeypatch):
