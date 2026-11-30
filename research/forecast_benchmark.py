@@ -103,7 +103,8 @@ def chronological_split(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, 
 
 
 def evaluate_rows(rows: Iterable[dict[str, Any]], minimum_samples: int = 30) -> dict[str, Any]:
-    valid = [dict(row) for row in rows if _valid_row(dict(row))]
+    source_rows = [dict(row) for row in rows]
+    valid = [row for row in source_rows if _valid_row(row)]
     groups: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
     for row in valid:
         key = tuple(row.get(field) if row.get(field) not in (None, "") else "unknown"
@@ -127,9 +128,9 @@ def evaluate_rows(rows: Iterable[dict[str, Any]], minimum_samples: int = 30) -> 
         "schema_version": 1,
         "created_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "source": "forecast_observations_read_only",
-        "rows_seen": sum(1 for _ in rows) if not isinstance(rows, list) else len(rows),
+        "rows_seen": len(source_rows),
         "valid_rows": len(valid),
-        "invalid_rows": max(0, (sum(1 for _ in rows) if not isinstance(rows, list) else len(rows)) - len(valid)),
+        "invalid_rows": len(source_rows) - len(valid),
         "minimum_samples": minimum_samples,
         "grouping": list(GROUP_FIELDS),
         "groups": reports,
