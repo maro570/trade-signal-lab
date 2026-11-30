@@ -288,8 +288,8 @@ def evidence_report(account_id: str) -> dict[str, Any]:
         "execution": "read_only_evidence_report_no_orders_sent",
         "limitations": [
             "Gross close profit is not net PnL and excludes any unverified costs.",
-            "Swap-fee and admin-fee deal events are counted separately; they are not yet allocated to positions.",
-            "Historical order events and a complete position-level lifecycle ledger are not included yet.",
+            "Swap-fee and admin-fee events are allocated by position_id when Exness supplies it; missing position IDs remain explicitly unallocated.",
+            "Historical order history covers only closed orders; active/pending orders remain available only through the current trading snapshot.",
             "Exness API age limits do not prove account-lifetime history retention.",
         ],
     }
