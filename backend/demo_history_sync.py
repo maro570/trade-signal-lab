@@ -58,7 +58,7 @@ def _connect() -> sqlite3.Connection:
     return db
 
 
-def extract_deal_history_limits(response: dict[str, Any]) -> tuple[int, int]:
+def extract_deal_history_limits(response: dict[str, Any], operation_id: str = "getDealsHistory", operation_path: str | None = None) -> tuple[int, int]:
     """Return only explicitly published Exness getDealsHistory age/range limits."""
     limits = response.get("limits") if isinstance(response, dict) else None
     rest = limits.get("rest") if isinstance(limits, dict) else None
@@ -66,7 +66,8 @@ def extract_deal_history_limits(response: dict[str, Any]) -> tuple[int, int]:
     if not isinstance(methods, list):
         raise ValueError("exness_deal_history_limits_unavailable")
     method = next((item for item in methods if isinstance(item, dict)
-                   and item.get("api_operation_id") == "getDealsHistory"), None)
+                   and (item.get("api_operation_id") == operation_id
+                        or (operation_path and item.get("path") == operation_path))), None)
     shape = method.get("limits") if isinstance(method, dict) else None
     age = shape.get("history_age_days") if isinstance(shape, dict) else None
     span = shape.get("history_range_days") if isinstance(shape, dict) else None
@@ -76,14 +77,15 @@ def extract_deal_history_limits(response: dict[str, Any]) -> tuple[int, int]:
     return age, span
 
 
-def extract_deal_history_min_interval(response: dict[str, Any]) -> float:
+def extract_deal_history_min_interval(response: dict[str, Any], operation_id: str = "getDealsHistory", operation_path: str | None = None) -> float:
     """Use published account-wide and operation-specific rates with spare capacity."""
     limits = response.get("limits") if isinstance(response, dict) else None
     rest = limits.get("rest") if isinstance(limits, dict) else None
     methods = rest.get("methods") if isinstance(rest, dict) else None
     global_rate = rest.get("global_account_rate") if isinstance(rest, dict) else None
     method = next((item for item in methods if isinstance(item, dict)
-                   and item.get("api_operation_id") == "getDealsHistory"), None) if isinstance(methods, list) else None
+                   and (item.get("api_operation_id") == operation_id
+                        or (operation_path and item.get("path") == operation_path))), None) if isinstance(methods, list) else None
     operation_rate = method.get("rate_limit") if isinstance(method, dict) else None
     intervals = []
     for rate in (global_rate, operation_rate):
@@ -202,12 +204,15 @@ def evidence_report(account_id: str) -> dict[str, Any]:
     month_counts: Counter[str] = Counter()
     gross_profit: dict[str, Decimal] = {}
     close_cost_gaps = Counter()
+    position_events: list[dict[str, Any]] = []
     for row in rows:
         deal_type = str(row["deal_type"])
         type_counts[deal_type] += 1
         try:
             item = json.loads(row["payload_json"])
             deal = item.get("deal", {}) if isinstance(item, dict) else {}
+            if isinstance(item, dict) and isinstance(deal, dict):
+                position_events.append(item)
         except (TypeError, ValueError):
             close_cost_gaps["malformed_stored_event"] += 1
             continue
@@ -238,6 +243,19 @@ def evidence_report(account_id: str) -> dict[str, Any]:
                 except (InvalidOperation, TypeError, ValueError):
                     close_cost_gaps["invalid_profit_amount"] += 1
 
+    try:
+        import demo_order_history_sync
+        order_ledger = demo_order_history_sync.status(account_id)
+    except Exception:
+        order_ledger = {"orders_total": 0, "api_allowed_window_complete": False,
+                        "account_lifetime_complete": False, "order_state_counts": {}}
+    try:
+        import demo_position_ledger
+        position_ledger = demo_position_ledger.build_position_ledger(position_events)
+        position_summary = {key: value for key, value in position_ledger.items() if key != "positions"}
+    except Exception:
+        position_summary = {"positions_seen": 0, "net_pnl_calculated": False,
+                            "status": "position_ledger_unavailable"}
     coverage = {
         "api_allowed_window_complete": bool(state and state.get("completed")),
         "account_lifetime_complete": False,
@@ -251,6 +269,8 @@ def evidence_report(account_id: str) -> dict[str, Any]:
         "account_mode": "demo",
         "account_fingerprint": account_key[:12],
         "coverage": coverage,
+        "order_history_api_window_complete": bool(order_ledger.get("api_allowed_window_complete")),
+        "order_history_account_lifetime_complete": False,
         "deals_total": len(rows),
         "deal_type_counts": dict(sorted(type_counts.items())),
         "instrument_activity_counts": dict(instrument_counts.most_common(25)),
@@ -260,13 +280,18 @@ def evidence_report(account_id: str) -> dict[str, Any]:
         },
         "gross_profit_is_not_net_pnl": True,
         "close_cost_completeness_gaps": dict(sorted(close_cost_gaps.items())),
+        "position_lifecycle_summary": position_summary,
+        "historical_closed_orders_total": order_ledger.get("orders_total", 0),
+        "historical_order_state_counts": order_ledger.get("order_state_counts", {}),
+        "order_history_api_window_complete": order_ledger.get("api_allowed_window_complete", False),
+        "order_history_account_lifetime_complete": False,
         "unattributed_or_manual_activity_included_in_raw_ledger": True,
         "raw_deals_and_identifiers_sent_to_ai": False,
         "execution": "read_only_evidence_report_no_orders_sent",
         "limitations": [
             "Gross close profit is not net PnL and excludes any unverified costs.",
-            "Swap-fee and admin-fee deal events are counted separately; they are not yet allocated to positions.",
-            "Historical order events and a complete position-level lifecycle ledger are not included yet.",
+            "Swap-fee and admin-fee events are allocated by position_id when Exness supplies it; missing position IDs remain explicitly unallocated.",
+            "Historical order history covers only closed orders; active/pending orders remain available only through the current trading snapshot.",
             "Exness API age limits do not prove account-lifetime history retention.",
         ],
     }

@@ -27,6 +27,7 @@ import strategy_config_store
 import engine_config_store
 import ai_supervisor
 import demo_history_sync
+import demo_order_history_sync
 from model_registry import model_registry
 from ai_integration_audit import ai_integration_audit
 from security import install_security
@@ -1007,6 +1008,23 @@ def _sync_demo_learning_history() -> dict[str, Any]:
         max_pages=10,
     )
     result["history_ledger"] = demo_history_sync.status(client.account_id)
+    try:
+        order_result = demo_order_history_sync.sync(
+            account_id=client.account_id,
+            limits_response=limits,
+            read_page=client.read_orders,
+            max_pages=10,
+        )
+    except (ExnessConfigError, ExnessAPIError, ValueError, OSError) as exc:
+        order_result = {
+            "status": "unavailable_or_limits_not_published",
+            "error_type": type(exc).__name__,
+            "completed": False,
+            "orders_total": demo_order_history_sync.status(client.account_id).get("orders_total", 0),
+            "execution": "read_only_no_orders_sent",
+        }
+    result["order_history"] = order_result
+    result["order_ledger"] = demo_order_history_sync.status(client.account_id)
     return result
 
 
@@ -1023,7 +1041,9 @@ def ai_supervisor_demo_history_status(
         account = client.read_account()
         if str(account.get("account_id", "")) != str(client.account_id):
             raise ValueError("Exness Demo account identity did not match the saved profile")
-        return demo_history_sync.status(client.account_id)
+        deal_status = demo_history_sync.status(client.account_id)
+        deal_status["order_history"] = demo_order_history_sync.status(client.account_id)
+        return deal_status
     except (ExnessConfigError, ExnessAPIError, ValueError) as exc:
         raise HTTPException(502, str(exc)) from None
 
@@ -1084,13 +1104,16 @@ async def ai_supervisor_demo_history_review(
             raise ValueError("Exness Demo account identity did not match the saved profile")
         history_report = demo_history_sync.evidence_report(client.account_id)
         coverage = history_report.get("coverage", {})
-        if not isinstance(coverage, dict) or not coverage.get("api_allowed_window_complete"):
+        orders_complete = bool(history_report.get("order_history_api_window_complete"))
+        if (not isinstance(coverage, dict) or not coverage.get("api_allowed_window_complete")
+                or not orders_complete):
             return {
                 "status": "demo_history_sync_incomplete",
                 "coverage": coverage if isinstance(coverage, dict) else {},
+                "order_history_api_window_complete": orders_complete,
                 "reviewers": {}, "settings_changed": False, "orders_sent": False,
                 "real_trading_enabled_by_ai": False,
-                "next_step": "Finish the authenticated Demo history sync before requesting the four-agent review.",
+                "next_step": "Finish both the Exness Demo deals and closed-orders history windows before requesting the four-agent review.",
             }
         strategy_config = strategy_config_store.get_config()
         engine_config = engine_config_store.get_config()

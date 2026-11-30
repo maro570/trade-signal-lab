@@ -422,3 +422,52 @@ def test_exness_account_deals_rejects_profile_identity_mismatch(monkeypatch):
         params={"from_time": "2026-01-01T00:00:00Z"}
     )
     assert response.status_code == 409
+
+
+def test_read_orders_builds_account_scoped_signed_history_path(monkeypatch):
+    client = _test_client()
+    client.access_point = "https://ap-test.exness.com"
+    captured = {}
+    def fake_get(host, path):
+        captured["host"], captured["path"] = host, path
+        return {"items": [{"event_time": "2026-01-02T12:00:00Z", "order": {
+            "order_id": "456", "position_id": "789", "order_type": "market",
+            "state": "filled", "direction": "buy", "instrument": "EURUSD",
+            "price": "1.10000", "volume": "0.01",
+            "create_time": "2026-01-02T11:59:00Z"}}],
+            "next_cursor": "orders-next", "has_more": True}
+    monkeypatch.setattr(client, "_get_json", fake_get)
+    result = client.read_orders(from_time="2026-01-01T00:00:00Z",
+                                to_time="2026-01-03T00:00:00Z",
+                                order_state="filled", instrument="EURUSD", limit=50)
+    assert result["items"][0]["order"]["order_id"] == "456"
+    assert captured["host"] == "https://ap-test.exness.com"
+    assert captured["path"].startswith("/v1/history/accounts/123456/orders?")
+    assert "from=" in captured["path"] and "to=" in captured["path"]
+    assert "order_state=filled" in captured["path"]
+    assert "instrument=EURUSD" in captured["path"] and "limit=50" in captured["path"]
+
+
+def test_read_orders_cursor_request_only_contains_cursor_and_limit(monkeypatch):
+    client = _test_client()
+    client.access_point = "https://ap-test.exness.com"
+    captured = {}
+    def fake_get(host, path):
+        captured["path"] = path
+        return {"items": [], "has_more": False}
+    monkeypatch.setattr(client, "_get_json", fake_get)
+    client.read_orders(cursor="opaque-orders-cursor", limit=25)
+    assert captured["path"] == "/v1/history/accounts/123456/orders?cursor=opaque-orders-cursor&limit=25"
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"order_state": "pending"},
+    {"order_state": []},
+    {"instrument": "../EURUSD"},
+    {"cursor": "opaque", "from_time": "2026-01-01T00:00:00Z"},
+    {"from_time": "2026-01-01T00:00:00Z", "limit": 201},
+])
+def test_read_orders_rejects_invalid_filters_and_cursor_combinations(kwargs):
+    client = _test_client()
+    with pytest.raises(ExnessConfigError):
+        client.read_orders(**kwargs)
