@@ -58,7 +58,7 @@ def _connect() -> sqlite3.Connection:
     return db
 
 
-def extract_deal_history_limits(response: dict[str, Any]) -> tuple[int, int]:
+def extract_deal_history_limits(response: dict[str, Any], operation_id: str = "getDealsHistory") -> tuple[int, int]:
     """Return only explicitly published Exness getDealsHistory age/range limits."""
     limits = response.get("limits") if isinstance(response, dict) else None
     rest = limits.get("rest") if isinstance(limits, dict) else None
@@ -66,7 +66,7 @@ def extract_deal_history_limits(response: dict[str, Any]) -> tuple[int, int]:
     if not isinstance(methods, list):
         raise ValueError("exness_deal_history_limits_unavailable")
     method = next((item for item in methods if isinstance(item, dict)
-                   and item.get("api_operation_id") == "getDealsHistory"), None)
+                   and item.get("api_operation_id") == operation_id), None)
     shape = method.get("limits") if isinstance(method, dict) else None
     age = shape.get("history_age_days") if isinstance(shape, dict) else None
     span = shape.get("history_range_days") if isinstance(shape, dict) else None
@@ -76,14 +76,14 @@ def extract_deal_history_limits(response: dict[str, Any]) -> tuple[int, int]:
     return age, span
 
 
-def extract_deal_history_min_interval(response: dict[str, Any]) -> float:
+def extract_deal_history_min_interval(response: dict[str, Any], operation_id: str = "getDealsHistory") -> float:
     """Use published account-wide and operation-specific rates with spare capacity."""
     limits = response.get("limits") if isinstance(response, dict) else None
     rest = limits.get("rest") if isinstance(limits, dict) else None
     methods = rest.get("methods") if isinstance(rest, dict) else None
     global_rate = rest.get("global_account_rate") if isinstance(rest, dict) else None
     method = next((item for item in methods if isinstance(item, dict)
-                   and item.get("api_operation_id") == "getDealsHistory"), None) if isinstance(methods, list) else None
+                   and item.get("api_operation_id") == operation_id), None) if isinstance(methods, list) else None
     operation_rate = method.get("rate_limit") if isinstance(method, dict) else None
     intervals = []
     for rate in (global_rate, operation_rate):
