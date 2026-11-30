@@ -54,6 +54,17 @@ SYSTEM = (
     "override the deterministic engine; if uncertain use neutral/high."
 )
 
+SUPERVISOR_SYSTEM = (
+    "You are a read-only production reliability supervisor for Trade Signal Lab, not a trader. "
+    "Analyze only the sanitized operational snapshot. Assess API readiness, provider configuration, "
+    "quota/cooldown state, Exness profile readiness, unresolved execution requests, engine catalog, "
+    "Demo-only learning evidence and storage durability. Do not infer market direction or profitability. "
+    "Do not invent facts, change settings, approve strategies, place or modify orders, enable Real trading, "
+    "or recommend bypassing risk controls. Return ONLY JSON using the same strict review schema: "
+    "bias must always be neutral; risk_level is low, medium, or high; red_flags and missing_data are "
+    "arrays of short strings; summary is a concise operational assessment."
+)
+
 
 def provider_status() -> dict[str, Any]:
     result={}
@@ -161,9 +172,11 @@ def _validate_review(text: str) -> dict[str, Any]:
     return data
 
 
-async def review_with_provider(name: str, snapshot: dict[str, Any]) -> dict[str, Any]:
+async def review_with_provider(name: str, snapshot: dict[str, Any],
+                               system_prompt: str | None = None) -> dict[str, Any]:
     if name not in PROVIDERS: raise ValueError("unsupported AI provider")
     cfg=PROVIDERS[name]; key=os.getenv(cfg["env"], "").strip()
+    instructions = system_prompt or SYSTEM
     if not key: return {"provider":name,"configured":False,"status":"skipped_no_api_key"}
     model=os.getenv("CLOUDFLARE_AI_MODEL" if name == "cloudflare" else name.upper()+"_MODEL", cfg["default_model"])
     if name=="openai_compatible":
@@ -184,7 +197,7 @@ async def review_with_provider(name: str, snapshot: dict[str, Any]) -> dict[str,
     headers={"Content-Type":"application/json"}
     if name=="openai":
         headers["Authorization"]="Bearer "+key
-        body={"model":model,"instructions":SYSTEM,"input":user,"max_output_tokens":500}
+        body={"model":model,"instructions":instructions,"input":user,"max_output_tokens":500}
     elif name=="gemini":
         headers["x-goog-api-key"]=key
         schema={"type":"object","properties":{
@@ -194,11 +207,11 @@ async def review_with_provider(name: str, snapshot: dict[str, Any]) -> dict[str,
             "missing_data":{"type":"array","items":{"type":"string"}},
             "summary":{"type":"string"}},
             "required":["bias","risk_level","red_flags","missing_data","summary"]}
-        body={"model":model,"system_instruction":SYSTEM,"input":user,
+        body={"model":model,"system_instruction":instructions,"input":user,
               "response_format":{"type":"text","mime_type":"application/json","schema":schema}}
     else:
         headers["Authorization"]="Bearer "+key
-        body={"model":model,"temperature":0,"max_tokens":500,"messages":[{"role":"system","content":SYSTEM},{"role":"user","content":user}]}
+        body={"model":model,"temperature":0,"max_tokens":500,"messages":[{"role":"system","content":instructions},{"role":"user","content":user}]}
     started = time.monotonic()
     async with httpx.AsyncClient(timeout=httpx.Timeout(25.0, connect=8.0)) as client:
         response = await client.post(endpoint, headers=headers, json=body)
