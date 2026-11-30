@@ -2114,6 +2114,7 @@ def _auto_live_cycle() -> dict:
             config={"global": saved_strategy_config["global"],
                     "strategies": saved_strategy_config["strategies"]},
             market=strategy_market)
+        strategy_report["strategy_config_revision"] = int(saved_strategy_config["revision"])
         engine_report = run_eight_engine_ensemble(candles[-512:], timeframe, prediction_length=3)
         from forecast_monitor import record_engine_ensemble_forecasts
         calibration_journal = record_engine_ensemble_forecasts(
@@ -4016,6 +4017,7 @@ def eight_engine_strategy_consensus_endpoint(
             config={"global": saved_strategy_config["global"],
                     "strategies": saved_strategy_config["strategies"]},
             market=strategy_market)
+        strategy_report["strategy_config_revision"] = int(saved_strategy_config["revision"])
         consensus = fuse_research_decisions(engine_report, strategy_report)
         return {
             "symbol": req.symbol,
