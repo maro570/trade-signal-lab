@@ -149,6 +149,7 @@ def _run_eight_engine_ensemble_locked(candles: list[Any], timeframe: str,
     if len(active) < minimum_active:
         return {
             "engines_expected": len(active), "engines_succeeded": 0,
+            "engine_config_revision": int(config.get("revision", 0)),
             "active_engine_ids": [engine_id for engine_id, _ in active],
             "complete": False, "engines": [], "failures": [],
             "votes": {"up": 0, "down": 0, "flat": 0},
@@ -179,6 +180,7 @@ def _run_eight_engine_ensemble_locked(candles: list[Any], timeframe: str,
         direction = "WAIT"
     return {
         "engines_expected": len(active), "engines_succeeded": len(outputs),
+        "engine_config_revision": int(config.get("revision", 0)),
         "active_engine_ids": [engine_id for engine_id, _ in active],
         "complete": complete, "engines": outputs, "failures": failures,
         "votes": {"up": up, "down": down, "flat": flat},
