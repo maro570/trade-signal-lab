@@ -188,3 +188,16 @@ evidence prerequisites are met. It does not optimize parameters, construct a fak
 equity curve, or fill missing reports with fabricated metrics. Evidently drift is
 reported as an HTML artifact plus sample metadata; the metadata is not a numeric
 drift score. DuckDB emits only aggregate row/column/null counts, not raw rows.
+
+### Engine and strategy proposal reports
+
+The research cycle also emits `engine-weight-proposals.json`. It compares only the
+eight approved engines inside identical symbol/timeframe/horizon/regime cohorts and
+uses validation metrics only. Candidate multipliers are bounded to 0.90–1.10; holdout
+metrics are reported separately and never used to calculate a proposal. The output is
+advisory only and does not update `engine_config.sqlite3`.
+
+It also emits `strategy-proposals.json` with an explicit blocked status until the
+Exness cost-sign/currency semantics are verified and a complete cost-adjusted Demo
+outcome dataset exists. AI reviewers may critique the evidence and suggest tests, but
+neither AI nor the research worker can save production settings.
