@@ -82,8 +82,8 @@ def sync(account_id: str, limits_response: dict[str, Any],
     """Read a bounded batch of closed order history and persist each page + cursor atomically."""
     if not isinstance(max_pages, int) or isinstance(max_pages, bool) or not 1 <= max_pages <= 50:
         raise ValueError("demo_order_history_max_pages_must_be_1_to_50")
-    age_days, range_days = history.extract_deal_history_limits(limits_response, "getOrdersHistory")
-    min_interval = history.extract_deal_history_min_interval(limits_response, "getOrdersHistory")
+    age_days, range_days = history.extract_deal_history_limits(limits_response, "getOrdersHistory", "/v1/history/accounts/{account_id}/orders")
+    min_interval = history.extract_deal_history_min_interval(limits_response, "getOrdersHistory", "/v1/history/accounts/{account_id}/orders")
     account_key = history.account_fingerprint(account_id)
     now = datetime.now(timezone.utc)
     db = _connect()
