@@ -3434,13 +3434,16 @@ def _require_supervisor_admin(token: str) -> None:
         raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required")
 
 
-async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] = None, operational: bool = False) -> dict:
+async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] = None,
+                              operational: bool = False, exclude: Optional[List[str]] = None) -> dict:
     """Use one AI provider at a time, rotating and falling back only after failure."""
     configured = ai_provider_status()
     candidates = ai_provider_router.available_providers(configured)
     if requested:
         requested_set = set(requested)
         candidates = [name for name in candidates if name in requested_set]
+    excluded = set(exclude or [])
+    candidates = [name for name in candidates if name not in excluded]
     attempts = {}
     remaining = list(candidates)
     while remaining:
@@ -3666,16 +3669,46 @@ async def ai_review_endpoint(req: AIReviewRequest):
               "indicators":{k:v for k,v in iv.items() if isinstance(v,(str,int,float,bool)) or v is None},
               "risk_notes":result.risk_notes[:8],"data_source":result.data_source,
               "is_live_data":result.is_live_data}
+    expected_bias = "bullish" if result.direction in {"CALL", "BUY"} else "bearish" if result.direction in {"PUT", "SELL"} else "neutral"
     routed = await _run_routed_ai_review(snapshot, req.providers or None)
     reviews = list(routed["attempts"].values())
-    valid=[x.get("review") for x in reviews if x.get("status")=="ok" and x.get("review")]
-    # A disagreement or a high-risk assessment can only make the result more conservative.
-    high_risk=any(x.get("risk_level")=="high" for x in valid)
-    biases={x.get("bias") for x in valid}
-    disagreement=len(biases)>1
-    expected_bias = "bullish" if result.direction in {"CALL", "BUY"} else "bearish" if result.direction in {"PUT", "SELL"} else "neutral"
-    engine_disagreement = any(x.get("bias") not in {"neutral", expected_bias} for x in valid)
-    advisory_stop=high_risk or disagreement or engine_disagreement or any(x.get("bias")=="neutral" for x in valid)
+    attempted = list(routed["attempts"].keys())
+
+    def _review_state(items):
+        valid_items = [item.get("review") for item in items
+                       if isinstance(item, dict) and item.get("status") == "ok" and item.get("review")]
+        high = any(item.get("risk_level") == "high" for item in valid_items)
+        biases_now = {item.get("bias") for item in valid_items}
+        disagrees = len(biases_now) > 1
+        engine_conflict = any(bias not in {"neutral", expected_bias} for bias in biases_now)
+        neutral = any(bias == "neutral" for bias in biases_now)
+        return valid_items, high, biases_now, disagrees, engine_conflict, neutral
+
+    valid, high_risk, biases, disagreement, engine_disagreement, neutral_review = _review_state(reviews)
+    # Escalate only when the first usable opinion is uncertain, high-risk or conflicts
+    # with the deterministic engine. Stop early if the second opinion agrees cleanly.
+    escalation_reason = None
+    while valid and len(attempted) < 4 and (high_risk or disagreement or engine_disagreement or neutral_review):
+        if high_risk:
+            escalation_reason = "high_risk_review"
+        elif disagreement:
+            escalation_reason = "provider_disagreement"
+        elif engine_disagreement:
+            escalation_reason = "engine_disagreement"
+        else:
+            escalation_reason = "neutral_or_uncertain_review"
+        followup = await _run_routed_ai_review(
+            snapshot, req.providers or None, exclude=attempted
+        )
+        if not followup["attempts"]:
+            break
+        reviews.extend(followup["attempts"].values())
+        attempted.extend(followup["attempts"].keys())
+        routed["provider_router"] = followup["provider_router"]
+        valid, high_risk, biases, disagreement, engine_disagreement, neutral_review = _review_state(reviews)
+        if not followup["selected_provider"]:
+            break
+    advisory_stop=high_risk or disagreement or engine_disagreement or neutral_review
     return {"engine_analysis":result.model_dump(),"ai_reviews":reviews,
             "ai_consensus":{"available_reviews":len(valid),"biases":sorted(biases),
                             "disagreement":disagreement,"engine_disagreement":engine_disagreement,
@@ -3683,6 +3716,8 @@ async def ai_review_endpoint(req: AIReviewRequest):
                             "effect":"may recommend WAIT only; never upgrades or overrides engine signal"},
             "raw_candles_sent_to_ai":False,"execution":"analysis_only",
             "ai_provider_routing":{"selected_provider":routed["selected_provider"],
+                                   "attempted_providers":attempted,
+                                   "escalation_reason":escalation_reason,
                                    "fallback_exhausted":routed["fallback_exhausted"],
                                    "provider_router":routed["provider_router"]},
             "disclaimer":"LLMs can hallucinate and are not calibrated trading predictors. AI output is advisory, not a probability of profit."}
