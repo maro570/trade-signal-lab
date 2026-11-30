@@ -3595,12 +3595,14 @@ async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] =
             continue
         started = time.monotonic()
         try:
-            result = (await ai_supervisor.review_operational_snapshot(snapshot)
-                      if operational and provider == "openai"
-                      else await review_with_provider(
-                          provider, snapshot,
-                          system_prompt=SUPERVISOR_SYSTEM if operational else None
-                      ))
+            if operational and provider == "openai":
+                result = await ai_supervisor.review_operational_snapshot(snapshot)
+            elif operational:
+                result = await review_with_provider(
+                    provider, snapshot, system_prompt=SUPERVISOR_SYSTEM
+                )
+            else:
+                result = await review_with_provider(provider, snapshot)
         except Exception as exc:
             result = {"provider": provider, "configured": True, "status": "review_failed",
                       "error_type": type(exc).__name__, "execution": "advisory_only"}
