@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from typing import Iterable
 
-PROVIDER_ORDER = ("cloudflare", "groq", "gemini", "openai")
+PROVIDER_ORDER = ("cloudflare", "groq", "gemini", "openrouter", "openai")
 
 
 def _db_path() -> Path:
@@ -30,6 +30,14 @@ def _connect() -> sqlite3.Connection:
     db = sqlite3.connect(path, timeout=10)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA busy_timeout=10000")
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS provider_minute_state (
+            provider TEXT NOT NULL,
+            minute_bucket INTEGER NOT NULL,
+            requests INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY(provider, minute_bucket)
+        )"""
+    )
     db.execute(
         """CREATE TABLE IF NOT EXISTS provider_state (
             provider TEXT PRIMARY KEY,
@@ -69,8 +77,9 @@ def _connect() -> sqlite3.Connection:
 
 def _cap(provider: str, kind: str) -> int:
     key = f"TSL_AI_{provider.upper()}_DAILY_{kind.upper()}_CAP"
+    default = "45" if provider == "openrouter" and kind == "request" else "0"
     try:
-        return max(0, int(os.getenv(key, "0").strip()))
+        return max(0, int(os.getenv(key, default).strip()))
     except (TypeError, ValueError):
         return 0
 
@@ -188,6 +197,16 @@ def reserve_request(provider: str, estimated_tokens: int = 0,
     db = _connect()
     try:
         db.execute("BEGIN IMMEDIATE")
+        if provider == "openrouter":
+            rpm_cap = max(0, int(os.getenv("TSL_AI_OPENROUTER_RPM_CAP", "15")))
+            minute_bucket = int(moment // 60)
+            minute_row = db.execute(
+                "SELECT requests FROM provider_minute_state WHERE provider=? AND minute_bucket=?",
+                (provider, minute_bucket)
+            ).fetchone()
+            if rpm_cap and minute_row and int(minute_row["requests"]) >= rpm_cap:
+                db.rollback()
+                return False
         row = db.execute("SELECT * FROM provider_state WHERE provider=?", (provider,)).fetchone()
         values = dict(row) if row else {}
         if row and float(values.get("cooldown_until", 0) or 0) > moment:
@@ -221,6 +240,15 @@ def reserve_request(provider: str, estimated_tokens: int = 0,
                    VALUES(?,?,?,?,?)""",
                 (provider, day, 1, estimate, moment)
             )
+        if provider == "openrouter":
+            db.execute(
+                """INSERT INTO provider_minute_state(provider, minute_bucket, requests)
+                   VALUES(?,?,1) ON CONFLICT(provider, minute_bucket)
+                   DO UPDATE SET requests=provider_minute_state.requests+1""",
+                (provider, int(moment // 60))
+            )
+            db.execute("DELETE FROM provider_minute_state WHERE minute_bucket < ?",
+                       (int(moment // 60) - 1440,))
         db.commit()
         return True
     finally:
@@ -312,8 +340,20 @@ def status(now: float | None = None) -> dict[str, dict]:
             cooldown_until = float(row["cooldown_until"] or 0) if row else 0
             request_remaining = max(0, request_cap - requests - reserved_requests) if request_cap else None
             token_remaining = max(0, token_cap - tokens - reserved_tokens) if token_cap else None
+            minute_requests = 0
+            minute_cap = None
+            if name == "openrouter":
+                minute_cap = max(0, int(os.getenv("TSL_AI_OPENROUTER_RPM_CAP", "15")))
+                minute_row = db.execute(
+                    "SELECT requests FROM provider_minute_state WHERE provider=? AND minute_bucket=?",
+                    (name, int(moment // 60))
+                ).fetchone()
+                minute_requests = int(minute_row["requests"]) if minute_row else 0
             result[name] = {
-                "requests_today": requests, "successes": row["successes"] if row else 0,
+                "requests_today": requests,
+                "requests_this_minute": minute_requests,
+                "requests_per_minute_cap": minute_cap,
+                "successes": row["successes"] if row else 0,
                 "failures": row["failures"] if row else 0,
                 "last_status": row["last_status"] if row else "not_called",
                 "last_http_status": row["last_http_status"] if row else None,
