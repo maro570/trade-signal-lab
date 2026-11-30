@@ -1000,14 +1000,22 @@ private fun TradeDashboard() {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 Text("حالة المحركات والاعتمادات", fontWeight = FontWeight.Bold)
                                 Text("بيانات التشخيص: ${statsRuntime?.optString("status", "تم الاستعلام") ?: "لم يتم التحميل"}")
-                                val models = statsRuntime?.optJSONArray("models") ?: statsRuntime?.optJSONArray("items")
-                                if (models != null && models.length() > 0) {
-                                    for (i in 0 until models.length()) {
-                                        val item = models.optJSONObject(i) ?: continue
-                                        Text("• ${item.optString("model_id", item.optString("name", "محرك"))}: ${item.optString("status", item.optString("availability", "غير محدد"))}", style = MaterialTheme.typography.bodySmall)
+                                val activeEight = statsRuntime?.optJSONArray("active_eight_engines")
+                                if (activeEight != null && activeEight.length() > 0) {
+                                    for (i in 0 until activeEight.length()) {
+                                        val item = activeEight.optJSONObject(i) ?: continue
+                                        Text("• ${item.optString("id", "محرك")}: ${item.optString("status", "غير محدد")} | ملفات الأوزان: ${item.optInt("weight_file_count")} | بيئة Python: ${if (item.optBoolean("environment_python_present")) "موجودة" else "غير موجودة"}", style = MaterialTheme.typography.bodySmall)
                                     }
                                 } else {
-                                    Text("تم تحميل فحص جاهزية النماذج؛ راجع التفاصيل الخام عند عدم توفر قائمة نماذج.", style = MaterialTheme.typography.bodySmall)
+                                    Text("قائمة المحركات الثمانية غير متاحة في استجابة الخادم.", style = MaterialTheme.typography.bodySmall)
+                                }
+                                val optionalModels = statsRuntime?.optJSONArray("models")
+                                if (optionalModels != null && optionalModels.length() > 0) {
+                                    Text("نماذج إضافية اختيارية:", fontWeight = FontWeight.SemiBold)
+                                    for (i in 0 until optionalModels.length()) {
+                                        val item = optionalModels.optJSONObject(i) ?: continue
+                                        Text("• ${item.optString("model_id", item.optString("name", "نموذج"))} — الحزم: ${if (item.optBoolean("packages_ready")) "جاهزة" else "ناقصة"} | الأوزان: ${if (item.optBoolean("checkpoint_files_present")) "موجودة" else "غير موجودة"}", style = MaterialTheme.typography.bodySmall)
+                                    }
                                 }
                             }
                         }
