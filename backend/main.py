@@ -877,22 +877,33 @@ def _ingest_demo_closed_deals(items: list[dict[str, Any]]) -> dict[str, int]:
                 )
                 skipped += 1
                 continue
+            if str(deal.get("instrument", "")).upper() != str(fill.get("instrument", "")).upper():
+                raise ValueError("broker_close_instrument_does_not_match_open_fill")
+            # Only a single, fully matched close is admitted here. Partial-close
+            # aggregation needs a complete position-level deal ledger; never count
+            # a partial close as a complete trade or deduct opening costs repeatedly.
+            open_volume = float(fill.get("volume"))
+            close_volume = float(deal.get("volume"))
+            if not math.isfinite(open_volume) or not math.isfinite(close_volume) or open_volume <= 0 or not math.isclose(open_volume, close_volume, rel_tol=1e-9, abs_tol=1e-12):
+                raise ValueError("partial_or_unmatched_close_volume_not_learned")
             profit = deal.get("profit")
             if not isinstance(profit, dict) or profit.get("amount") in (None, ""):
                 raise ValueError("broker_profit_missing")
             if deal.get("commission") in (None, "") or fill.get("commission") is None:
                 raise ValueError("broker_open_or_close_commission_missing")
-            # Require an explicit closing swap/storage field; silently assuming zero
-            # would make the strategy evidence incomplete for overnight positions.
+            # All cost fields must be explicit; missing values are not silently
+            # interpreted as zero in Demo learning evidence.
             swap_raw = deal.get("swap", deal.get("storage", deal.get("rollover")))
-            if swap_raw in (None, ""):
-                raise ValueError("broker_swap_cost_missing")
+            if swap_raw in (None, "") or fill.get("swap") is None:
+                raise ValueError("broker_open_or_close_swap_cost_missing")
+            if deal.get("fee") in (None, "") or fill.get("fee") is None:
+                raise ValueError("broker_open_or_close_fee_missing")
             profit_amount = float(profit["amount"])
             opening_commission = abs(float(fill["commission"]))
             closing_commission = abs(float(deal["commission"]))
-            opening_fee = abs(float(fill.get("fee") or 0))
-            closing_fee = abs(float(deal.get("fee", 0) or 0))
-            opening_swap = float(fill.get("swap") or 0)
+            opening_fee = abs(float(fill["fee"]))
+            closing_fee = abs(float(deal["fee"]))
+            opening_swap = float(fill["swap"])
             closing_swap = float(swap_raw)
             # Exness commission/fee are cost magnitudes; swap is signed carry.
             net_pnl = (profit_amount - opening_commission - closing_commission
