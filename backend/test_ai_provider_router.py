@@ -6,7 +6,7 @@ import ai_provider_router as router
 def test_openai_requires_explicit_free_tier_opt_in(monkeypatch, tmp_path):
     monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
     monkeypatch.delenv("TSL_AI_OPENAI_FREE_TIER_CONFIRMED", raising=False)
-    configured = {name: {"configured": True} for name in ("openai", "gemini", "groq", "cloudflare")}
+    configured = {name: {"configured": True} for name in ("openai", "gemini", "groq", "cloudflare", "openrouter")}
     assert router.available_providers(configured) == []
     assert router.select_provider(["openai"]) is None
     monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "cloudflare,groq,gemini")
@@ -204,3 +204,41 @@ def test_chat_context_compaction_keeps_latest_user_message(monkeypatch):
     assert compacted[-1] == {"role": "user", "content": "LATEST QUESTION"}
     assert sum(len(item["content"]) for item in compacted) <= 2000
     assert len(compacted) < len(messages)
+
+def test_openrouter_requires_explicit_free_allowlist_and_hard_daily_cap(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
+    monkeypatch.delenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", raising=False)
+    monkeypatch.delenv("TSL_AI_OPENROUTER_DAILY_REQUEST_CAP", raising=False)
+    assert router.provider_api_allowed("openrouter") is False
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "openrouter")
+    assert router.provider_api_allowed("openrouter") is True
+    assert router._cap("openrouter", "request") == 45
+    monkeypatch.setenv("TSL_AI_OPENROUTER_DAILY_REQUEST_CAP", "1000")
+    assert router._cap("openrouter", "request") == 45
+    monkeypatch.setenv("TSL_AI_OPENROUTER_DAILY_REQUEST_CAP", "0")
+    assert router._cap("openrouter", "request") == 1
+
+
+def test_openrouter_minute_cap_is_reserved_atomically(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "openrouter")
+    monkeypatch.setenv("TSL_AI_OPENROUTER_RPM_CAP", "2")
+    now = 1_800_000_000
+    assert router.reserve_request("openrouter", estimated_tokens=10, now=now)
+    assert router.reserve_request("openrouter", estimated_tokens=10, now=now + 1)
+    assert not router.reserve_request("openrouter", estimated_tokens=10, now=now + 2)
+    assert router.reserve_request("openrouter", estimated_tokens=10, now=now + 60)
+
+
+def test_openrouter_rpm_cap_cannot_exceed_free_tier_ceiling(monkeypatch):
+    monkeypatch.setenv("TSL_AI_OPENROUTER_RPM_CAP", "100")
+    assert router._openrouter_rpm_cap() == 15
+
+
+def test_openrouter_rejects_non_free_model_override():
+    from ai_advisors import _openrouter_model_is_free
+    assert _openrouter_model_is_free("openrouter/free")
+    assert _openrouter_model_is_free("meta-llama/llama-3.3-70b-instruct:free")
+    assert not _openrouter_model_is_free("openai/gpt-4.1")
+    assert not _openrouter_model_is_free("openrouter/auto")
+
