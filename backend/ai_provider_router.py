@@ -53,6 +53,11 @@ def _openai_allowed() -> bool:
     }
 
 
+def openai_api_allowed() -> bool:
+    """Whether the owner explicitly confirmed this API account has free quota/credit."""
+    return _openai_allowed()
+
+
 def available_providers(configured: dict[str, dict]) -> list[str]:
     """Return configured providers in safe priority order; OpenAI is opt-in."""
     result = []
