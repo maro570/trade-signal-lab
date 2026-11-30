@@ -39,7 +39,7 @@ def _safe(value: Any, depth: int = 0) -> Any:
         for key, item in value.items():
             if not isinstance(key, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,48}", key):
                 continue
-            if any(part in key for part in FORBIDDEN) or key.endswith("_id"):
+            if (any(part in key for part in FORBIDDEN) and key not in {"credentials_included", "orders_sent"}) or key.endswith("_id"):
                 continue
             result[key] = _safe(item, depth + 1)
         return result
