@@ -140,6 +140,7 @@ def status(now: float | None = None) -> dict[str, dict]:
             "SELECT provider,request_day,requests_today,successes,failures,last_status,"
             "last_http_status,last_latency_ms,cooldown_until FROM provider_state"
         ).fetchall()
+        durable = os.getenv("TSL_AI_ROUTER_PERSISTENT", "false").strip().lower() in {"1", "true", "yes", "on"}
         return {
             row["provider"]: {
                 "requests_today": row["requests_today"] if row["request_day"] == time.strftime("%Y-%m-%d", time.gmtime(moment)) else 0,
@@ -150,7 +151,9 @@ def status(now: float | None = None) -> dict[str, dict]:
                 "last_latency_ms": row["last_latency_ms"],
                 "circuit_open": row["cooldown_until"] > moment,
                 "cooldown_until": row["cooldown_until"] or None,
-                "storage": "sqlite_persistent_across_process_restarts",
+                "storage": "sqlite_configured_path",
+                "durability_confirmed": durable,
+                "durability_warning": None if durable else "Verify the SQLite path is on a durable mounted volume before setting TSL_AI_ROUTER_PERSISTENT=true.",
             }
             for row in rows
         }
