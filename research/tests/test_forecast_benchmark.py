@@ -60,3 +60,20 @@ def test_metrics_are_finite_for_positive_prices(prices):
     assert result["mae"] >= 0
     assert 0 <= result["smape_pct"] <= 200
     assert 0 <= result["directional_accuracy_pct"] <= 100
+
+
+def test_statsforecast_baseline_metrics_validate_prices_and_direction():
+    from research.statsforecast_baseline import score_series
+
+    result = score_series([1.02, 0.98], [1.01, 0.99], [1.00, 1.00])
+    assert result["samples"] == 2
+    assert result["mae"] == 0.01
+    assert result["directional_accuracy_pct"] == 0.0
+
+
+def test_statsforecast_baseline_rejects_invalid_price_arrays():
+    import pytest
+    from research.statsforecast_baseline import score_series
+
+    with pytest.raises(ValueError, match="finite and positive"):
+        score_series([1.0], [float("nan")], [1.0])
