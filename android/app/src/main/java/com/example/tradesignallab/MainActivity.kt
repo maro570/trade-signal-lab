@@ -974,7 +974,7 @@ private fun TradeDashboard() {
                             }
                             Button(onClick = { showAccountSettings = true }, modifier = Modifier.fillMaxWidth()) { Text("اتصال الخادم وحسابات Exness") }
                             Button(onClick = { activeScreen = "notifications" }, modifier = Modifier.fillMaxWidth()) { Text("إعدادات الإشعارات") }
-                            Text("يُحفظ رابط الخادم تلقائيًا، وتُدار رموز الاتصال وملفات حسابات Exness من هذه الشاشة."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("يُحفظ رابط الخادم تلقائيًا، وتُدار رموز الاتصال وملفات حسابات Exness من هذه الشاشة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -994,7 +994,7 @@ private fun TradeDashboard() {
             title = { Text("الحسابات والاتصال") },
             text = {
                 Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("أدخل رموز الخادم كما هي مسماة في Environment على Blitz. يجب أن يكون TSL_API_TOKEN وAPP_CONFIG_TOKEN مختلفين. تحفظ بيانات حسابات Exness مشفرة على الخادم."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("أدخل رموز الخادم كما هي مسماة في Environment على Blitz. يجب أن يكون TSL_API_TOKEN وAPP_CONFIG_TOKEN مختلفين. تحفظ بيانات حسابات Exness مشفرة على الخادم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = exnessAccountMode == "demo", onClick = { exnessAccountMode = "demo"; exnessUniverseNextCursor = prefs.getInt("exness_universe_cursor_demo", 0); exnessUniverseAuditTrigger++ }, label = { Text("Demo") })
                         FilterChip(selected = exnessAccountMode == "real", onClick = { exnessAccountMode = "real"; exnessUniverseNextCursor = prefs.getInt("exness_universe_cursor_real", 0); exnessUniverseAuditTrigger++ }, label = { Text("حقيقي") })
