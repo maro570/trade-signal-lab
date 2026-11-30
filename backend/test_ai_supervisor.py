@@ -72,6 +72,8 @@ def test_supervisor_endpoints_require_admin_and_never_enable_execution(tmp_path,
     monkeypatch.setenv("TSL_AI_LEARNING_DB_PATH", str(tmp_path / "journal.sqlite3"))
     monkeypatch.setenv("APP_CONFIG_TOKEN", "x" * 40)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", raising=False)
+    monkeypatch.delenv("TSL_AI_OPENAI_FREE_TIER_CONFIRMED", raising=False)
     client = TestClient(app)
 
     assert client.get("/ai/supervisor/status").status_code == 403
