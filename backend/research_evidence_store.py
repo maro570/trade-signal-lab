@@ -32,7 +32,7 @@ def _clean(value: Any, depth: int = 0) -> Any:
         for key, item in value.items():
             if not isinstance(key, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,48}", key):
                 raise ValueError("research_evidence_invalid_field_name")
-            if any(part in key for part in _FORBIDDEN_KEY_PARTS) or key.endswith("_id"):
+            if (any(part in key for part in _FORBIDDEN_KEY_PARTS) and key not in {"credentials_included", "orders_sent"}) or key.endswith("_id"):
                 raise ValueError("research_evidence_sensitive_field_rejected")
             result[key] = _clean(item, depth + 1)
         return result
