@@ -300,6 +300,7 @@ def test_ai_review_defaults_to_router_and_blocks_duplicate_explicit_providers():
 def test_ai_test_endpoint_reports_missing_key_without_claiming_connection(monkeypatch):
     from fastapi.testclient import TestClient
     from main import app
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "gemini")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     response = TestClient(app).post("/ai/test", json={"provider": "gemini"})
     assert response.status_code == 200
@@ -360,6 +361,7 @@ def test_ai_advisor_conflict_with_engine_can_only_add_wait(monkeypatch, tmp_path
     import main
     from main import AIReviewRequest, AnalysisResponse
     monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key-not-real")
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "gemini")
     monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
     req = AIReviewRequest(analysis=AnalyzeRequest(symbol="EUR/USD", timeframe="1m", mode="forex", candles=make_candles(80)), providers=["gemini"])
     engine = AnalysisResponse(symbol="EUR/USD", timeframe="1m", mode="forex", direction="BUY", score=72,
