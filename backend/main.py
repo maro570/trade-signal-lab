@@ -2102,7 +2102,7 @@ def _auto_live_cycle() -> dict:
         # same closed-candle window. A strategy WAIT is evidence for fusion, not
         # permission to skip the independent model ensemble.
         from exness_universe import infer_category
-        category, _category_source = infer_category(instrument)
+        category, _category_source = infer_category(instrument.upper().removesuffix("M").removesuffix("C"))
         strategy_market = {
             "forex_candidate": "forex", "commodities_candidate": "metals",
             "indices_candidate": "indices", "crypto_candidate": "crypto",
@@ -3400,7 +3400,7 @@ def strategy_ensemble_endpoint(req: AnalyzeRequest):
     try:
         from strategy_engine import evaluate_strategies
         from exness_universe import infer_category
-        category, category_source = infer_category(req.symbol)
+        category, category_source = infer_category(req.symbol.upper().removesuffix("M").removesuffix("C"))
         market = {
             "forex_candidate": "forex", "commodities_candidate": "metals",
             "indices_candidate": "indices", "crypto_candidate": "crypto",
@@ -4005,7 +4005,7 @@ def eight_engine_strategy_consensus_endpoint(
         calibration_journal = record_engine_ensemble_forecasts(
             symbol=req.symbol, timeframe=req.timeframe, candles=req.candles, ensemble=engine_report)
         from exness_universe import infer_category
-        category, category_source = infer_category(req.symbol)
+        category, category_source = infer_category(req.symbol.upper().removesuffix("M").removesuffix("C"))
         strategy_market = {
             "forex_candidate": "forex", "commodities_candidate": "metals",
             "indices_candidate": "indices", "crypto_candidate": "crypto",
