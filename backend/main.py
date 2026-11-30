@@ -22,6 +22,7 @@ from indicators import calculate_indicators, calculate_indicator_series, detect_
 from advanced import (classify_regime, risk_decision, monte_carlo_risk)
 from ai_advisors import provider_status as ai_provider_status, review_with_provider, chat_with_provider
 import ai_provider_router
+import strategy_config_store
 import ai_supervisor
 from model_registry import model_registry
 from ai_integration_audit import ai_integration_audit
@@ -3277,6 +3278,54 @@ def reconstruct_screen_candles(req: ScreenshotCandleRequest):
         raise HTTPException(422, str(exc))
     except ImportError as exc:
         raise HTTPException(503, "Screenshot vision dependencies are unavailable") from exc
+
+
+@app.get("/research/strategy-config")
+def get_strategy_config(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Read versioned strategy controls; these settings are research-only."""
+    _require_supervisor_admin(x_admin_token)
+    return strategy_config_store.get_config()
+
+
+@app.get("/research/strategy-config/history")
+def get_strategy_config_history(limit: int = 30,
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    try:
+        return {"items": strategy_config_store.history(limit)}
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@app.put("/research/strategy-config")
+async def update_strategy_config(request: Request,
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Atomically save a full strategy configuration using optimistic revision control."""
+    _require_supervisor_admin(x_admin_token)
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict):
+            raise ValueError("request_must_be_object")
+        expected_revision = payload.pop("expected_revision", None)
+        reason = payload.pop("reason", "user_update")
+        if set(payload) != {"global", "strategies"}:
+            raise ValueError("config_must_contain_global_and_strategies_only")
+        return strategy_config_store.save_config(payload, expected_revision=expected_revision, reason=reason)
+    except ValueError as exc:
+        raise HTTPException(409 if "revision_conflict" in str(exc) else 422, str(exc)) from None
+
+
+@app.post("/research/strategy-config/rollback")
+async def rollback_strategy_config(request: Request,
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict) or set(payload) != {"revision", "expected_revision"}:
+            raise ValueError("rollback_requires_revision_and_expected_revision")
+        return strategy_config_store.rollback(payload["revision"], expected_revision=payload["expected_revision"])
+    except ValueError as exc:
+        raise HTTPException(409 if "revision_conflict" in str(exc) else 422, str(exc)) from None
 
 
 @app.post("/research/strategy-ensemble")
