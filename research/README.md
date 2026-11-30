@@ -92,3 +92,59 @@ docker run --rm -v /path/to/read-only-copy:/data:ro \
 ```
 
 No broker token or API key is required by the benchmark CLI.
+
+
+## Unified AI research evidence handoff
+
+The isolated worker can package the outputs of the research tools into one bounded,
+sanitized JSON bundle. This is the bridge to the authenticated Demo-review endpoint;
+the worker does not need Exness credentials and does not connect to the broker.
+
+Place machine-readable summaries in one directory using these exact filenames:
+
+| Tool | Input filename |
+|---|---|
+| Forecast Benchmark | `forecast-benchmark.json` |
+| Evidently drift summary | `evidently-drift-summary.json` |
+| StatsForecast baseline | `statsforecast-baseline.json` |
+| Optuna experiment summary | `optuna-summary.json` |
+| MLflow aggregate export | `mlflow-summary.json` |
+| QuantStats report | `quantstats-summary.json` |
+| DuckDB data-quality summary | `duckdb-quality-summary.json` |
+
+Missing reports are explicitly marked `not_provided`; malformed reports are marked
+`invalid`. The aggregator strips fields that could carry credentials, account/deal/order/
+position identifiers, paths, or URLs, bounds nested data and list sizes, and records a
+safety contract. Do not put raw trade rows, broker IDs, API keys, or account identifiers
+in these input summaries.
+
+Build the bundle inside the research worker:
+
+```bash
+python research/evidence_aggregator.py --input-dir research-output/source-summaries \
+  --output research-output/ai-evidence-bundle.json
+```
+
+To hand it to the API, use the existing `APP_CONFIG_TOKEN` only as a local environment
+variable (never in Git, logs, or chat):
+
+```bash
+export TSL_RESEARCH_EVIDENCE_API_URL="https://YOUR-BLITZ-HOST/ai/supervisor/research-evidence"
+export APP_CONFIG_TOKEN="YOUR_EXISTING_APP_CONFIG_TOKEN"
+python research/evidence_aggregator.py --input-dir research-output/source-summaries \
+  --output research-output/ai-evidence-bundle.json --upload
+```
+
+The API validates the schema and safety attestations, rejects sensitive field names and
+non-finite numbers, and stores the latest 20 bundles in its persistent data directory.
+The Demo-history AI review includes the latest accepted bundle in the same sanitized
+snapshot sent to eligible reviewers. Retrieve it with
+`GET /ai/supervisor/research-evidence` using `X-Admin-Token`. A missing bundle is
+reported explicitly rather than fabricated.
+
+**Important:** this handoff transports summaries; it does not manufacture missing
+Evidently, Optuna, MLflow, QuantStats, or DuckDB results. QuantStats remains unavailable
+until a complete cost-adjusted equity curve is proven. Optuna tuning remains blocked
+until a valid training/validation dataset and untouched holdout are available. The AI
+reviewers can critique evidence and propose tests, but cannot change settings, risk
+limits, or place orders. Real-account promotion remains a separate approval gate.
