@@ -21,6 +21,7 @@ from datetime import datetime, timezone, timedelta
 from indicators import calculate_indicators, calculate_indicator_series, detect_divergences
 from advanced import (classify_regime, risk_decision, monte_carlo_risk)
 from ai_advisors import provider_status as ai_provider_status, review_with_provider, chat_with_provider
+import ai_provider_router
 import ai_supervisor
 from model_registry import model_registry
 from ai_integration_audit import ai_integration_audit
@@ -196,13 +197,13 @@ class VisionReconstructionRequest(BaseModel):
 
 class AIReviewRequest(BaseModel):
     analysis: AnalyzeRequest
-    providers: List[str] = Field(default_factory=lambda: ["openai", "gemini", "groq", "cloudflare"])
+    providers: List[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_providers(self):
-        allowed={"openai", "gemini", "groq", "cloudflare", "openai_compatible"}
-        if not self.providers or len(set(self.providers)) != len(self.providers) or any(p not in allowed for p in self.providers):
-            raise ValueError("providers must be a unique non-empty list of configured supported AI adapters")
+        allowed={"openai", "gemini", "groq", "cloudflare"}
+        if len(set(self.providers)) != len(self.providers) or any(p not in allowed for p in self.providers):
+            raise ValueError("providers must be a unique list of supported AI providers; an empty list uses the quota-aware router")
         return self
 
 
@@ -2741,8 +2742,7 @@ async def _ai_supervisor_start_loop():
                     pass
 
             configured_providers = ai_provider_status()
-            provider_names = [name for name in ("openai", "gemini", "groq", "cloudflare")
-                              if configured_providers.get(name, {}).get("configured", False)]
+            provider_names = ai_provider_router.available_providers(configured_providers)
             if provider_names:
                 try:
                     snapshot = {
@@ -2753,17 +2753,8 @@ async def _ai_supervisor_start_loop():
                         "recent_real_events": ai_supervisor.recent_events("real", 30),
                         "providers": configured_providers
                     }
-                    async def run_scheduled_review(provider: str):
-                        if provider == "openai":
-                            return await ai_supervisor.review_operational_snapshot(snapshot)
-                        return await review_with_provider(provider, snapshot)
-                    review_results = await asyncio.gather(
-                        *(run_scheduled_review(provider) for provider in provider_names),
-                        return_exceptions=True
-                    )
-                    for provider, result in zip(provider_names, review_results):
-                        if isinstance(result, Exception):
-                            result = {"status": "review_failed", "error_type": type(result).__name__}
+                    routed = await _run_routed_ai_review(snapshot)
+                    for provider, result in routed["attempts"].items():
                         review = result.get("review", {}) if isinstance(result, dict) else {}
                         ai_supervisor.record_event(
                             event_id=f"ai-supervisor-auto:{provider}:{time.time_ns()}",
@@ -2782,12 +2773,12 @@ async def _ai_supervisor_start_loop():
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
-                    logging.warning("AI supervisor scheduled multi-provider review failed: %s", type(exc).__name__)
+                    logging.warning("AI supervisor scheduled provider review failed: %s", type(exc).__name__)
                     try:
                         ai_supervisor.record_event(
                             event_id=f"ai-supervisor-error:{time.time_ns()}",
                             account_mode="system", event_type="exception",
-                            payload={"component": "multi_provider_ai_supervisor",
+                            payload={"component": "quota_aware_ai_supervisor",
                                      "error_type": type(exc).__name__, "status": "review_failed"}
                         )
                     except Exception:
@@ -3443,19 +3434,57 @@ def _require_supervisor_admin(token: str) -> None:
         raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required")
 
 
+async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] = None) -> dict:
+    """Use one AI provider at a time, rotating and falling back only after failure."""
+    configured = ai_provider_status()
+    candidates = ai_provider_router.available_providers(configured)
+    if requested:
+        requested_set = set(requested)
+        candidates = [name for name in candidates if name in requested_set]
+    attempts = {}
+    remaining = list(candidates)
+    while remaining:
+        provider = ai_provider_router.select_provider(remaining)
+        if provider is None:
+            break
+        remaining.remove(provider)
+        started = time.monotonic()
+        try:
+            result = (await ai_supervisor.review_operational_snapshot(snapshot)
+                      if provider == "openai" else await review_with_provider(provider, snapshot))
+        except Exception as exc:
+            result = {"provider": provider, "configured": True, "status": "review_failed",
+                      "error_type": type(exc).__name__, "execution": "advisory_only"}
+        elapsed_ms = int((time.monotonic() - started) * 1000)
+        status = result.get("status", "unknown") if isinstance(result, dict) else "invalid_response"
+        http_status = result.get("http_status") if isinstance(result, dict) else None
+        ai_provider_router.record_result(provider, status, http_status=http_status, latency_ms=elapsed_ms)
+        attempts[provider] = result
+        if status in {"ok", "reviewed"}:
+            break
+    return {"attempts": attempts, "selected_provider": next(
+                (name for name, value in attempts.items()
+                 if isinstance(value, dict) and value.get("status") in {"ok", "reviewed"}), None),
+            "provider_router": ai_provider_router.status(),
+            "fallback_exhausted": bool(candidates) and not any(
+                isinstance(value, dict) and value.get("status") in {"ok", "reviewed"}
+                for value in attempts.values())}
+
+
 @app.get("/ai/supervisor/status")
 def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
     providers = ai_provider_status()
-    active_review_providers = {name: providers.get(name, {}) for name in ("openai", "gemini", "groq", "cloudflare")}
+    active_review_providers = {name: providers.get(name, {}) for name in ai_provider_router.available_providers(providers)}
     return {"supervisor": ai_supervisor.status(),
             "openai": providers.get("openai", {}), "gemini": providers.get("gemini", {}),
             "providers": providers,
+            "provider_router": ai_provider_router.status(),
             "automatic_review": {
                 "enabled": any(item.get("configured", False) for item in active_review_providers.values()),
                 "providers": active_review_providers,
                 "interval_seconds": _ai_supervisor_interval_seconds(),
-                "mode": "scheduled_multi_provider_read_only_review"
+                "mode": "scheduled_single_provider_quota_aware_review"
             },
             "demo_history_sync": {
                 "enabled": os.getenv("TSL_AI_DEMO_HISTORY_SYNC_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"},
@@ -3503,10 +3532,10 @@ def ai_supervisor_strategies(x_admin_token: str = Header(default="", alias="X-Ad
 async def ai_supervisor_review(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
     configured = ai_provider_status()
-    provider_names = [name for name in ("openai", "gemini", "groq", "cloudflare")
-                      if configured.get(name, {}).get("configured", False)]
+    provider_names = ai_provider_router.available_providers(configured)
     if not provider_names:
-        return {"status": "skipped_no_api_key", "execution": "advisory_only",
+        return {"status": "skipped_no_eligible_provider", "execution": "advisory_only",
+                "provider_router": ai_provider_router.status(),
                 "can_execute_orders": False, "can_change_settings": False,
                 "can_enable_real_trading": False}
     snapshot = {
@@ -3517,21 +3546,9 @@ async def ai_supervisor_review(x_admin_token: str = Header(default="", alias="X-
         "recent_real_events": ai_supervisor.recent_events("real", 30),
         "providers": configured
     }
-    async def run_review(provider: str):
-        if provider == "openai":
-            return await ai_supervisor.review_operational_snapshot(snapshot)
-        return await review_with_provider(provider, snapshot)
-    gathered = await asyncio.gather(*(run_review(name) for name in provider_names), return_exceptions=True)
-    results = {}
-    for provider, result in zip(provider_names, gathered):
-        if isinstance(result, Exception):
-            result = {"provider": provider, "configured": True, "status": "review_failed",
-                      "error_type": type(result).__name__, "execution": "advisory_only"}
-        results[provider] = result
-    results.update({"execution": "advisory_only", "can_execute_orders": False,
-                    "can_change_settings": False, "can_enable_real_trading": False})
-    for provider in provider_names:
-        result = results[provider]
+    routed = await _run_routed_ai_review(snapshot)
+    results = dict(routed["attempts"])
+    for provider, result in results.items():
         try:
             review = result.get("review", {}) if isinstance(result, dict) else {}
             ai_supervisor.record_event(
@@ -3543,6 +3560,11 @@ async def ai_supervisor_review(x_admin_token: str = Header(default="", alias="X-
             )
         except Exception as exc:
             logging.warning("AI supervisor %s review journal write failed: %s", provider, type(exc).__name__)
+    results.update({"selected_provider": routed["selected_provider"],
+                    "provider_router": routed["provider_router"],
+                    "fallback_exhausted": routed["fallback_exhausted"],
+                    "execution": "advisory_only", "can_execute_orders": False,
+                    "can_change_settings": False, "can_enable_real_trading": False})
     return results
 
 
@@ -3639,12 +3661,8 @@ async def ai_review_endpoint(req: AIReviewRequest):
               "indicators":{k:v for k,v in iv.items() if isinstance(v,(str,int,float,bool)) or v is None},
               "risk_notes":result.risk_notes[:8],"data_source":result.data_source,
               "is_live_data":result.is_live_data}
-    reviews=[]
-    for provider in req.providers:
-        try:
-            reviews.append(await review_with_provider(provider,snapshot))
-        except (ValueError, httpx.HTTPError, json.JSONDecodeError):
-            reviews.append({"provider":provider,"status":"unavailable_or_invalid_response"})
+    routed = await _run_routed_ai_review(snapshot, req.providers or None)
+    reviews = list(routed["attempts"].values())
     valid=[x.get("review") for x in reviews if x.get("status")=="ok" and x.get("review")]
     # A disagreement or a high-risk assessment can only make the result more conservative.
     high_risk=any(x.get("risk_level")=="high" for x in valid)
@@ -3659,6 +3677,9 @@ async def ai_review_endpoint(req: AIReviewRequest):
                             "advisory_stop":advisory_stop,
                             "effect":"may recommend WAIT only; never upgrades or overrides engine signal"},
             "raw_candles_sent_to_ai":False,"execution":"analysis_only",
+            "ai_provider_routing":{"selected_provider":routed["selected_provider"],
+                                   "fallback_exhausted":routed["fallback_exhausted"],
+                                   "provider_router":routed["provider_router"]},
             "disclaimer":"LLMs can hallucinate and are not calibrated trading predictors. AI output is advisory, not a probability of profit."}
 
 
