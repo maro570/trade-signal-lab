@@ -6,9 +6,11 @@ The ledger is evidence storage only; it never submits or modifies broker orders.
 from __future__ import annotations
 
 import hashlib
+import math
 import json
 import os
 import sqlite3
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -72,6 +74,31 @@ def extract_deal_history_limits(response: dict[str, Any]) -> tuple[int, int]:
             or not isinstance(span, int) or isinstance(span, bool) or span < 1):
         raise ValueError("exness_deal_history_age_or_range_limit_not_published")
     return age, span
+
+
+def extract_deal_history_min_interval(response: dict[str, Any]) -> float:
+    """Use published account-wide and operation-specific rates with spare capacity."""
+    limits = response.get("limits") if isinstance(response, dict) else None
+    rest = limits.get("rest") if isinstance(limits, dict) else None
+    methods = rest.get("methods") if isinstance(rest, dict) else None
+    global_rate = rest.get("global_account_rate") if isinstance(rest, dict) else None
+    method = next((item for item in methods if isinstance(item, dict)
+                   and item.get("api_operation_id") == "getDealsHistory"), None) if isinstance(methods, list) else None
+    operation_rate = method.get("rate_limit") if isinstance(method, dict) else None
+    intervals = []
+    for rate in (global_rate, operation_rate):
+        if not isinstance(rate, dict):
+            raise ValueError("exness_deal_history_rate_limit_unavailable")
+        try:
+            count = float(rate["limit"])
+            window = float(rate["window_seconds"])
+        except (KeyError, TypeError, ValueError):
+            raise ValueError("exness_deal_history_rate_limit_unavailable") from None
+        if not math.isfinite(count) or not math.isfinite(window) or count < 1 or window <= 0:
+            raise ValueError("exness_deal_history_rate_limit_invalid")
+        intervals.append(window / count)
+    # Keep a 50% reserve for other app requests sharing the same account/API cluster.
+    return max(0.25, max(intervals) * 1.5)
 
 
 def _iso(value: datetime) -> str:
@@ -166,6 +193,7 @@ def sync(
     if not isinstance(max_pages, int) or isinstance(max_pages, bool) or not 1 <= max_pages <= 50:
         raise ValueError("demo_history_max_pages_must_be_1_to_50")
     age_days, range_days = extract_deal_history_limits(limits_response)
+    min_request_interval = extract_deal_history_min_interval(limits_response)
     account_key = account_fingerprint(account_id)
     now = datetime.now(timezone.utc)
     db = _connect()
@@ -202,6 +230,23 @@ def sync(
                 db.execute("ROLLBACK")
                 raise
         while pages_read < max_pages and not state.get("completed"):
+            last_request = state.get("last_page_requested_at")
+            if last_request:
+                try:
+                    previous_request = datetime.fromisoformat(str(last_request).replace("Z", "+00:00"))
+                    wait_seconds = min_request_interval - (datetime.now(timezone.utc) - previous_request).total_seconds()
+                except (TypeError, ValueError):
+                    raise ValueError("demo_history_rate_limit_checkpoint_corrupt") from None
+                if wait_seconds > 0:
+                    time.sleep(wait_seconds)
+            state["last_page_requested_at"] = _iso(datetime.now(timezone.utc))
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                _write_state(db, account_key, state)
+                db.execute("COMMIT")
+            except Exception:
+                db.execute("ROLLBACK")
+                raise
             cursor = state.get("cursor")
             if cursor:
                 page = read_page(cursor=cursor, limit=200)
@@ -215,6 +260,8 @@ def sync(
             next_cursor = page.get("next_cursor")
             if has_more and (not isinstance(next_cursor, str) or not next_cursor.strip()):
                 raise ValueError("demo_history_pagination_cursor_missing")
+            if has_more and cursor and next_cursor == cursor:
+                raise ValueError("demo_history_pagination_cursor_not_advancing")
             normalized = []
             for item in items:
                 if not isinstance(item, dict) or not isinstance(item.get("deal"), dict):
@@ -285,6 +332,7 @@ def sync(
                 "coverage_start": current.get("coverage_start"),
                 "coverage_end": current.get("coverage_end"),
                 "history_age_days": age_days, "history_range_days": range_days,
+                "minimum_request_interval_seconds": round(min_request_interval, 3),
                 "outcomes_imported": total_imported, "outcomes_skipped": total_skipped,
                 "closed_deals_observed": total_observed,
                 "pagination_resumable": True, "cursor_storage": "durable_sqlite",
