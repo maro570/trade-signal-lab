@@ -30,6 +30,10 @@ jobs:
         run: python -m compileall -q research
       - name: Run research tests
         run: python -m pytest -q research/tests
+      - name: Check Promptfoo provider JavaScript
+        run: node --check research/ai-evals/reviewProvider.mjs && node --check research/ai-evals/assertions.cjs
+      - name: Test Promptfoo provider and safety assertions without live services
+        run: node --test research/ai-evals/test_promptfoo.mjs
 
   research-dependency-resolution:
     runs-on: ubuntu-latest
