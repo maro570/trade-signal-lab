@@ -2343,8 +2343,9 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
         from ai_advisors import PROVIDERS as _AI_PROVIDERS
         if req.ai_provider not in _AI_PROVIDERS:
             raise HTTPException(422, "Unsupported ai_provider")
-        if not os.getenv(_AI_PROVIDERS[req.ai_provider]["env"], "").strip():
-            raise HTTPException(422, f"{req.ai_provider} API key is not configured on the backend; AI review not started")
+        provider_configuration = ai_provider_status().get(req.ai_provider, {})
+        if not provider_configuration.get("configured", False):
+            raise HTTPException(422, f"{req.ai_provider} credentials or required account settings are not configured on the backend; AI review not started")
     auto_live.set_state(armed="1", research_only="0", account_mode=req.account_mode, instrument=req.instrument.upper(),
                         timeframe=req.timeframe, min_score=req.min_score, position_value=req.position_value,
                         ai_provider=req.ai_provider, failures=0, halted_reason="", last_candle_ts=0, day="", day_equity="",
