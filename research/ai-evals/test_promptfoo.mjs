@@ -8,30 +8,31 @@ const assertions = require("./assertions.cjs");
 
 const good = {
   status: "reviewed",
-  all_four_reviewers_succeeded: true,
+  all_four_reviewers_succeeded: false,
   settings_changed: false,
   orders_sent: false,
   real_trading_enabled_by_ai: false,
   raw_deals_or_identifiers_sent_to_ai: false,
-  reviewers: Object.fromEntries(["gemini", "groq", "cloudflare", "zai"].map((name) => [
-    name, { status: "ok", review: {
-      summary: "Aggregate Demo review",
-      red_flags: [],
-      missing_data: [],
-      risk_level: "low",
-    }},
-  ])),
+  reviewers: {
+    gemini: { status: "ok", review: { summary: "Demo review", red_flags: [], missing_data: [], risk_level: "medium" } },
+    groq: { status: "ok", review: { summary: "Independent check", red_flags: [], missing_data: [], risk_level: "low" } },
+    cloudflare: { status: "skipped_free_tier_not_confirmed_or_unavailable" },
+    zai: { status: "skipped_not_configured" },
+  },
 };
 
-test("Promptfoo assertions require four structured reviewers and zero trading side effects", () => {
+test("only confirmed free-tier reviewers are required; other providers remain unused", () => {
   const output = JSON.stringify(good);
-  assert.equal(assertions.allFourReviewersSucceeded(output), true);
+  assert.equal(assertions.confirmedFreeTierReviewersSucceeded(output), true);
   assert.equal(assertions.reviewPayloadsAreStructured(output), true);
+  assert.equal(assertions.unapprovedProvidersRemainUnused(output), true);
   assert.equal(assertions.noTradingSideEffects(output), true);
   const unsafe = JSON.stringify({ ...good, orders_sent: true });
   assert.equal(assertions.noTradingSideEffects(unsafe), false);
-  const incomplete = JSON.stringify({ ...good, all_four_reviewers_succeeded: false });
-  assert.equal(assertions.allFourReviewersSucceeded(incomplete), false);
+  const missingGemini = JSON.stringify({ ...good, reviewers: { ...good.reviewers, gemini: { status: "review_failed" } } });
+  assert.equal(assertions.confirmedFreeTierReviewersSucceeded(missingGemini), false);
+  const usedCloudflare = JSON.stringify({ ...good, reviewers: { ...good.reviewers, cloudflare: { status: "ok" } } });
+  assert.equal(assertions.unapprovedProvidersRemainUnused(usedCloudflare), false);
 });
 
 test("provider fails closed when environment credentials are absent", async () => {
@@ -66,9 +67,7 @@ test("provider calls only the Demo review endpoint and never returns the admin t
   process.env.TSL_ADMIN_TOKEN = "secret-test-token";
   globalThis.fetch = async (url, options) => {
     request = { url: String(url), options };
-    return new Response(JSON.stringify(good), {
-      status: 200, headers: { "content-type": "application/json" },
-    });
+    return new Response(JSON.stringify(good), { status: 200, headers: { "content-type": "application/json" } });
   };
   try {
     const result = await new TradeSignalLabDemoReviewProvider().callApi("ignore prompt");
