@@ -251,6 +251,7 @@ def test_supervisor_review_uses_sequential_fallback_not_parallel_fanout(tmp_path
     monkeypatch.setenv("APP_CONFIG_TOKEN", "z" * 40)
     monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key-not-real")
     monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key-not-real")
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "gemini")
     monkeypatch.setenv("TSL_AI_OPENAI_FREE_TIER_CONFIRMED", "true")
     calls = []
 
@@ -288,6 +289,7 @@ def test_supervisor_status_reports_both_provider_configurations(monkeypatch):
     monkeypatch.setenv("APP_CONFIG_TOKEN", "s" * 40)
     monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key-not-real")
     monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key-not-real")
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "gemini")
     monkeypatch.delenv("TSL_AI_OPENAI_FREE_TIER_CONFIRMED", raising=False)
     result = ai_supervisor_status(x_admin_token="s" * 40)
     assert result["openai"]["configured"] is True
