@@ -60,7 +60,8 @@ def _atr(rows: list[dict[str, float]], period: int = 14) -> float:
     return sum(trs[-period:]) / period
 
 
-def evaluate_strategies(candles, timeframe: str, min_history: int = 60) -> dict[str, Any]:
+def evaluate_strategies(candles, timeframe: str, min_history: int = 60,
+                        config: dict[str, Any] | None = None, market: str = "forex") -> dict[str, Any]:
     """Evaluate six complementary strategy families using past OHLC only.
 
     Scores are rule-confluence points, never probabilities. A WAIT result is
@@ -151,14 +152,43 @@ def evaluate_strategies(candles, timeframe: str, min_history: int = 60) -> dict[
     add("liquidity_sweep_reversal", sweep if regime in {"range", "transition"} else None,
         "OHLC-only proxy: prior 20-candle extreme swept by wick and reclaimed by close; not order-book liquidity data", 1)
 
-    votes = {"BUY": 0, "SELL": 0}
+    # Apply server-saved strategy controls to research output only.
+    settings = config or {
+        "global": {"minimum_agreement": 0.67, "minimum_weighted_score": 3.0},
+        "strategies": {key: {"enabled": True, "weight": 1.0, "markets": ["forex", "metals"],
+            "regimes": ["trend", "range", "transition"], "timeframes": list(TIMEFRAMES),
+            "minimum_strength": 1} for key in STRATEGIES},
+    }
+    global_settings = settings.get("global", {})
+    strategy_settings = settings.get("strategies", {})
+    votes = {"BUY": 0.0, "SELL": 0.0}
     for item in signals:
+        rule = strategy_settings.get(item["strategy"], {})
+        enabled = bool(rule.get("enabled", True))
+        applicable = (market in rule.get("markets", [market])
+                      and regime in rule.get("regimes", [regime])
+                      and timeframe in rule.get("timeframes", [timeframe]))
+        if not enabled or not applicable or item["strength"] < int(rule.get("minimum_strength", 1)):
+            item["enabled"] = enabled
+            item["applicable"] = applicable
+            item["weighted_strength"] = 0.0
+            item["direction"] = "WAIT"
+            item["strength"] = 0
+            continue
+        weight = float(rule.get("weight", 1.0))
+        weighted = float(item["strength"]) * weight
+        item["enabled"] = True
+        item["applicable"] = True
+        item["weight"] = weight
+        item["weighted_strength"] = round(weighted, 6)
         if item["direction"] in votes:
-            votes[item["direction"]] += item["strength"]
+            votes[item["direction"]] += weighted
     direction = "BUY" if votes["BUY"] > votes["SELL"] else "SELL" if votes["SELL"] > votes["BUY"] else "WAIT"
     total = votes["BUY"] + votes["SELL"]
     agreement = max(votes.values()) / total if total else 0.0
-    if regime in {"high_volatility", "transition"} or total < 3 or agreement < 0.67:
+    minimum_score = float(global_settings.get("minimum_weighted_score", 3.0))
+    minimum_agreement = float(global_settings.get("minimum_agreement", 0.67))
+    if regime in {"high_volatility", "transition"} or total < minimum_score or agreement < minimum_agreement:
         direction = "WAIT"
     return {
         "timeframe": timeframe,
