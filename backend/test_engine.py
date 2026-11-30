@@ -532,13 +532,13 @@ def test_candle_vision_rejects_unvalidated_or_too_small_charts():
                             1.2, 1.0, 60, 1700000000, "#00C878", "#FF5050")
 
 
-def test_ai_review_accepts_all_four_server_adapters():
+def test_ai_review_accepts_all_five_server_adapters():
     from pydantic import ValidationError
     from main import AIReviewRequest
     payload = {"symbol": "EUR/USD", "timeframe": "1m", "mode": "forex",
                "candles": [c.model_dump() for c in make_candles(60)]}
     request = AIReviewRequest(analysis=payload,
-                              providers=["openai", "gemini", "groq", "cloudflare"])
+                              providers=["openai", "gemini", "groq", "cloudflare", "openrouter"])
     assert len(request.providers) == 4
     import pytest
     with pytest.raises(ValidationError):
@@ -721,15 +721,23 @@ def test_groq_and_cloudflare_review_adapters_use_server_credentials_and_collect_
     monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-cloudflare-token-not-real")
     monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "account-id-test")
     monkeypatch.setenv("CLOUDFLARE_AI_MODEL", "@cf/qwen/qwen3.8-27b")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-openrouter-key-not-real")
+    monkeypatch.setenv("OPENROUTER_MODEL", "openrouter/free")
     groq = asyncio.run(ai_advisors.review_with_provider("groq", {"symbol": "TEST"}))
     cloudflare = asyncio.run(ai_advisors.review_with_provider("cloudflare", {"symbol": "TEST"}))
-    assert groq["status"] == cloudflare["status"] == "ok"
+    openrouter = asyncio.run(ai_advisors.review_with_provider("openrouter", {"symbol": "TEST"}))
+    assert groq["status"] == cloudflare["status"] == openrouter["status"] == "ok"
     assert calls[0][0] == "https://api.groq.com/openai/v1/chat/completions"
     assert calls[0][1]["Authorization"] == "Bearer test-groq-key-not-real"
     assert calls[1][0] == "https://api.cloudflare.com/client/v4/accounts/account-id-test/ai/v1/chat/completions"
     assert calls[1][1]["Authorization"] == "Bearer test-cloudflare-token-not-real"
+    assert calls[2][0] == "https://openrouter.ai/api/v1/chat/completions"
+    assert calls[2][1]["Authorization"] == "Bearer test-openrouter-key-not-real"
+    assert calls[2][1]["HTTP-Referer"] == "https://github.com/maro570/trade-signal-lab"
+    assert calls[2][2]["model"] == "openrouter/free"
     assert ai_advisors.provider_metrics()["groq"]["total_tokens"] == 20
     assert ai_advisors.provider_metrics()["cloudflare"]["total_tokens"] == 20
+    assert ai_advisors.provider_metrics()["openrouter"]["total_tokens"] == 20
 
 
 def test_cloudflare_provider_requires_account_id(monkeypatch):
