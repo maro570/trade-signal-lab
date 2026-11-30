@@ -1,0 +1,6 @@
+# Research-worker QA only; never install on Blitz API.
+pytest>=8,<10
+hypothesis>=6.100,<7
+schemathesis>=4,<5
+ruff>=0.11,<1
+pip-audit>=2.7,<3
