@@ -1183,7 +1183,22 @@ private fun TradeDashboard() {
                                             }, valueRange = 0f..5f, steps = 4, enabled = !strategyConfigBusy)
                                         Divider(color = MaterialTheme.colorScheme.outlineVariant)
                                     }
-                                    Text("تُحفظ الأسواق والأطر الزمنية والأنظمة السوقية وحدود الإشارات مع الأوزان في إعدادات الخادم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    val strategyGlobal = config.optJSONObject("global") ?: JSONObject()
+                                    Text("الحد الأدنى لاتفاق الاستراتيجيات: ${"%.2f".format(strategyGlobal.optDouble("minimum_agreement", 0.67))}", style = MaterialTheme.typography.labelSmall)
+                                    Slider(value = strategyGlobal.optDouble("minimum_agreement", 0.67).toFloat().coerceIn(0.5f, 1f),
+                                        onValueChange = { value ->
+                                            val copy = JSONObject((strategyConfig ?: config).toString())
+                                            copy.optJSONObject("global")?.put("minimum_agreement", value.toDouble())
+                                            strategyConfig = copy
+                                        }, valueRange = 0.5f..1f, steps = 49, enabled = !strategyConfigBusy)
+                                    Text("الحد الأدنى لمجموع النقاط الموزونة: ${"%.1f".format(strategyGlobal.optDouble("minimum_weighted_score", 3.0))}", style = MaterialTheme.typography.labelSmall)
+                                    Slider(value = strategyGlobal.optDouble("minimum_weighted_score", 3.0).toFloat().coerceIn(1f, 20f),
+                                        onValueChange = { value ->
+                                            val copy = JSONObject((strategyConfig ?: config).toString())
+                                            copy.optJSONObject("global")?.put("minimum_weighted_score", value.toDouble())
+                                            strategyConfig = copy
+                                        }, valueRange = 1f..20f, enabled = !strategyConfigBusy)
+                                    Text("الأسواق والأطر الزمنية قابلة للتخصيص. تظل ظروف الانتقال والتقلب المرتفع في حالة WAIT بقيد أمان ثابت حتى اعتماد اختبار مستقل.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Button(
                                         modifier = Modifier.fillMaxWidth(),
                                         enabled = !strategyConfigBusy && appConfigToken.isNotBlank() && serverConnected,
