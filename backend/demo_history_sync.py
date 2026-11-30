@@ -169,6 +169,25 @@ def sync(
     pages_read = items_scanned = 0
     total_imported = total_skipped = total_observed = 0
     try:
+        def process_pending_closes() -> tuple[int, int, int]:
+            imported = skipped = observed = 0
+            while True:
+                pending_rows = db.execute("""SELECT payload_json FROM demo_history_deals
+                    WHERE account_fingerprint=? AND deal_type='close' AND learning_processed=0
+                    ORDER BY event_time ASC LIMIT 1000""", (account_key,)).fetchall()
+                if not pending_rows:
+                    break
+                pending_items = [json.loads(row["payload_json"]) for row in pending_rows]
+                outcome = ingest_closes(pending_items)
+                imported += int(outcome.get("outcomes_imported", 0))
+                skipped += int(outcome.get("outcomes_skipped", 0))
+                observed += int(outcome.get("closed_deals_observed", 0))
+                pending_ids = [str(item["deal"]["deal_id"]) for item in pending_items]
+                db.executemany("""UPDATE demo_history_deals SET learning_processed=1
+                    WHERE account_fingerprint=? AND deal_id=?""",
+                    [(account_key, deal_id) for deal_id in pending_ids])
+            return imported, skipped, observed
+
         state = _read_state(db, account_key)
         if not state or state.get("completed"):
             state = _new_plan(now, age_days, range_days, state)
@@ -246,19 +265,15 @@ def sync(
                 raise
             pages_read += 1
             items_scanned += len(items)
-            pending_rows = db.execute("""SELECT payload_json FROM demo_history_deals
-                WHERE account_fingerprint=? AND deal_type='close' AND learning_processed=0
-                ORDER BY event_time ASC LIMIT 1000""", (account_key,)).fetchall()
-            if pending_rows:
-                pending_items = [json.loads(row["payload_json"]) for row in pending_rows]
-                result = ingest_closes(pending_items)
-                total_imported += int(result.get("outcomes_imported", 0))
-                total_skipped += int(result.get("outcomes_skipped", 0))
-                total_observed += int(result.get("closed_deals_observed", 0))
-                pending_ids = [str(item["deal"]["deal_id"]) for item in pending_items]
-                db.executemany("""UPDATE demo_history_deals SET learning_processed=1
-                    WHERE account_fingerprint=? AND deal_id=?""",
-                    [(account_key, deal_id) for deal_id in pending_ids])
+            imported, skipped, observed = process_pending_closes()
+            total_imported += imported
+            total_skipped += skipped
+            total_observed += observed
+        # Recover any close-event learning work left pending by a previous process crash.
+        imported, skipped, observed = process_pending_closes()
+        total_imported += imported
+        total_skipped += skipped
+        total_observed += observed
         current = _read_state(db, account_key) or state
         return {"status": current.get("status", "in_progress"),
                 "completed": bool(current.get("completed")), "pages_read": pages_read,
