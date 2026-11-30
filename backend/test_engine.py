@@ -172,7 +172,7 @@ def test_ai_provider_status_never_exposes_keys(monkeypatch):
     monkeypatch.setenv("ZAI_API_KEY", "secret-test-value")
     status = provider_status()
     assert status["zai"]["configured"] is True
-    assert "openai" not in status
+    assert set(status) == {"gemini", "groq", "cloudflare", "zai"}
     assert "secret-test-value" not in str(status)
     assert status["gemini"]["configured"] is False or isinstance(status["gemini"]["configured"], bool)
 
