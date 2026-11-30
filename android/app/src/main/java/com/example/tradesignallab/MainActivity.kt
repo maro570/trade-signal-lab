@@ -1410,6 +1410,7 @@ private fun TradeDashboard() {
                                             "groq" -> "GroqCloud"
                                             "cloudflare" -> "Cloudflare Workers AI"
                                             "openai_compatible" -> "OpenAI-compatible"
+                                            "openrouter" -> "OpenRouter (free models)"
                                             else -> provider
                                         }
                                         val metrics = item.optJSONObject("metrics") ?: JSONObject()
