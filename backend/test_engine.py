@@ -169,9 +169,10 @@ def test_monte_carlo_risk_is_reproducible():
 
 def test_ai_provider_status_never_exposes_keys(monkeypatch):
     from ai_advisors import provider_status
-    monkeypatch.setenv("OPENAI_API_KEY", "secret-test-value")
+    monkeypatch.setenv("ZAI_API_KEY", "secret-test-value")
     status = provider_status()
-    assert status["openai"]["configured"] is True
+    assert status["zai"]["configured"] is True
+    assert "openai" not in status
     assert "secret-test-value" not in str(status)
     assert status["gemini"]["configured"] is False or isinstance(status["gemini"]["configured"], bool)
 
@@ -193,7 +194,7 @@ def test_ai_review_schema_accepts_safe_neutral_output():
 def test_ai_review_without_credentials_is_safe_wait_or_advisory(monkeypatch):
     import asyncio
     from main import AIReviewRequest, ai_review_endpoint
-    for key in ("OPENAI_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "CLOUDFLARE_API_TOKEN", "AI_COMPAT_API_KEY"):
+    for key in ("ZAI_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "CLOUDFLARE_API_TOKEN"):
         monkeypatch.delenv(key, raising=False)
     req = AIReviewRequest(analysis=AnalyzeRequest(symbol="EUR/USD", timeframe="1m", mode="forex", candles=make_candles(80)))
     result = asyncio.run(ai_review_endpoint(req))
@@ -282,9 +283,9 @@ def test_ai_config_rejects_unsupported_provider_and_whitespace_key():
     import pytest
     from pydantic import ValidationError
     from main import AIProviderConfigRequest
-    assert AIProviderConfigRequest(provider="openai", api_key="a" * 40).provider == "openai"
+    assert AIProviderConfigRequest(provider="zai", api_key="a" * 40).provider == "zai"
     with pytest.raises(ValidationError):
-        AIProviderConfigRequest(provider="openai", api_key="api key with spaces and long enough")
+        AIProviderConfigRequest(provider="zai", api_key="api key with spaces and long enough")
 
 
 def test_ai_review_defaults_to_router_and_blocks_duplicate_explicit_providers():
@@ -309,16 +310,16 @@ def test_ai_test_endpoint_reports_missing_key_without_claiming_connection(monkey
 
 
 
-def test_openai_responses_adapter_uses_server_side_bearer_and_parses_text(monkeypatch):
+def test_zai_glm_flash_adapter_uses_server_key_and_parses_chat_completion(monkeypatch):
     import asyncio
     import ai_advisors
     calls = {}
     class FakeResponse:
         status_code = 200
         def json(self):
-            return {"output": [{"content": [{"type": "output_text", "text":
+            return {"choices": [{"message": {"content":
                 '{"bias":"bullish","risk_level":"low","red_flags":[],"missing_data":[],"summary":"Cautious bullish"}'
-            }]}]}
+            }}], "usage": {"prompt_tokens": 14, "completion_tokens": 9}}
     class FakeClient:
         def __init__(self, *args, **kwargs): pass
         async def __aenter__(self): return self
@@ -327,15 +328,16 @@ def test_openai_responses_adapter_uses_server_side_bearer_and_parses_text(monkey
             calls.update(endpoint=endpoint, headers=headers, body=json)
             return FakeResponse()
     monkeypatch.setattr(ai_advisors.httpx, "AsyncClient", FakeClient)
-    monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key-not-real")
-    monkeypatch.setenv("OPENAI_MODEL", "gpt-6.2-astra")
-    result = asyncio.run(ai_advisors.review_with_provider("openai", {"symbol": "EUR/USD"}))
+    monkeypatch.setenv("ZAI_API_KEY", "test-zai-key-not-real")
+    monkeypatch.delenv("ZAI_MODEL", raising=False)
+    result = asyncio.run(ai_advisors.review_with_provider("zai", {"symbol": "EUR/USD"}))
     assert result["status"] == "ok"
-    assert calls["endpoint"] == "https://api.openai.com/v1/responses"
-    assert calls["headers"]["Authorization"] == "Bearer test-openai-key-not-real"
-    assert calls["body"]["model"] == "gpt-6.2-astra"
-    assert calls["body"]["instructions"]
+    assert calls["endpoint"] == "https://api.z.ai/api/paas/v4/chat/completions"
+    assert calls["headers"]["Authorization"] == "Bearer test-zai-key-not-real"
+    assert calls["body"]["model"] == "glm-4.7-flash"
+    assert calls["body"]["messages"][0]["role"] == "system"
     assert result["review"]["bias"] == "bullish"
+    assert result["usage"] == {"input_tokens": 14, "output_tokens": 9}
 
 
 
@@ -344,14 +346,14 @@ def test_persist_provider_key_writes_restrictive_env_file_and_preserves_other_va
     env_path = tmp_path / ".env"
     env_path.write_text("APP_CONFIG_TOKEN=" + "x" * 40 + "\nGEMINI_MODEL=gemini-2.5-flash\n", encoding="utf-8")
     monkeypatch.setattr(main, "__file__", str(tmp_path / "main.py"))
-    monkeypatch.setenv("OPENAI_API_KEY", "")
-    main._persist_provider_key("openai", "sk-test-value-that-is-not-real-123456", "gpt-6.2-astra")
+    monkeypatch.setenv("ZAI_API_KEY", "")
+    main._persist_provider_key("zai", "zai-test-value-that-is-not-real-123456", "glm-4.7-flash")
     saved = env_path.read_text(encoding="utf-8")
-    assert "OPENAI_API_KEY=sk-test-value-that-is-not-real-123456" in saved
+    assert "ZAI_API_KEY=zai-test-value-that-is-not-real-123456" in saved
     assert "APP_CONFIG_TOKEN=" + "x" * 40 in saved
     assert "GEMINI_MODEL=gemini-2.5-flash" in saved
-    assert "OPENAI_MODEL=gpt-6.2-astra" in saved
-    assert __import__("os").environ["OPENAI_API_KEY"] == "sk-test-value-that-is-not-real-123456"
+    assert "ZAI_MODEL=glm-4.7-flash" in saved
+    assert __import__("os").environ["ZAI_API_KEY"] == "zai-test-value-that-is-not-real-123456"
     if __import__("os").name == "posix":
         assert (env_path.stat().st_mode & 0o777) == 0o600
 
@@ -538,7 +540,7 @@ def test_ai_review_accepts_all_four_server_adapters():
     payload = {"symbol": "EUR/USD", "timeframe": "1m", "mode": "forex",
                "candles": [c.model_dump() for c in make_candles(60)]}
     request = AIReviewRequest(analysis=payload,
-                              providers=["openai", "gemini", "groq", "cloudflare"])
+                              providers=["gemini", "groq", "cloudflare", "zai"])
     assert len(request.providers) == 4
     import pytest
     with pytest.raises(ValidationError):
