@@ -498,6 +498,38 @@ object TradeApiClient {
 
     fun aiProviderStatus(baseUrl: String): JSONObject = getJson(baseUrl, "/ai/providers")
 
+    fun forecastPerformance(baseUrl: String): JSONObject =
+        getJson(baseUrl, "/research/forecast-performance?limit=500&minimum_samples=30")
+
+    fun modelRuntimeStatus(baseUrl: String): JSONObject =
+        getJson(baseUrl, "/research/model-runtime/status")
+
+    fun aiSupervisorStrategies(baseUrl: String, adminToken: String): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لعرض أداء الاستراتيجيات." }
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/ai/supervisor/strategies")
+            .header("X-Admin-Token", adminToken.trim()).get().build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(300)}")
+            return JSONObject(body)
+        }
+    }
+
+    fun aiSupervisorEvents(baseUrl: String, adminToken: String, accountMode: String, limit: Int): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لعرض سجل مراجعات AI." }
+        require(accountMode in setOf("system", "demo", "real"))
+        require(limit in 1..200)
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/ai/supervisor/events?account_mode=$accountMode&limit=$limit")
+            .header("X-Admin-Token", adminToken.trim()).get().build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(300)}")
+            return JSONObject(body)
+        }
+    }
+
     fun configureAIProvider(baseUrl: String, provider: String, apiKey: String, adminToken: String, model: String): JSONObject {
         require(apiKey.isNotBlank() && adminToken.isNotBlank() && model.isNotBlank()) { "أدخل مفتاح المزود ورمز إدارة الخادم واسم النموذج." }
         val payload = JSONObject().put("provider", provider).put("api_key", apiKey.trim()).put("model", model.trim())
