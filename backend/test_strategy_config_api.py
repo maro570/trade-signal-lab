@@ -51,11 +51,12 @@ def test_saved_strategy_disable_is_applied_to_research_endpoint_only(tmp_path, m
         "high": 1.1005 + i * .0001, "low": 1.0995 + i * .0001,
         "close": 1.1 + i * .0001} for i in range(80)]
     result = client.post("/research/strategy-ensemble", json={
-        "symbol": "EURUSD", "timeframe": "5m", "mode": "forex", "candles": candles
+        "symbol": "EURUSDm", "timeframe": "5m", "mode": "forex", "candles": candles
     })
     assert result.status_code == 200
     data = result.json()
     assert data["strategy_config_revision"] == 1
+    assert data["market"] == "forex"
     assert data["research"]["direction"] == "WAIT"
     assert all(item["enabled"] is False for item in data["research"]["strategy_signals"])
     assert data["research"]["live_eligible"] is False
