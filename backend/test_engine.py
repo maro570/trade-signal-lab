@@ -742,3 +742,44 @@ def test_cloudflare_provider_requires_account_id(monkeypatch):
     monkeypatch.delenv("CLOUDFLARE_ACCOUNT_ID", raising=False)
     result = asyncio.run(ai_advisors.review_with_provider("cloudflare", {"symbol": "TEST"}))
     assert result["status"] == "skipped_missing_account_id"
+
+
+def test_ai_review_escalates_on_engine_conflict_and_never_upgrades_signal(monkeypatch, tmp_path):
+    import asyncio
+    import main
+    from main import AIReviewRequest, AnalysisResponse
+
+    monkeypatch.setenv("GROQ_API_KEY", "test-groq-key-not-real")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key-not-real")
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "groq,gemini")
+    monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
+    req = AIReviewRequest(
+        analysis=AnalyzeRequest(symbol="EUR/USD", timeframe="1m", mode="forex", candles=make_candles(80)),
+        providers=["groq", "gemini"],
+    )
+    engine = AnalysisResponse(
+        symbol="EUR/USD", timeframe="1m", mode="forex", direction="BUY", score=72,
+        reasons=["test"], data_source="manual", is_live_data=False,
+        disclaimer="research only; no broker orders", regime="trend", quality="accepted",
+        indicator_values={"rsi": 55},
+    )
+    monkeypatch.setattr(main, "analyze", lambda _: engine)
+    calls = []
+
+    async def fake_review(provider, snapshot):
+        calls.append(provider)
+        bias = "bearish" if provider == "groq" else "bullish"
+        return {"provider": provider, "configured": True, "status": "ok", "model": "test",
+                "review": {"bias": bias, "risk_level": "low", "red_flags": [],
+                           "missing_data": [], "summary": "test opinion"}}
+
+    monkeypatch.setattr(main, "review_with_provider", fake_review)
+    result = asyncio.run(main.ai_review_endpoint(req))
+    assert calls == ["groq", "gemini"]
+    assert len(result["ai_reviews"]) == 2
+    assert result["ai_provider_routing"]["escalation_reason"] == "engine_disagreement"
+    assert result["ai_consensus"]["disagreement"] is True
+    assert result["ai_consensus"]["engine_disagreement"] is True
+    assert result["ai_consensus"]["advisory_stop"] is True
+    assert result["engine_analysis"]["direction"] == "BUY"
+    assert result["execution"] == "analysis_only"
