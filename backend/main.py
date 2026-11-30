@@ -3600,7 +3600,7 @@ async def ai_chat_endpoint(req: AIChatRequest,
     messages = [{"role": item.role, "content": item.content} for item in req.messages]
     estimated_tokens = _estimate_ai_tokens(messages, 900)
     if not ai_provider_router.reserve_request(req.provider, estimated_tokens):
-        raise HTTPException(429, "Daily AI request/token budget for this provider is exhausted; choose another eligible provider or wait for quota reset.")
+        raise HTTPException(429, "This provider is cooling down or its configured daily AI request/token budget is exhausted; choose another eligible provider or wait for quota reset.")
     started = time.monotonic()
     try:
         result = await chat_with_provider(req.provider, messages)
