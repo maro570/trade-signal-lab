@@ -193,7 +193,7 @@ def test_ai_review_schema_accepts_safe_neutral_output():
 def test_ai_review_without_credentials_is_safe_wait_or_advisory(monkeypatch):
     import asyncio
     from main import AIReviewRequest, ai_review_endpoint
-    for key in ("OPENAI_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY", "AI_COMPAT_API_KEY"):
+    for key in ("OPENAI_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "CLOUDFLARE_API_TOKEN", "AI_COMPAT_API_KEY"):
         monkeypatch.delenv(key, raising=False)
     req = AIReviewRequest(analysis=AnalyzeRequest(symbol="EUR/USD", timeframe="1m", mode="forex", candles=make_candles(80)))
     result = asyncio.run(ai_review_endpoint(req))
@@ -282,7 +282,7 @@ def test_ai_config_rejects_unsupported_provider_and_whitespace_key():
     import pytest
     from pydantic import ValidationError
     from main import AIProviderConfigRequest
-    assert AIProviderConfigRequest(provider="anthropic", api_key="a" * 40).provider == "anthropic"
+    assert AIProviderConfigRequest(provider="openai", api_key="a" * 40).provider == "openai"
     with pytest.raises(ValidationError):
         AIProviderConfigRequest(provider="openai", api_key="api key with spaces and long enough")
 
@@ -292,7 +292,7 @@ def test_ai_review_defaults_to_both_advisors_and_blocks_duplicates():
     from pydantic import ValidationError
     from main import AIReviewRequest
     request = AIReviewRequest(analysis={"symbol": "EUR/USD", "timeframe": "1m", "mode": "forex", "candles": [c.model_dump() for c in make_candles(60)]})
-    assert request.providers == ["gemini", "openai"]
+    assert request.providers == ["openai", "gemini", "groq", "cloudflare"]
     with pytest.raises(ValidationError):
         AIReviewRequest(analysis={"symbol": "EUR/USD", "timeframe": "1m", "mode": "forex", "candles": [c.model_dump() for c in make_candles(60)]}, providers=["gemini", "gemini"])
 
@@ -537,7 +537,7 @@ def test_ai_review_accepts_all_four_server_adapters():
     payload = {"symbol": "EUR/USD", "timeframe": "1m", "mode": "forex",
                "candles": [c.model_dump() for c in make_candles(60)]}
     request = AIReviewRequest(analysis=payload,
-                              providers=["openai", "gemini", "anthropic", "openai_compatible"])
+                              providers=["openai", "gemini", "groq", "cloudflare"])
     assert len(request.providers) == 4
     import pytest
     with pytest.raises(ValidationError):
@@ -619,23 +619,6 @@ def test_chronos2_adapter_rejects_short_history():
         run_chronos2_forecast([], "1m", 2)
 
 
-def test_anthropic_provider_can_be_configured_without_exposing_key(monkeypatch):
-    from fastapi.testclient import TestClient
-    import main
-    captured = {}
-    monkeypatch.setenv("APP_CONFIG_TOKEN", "test-admin-token-0123456789abcdef-1234567890")
-    monkeypatch.setattr(main, "_persist_provider_key", lambda provider, key, model: captured.update(
-        {"provider": provider, "key": key, "model": model}))
-    secret = "sk-ant-test-key-value-long-enough-123456789"
-    response = TestClient(main.app).post("/ai/configure",
-        json={"provider": "anthropic", "api_key": secret},
-        headers={"X-Admin-Token": "test-admin-token-0123456789abcdef-1234567890"})
-    assert response.status_code == 200
-    assert response.json()["model"] == "claude-sonnet-4-6"
-    assert secret not in response.text
-    assert captured == {"provider": "anthropic", "key": secret, "model": "claude-sonnet-4-6"}
-
-
 def test_ttm_adapter_uses_lazy_pretrained_model_and_inverse_scales(monkeypatch):
     import sys, types
     import torch
@@ -709,3 +692,49 @@ def test_model_registry_distinguishes_patchtst_and_timesfm_checkpoint_licenses()
     assert "OpenMDW-1.0" in items["granite_patchtst_fm_r2"]["license"]
     assert items["timesfm"]["status"] == "adapter_integrated_weights_unverified"
     assert "2.5" in items["timesfm"]["license"] and "3.0" in items["timesfm"]["license"]
+
+
+
+def test_groq_and_cloudflare_review_adapters_use_server_credentials_and_collect_usage(monkeypatch):
+    import asyncio
+    import ai_advisors
+    calls = []
+    class FakeResponse:
+        status_code = 200
+        def __init__(self, model):
+            self.model = model
+        def json(self):
+            return {"choices": [{"message": {"content":
+                '{"bias":"neutral","risk_level":"medium","red_flags":[],"missing_data":[],"summary":"Wait"}'
+            }}], "usage": {"prompt_tokens": 12, "completion_tokens": 8, "total_tokens": 20}}
+    class FakeClient:
+        def __init__(self, *args, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def post(self, endpoint, headers, json):
+            calls.append((endpoint, headers, json))
+            return FakeResponse(json["model"])
+    monkeypatch.setattr(ai_advisors.httpx, "AsyncClient", FakeClient)
+    monkeypatch.setenv("GROQ_API_KEY", "test-groq-key-not-real")
+    monkeypatch.setenv("GROQ_MODEL", "openai/gpt-oss-20b")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-cloudflare-token-not-real")
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "account-id-test")
+    monkeypatch.setenv("CLOUDFLARE_AI_MODEL", "@cf/qwen/qwen3.8-27b")
+    groq = asyncio.run(ai_advisors.review_with_provider("groq", {"symbol": "TEST"}))
+    cloudflare = asyncio.run(ai_advisors.review_with_provider("cloudflare", {"symbol": "TEST"}))
+    assert groq["status"] == cloudflare["status"] == "ok"
+    assert calls[0][0] == "https://api.groq.com/openai/v1/chat/completions"
+    assert calls[0][1]["Authorization"] == "Bearer test-groq-key-not-real"
+    assert calls[1][0] == "https://api.cloudflare.com/client/v4/accounts/account-id-test/ai/v1/chat/completions"
+    assert calls[1][1]["Authorization"] == "Bearer test-cloudflare-token-not-real"
+    assert ai_advisors.provider_metrics()["groq"]["total_tokens"] == 20
+    assert ai_advisors.provider_metrics()["cloudflare"]["total_tokens"] == 20
+
+
+def test_cloudflare_provider_requires_account_id(monkeypatch):
+    import asyncio
+    import ai_advisors
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-cloudflare-token-not-real")
+    monkeypatch.delenv("CLOUDFLARE_ACCOUNT_ID", raising=False)
+    result = asyncio.run(ai_advisors.review_with_provider("cloudflare", {"symbol": "TEST"}))
+    assert result["status"] == "skipped_missing_account_id"
