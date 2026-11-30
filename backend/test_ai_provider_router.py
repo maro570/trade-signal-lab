@@ -207,3 +207,51 @@ def test_gemini_is_primary_and_groq_is_fallback_when_both_free_confirmed(monkeyp
     assert router.select_provider(providers, now=now) == "gemini"
     router.record_result("gemini", "provider_error", http_status=429, now=now)
     assert router.select_provider(providers, now=now + 1) == "groq"
+
+
+def test_provider_roles_are_distinct_and_zai_leads_supervision():
+    from ai_advisors import PROVIDER_ROLES, provider_system_prompt
+
+    assert set(PROVIDER_ROLES) == {"gemini", "groq", "cloudflare", "zai"}
+    assert len(set(PROVIDER_ROLES.values())) == 4
+    assert "lead technical market analyst" in provider_system_prompt("gemini")
+    assert "rapid independent signal checker" in provider_system_prompt("groq")
+    assert "second independent market reviewer" in provider_system_prompt("cloudflare")
+    assert "senior critical reviewer" in provider_system_prompt("zai")
+    assert "lead read-only production supervisor" in provider_system_prompt("zai", operational=True)
+    assert "backup operations auditor" in provider_system_prompt("gemini", operational=True)
+
+
+def test_routed_review_prefers_gemini_for_market_and_zai_for_supervision(monkeypatch, tmp_path):
+    import asyncio
+    import main
+
+    monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
+    calls = []
+    configured = {name: {"configured": True} for name in ("gemini", "groq", "cloudflare", "zai")}
+    monkeypatch.setattr(main, "ai_provider_status", lambda: configured)
+    monkeypatch.setattr(main.ai_provider_router, "available_providers",
+                        lambda _configured: ["gemini", "groq", "cloudflare", "zai"])
+    monkeypatch.setattr(main.ai_provider_router, "select_provider",
+                        lambda providers: providers[0] if providers else None)
+    monkeypatch.setattr(main.ai_provider_router, "reserve_request", lambda *_args: True)
+    monkeypatch.setattr(main.ai_provider_router, "record_result", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(main.ai_provider_router, "status", lambda: {})
+
+    async def fake_review(provider, snapshot, system_prompt=None):
+        calls.append((provider, system_prompt))
+        return {"provider": provider, "status": "ok", "review": {
+            "bias": "neutral", "risk_level": "medium", "red_flags": [],
+            "missing_data": [], "summary": "test"
+        }, "usage": {"input_tokens": 1, "output_tokens": 1}}
+
+    monkeypatch.setattr(main, "review_with_provider", fake_review)
+    market = asyncio.run(main._run_routed_ai_review({}, preferred_provider="gemini"))
+    supervisor = asyncio.run(main._run_routed_ai_review({}, operational=True, preferred_provider="zai"))
+
+    assert market["selected_provider"] == "gemini"
+    assert supervisor["selected_provider"] == "zai"
+    assert calls[0][0] == "gemini"
+    assert "lead technical market analyst" in calls[0][1]
+    assert calls[1][0] == "zai"
+    assert "lead read-only production supervisor" in calls[1][1]
