@@ -171,7 +171,7 @@ private fun TradeDashboard() {
     var eligibleAiProviders by remember { mutableStateOf(emptySet<String>()) }
     var chatInput by remember { mutableStateOf("") }
     var chatBusy by remember { mutableStateOf(false) }
-    var chatStatus by remember { mutableStateOf("اختر OpenAI أو Gemini أو GroqCloud أو Cloudflare وابدأ المحادثة.") }
+    var chatStatus by remember { mutableStateOf("اختر OpenAI أو Gemini أو GroqCloud أو Cloudflare أو OpenRouter المجاني وابدأ المحادثة.") }
     var statsForecast by remember { mutableStateOf<JSONObject?>(null) }
     var statsRuntime by remember { mutableStateOf<JSONObject?>(null) }
     var statsProviders by remember { mutableStateOf<JSONObject?>(null) }
@@ -931,7 +931,7 @@ private fun TradeDashboard() {
                                 }) { Text("مسح") }
                             }
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("openai" to "OpenAI", "gemini" to "Gemini", "groq" to "GroqCloud", "cloudflare" to "Cloudflare AI").forEach { (providerId, providerTitle) ->
+                                listOf("openai" to "OpenAI", "gemini" to "Gemini", "groq" to "GroqCloud", "cloudflare" to "Cloudflare AI", "openrouter" to "OpenRouter Free").forEach { (providerId, providerTitle) ->
                                     FilterChip(selected = chatProvider == providerId, onClick = {
                                         chatProvider = providerId
                                         prefs.edit().putString("ai_chat_provider", providerId).apply()
