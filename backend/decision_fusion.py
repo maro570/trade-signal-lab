@@ -35,6 +35,7 @@ def fuse_research_decisions(engine_report: dict[str, Any],
         and len(engine_rows) == expected_count
         and len(reported_ids) == expected_count
         and isinstance(active_ids, list) and len(active_ids) == expected_count
+        and all(isinstance(engine_id, str) for engine_id in active_ids)
         and all(isinstance(engine_id, str) for engine_id in reported_ids)
         and set(reported_ids) <= APPROVED_ENGINE_IDS
         and set(reported_ids) == set(active_ids)
