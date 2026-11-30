@@ -611,7 +611,7 @@ object TradeApiClient {
 
 
     fun reviewWithAI(baseUrl: String, symbol: String, timeframe: String, mode: String, candlesJson: String,
-                     providers: List<String> = listOf("gemini", "openai")): JSONObject {
+                     providers: List<String> = listOf("openai", "gemini", "groq", "cloudflare")): JSONObject {
         val candles = JSONArray(candlesJson)
         require(candles.length() >= 60) { "أدخل 60 شمعة OHLC على الأقل قبل مراجعة AI." }
         val analysis = JSONObject().put("symbol", symbol.trim()).put("timeframe", timeframe)
