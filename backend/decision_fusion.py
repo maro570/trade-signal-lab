@@ -18,7 +18,7 @@ APPROVED_REGIMES = {"trend", "range"}
 
 def fuse_research_decisions(engine_report: dict[str, Any],
                             strategy_report: dict[str, Any]) -> dict[str, Any]:
-    """Require eight distinct approved engines and matching strategy direction."""
+    """Require the configured minimum of distinct approved engines and matching strategy direction."""
     engine_rows = engine_report.get("engines")
     reported_ids = (
         [row.get("engine_id") for row in engine_rows if isinstance(row, dict)]
