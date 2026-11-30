@@ -166,11 +166,6 @@ async def review_with_provider(name: str, snapshot: dict[str, Any],
     instructions = system_prompt or SYSTEM
     if not key: return {"provider":name,"configured":False,"status":"skipped_no_api_key"}
     model=os.getenv("CLOUDFLARE_AI_MODEL" if name == "cloudflare" else name.upper()+"_MODEL", cfg["default_model"])
-    if name=="openai_compatible":
-        base=os.getenv("AI_COMPAT_BASE_URL", "").strip().rstrip("/")
-        if not base.startswith("https://") and not base.startswith("http://127.0.0.1") and not base.startswith("http://localhost"):
-            return {"provider":name,"configured":True,"status":"invalid_base_url"}
-        endpoint=base+"/chat/completions"
     elif name=="cloudflare":
         account_id=os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
         if not account_id:
