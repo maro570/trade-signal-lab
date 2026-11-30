@@ -202,6 +202,11 @@ def evidence_report(account_id: str) -> dict[str, Any]:
     type_counts: Counter[str] = Counter()
     instrument_counts: Counter[str] = Counter()
     month_counts: Counter[str] = Counter()
+    deal_order_ids: set[str] = set()
+    deal_order_positions: dict[str, str] = {}
+    deal_position_ids: set[str] = set()
+    missing_deal_order_id_count = 0
+    missing_deal_position_id_count = 0
     gross_profit: dict[str, Decimal] = {}
     close_cost_gaps = Counter()
     position_events: list[dict[str, Any]] = []
@@ -219,6 +224,18 @@ def evidence_report(account_id: str) -> dict[str, Any]:
         instrument = str(deal.get("instrument", "")).upper()
         if instrument:
             instrument_counts[instrument] += 1
+        order_id = str(deal.get("order_id", "")).strip()
+        position_id = str(deal.get("position_id", "")).strip()
+        if order_id:
+            deal_order_ids.add(order_id)
+            if position_id:
+                deal_order_positions[order_id] = position_id
+        else:
+            missing_deal_order_id_count += 1
+        if position_id:
+            deal_position_ids.add(position_id)
+        else:
+            missing_deal_position_id_count += 1
         month_counts[str(row["event_time"])[:7]] += 1
         if deal_type == "close":
             if not deal.get("position_id"):
@@ -256,6 +273,59 @@ def evidence_report(account_id: str) -> dict[str, Any]:
     except Exception:
         position_summary = {"positions_seen": 0, "net_pnl_calculated": False,
                             "status": "position_ledger_unavailable"}
+    order_ids: set[str] = set()
+    order_positions: dict[str, str] = {}
+    missing_order_position_id_count = 0
+    try:
+        order_db = demo_order_history_sync._connect()
+        try:
+            order_rows = order_db.execute(
+                "SELECT payload_json FROM demo_history_orders WHERE account_fingerprint=?",
+                (account_key,),
+            ).fetchall()
+        finally:
+            order_db.close()
+        for order_row in order_rows:
+            try:
+                order_item = json.loads(order_row["payload_json"])
+                order = order_item.get("order", {}) if isinstance(order_item, dict) else {}
+                order_id = str(order.get("order_id", "")).strip()
+                position_id = str(order.get("position_id", "")).strip()
+                if order_id:
+                    order_ids.add(order_id)
+                    if position_id:
+                        order_positions[order_id] = position_id
+                    else:
+                        missing_order_position_id_count += 1
+            except (TypeError, ValueError):
+                continue
+    except Exception:
+        order_ids = set()
+        order_positions = {}
+        missing_order_position_id_count = 0
+
+    matched_order_ids = deal_order_ids & order_ids
+    matched_position_ids = deal_position_ids & set(order_positions.values())
+    mismatched_order_position_links = sum(
+        1 for order_id in matched_order_ids
+        if deal_order_positions.get(order_id) and order_positions.get(order_id)
+        and deal_order_positions[order_id] != order_positions[order_id]
+    )
+    order_deal_linkage = {
+        "deal_order_id_count": len(deal_order_ids),
+        "closed_order_id_count": len(order_ids),
+        "matched_order_id_count": len(matched_order_ids),
+        "unmatched_deal_order_id_count": len(deal_order_ids - order_ids),
+        "closed_orders_without_deal_match_count": len(order_ids - deal_order_ids),
+        "deal_position_id_count": len(deal_position_ids),
+        "closed_order_position_id_count": len(set(order_positions.values())),
+        "matched_position_id_count": len(matched_position_ids),
+        "missing_deal_order_id_count": missing_deal_order_id_count,
+        "missing_deal_position_id_count": missing_deal_position_id_count,
+        "missing_order_position_id_count": missing_order_position_id_count,
+        "mismatched_order_position_link_count": mismatched_order_position_links,
+        "raw_identifiers_exposed": False,
+    }
     coverage = {
         "api_allowed_window_complete": bool(state and state.get("completed")),
         "account_lifetime_complete": False,
@@ -283,6 +353,7 @@ def evidence_report(account_id: str) -> dict[str, Any]:
         "position_lifecycle_summary": position_summary,
         "historical_closed_orders_total": order_ledger.get("orders_total", 0),
         "historical_order_state_counts": order_ledger.get("order_state_counts", {}),
+        "order_deal_linkage": order_deal_linkage,
         "order_history_api_window_complete": order_ledger.get("api_allowed_window_complete", False),
         "order_history_account_lifetime_complete": False,
         "unattributed_or_manual_activity_included_in_raw_ledger": True,
