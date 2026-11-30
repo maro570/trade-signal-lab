@@ -27,7 +27,6 @@ def test_provider_rotation_uses_persistent_usage_counts(monkeypatch, tmp_path):
 
 def test_rate_limit_opens_circuit_and_falls_back(monkeypatch, tmp_path):
     monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
-    monkeypatch.delenv("TSL_AI_OPENAI_FREE_TIER_CONFIRMED", raising=False)
     monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "cloudflare,groq")
     now = 1_800_000_000
     router.record_result("cloudflare", "provider_error", http_status=429, now=now)
