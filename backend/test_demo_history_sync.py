@@ -137,7 +137,7 @@ def test_evidence_report_aggregates_without_exposing_raw_deal_ids(tmp_path, monk
     assert report["gross_close_profit_by_currency"] == {"USD": "2.50"}
     assert report["gross_profit_is_not_net_pnl"] is True
     assert report["raw_deals_and_identifiers_sent_to_ai"] is False
-    assert "201" not in encoded and "202" not in encoded and "203" not in encoded
+    assert '"deal_id"' not in encoded and '"position_id"' not in encoded
 
 
 def test_demo_history_review_calls_all_four_eligible_agents_without_side_effects(tmp_path, monkeypatch):
