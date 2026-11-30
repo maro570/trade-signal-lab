@@ -274,6 +274,46 @@ class ExnessReadOnlyClient:
             raise ExnessAPIError("Exness deals response did not include an items array")
         return result
 
+    def read_orders(self, from_time: str | None = None, to_time: str | None = None,
+                    cursor: str | None = None, limit: int = 100,
+                    order_state: str | None = None, instrument: str | None = None) -> dict[str, Any]:
+        """Read historical closed Exness orders. This method can only issue a signed GET."""
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 200:
+            raise ExnessConfigError("limit must be between 1 and 200")
+
+        if cursor is not None:
+            if not isinstance(cursor, str) or not cursor.strip() or len(cursor) > 2048:
+                raise ExnessConfigError("Invalid Exness order-history cursor")
+            if any(value is not None for value in (from_time, to_time, order_state, instrument)):
+                raise ExnessConfigError("When cursor is supplied, only cursor and limit may be sent")
+            params = {"cursor": cursor, "limit": limit}
+        else:
+            if from_time is None:
+                raise ExnessConfigError("from_time is required when cursor is not supplied")
+            start = self._history_datetime(from_time, "from_time")
+            params = {"from": start, "limit": limit}
+            if to_time is not None:
+                end = self._history_datetime(to_time, "to_time")
+                if datetime.fromisoformat(start.replace("Z", "+00:00")) >= datetime.fromisoformat(end.replace("Z", "+00:00")):
+                    raise ExnessConfigError("from_time must be earlier than to_time")
+                params["to"] = end
+            if order_state is not None:
+                if order_state not in {"filled", "cancelled", "rejected"}:
+                    raise ExnessConfigError("Invalid Exness historical order_state")
+                params["order_state"] = order_state
+            if instrument is not None:
+                if not isinstance(instrument, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,11}", instrument):
+                    raise ExnessConfigError("Invalid Exness instrument filter")
+                params["instrument"] = instrument
+
+        query = urlencode(params)
+        path = f"/v1/history/accounts/{self.account_id}/orders?{query}"
+        access_point = self.access_point or self.discover_access_point()
+        result = self._get_json(access_point, path)
+        if not isinstance(result.get("items"), list):
+            raise ExnessAPIError("Exness orders response did not include an items array")
+        return result
+
     def read_tick(self, instrument: str, timeout: float = 8.0,
                   max_age_seconds: float = 5.0) -> dict[str, Any]:
         """Read one fresh broker bid/ask tick through the dedicated ticks stream."""
