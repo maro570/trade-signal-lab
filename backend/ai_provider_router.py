@@ -203,9 +203,13 @@ def reserve_request(provider: str, estimated_tokens: int = 0,
             return False
         if row:
             db.execute(
-                """UPDATE provider_state SET request_day=?, reserved_requests_today=?,
-                   reserved_tokens_today=?, updated_at=? WHERE provider=?""",
-                (day, reserved_requests + 1, reserved_tokens + estimate, moment, provider)
+                """UPDATE provider_state SET request_day=?,
+                   requests_today=?, tokens_today=?, input_tokens_today=?, output_tokens_today=?,
+                   reserved_requests_today=?, reserved_tokens_today=?, updated_at=?
+                   WHERE provider=?""",
+                (day, requests, tokens, int(values.get("input_tokens_today", 0)) if same_day else 0,
+                 int(values.get("output_tokens_today", 0)) if same_day else 0,
+                 reserved_requests + 1, reserved_tokens + estimate, moment, provider)
             )
         else:
             db.execute(
