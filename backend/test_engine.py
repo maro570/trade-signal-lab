@@ -394,30 +394,27 @@ def test_ai_config_validation_never_echoes_secret_value(monkeypatch):
 
 
 
-def test_ai_provider_retries_transient_503_before_success(monkeypatch):
+def test_ai_provider_does_not_retry_transient_503_inside_adapter(monkeypatch):
     import asyncio
     import ai_advisors
     calls = {"count": 0}
     class FakeResponse:
-        def __init__(self, status_code): self.status_code = status_code
-        def json(self):
-            return {"steps": [{"type": "model_output", "content": [{"type": "text", "text":
-                '{"bias":"neutral","risk_level":"medium","red_flags":[],"missing_data":[],"summary":"Wait"}'
-            }]}]}
+        status_code = 503
+        headers = {"Retry-After": "120"}
     class FakeClient:
         def __init__(self, *args, **kwargs): pass
         async def __aenter__(self): return self
         async def __aexit__(self, *args): return False
         async def post(self, *args, **kwargs):
             calls["count"] += 1
-            return FakeResponse(503 if calls["count"] < 3 else 200)
-    async def no_wait(_): return None
+            return FakeResponse()
     monkeypatch.setattr(ai_advisors.httpx, "AsyncClient", FakeClient)
-    monkeypatch.setattr(ai_advisors.asyncio, "sleep", no_wait)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key-not-real")
     result = asyncio.run(ai_advisors.review_with_provider("gemini", {"symbol": "TEST"}))
-    assert result["status"] == "ok"
-    assert calls["count"] == 3
+    assert calls["count"] == 1
+    assert result["status"] == "provider_error"
+    assert result["http_status"] == 503
+    assert result["retry_after_seconds"] == 120
 
 
 def test_automatic_ai_gate_blocks_neutral_opposing_or_high_risk_reviews():
