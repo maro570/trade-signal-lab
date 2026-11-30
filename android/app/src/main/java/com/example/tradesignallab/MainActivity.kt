@@ -944,6 +944,35 @@ private fun TradeDashboard() {
                     Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("الإعدادات", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Surface(
+                                shape = MaterialTheme.shapes.large,
+                                color = Color(0xFF0B1B2B),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF12C995)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("التداول الحقيقي • Exness Real", fontWeight = FontWeight.Bold, color = Color(0xFF35E6A7))
+                                    Text(
+                                        if (liveArmed && liveAccountMode == "real") "التداول الحقيقي مفعّل على الخادم." else "التداول الحقيقي متوقف افتراضيًا. يمكنك تشغيله من هنا بعد فحوص الجاهزية والتأكيد الصريح.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Button(
+                                        enabled = !liveBusy && (!liveArmed || liveAccountMode == "real"),
+                                        onClick = {
+                                            liveAccountMode = "real"
+                                            prefs.edit().putString("live_account_mode", "real").apply()
+                                            showLiveTradingSettings = true
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(if (liveArmed && liveAccountMode == "real") "إدارة / إيقاف التداول الحقيقي" else "تشغيل التداول الحقيقي")
+                                    }
+                                    if (liveArmed && liveAccountMode == "demo") {
+                                        Text("أوقف جلسة Demo أولًا قبل الانتقال إلى Real.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                                    }
+                                }
+                            }
                             Button(onClick = { showAccountSettings = true }, modifier = Modifier.fillMaxWidth()) { Text("الخادم وحسابات Exness وواجهات AI") }
                             Button(onClick = { activeScreen = "notifications" }, modifier = Modifier.fillMaxWidth()) { Text("إعدادات الإشعارات") }
                             Text("احفظ رابط الخادم وBearer Token وبيانات Exness من شاشة الحسابات. مفاتيح OpenAI وGemini محفوظة في Blitz فقط، ولا تضعها في الهاتف أو ملفات عامة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
