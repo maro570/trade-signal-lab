@@ -160,6 +160,8 @@ def test_demo_history_review_calls_all_four_eligible_agents_without_side_effects
     monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeClient)
     monkeypatch.setattr(main.demo_history_sync, "evidence_report",
                         lambda account_id: {"account_mode": "demo", "deals_total": 12,
+                                            "coverage": {"api_allowed_window_complete": True,
+                                                        "account_lifetime_complete": False},
                                             "raw_deals_and_identifiers_sent_to_ai": False})
     monkeypatch.setattr(main.ai_supervisor, "strategy_family_metrics",
                         lambda: {"account_mode": "demo", "results": []})
