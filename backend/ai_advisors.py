@@ -7,11 +7,10 @@ from typing import Any
 import httpx
 
 PROVIDERS = {
-    "openai": {"env": "OPENAI_API_KEY", "default_model": "gpt-6.2-astra", "endpoint": "https://api.openai.com/v1/responses"},
     "gemini": {"env": "GEMINI_API_KEY", "default_model": "gemini-3.8-flash", "endpoint": "https://generativelanguage.googleapis.com/v1beta/models"},
     "groq": {"env": "GROQ_API_KEY", "default_model": "openai/gpt-oss-20b", "endpoint": "https://api.groq.com/openai/v1/chat/completions"},
     "cloudflare": {"env": "CLOUDFLARE_API_TOKEN", "default_model": "@cf/qwen/qwen3.8-27b", "endpoint": ""},
-    "openai_compatible": {"env": "AI_COMPAT_API_KEY", "default_model": "llama-3.3-70b-versatile", "endpoint": ""},
+    "zai": {"env": "ZAI_API_KEY", "default_model": "glm-4.7-flash", "endpoint": "https://api.z.ai/api/paas/v4/chat/completions"},
 }
 
 # In-process telemetry is deliberately non-persistent and resets on backend restart.
@@ -77,22 +76,10 @@ def provider_status() -> dict[str, Any]:
                           "input_tokens": 0, "output_tokens": 0, "total_tokens": 0,
                           "last_latency_ms": None, "last_status": "not_called"}),
                       "metrics_scope": "process_since_restart"}
-        if name=="openai_compatible":
-            result[name]["base_url_configured"]=bool(os.getenv("AI_COMPAT_BASE_URL", "").strip())
         if name=="cloudflare":
             result[name]["account_id_configured"]=bool(os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip())
             result[name]["configured"] = configured and result[name]["account_id_configured"]
     return result
-
-
-def _extract_openai(payload: dict) -> str:
-    if isinstance(payload.get("output_text"), str):
-        return payload["output_text"]
-    chunks=[]
-    for item in payload.get("output", []):
-        for part in item.get("content", []):
-            if part.get("type") == "output_text": chunks.append(part.get("text", ""))
-    return "\n".join(chunks)
 
 
 def _extract_gemini(payload: dict) -> str:
@@ -195,10 +182,7 @@ async def review_with_provider(name: str, snapshot: dict[str, Any],
         endpoint=cfg["endpoint"]
     user="Review this sanitized technical snapshot. It is not a request to execute or place a trade:\n"+json.dumps(snapshot, ensure_ascii=False, allow_nan=False)
     headers={"Content-Type":"application/json"}
-    if name=="openai":
-        headers["Authorization"]="Bearer "+key
-        body={"model":model,"instructions":instructions,"input":user,"max_output_tokens":500}
-    elif name=="gemini":
+    if name=="gemini":
         headers["x-goog-api-key"]=key
         schema={"type":"object","properties":{
             "bias":{"type":"string","enum":["bullish","bearish","neutral"]},
@@ -224,8 +208,7 @@ async def review_with_provider(name: str, snapshot: dict[str, Any],
                 "message": "Check provider model, API key, billing and quota. Response body is intentionally not exposed."}
     payload = response.json()
     usage = _normalized_usage(payload)
-    output = (_extract_openai(payload) if name == "openai" else
-              _extract_gemini(payload) if name == "gemini" else
+    output = (_extract_gemini(payload) if name == "gemini" else
               str((payload.get("choices") or [{}])[0].get("message", {}).get("content", "")))
     review = _validate_review(output)
     _record_provider_metric(name, "ok", elapsed_ms, usage)
@@ -277,8 +260,8 @@ def compact_chat_messages(messages: list[dict[str, str]]) -> list[dict[str, str]
 
 async def chat_with_provider(name: str, messages: list[dict[str, str]]) -> dict[str, Any]:
     """Bounded conversational adapter. The model has no tools and cannot execute actions."""
-    if name not in {"openai", "gemini", "groq", "cloudflare"}:
-        raise ValueError("chat supports OpenAI, Gemini, GroqCloud and Cloudflare Workers AI")
+    if name not in {"gemini", "groq", "cloudflare", "zai"}:
+        raise ValueError("chat supports Gemini, GroqCloud, Cloudflare Workers AI and Z.AI")
     cfg = PROVIDERS[name]
     key = os.getenv(cfg["env"], "").strip()
     if not key:
@@ -288,13 +271,7 @@ async def chat_with_provider(name: str, messages: list[dict[str, str]]) -> dict[
     if not safe_messages or safe_messages[-1]["role"] != "user":
         raise ValueError("last chat message must be a user message")
     headers = {"Content-Type": "application/json"}
-    if name == "openai":
-        headers["Authorization"] = "Bearer " + key
-        body = {"model": model, "instructions": CHAT_SYSTEM,
-                "input": [{"role": m["role"], "content": [{"type": "input_text", "text": m["content"]}]} for m in safe_messages],
-                "max_output_tokens": 900}
-        endpoint = cfg["endpoint"]
-    elif name == "gemini":
+    if name == "gemini":
         headers["x-goog-api-key"] = key
         body = {"system_instruction": {"parts": [{"text": CHAT_SYSTEM}]},
                 "contents": [{"role": "user" if m["role"] == "user" else "model",
@@ -324,9 +301,7 @@ async def chat_with_provider(name: str, messages: list[dict[str, str]]) -> dict[
                 "message": "تعذر على مزود AI الرد. تحقق من المفتاح والنموذج والرصيد والحصة."}
     payload = response.json()
     usage = _normalized_usage(payload)
-    if name == "openai":
-        answer = _extract_openai(payload)
-    elif name == "gemini":
+    if name == "gemini":
         answer = "\\n".join(
             part.get("text", "")
             for candidate in payload.get("candidates", [])
