@@ -242,26 +242,29 @@ def test_demo_history_sync_rejects_missing_pagination_cursor(monkeypatch):
         main._sync_demo_learning_history()
 
 
-def test_supervisor_review_calls_openai_and_gemini_without_granting_actions(tmp_path, monkeypatch):
+def test_supervisor_review_uses_sequential_fallback_not_parallel_fanout(tmp_path, monkeypatch):
     import main
     from fastapi.testclient import TestClient
 
     monkeypatch.setenv("TSL_AI_LEARNING_DB_PATH", str(tmp_path / "dual.sqlite3"))
+    monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
     monkeypatch.setenv("APP_CONFIG_TOKEN", "z" * 40)
     monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key-not-real")
     monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key-not-real")
+    monkeypatch.setenv("TSL_AI_OPENAI_FREE_TIER_CONFIRMED", "true")
+    calls = []
 
     async def fake_openai(snapshot):
+        calls.append("openai")
         return {"configured": True, "status": "reviewed", "review": {
-            "severity": "warning", "summary": "OpenAI test", "findings": [],
+            "severity": "warning", "summary": "OpenAI fallback", "findings": [],
             "recommended_checks": [], "strategy_observations": []},
             "execution": "advisory_only"}
 
     async def fake_gemini(provider, snapshot):
-        assert provider == "gemini"
-        return {"provider": "gemini", "configured": True, "status": "ok",
-                "review": {"bias": "neutral", "risk_level": "medium",
-                           "red_flags": [], "missing_data": [], "summary": "Gemini test"}}
+        calls.append(provider)
+        return {"provider": "gemini", "configured": True, "status": "provider_error",
+                "http_status": 429, "message": "quota limited"}
 
     monkeypatch.setattr(main.ai_supervisor, "review_operational_snapshot", fake_openai)
     monkeypatch.setattr(main, "review_with_provider", fake_gemini)
@@ -269,8 +272,10 @@ def test_supervisor_review_calls_openai_and_gemini_without_granting_actions(tmp_
     response = client.post("/ai/supervisor/review", headers={"X-Admin-Token": "z" * 40})
     assert response.status_code == 200
     data = response.json()
+    assert calls == ["gemini", "openai"]
+    assert data["gemini"]["http_status"] == 429
     assert data["openai"]["status"] == "reviewed"
-    assert data["gemini"]["status"] == "ok"
+    assert data["selected_provider"] == "openai"
     assert data["can_execute_orders"] is False
     assert data["can_change_settings"] is False
     assert data["can_enable_real_trading"] is False
@@ -283,9 +288,11 @@ def test_supervisor_status_reports_both_provider_configurations(monkeypatch):
     monkeypatch.setenv("APP_CONFIG_TOKEN", "s" * 40)
     monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key-not-real")
     monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key-not-real")
+    monkeypatch.delenv("TSL_AI_OPENAI_FREE_TIER_CONFIRMED", raising=False)
     result = ai_supervisor_status(x_admin_token="s" * 40)
     assert result["openai"]["configured"] is True
     assert result["gemini"]["configured"] is True
     assert result["automatic_review"]["enabled"] is True
-    assert result["automatic_review"]["mode"] == "scheduled_multi_provider_read_only_review"
+    assert result["automatic_review"]["mode"] == "scheduled_single_provider_quota_aware_review"
+    assert "openai" not in result["automatic_review"]["providers"]
     assert result["real_trading_enabled_by_ai"] is False
