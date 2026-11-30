@@ -230,6 +230,38 @@ CHAT_SYSTEM = (
 )
 
 
+def compact_chat_messages(messages: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Keep the newest conversational context within a bounded character budget."""
+    try:
+        budget = int(os.getenv("TSL_AI_CHAT_CONTEXT_CHAR_BUDGET", "12000"))
+    except (TypeError, ValueError):
+        budget = 12000
+    budget = min(24000, max(2000, budget))
+    safe = []
+    for item in messages[-16:]:
+        role, content = item.get("role"), item.get("content")
+        if role not in {"user", "assistant"} or not isinstance(content, str):
+            continue
+        content = content.strip()
+        if content:
+            safe.append({"role": role, "content": content[:4000]})
+    if not safe:
+        return []
+    kept = []
+    remaining = budget
+    for item in reversed(safe):
+        if remaining <= 0:
+            break
+        content = item["content"]
+        if len(content) > remaining:
+            content = content[-remaining:]
+        if content:
+            kept.append({"role": item["role"], "content": content})
+            remaining -= len(content)
+    kept.reverse()
+    return kept
+
+
 async def chat_with_provider(name: str, messages: list[dict[str, str]]) -> dict[str, Any]:
     """Bounded conversational adapter. The model has no tools and cannot execute actions."""
     if name not in {"openai", "gemini", "groq", "cloudflare"}:
@@ -239,15 +271,7 @@ async def chat_with_provider(name: str, messages: list[dict[str, str]]) -> dict[
     if not key:
         return {"provider": name, "status": "skipped_no_api_key"}
     model = os.getenv("CLOUDFLARE_AI_MODEL" if name == "cloudflare" else name.upper() + "_MODEL", cfg["default_model"])
-    safe_messages = []
-    for item in messages[-16:]:
-        role = item.get("role")
-        content = item.get("content")
-        if role not in {"user", "assistant"} or not isinstance(content, str):
-            continue
-        content = content.strip()
-        if content:
-            safe_messages.append({"role": role, "content": content[:4000]})
+    safe_messages = compact_chat_messages(messages)
     if not safe_messages or safe_messages[-1]["role"] != "user":
         raise ValueError("last chat message must be a user message")
     headers = {"Content-Type": "application/json"}
