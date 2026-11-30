@@ -182,6 +182,96 @@ def status(account_id: str) -> dict[str, Any]:
         db.close()
 
 
+
+def evidence_report(account_id: str) -> dict[str, Any]:
+    """Return compact, privacy-minimized Demo deal evidence without inventing net PnL."""
+    from collections import Counter
+    from decimal import Decimal, InvalidOperation
+
+    account_key = account_fingerprint(account_id)
+    db = _connect()
+    try:
+        rows = db.execute("""SELECT event_time,deal_type,payload_json FROM demo_history_deals
+            WHERE account_fingerprint=? ORDER BY event_time ASC""", (account_key,)).fetchall()
+        state = _read_state(db, account_key)
+    finally:
+        db.close()
+
+    type_counts: Counter[str] = Counter()
+    instrument_counts: Counter[str] = Counter()
+    month_counts: Counter[str] = Counter()
+    gross_profit: dict[str, Decimal] = {}
+    close_cost_gaps = Counter()
+    for row in rows:
+        deal_type = str(row["deal_type"])
+        type_counts[deal_type] += 1
+        try:
+            item = json.loads(row["payload_json"])
+            deal = item.get("deal", {}) if isinstance(item, dict) else {}
+        except (TypeError, ValueError):
+            close_cost_gaps["malformed_stored_event"] += 1
+            continue
+        instrument = str(deal.get("instrument", "")).upper()
+        if instrument:
+            instrument_counts[instrument] += 1
+        month_counts[str(row["event_time"])[:7]] += 1
+        if deal_type == "close":
+            if not deal.get("position_id"):
+                close_cost_gaps["missing_position_id"] += 1
+            if deal.get("volume") in (None, ""):
+                close_cost_gaps["missing_close_volume"] += 1
+            if deal.get("commission") in (None, ""):
+                close_cost_gaps["missing_close_commission"] += 1
+            profit = deal.get("profit")
+            if not isinstance(profit, dict) or profit.get("amount") in (None, ""):
+                close_cost_gaps["missing_close_profit"] += 1
+            elif not str(profit.get("currency", "")).strip():
+                close_cost_gaps["missing_profit_currency"] += 1
+            else:
+                try:
+                    amount = Decimal(str(profit["amount"]))
+                    if amount.is_finite():
+                        currency = str(profit["currency"]).upper()
+                        gross_profit[currency] = gross_profit.get(currency, Decimal("0")) + amount
+                    else:
+                        close_cost_gaps["non_finite_profit"] += 1
+                except (InvalidOperation, TypeError, ValueError):
+                    close_cost_gaps["invalid_profit_amount"] += 1
+
+    coverage = {
+        "api_allowed_window_complete": bool(state and state.get("completed")),
+        "account_lifetime_complete": False,
+        "scope": "current_exness_published_history_age_window_only",
+        "from": state.get("coverage_start") if state else None,
+        "to": state.get("coverage_end") if state else None,
+        "history_age_days": state.get("history_age_days") if state else None,
+        "history_range_days": state.get("history_range_days") if state else None,
+    }
+    return {
+        "account_mode": "demo",
+        "account_fingerprint": account_key[:12],
+        "coverage": coverage,
+        "deals_total": len(rows),
+        "deal_type_counts": dict(sorted(type_counts.items())),
+        "instrument_activity_counts": dict(instrument_counts.most_common(25)),
+        "monthly_event_counts": dict(sorted(month_counts.items())[-24:]),
+        "gross_close_profit_by_currency": {
+            currency: format(amount, "f") for currency, amount in sorted(gross_profit.items())
+        },
+        "gross_profit_is_not_net_pnl": True,
+        "close_cost_completeness_gaps": dict(sorted(close_cost_gaps.items())),
+        "unattributed_or_manual_activity_included_in_raw_ledger": True,
+        "raw_deals_and_identifiers_sent_to_ai": False,
+        "execution": "read_only_evidence_report_no_orders_sent",
+        "limitations": [
+            "Gross close profit is not net PnL and excludes any unverified costs.",
+            "Swap-fee and admin-fee deal events are counted separately; they are not yet allocated to positions.",
+            "Historical order events and a complete position-level lifecycle ledger are not included yet.",
+            "Exness API age limits do not prove account-lifetime history retention.",
+        ],
+    }
+
+
 def sync(
     account_id: str,
     limits_response: dict[str, Any],
