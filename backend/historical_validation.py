@@ -1,7 +1,13 @@
-"""Chronological, cost-aware walk-forward evaluation for supplied OHLC research data."""
+"""Chronological, cost-aware walk-forward evaluation for OHLC strategy research.
+
+This module consumes explicitly supplied candles. It does not fetch prices,
+claim broker provenance, optimize parameters, or execute orders.
+"""
 from __future__ import annotations
 import math
+from datetime import datetime, timezone
 from typing import Any
+
 from strategy_engine import STRATEGIES, TIMEFRAMES, evaluate_strategies
 
 
@@ -30,18 +36,22 @@ def _metrics(returns: list[float], cost_bps: float) -> dict[str, Any]:
         drawdown = max(drawdown, peak - equity)
     gross_profit, gross_loss = sum(wins), abs(sum(losses))
     return {
-        "closed_trades": len(returns), "wins": len(wins), "losses": len(losses),
+        "closed_trades": len(returns),
+        "wins": len(wins),
+        "losses": len(losses),
         "win_rate": round(len(wins) / len(returns), 6) if returns else None,
         "expectancy_bps": round(sum(returns) / len(returns), 6) if returns else None,
         "profit_factor": round(gross_profit / gross_loss, 6) if gross_loss else (None if not wins else "infinite"),
-        "net_pnl_bps": round(sum(returns), 6), "max_drawdown_bps": round(drawdown, 6),
-        "round_trip_cost_bps": cost_bps, "costs_included": True,
+        "net_pnl_bps": round(sum(returns), 6),
+        "max_drawdown_bps": round(drawdown, 6),
+        "round_trip_cost_bps": cost_bps,
+        "costs_included": True,
         "sample_sufficient_for_promotion": False,
     }
 
 
-def walk_forward_evaluate(candles: list[Any], symbol: str, timeframe: str, *,
-                          market: str = "forex", split_ratio: float = 0.6,
+def walk_forward_evaluate(candles: list[Any], symbol: str, timeframe: str,
+                          *, market: str = "forex", split_ratio: float = 0.6,
                           round_trip_cost_bps: float = 2.0,
                           strategy_config: dict[str, Any] | None = None) -> dict[str, Any]:
     if timeframe not in TIMEFRAMES:
@@ -50,13 +60,14 @@ def walk_forward_evaluate(candles: list[Any], symbol: str, timeframe: str, *,
         raise ValueError("historical_symbol_invalid")
     if market not in {"forex", "metals", "energies", "indices", "crypto"}:
         raise ValueError("historical_market_invalid")
-    if isinstance(split_ratio, bool) or not isinstance(split_ratio, (int, float)) or not 0.5 <= split_ratio <= 0.85:
+    if not isinstance(split_ratio, (int, float)) or isinstance(split_ratio, bool) or not 0.5 <= split_ratio <= 0.85:
         raise ValueError("historical_split_ratio_must_be_0_5_to_0_85")
-    if isinstance(round_trip_cost_bps, bool) or not isinstance(round_trip_cost_bps, (int, float)) or not math.isfinite(round_trip_cost_bps) or not 0 <= round_trip_cost_bps <= 500:
+    if not isinstance(round_trip_cost_bps, (int, float)) or isinstance(round_trip_cost_bps, bool) or not math.isfinite(round_trip_cost_bps) or not 0 <= round_trip_cost_bps <= 500:
         raise ValueError("historical_round_trip_cost_invalid")
     if not isinstance(candles, list) or not 120 <= len(candles) <= 2000:
         raise ValueError("historical_requires_120_to_2000_candles")
-    rows, stamps = [], []
+    rows = []
+    stamps = []
     for item in candles:
         row = {key: _get(item, key) for key in ("open", "high", "low", "close")}
         if min(row.values()) <= 0 or row["low"] > min(row["open"], row["close"]) or row["high"] < max(row["open"], row["close"]) or row["low"] > row["high"]:
@@ -68,9 +79,11 @@ def walk_forward_evaluate(candles: list[Any], symbol: str, timeframe: str, *,
     split = int(len(rows) * float(split_ratio))
     if split < 60 or len(rows) - split < 30:
         raise ValueError("historical_insufficient_walk_forward_windows")
+
     outcomes = {key: [] for key in STRATEGIES}
     signals_seen = {key: 0 for key in STRATEGIES}
-    # Signal uses bars strictly before i; execute at bar i open, exit at bar i close.
+    # At each test bar, only earlier completed candles are supplied to the strategy.
+    # Signal at i-1 is executed at bar i open and exited at that same bar close.
     for i in range(split, len(rows)):
         report = evaluate_strategies(rows[:i], timeframe, config=strategy_config, market=market)
         current = rows[i]
@@ -78,29 +91,39 @@ def walk_forward_evaluate(candles: list[Any], symbol: str, timeframe: str, *,
         if not math.isfinite(gross_bps):
             raise ValueError("historical_return_not_finite")
         for signal in report["strategy_signals"]:
-            key, direction = signal["strategy"], signal["direction"]
+            key = signal["strategy"]
+            direction = signal["direction"]
             if direction not in {"BUY", "SELL"}:
                 continue
             signals_seen[key] += 1
             signed = gross_bps if direction == "BUY" else -gross_bps
             outcomes[key].append(signed - float(round_trip_cost_bps))
+
     results = []
     for key in STRATEGIES:
-        results.append({"strategy_key": key, "signals_observed": signals_seen[key],
-                        **_metrics(outcomes[key], float(round_trip_cost_bps))})
+        metrics = _metrics(outcomes[key], float(round_trip_cost_bps))
+        results.append({"strategy_key": key, "signals_observed": signals_seen[key], **metrics})
     return {
-        "symbol": symbol.strip().upper(), "market": market, "timeframe": timeframe,
+        "symbol": symbol.strip().upper(),
+        "market": market,
+        "timeframe": timeframe,
         "validation": "chronological_walk_forward_holdout",
         "data_provenance": "caller_supplied_ohlc_not_broker_verified",
-        "data_is_synthetic": False, "total_bars": len(rows), "warmup_bars": split,
-        "out_of_sample_bars": len(rows) - split, "test_start_timestamp": stamps[split],
-        "test_end_timestamp": stamps[-1], "round_trip_cost_bps": float(round_trip_cost_bps),
-        "results": results, "execution": "research_only_no_orders_sent",
-        "live_eligible": False, "promotion_eligible": False,
+        "data_is_synthetic": False,
+        "total_bars": len(rows),
+        "warmup_bars": split,
+        "out_of_sample_bars": len(rows) - split,
+        "test_start_timestamp": stamps[split],
+        "test_end_timestamp": stamps[-1],
+        "round_trip_cost_bps": float(round_trip_cost_bps),
+        "results": results,
+        "execution": "research_only_no_orders_sent",
+        "live_eligible": False,
+        "promotion_eligible": False,
         "limitations": [
-            "OHLC source and completeness are not independently verified",
+            "OHLC source and completeness are not independently verified by this endpoint",
             "single-bar open-to-close holding horizon; no intrabar stop/target simulation",
-            "round-trip cost is a caller-supplied estimate, not broker fill reconciliation",
+            "round-trip cost is a caller-supplied estimate, not a broker fill reconciliation",
             "walk-forward statistics alone do not approve a strategy for Real",
         ],
     }
