@@ -158,6 +158,13 @@ def test_broker_confirmed_demo_close_is_attributed_and_imported_once(tmp_path, m
     assert metrics["closed_demo_trades"] == 1
     assert metrics["net_profit"] == 1.8
     assert metrics["eligible_for_real_review"] is False
+    family_report = ai_supervisor.strategy_family_metrics()
+    trend = next(item for item in family_report["results"]
+                 if item["strategy_key"] == "ema_directional_efficiency_trend")
+    assert trend["closed_demo_trades"] == 1
+    assert trend["by_instrument_timeframe"][0]["instrument_timeframe"] == "EURUSD|5m"
+    assert trend["eligible_for_adjustment"] is False
+    assert family_report["real_account_data_used"] is False
     assert metrics["strategy_signatures"][0]["market_regime"] == "trend"
     assert metrics["strategy_signatures"][0]["strategy_signals"][0]["strategy"] == "ema_directional_efficiency_trend"
 
