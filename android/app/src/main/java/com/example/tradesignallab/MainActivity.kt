@@ -1035,21 +1035,37 @@ private fun TradeDashboard() {
                         Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 Text("مزودو الذكاء الاصطناعي عبر API", fontWeight = FontWeight.Bold)
-                                val providers = statsProviders
+                                val providers = statsProviders?.optJSONObject("providers")
                                 if (providers != null) {
                                     val providerNames = providers.keys()
                                     while (providerNames.hasNext()) {
                                         val provider = providerNames.next()
                                         val item = providers.optJSONObject(provider) ?: continue
-                                        Text("• $provider — ${if (item.optBoolean("configured", false)) "مُعدّ" else "غير مُعدّ"} | النموذج: ${item.optString("model", "غير معلن")} | نمط التشغيل: ${item.optString("execution", "غير معلن")} | عنوان مخصص: ${if (item.optBoolean("base_url_configured")) "مُعدّ" else "—"}", style = MaterialTheme.typography.bodySmall)
+                                        val providerLabel = when (provider) {
+                                            "openai" -> "OpenAI"
+                                            "gemini" -> "Gemini"
+                                            "groq" -> "GroqCloud"
+                                            "cloudflare" -> "Cloudflare Workers AI"
+                                            "openai_compatible" -> "OpenAI-compatible"
+                                            else -> provider
+                                        }
+                                        val metrics = item.optJSONObject("metrics") ?: JSONObject()
+                                        val configured = item.optBoolean("configured", false)
+                                        Text("• $providerLabel — ${if (configured) "مُعدّ" else "بانتظار الإعداد"} | النموذج: ${item.optString("model", "غير معلن")}", fontWeight = FontWeight.SemiBold)
+                                        Text("الطلبات: ${metrics.optInt("requests")} | ناجحة: ${metrics.optInt("successes")} | فاشلة: ${metrics.optInt("failures")} | آخر استجابة: ${metrics.opt("last_latency_ms")?.toString() ?: "—"} ms", style = MaterialTheme.typography.bodySmall)
+                                        Text("Tokens المسجلة: إدخال ${metrics.optInt("input_tokens")} • إخراج ${metrics.optInt("output_tokens")} • الإجمالي ${metrics.optInt("total_tokens")} | آخر حالة: ${metrics.optString("last_status", "لم يُختبر")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (provider == "cloudflare") {
+                                            Text("معرّف الحساب: ${if (item.optBoolean("account_id_configured")) "مُعدّ" else "مفقود"}", style = MaterialTheme.typography.bodySmall)
+                                        }
                                     }
+                                    Text("عدادات الطلبات وTokens مؤقتة منذ آخر تشغيل للخادم، ولا تمثل إجمالي الفوترة لدى المزود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                                 } else {
-                                    Text("تعذر قراءة حالة مزودي API.", style = MaterialTheme.typography.bodySmall)
+                                    Text("تعذر قراءة حالة مزودي API من الخادم.", style = MaterialTheme.typography.bodySmall)
                                 }
                                 val aiReviewCount = (0 until (statsAiEvents?.length() ?: 0)).count { index ->
                                     statsAiEvents?.optJSONObject(index)?.optString("event_type") == "ai_review"
                                 }
-                                Text("مراجعات AI المسجلة في سجل النظام: $aiReviewCount من آخر ${statsAiEvents?.length() ?: 0} حدث. لا تعرض الواجهة حاليًا استهلاك الرموز أو التكلفة لأن API لا توفر عدادات استخدام موحدة لها.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("مراجعات AI المسجلة في سجل النظام: $aiReviewCount من آخر ${statsAiEvents?.length() ?: 0} حدث. عدادات Tokens تعرض ما أعادته استجابات المزودين فقط؛ لا تعرض التكلفة لأن أسعار الخطط والفوترة تختلف ولا توفر الواجهات الحالية قيمة موحدة موثوقة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("هذه شاشة مراقبة منفصلة عن محادثة AI؛ لا ترسل طلبات للمزودين ولا تغيّر مفاتيحهم أو إعداداتهم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                             }
                         }
