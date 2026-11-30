@@ -188,3 +188,19 @@ def test_chat_endpoint_records_provider_usage_and_enforces_daily_budget(monkeypa
     state = router.status()["groq"]
     assert state["requests_today"] == 1
     assert state["tokens_today"] == 40
+
+
+def test_chat_context_compaction_keeps_latest_user_message(monkeypatch):
+    from ai_advisors import compact_chat_messages
+    monkeypatch.setenv("TSL_AI_CHAT_CONTEXT_CHAR_BUDGET", "2000")
+    messages = [
+        {"role": "user", "content": "A" * 4000},
+        {"role": "assistant", "content": "B" * 4000},
+        {"role": "user", "content": "C" * 4000},
+        {"role": "assistant", "content": "D" * 4000},
+        {"role": "user", "content": "LATEST QUESTION"},
+    ]
+    compacted = compact_chat_messages(messages)
+    assert compacted[-1] == {"role": "user", "content": "LATEST QUESTION"}
+    assert sum(len(item["content"]) for item in compacted) <= 2000
+    assert len(compacted) < len(messages)
