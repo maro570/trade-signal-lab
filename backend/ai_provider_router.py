@@ -80,7 +80,8 @@ def _cap(provider: str, kind: str) -> int:
     if provider == "openrouter" and kind == "request":
         try:
             configured = os.getenv(key)
-            return min(45, max(1, int(configured))) if configured is not None else 45
+            parsed = int(configured) if configured is not None else 45
+            return min(45, max(1, parsed)) if parsed > 0 else 45
         except (TypeError, ValueError):
             return 45
     try:
@@ -92,7 +93,8 @@ def _cap(provider: str, kind: str) -> int:
 def _openrouter_rpm_cap() -> int:
     """Never exceed the documented 20 RPM free-model ceiling; keep a safety margin."""
     try:
-        return min(15, max(1, int(os.getenv("TSL_AI_OPENROUTER_RPM_CAP", "15"))))
+        parsed = int(os.getenv("TSL_AI_OPENROUTER_RPM_CAP", "15"))
+        return min(15, max(1, parsed)) if parsed > 0 else 15
     except (TypeError, ValueError):
         return 15
 
