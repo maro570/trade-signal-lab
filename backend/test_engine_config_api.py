@@ -1,0 +1,37 @@
+from fastapi.testclient import TestClient
+import main
+import engine_config_store
+
+
+def test_engine_control_api_requires_admin_and_supports_rollback(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_ENGINE_CONFIG_DB_PATH", str(tmp_path / "engines.sqlite3"))
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "e" * 40)
+    client = TestClient(main.app)
+    assert client.get("/research/engine-config").status_code == 403
+    headers = {"X-Admin-Token": "e" * 40}
+    config = client.get("/research/engine-config", headers=headers).json()
+    payload = {"global": config["global"], "engines": config["engines"]}
+    payload["engines"]["chronos_2"]["enabled"] = False
+    saved = client.put("/research/engine-config", headers=headers,
+        json={**payload, "expected_revision": 0})
+    assert saved.status_code == 200
+    assert saved.json()["revision"] == 1
+    assert saved.json()["engines"]["chronos_2"]["enabled"] is False
+    rolled = client.post("/research/engine-config/rollback", headers=headers,
+        json={"revision": 0, "expected_revision": 1})
+    assert rolled.status_code == 200
+    assert rolled.json()["revision"] == 2
+    assert rolled.json()["engines"]["chronos_2"]["enabled"] is True
+
+
+def test_engine_control_store_revision_conflict_is_not_silently_overwritten(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_ENGINE_CONFIG_DB_PATH", str(tmp_path / "engines.sqlite3"))
+    config = engine_config_store.get_config()
+    payload = {"global": config["global"], "engines": config["engines"]}
+    engine_config_store.save_config(payload, 0)
+    try:
+        engine_config_store.save_config(payload, 0)
+    except ValueError as exc:
+        assert "revision_conflict" in str(exc)
+    else:
+        raise AssertionError("stale engine configuration must be rejected")
