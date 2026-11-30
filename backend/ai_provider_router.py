@@ -170,7 +170,7 @@ def select_provider(providers: Iterable[str], now: float | None = None) -> str |
             successes, failures = int(row.get("successes", 0)), int(row.get("failures", 0))
             failure_rate = failures / max(1, successes + failures)
             latency = int(row.get("last_latency_ms") or 0)
-            eligible.append((quota_use, failure_rate, latency, requests, priority, name))
+            eligible.append((quota_use, requests, failure_rate, latency, priority, name))
         return min(eligible)[-1] if eligible else None
     finally:
         db.close()
@@ -235,7 +235,7 @@ def record_result(provider: str, status: str, http_status: int | None = None,
         raise ValueError("unsupported_provider")
     moment = time.time() if now is None else float(now)
     day = time.strftime("%Y-%m-%d", time.gmtime(moment))
-    transient = http_status is not None and (http_status == 429 or 500 <= http_status <= 599)
+    transient = http_status is not None and (http_status in {408, 425, 429} or 500 <= http_status <= 599)
     retry_delay = max(0, min(3600, int(retry_after_seconds or 0)))
     cooldown_seconds = retry_delay if retry_delay else (900 if http_status == 429 else 120 if transient else 60 if status in {"review_failed", "connection_failed"} else 0)
     cooldown = moment + cooldown_seconds
