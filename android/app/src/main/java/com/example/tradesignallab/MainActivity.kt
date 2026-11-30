@@ -1112,7 +1112,7 @@ private fun TradeDashboard() {
                                             Switch(
                                                 checked = rule.optBoolean("enabled", true),
                                                 onCheckedChange = { enabled ->
-                                                    val copy = JSONObject(config.toString())
+                                                    val copy = JSONObject((strategyConfig ?: config).toString())
                                                     copy.optJSONObject("strategies")?.optJSONObject(key)?.put("enabled", enabled)
                                                     strategyConfig = copy
                                                 },
