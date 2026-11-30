@@ -25,7 +25,7 @@ def test_runtime_validation_endpoint_is_available():
 
 def test_openapi_and_version_are_updated():
     schema = app.openapi()
-    assert schema["info"]["version"] == "1.34.19"
+    assert schema["info"]["version"] == "1.34.20"
     assert "/exness/api/status" in schema["paths"]
     assert "/exness/api/configure" in schema["paths"]
     assert "/exness/api/test-connection" in schema["paths"]
