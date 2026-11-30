@@ -1227,6 +1227,122 @@ private fun TradeDashboard() {
                             }
                         }
                         Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                Text("مركز التحكم بالمحركات الثمانية", fontWeight = FontWeight.Bold)
+                                Text(engineConfigStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                                val config = engineConfig
+                                val engineRows = listOf(
+                                    "chronos_bolt_tiny" to "Chronos Bolt Tiny",
+                                    "chronos_2" to "Chronos-2",
+                                    "granite_ttm_r2" to "Granite TTM R2",
+                                    "kronos_mini" to "Kronos Mini",
+                                    "toto_2_22m" to "Toto 2.0 22M",
+                                    "toto_2_4m" to "Toto 2.0 4M",
+                                    "tirex" to "TiRex",
+                                    "sundial_base_128m" to "Sundial Base 128M"
+                                )
+                                if (config != null) {
+                                    val revision = config.optInt("revision", 0)
+                                    val rules = config.optJSONObject("engines") ?: JSONObject()
+                                    engineRows.forEach { (key, label) ->
+                                        val rule = rules.optJSONObject(key) ?: JSONObject()
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(label, fontWeight = FontWeight.SemiBold)
+                                                Text("الوزن: ${"%.1f".format(rule.optDouble("weight", 1.0))} / 5", style = MaterialTheme.typography.labelSmall)
+                                            }
+                                            Switch(checked = rule.optBoolean("enabled", true), onCheckedChange = { enabled ->
+                                                val copy = JSONObject((engineConfig ?: config).toString())
+                                                copy.optJSONObject("engines")?.optJSONObject(key)?.put("enabled", enabled)
+                                                engineConfig = copy
+                                            }, enabled = !engineConfigBusy)
+                                        }
+                                        Slider(value = rule.optDouble("weight", 1.0).toFloat().coerceIn(0f, 5f),
+                                            onValueChange = { weight ->
+                                                val copy = JSONObject((engineConfig ?: config).toString())
+                                                copy.optJSONObject("engines")?.optJSONObject(key)?.put("weight", weight.toDouble())
+                                                engineConfig = copy
+                                            }, valueRange = 0f..5f, enabled = !engineConfigBusy)
+                                        Text("الأطر الزمنية", style = MaterialTheme.typography.labelSmall)
+                                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                                            listOf("1m", "5m", "15m", "1h").forEach { frame ->
+                                                val selected = (0 until (rule.optJSONArray("timeframes")?.length() ?: 0)).any { rule.optJSONArray("timeframes")?.optString(it) == frame }
+                                                FilterChip(selected = selected, onClick = {
+                                                    val copy = JSONObject((engineConfig ?: config).toString())
+                                                    val target = copy.optJSONObject("engines")?.optJSONObject(key) ?: JSONObject()
+                                                    val old = target.optJSONArray("timeframes") ?: JSONArray()
+                                                    val values = (0 until old.length()).map { old.optString(it) }.toMutableList()
+                                                    if (selected) values.remove(frame) else values.add(frame)
+                                                    if (values.isNotEmpty()) target.put("timeframes", JSONArray(values))
+                                                    engineConfig = copy
+                                                }, enabled = !engineConfigBusy, label = { Text(frame) })
+                                            }
+                                        }
+                                        Divider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    }
+                                    val global = config.optJSONObject("global") ?: JSONObject()
+                                    Text("الحد الأدنى للمحركات الفعالة: ${global.optInt("minimum_active_engines", 5)} من 8", style = MaterialTheme.typography.labelSmall)
+                                    Slider(value = global.optInt("minimum_active_engines", 5).toFloat().coerceIn(4f, 8f),
+                                        onValueChange = { value ->
+                                            val copy = JSONObject((engineConfig ?: config).toString())
+                                            copy.optJSONObject("global")?.put("minimum_active_engines", value.toInt())
+                                            engineConfig = copy
+                                        }, valueRange = 4f..8f, steps = 3, enabled = !engineConfigBusy)
+                                    Text("أقصى تشتت مسموح: ${"%.1f".format(global.optDouble("maximum_dispersion_pct", 2.0))}%", style = MaterialTheme.typography.labelSmall)
+                                    Slider(value = global.optDouble("maximum_dispersion_pct", 2.0).toFloat().coerceIn(0.1f, 20f),
+                                        onValueChange = { value ->
+                                            val copy = JSONObject((engineConfig ?: config).toString())
+                                            copy.optJSONObject("global")?.put("maximum_dispersion_pct", value.toDouble())
+                                            engineConfig = copy
+                                        }, valueRange = 0.1f..20f, enabled = !engineConfigBusy)
+                                    Button(modifier = Modifier.fillMaxWidth(),
+                                        enabled = !engineConfigBusy && appConfigToken.isNotBlank() && serverConnected,
+                                        onClick = {
+                                            engineConfigBusy = true
+                                            scope.launch {
+                                                val payload = JSONObject()
+                                                    .put("global", config.optJSONObject("global") ?: JSONObject())
+                                                    .put("engines", config.optJSONObject("engines") ?: JSONObject())
+                                                val result = withContext(Dispatchers.IO) {
+                                                    runCatching { TradeApiClient.saveEngineConfig(baseUrl, appConfigToken, payload, revision) }
+                                                }
+                                                result.onSuccess {
+                                                    engineConfig = it
+                                                    engineConfigStatus = "تم حفظ إعدادات المحركات بالإصدار ${it.optInt("revision")}."
+                                                    statsRefreshTrigger++
+                                                }.onFailure { engineConfigStatus = "تعذر الحفظ: ${it.message ?: "خطأ اتصال"}" }
+                                                engineConfigBusy = false
+                                            }
+                                        }
+                                    ) { Text(if (engineConfigBusy) "جارٍ الحفظ..." else "حفظ إعدادات المحركات") }
+                                    val priorRevision = (0 until engineConfigHistory.length())
+                                        .mapNotNull { engineConfigHistory.optJSONObject(it)?.optInt("revision") }
+                                        .filter { it < revision }.maxOrNull()
+                                    OutlinedButton(modifier = Modifier.fillMaxWidth(),
+                                        enabled = !engineConfigBusy && priorRevision != null && serverConnected,
+                                        onClick = {
+                                            val target = priorRevision ?: return@OutlinedButton
+                                            engineConfigBusy = true
+                                            scope.launch {
+                                                val result = withContext(Dispatchers.IO) {
+                                                    runCatching { TradeApiClient.rollbackEngineConfig(baseUrl, appConfigToken, target, revision) }
+                                                }
+                                                result.onSuccess {
+                                                    engineConfig = it
+                                                    engineConfigStatus = "تم التراجع إلى إعدادات الإصدار $target بإنشاء إصدار جديد."
+                                                    statsRefreshTrigger++
+                                                }.onFailure { engineConfigStatus = "فشل التراجع: ${it.message ?: "خطأ اتصال"}" }
+                                                engineConfigBusy = false
+                                            }
+                                        }
+                                    ) { Text("التراجع إلى آخر إعدادات محفوظة") }
+                                    Text("الإصدار الحالي: $revision • أقل عدد للمحركات الفعالة: ${global.optInt("minimum_active_engines", 5)} • الاستدلال بحثي فقط؛ لا أوامر تداول.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                                } else {
+                                    Text("أدخل APP_CONFIG_TOKEN ثم حدّث تقارير الأداء لتحميل إعدادات المحركات.", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 Text("مزودو الذكاء الاصطناعي عبر API", fontWeight = FontWeight.Bold)
                                 val providers = statsProviders?.optJSONObject("providers")
