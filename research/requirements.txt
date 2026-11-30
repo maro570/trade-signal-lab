@@ -1,0 +1,11 @@
+# Research-worker only. NEVER install this file in the Blitz API environment.
+# Pin compatible major ranges; lock exact versions in the research image after CI.
+numpy>=1.26,<3
+pandas>=2.2,<3
+pyarrow>=17,<25
+duckdb>=1.1,<2
+mlflow>=3.0,<4
+evidently>=0.7,<1
+optuna>=4.0,<6
+statsforecast>=2.0,<3
+quantstats>=0.0.81,<1
