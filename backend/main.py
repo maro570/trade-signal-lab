@@ -3614,6 +3614,53 @@ def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-
             "real_trading_enabled_by_ai": False}
 
 
+@app.get("/ai/supervisor/strategy-family-performance")
+def ai_supervisor_strategy_family_performance(
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    return ai_supervisor.strategy_family_metrics()
+
+
+@app.get("/ai/supervisor/optimization/proposals")
+def ai_supervisor_demo_optimization_proposals(
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Return conservative Demo-evidence suggestions; never writes settings automatically."""
+    _require_supervisor_admin(x_admin_token)
+    evidence = ai_supervisor.strategy_family_metrics()
+    current = strategy_config_store.get_config()
+    proposed = {"global": current["global"], "strategies": current["strategies"]}
+    suggestions = []
+    for row in evidence["results"]:
+        key = row["strategy_key"]
+        current_weight = float(current["strategies"][key]["weight"])
+        segments = row.get("by_instrument_timeframe", [])
+        strong_segments = [item for item in segments if item.get("eligible_for_adjustment")]
+        if row.get("eligible_for_adjustment") and strong_segments and row.get("expectancy_per_trade", 0) > 0:
+            suggested_weight = min(2.0, round(current_weight + 0.1, 2))
+            action = "suggest_small_weight_increase" if suggested_weight > current_weight else "hold_at_cap"
+            reason = "cost-inclusive Demo evidence met minimum trade/day, expectancy, PF and win-rate gates"
+        elif (row.get("closed_demo_trades", 0) >= 30 and row.get("observed_days", 0) >= 7
+              and row.get("expectancy_per_trade", 0) < 0
+              and (row.get("profit_factor") or 0) < 1.0):
+            suggested_weight = max(0.5, round(current_weight - 0.1, 2))
+            action = "suggest_small_weight_decrease" if suggested_weight < current_weight else "hold_at_floor"
+            reason = "negative cost-inclusive Demo expectancy and profit factor below one"
+        else:
+            suggested_weight = current_weight
+            action = "hold_insufficient_or_mixed_segment_evidence"
+            reason = "no sufficiently strong per-instrument/timeframe evidence for a safe adjustment"
+        proposed["strategies"][key]["weight"] = suggested_weight
+        suggestions.append({"strategy_key": key, "current_weight": current_weight,
+                            "suggested_weight": suggested_weight, "action": action,
+                            "reason": reason, "qualified_segments": len(strong_segments),
+                            "by_instrument_timeframe": segments})
+    return {"account_mode": "demo", "current_config_revision": current["revision"],
+            "suggestions": suggestions, "proposed_config": proposed,
+            "automatic_changes_applied": False, "user_approval_required": True,
+            "real_trading_enabled": False,
+            "attribution_basis": evidence["attribution_basis"]}
+
+
 @app.get("/ai/supervisor/events")
 def ai_supervisor_events(account_mode: Optional[str] = None, limit: int = 50,
                          x_admin_token: str = Header(default="", alias="X-Admin-Token")):
