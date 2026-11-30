@@ -298,7 +298,7 @@ class ExnessReadOnlyClient:
                     raise ExnessConfigError("from_time must be earlier than to_time")
                 params["to"] = end
             if order_state is not None:
-                if order_state not in {"filled", "cancelled", "rejected"}:
+                if not isinstance(order_state, str) or order_state not in {"filled", "cancelled", "rejected"}:
                     raise ExnessConfigError("Invalid Exness historical order_state")
                 params["order_state"] = order_state
             if instrument is not None:
@@ -310,7 +310,7 @@ class ExnessReadOnlyClient:
         path = f"/v1/history/accounts/{self.account_id}/orders?{query}"
         access_point = self.access_point or self.discover_access_point()
         result = self._get_json(access_point, path)
-        if not isinstance(result.get("items"), list):
+        if not isinstance(result, dict) or not isinstance(result.get("items"), list):
             raise ExnessAPIError("Exness orders response did not include an items array")
         return result
 
