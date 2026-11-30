@@ -26,6 +26,7 @@ import ai_provider_router
 import strategy_config_store
 import engine_config_store
 import ai_supervisor
+import demo_history_sync
 from model_registry import model_registry
 from ai_integration_audit import ai_integration_audit
 from security import install_security
@@ -65,8 +66,6 @@ MONITOR_AI_CACHE: Dict[str, tuple[float, dict]] = {}
 _AUTO_SCAN_UNIVERSE_CACHE: Dict[str, tuple[float, list[str]]] = {}
 _EXNESS_UNIVERSE_AUDIT_CACHE: Dict[str, tuple[float, dict]] = {}
 _ai_supervisor_task: Optional[asyncio.Task] = None
-_AI_DEMO_SYNC_LAST_AT: Optional[datetime] = None
-_AI_DEMO_SYNC_CURSOR: Optional[str] = None
 
 
 ENGINE_INDICATOR_SUPPORT = {
@@ -990,39 +989,54 @@ def _ingest_demo_closed_deals(items: list[dict[str, Any]]) -> dict[str, int]:
 
 
 def _sync_demo_learning_history() -> dict[str, Any]:
-    """Read recent Demo deal history and import only correlated, cost-complete closes."""
-    global _AI_DEMO_SYNC_LAST_AT, _AI_DEMO_SYNC_CURSOR
+    """Durably ingest every deal type inside Exness-published history age/range limits."""
     if os.getenv("TSL_AI_DEMO_HISTORY_SYNC_ENABLED", "true").strip().lower() in {"0", "false", "no", "off"}:
         return {"status": "disabled", "pages_read": 0, "outcomes_imported": 0}
     if not exness_profile_status().get("demo", {}).get("configured"):
         return {"status": "skipped_no_demo_profile", "pages_read": 0, "outcomes_imported": 0}
     client = ExnessReadOnlyClient.from_profile("demo")
-    if _AI_DEMO_SYNC_CURSOR:
-        data = client.read_deals(cursor=_AI_DEMO_SYNC_CURSOR, limit=200)
-    else:
-        start = (_AI_DEMO_SYNC_LAST_AT - timedelta(minutes=5) if _AI_DEMO_SYNC_LAST_AT
-                 else datetime.now(timezone.utc) - timedelta(days=30))
-        data = client.read_deals(from_time=start.astimezone(timezone.utc).isoformat(), limit=200)
-    items = list(data.get("items", []))
-    pages_read = 1
-    cursor = data.get("next_cursor")
-    has_more = bool(data.get("has_more", False))
-    while has_more and cursor and pages_read < 10:
-        page = client.read_deals(cursor=cursor, limit=200)
-        items.extend(page.get("items", []))
-        pages_read += 1
-        cursor = page.get("next_cursor")
-        has_more = bool(page.get("has_more", False))
-    if has_more and not cursor:
-        raise ValueError("demo_history_pagination_cursor_missing")
-    sync = _ingest_demo_closed_deals(items)
-    if has_more and cursor:
-        _AI_DEMO_SYNC_CURSOR = cursor
-    else:
-        _AI_DEMO_SYNC_CURSOR = None
-        _AI_DEMO_SYNC_LAST_AT = datetime.now(timezone.utc)
-    return {"status": "synced", "pages_read": pages_read,
-            "items_scanned": len(items), **sync}
+    account = client.read_account()
+    if str(account.get("account_id", "")) != str(client.account_id):
+        raise ValueError("Exness Demo account identity did not match the saved profile")
+    limits = client.read_limits()
+    result = demo_history_sync.sync(
+        account_id=client.account_id,
+        limits_response=limits,
+        read_page=client.read_deals,
+        ingest_closes=_ingest_demo_closed_deals,
+        max_pages=10,
+    )
+    result["history_ledger"] = demo_history_sync.status(client.account_id)
+    return result
+
+
+@app.get("/ai/supervisor/demo-history/status")
+def ai_supervisor_demo_history_status(
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Show durable Demo history coverage and event-type counts; no orders are sent."""
+    _require_supervisor_admin(x_admin_token)
+    if not exness_profile_status().get("demo", {}).get("configured"):
+        return {"status": "skipped_no_demo_profile", "raw_history_is_complete": False}
+    try:
+        client = ExnessReadOnlyClient.from_profile("demo")
+        account = client.read_account()
+        if str(account.get("account_id", "")) != str(client.account_id):
+            raise ValueError("Exness Demo account identity did not match the saved profile")
+        return demo_history_sync.status(client.account_id)
+    except (ExnessConfigError, ExnessAPIError, ValueError) as exc:
+        raise HTTPException(502, str(exc)) from None
+
+
+@app.post("/ai/supervisor/demo-history/sync")
+async def ai_supervisor_demo_history_sync(
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Manually advance a bounded, read-only Demo history sync batch."""
+    _require_supervisor_admin(x_admin_token)
+    try:
+        result = await asyncio.to_thread(_sync_demo_learning_history)
+        return result
+    except (ExnessConfigError, ExnessAPIError, ValueError, OSError) as exc:
+        raise HTTPException(502, str(exc)) from None
 
 
 @app.get("/exness/accounts/{account_mode}/deals")
