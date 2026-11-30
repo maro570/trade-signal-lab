@@ -5,6 +5,7 @@ module returns research forecasts only; it cannot authorize or send an order.
 """
 from __future__ import annotations
 import json, math, os, subprocess, time, threading
+import engine_config_store
 from pathlib import Path
 from typing import Any
 
@@ -116,39 +117,81 @@ def run_engine_forecast(engine_id: str, candles: list[Any], timeframe: str,
     result.update({"return_pct":change,"latency_seconds":round(time.monotonic()-started,3)})
     return result
 
+def _weighted_median(values: list[tuple[float, float]]) -> float | None:
+    valid = sorted((value, weight) for value, weight in values if math.isfinite(value) and math.isfinite(weight) and weight > 0)
+    total = sum(weight for _, weight in valid)
+    if not valid or total <= 0:
+        return None
+    midpoint = total / 2.0
+    cumulative = 0.0
+    for value, weight in valid:
+        cumulative += weight
+        if cumulative >= midpoint:
+            return value
+    return valid[-1][0]
+
+
 def _run_eight_engine_ensemble_locked(candles: list[Any], timeframe: str,
-                                      prediction_length: int = 3) -> dict[str, Any]:
-    """Run each model in a fresh process; incomplete ensembles are WAIT-only."""
+                                      prediction_length: int = 3,
+                                      engine_config: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Run enabled models in fresh processes; incomplete/undersized ensembles are WAIT-only."""
     rows = _validated_candles(candles)
+    config = engine_config or engine_config_store.get_config()
+    rules = config.get("engines", {})
+    global_rules = config.get("global", {})
+    active = [(engine_id, rules.get(engine_id, {})) for engine_id in ENGINE_IDS
+              if rules.get(engine_id, {}).get("enabled", True)
+              and timeframe in rules.get(engine_id, {}).get("timeframes", ["1m", "5m", "15m", "1h"])
+              and float(rules.get(engine_id, {}).get("weight", 1.0)) > 0]
+    minimum_active = int(global_rules.get("minimum_active_engines", 5))
     outputs, failures = [], []
     started = time.monotonic()
-    for engine_id in ENGINE_IDS:
+    if len(active) < minimum_active:
+        return {
+            "engines_expected": len(active), "engines_succeeded": 0,
+            "active_engine_ids": [engine_id for engine_id, _ in active],
+            "complete": False, "engines": [], "failures": [],
+            "votes": {"up": 0, "down": 0, "flat": 0},
+            "median_return_pct": None, "return_dispersion_pct": None,
+            "research_direction": "WAIT", "live_eligible": False,
+            "live_blockers": ["minimum_active_engine_count_not_met"],
+            "latency_seconds": round(time.monotonic() - started, 3),
+            "execution": "research_only_no_orders_sent",
+        }
+    for engine_id, rule in active:
         try:
-            outputs.append(run_engine_forecast(engine_id, rows, timeframe, prediction_length))
+            result = run_engine_forecast(engine_id, rows, timeframe, prediction_length)
+            result["decision_weight"] = float(rule.get("weight", 1.0))
+            outputs.append(result)
         except Exception as exc:
-            failures.append({"engine_id":engine_id,"error":str(exc)[:500]})
+            failures.append({"engine_id": engine_id, "error": str(exc)[:500]})
     returns = [float(row["return_pct"]) for row in outputs]
-    complete = len(outputs) == len(ENGINE_IDS) and not failures
+    complete = len(outputs) == len(active) and not failures
     up = sum(value > 0 for value in returns)
     down = sum(value < 0 for value in returns)
     flat = len(returns) - up - down
-    ordered = sorted(returns)
-    median = (ordered[3] + ordered[4]) / 2.0 if len(ordered) == 8 else None
-    direction = "BUY" if complete and median > 0 else "SELL" if complete and median < 0 else "WAIT"
-    dispersion = (max(returns) - min(returns)) if complete else None
+    weighted_values = [(float(row["return_pct"]), float(row["decision_weight"])) for row in outputs]
+    median = _weighted_median(weighted_values) if complete else None
+    direction = "BUY" if complete and median is not None and median > 0 else "SELL" if complete and median is not None and median < 0 else "WAIT"
+    dispersion = (max(returns) - min(returns)) if complete and returns else None
+    max_dispersion = float(global_rules.get("maximum_dispersion_pct", 2.0))
+    if dispersion is not None and dispersion > max_dispersion:
+        direction = "WAIT"
     return {
-        "engines_expected":len(ENGINE_IDS),"engines_succeeded":len(outputs),
-        "complete":complete,"engines":outputs,"failures":failures,
-        "votes":{"up":up,"down":down,"flat":flat},
-        "median_return_pct":median,"return_dispersion_pct":dispersion,
-        "research_direction":direction,
-        "live_eligible":False,
-        "live_blockers":["chronological_out_of_sample_calibration_not_completed",
+        "engines_expected": len(active), "engines_succeeded": len(outputs),
+        "active_engine_ids": [engine_id for engine_id, _ in active],
+        "complete": complete, "engines": outputs, "failures": failures,
+        "votes": {"up": up, "down": down, "flat": flat},
+        "median_return_pct": median, "return_dispersion_pct": dispersion,
+        "maximum_dispersion_pct": max_dispersion,
+        "research_direction": direction,
+        "live_eligible": False,
+        "live_blockers": ["chronological_out_of_sample_calibration_not_completed",
             "spread_commission_slippage_cost_model_not_validated",
             "forecast_to_trade_thresholds_not_calibrated",
             "broker_execution_and_reconciliation_not_verified"],
-        "latency_seconds":round(time.monotonic()-started,3),
-        "execution":"research_only_no_orders_sent",
+        "latency_seconds": round(time.monotonic() - started, 3),
+        "execution": "research_only_no_orders_sent",
     }
 
 
