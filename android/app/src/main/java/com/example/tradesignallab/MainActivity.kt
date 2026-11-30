@@ -1420,6 +1420,11 @@ private fun TradeDashboard() {
                                         val routed = providerRouter.optJSONObject(provider)
                                         if (routed != null) {
                                             Text("عداد الراوتر المحفوظ اليوم: ${routed.optInt("requests_today")} طلب • نجاح ${routed.optInt("successes")} • فشل ${routed.optInt("failures")} • القاطع: ${if (routed.optBoolean("circuit_open")) "مفتوح مؤقتًا" else "مغلق"}", style = MaterialTheme.typography.bodySmall)
+                                            val dailyTokenCap = routed.optInt("daily_token_cap", 0)
+                                            val dailyRequestCap = routed.optInt("daily_request_cap", 0)
+                                            val tokenUsage = if (dailyTokenCap > 0) "${routed.optInt("tokens_today")}/$dailyTokenCap tokens • متبقي ${routed.optInt("tokens_remaining")}" else "${routed.optInt("tokens_today")} tokens • السقف غير مضبوط"
+                                            val requestUsage = if (dailyRequestCap > 0) "${routed.optInt("requests_today")}/$dailyRequestCap طلب • متبقي ${routed.optInt("requests_remaining")}" else "${routed.optInt("requests_today")} طلب • السقف غير مضبوط"
+                                            Text("ميزانية اليوم: $tokenUsage | $requestUsage | ${if (routed.optBoolean("quota_limited")) "بلغ الحد" else "متاحة"}", style = MaterialTheme.typography.bodySmall, color = if (routed.optBoolean("quota_limited")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary)
                                             Text("دوام سجل الراوتر: ${if (routed.optBoolean("durability_confirmed")) "مؤكد على التخزين الدائم" else "غير مؤكد؛ تحقق من وحدة التخزين على Blitz"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                                         }
                                         if (provider == "cloudflare") {
