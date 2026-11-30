@@ -193,7 +193,7 @@ def test_ai_review_schema_accepts_safe_neutral_output():
 def test_ai_review_without_credentials_is_safe_wait_or_advisory(monkeypatch):
     import asyncio
     from main import AIReviewRequest, ai_review_endpoint
-    for key in ("OPENAI_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY", "AI_COMPAT_API_KEY"):
+    for key in ("OPENAI_API_KEY", "GEMINI_API_KEY", "AI_COMPAT_API_KEY"):
         monkeypatch.delenv(key, raising=False)
     req = AIReviewRequest(analysis=AnalyzeRequest(symbol="EUR/USD", timeframe="1m", mode="forex", candles=make_candles(80)))
     result = asyncio.run(ai_review_endpoint(req))
@@ -282,7 +282,6 @@ def test_ai_config_rejects_unsupported_provider_and_whitespace_key():
     import pytest
     from pydantic import ValidationError
     from main import AIProviderConfigRequest
-    assert AIProviderConfigRequest(provider="anthropic", api_key="a" * 40).provider == "anthropic"
     with pytest.raises(ValidationError):
         AIProviderConfigRequest(provider="openai", api_key="api key with spaces and long enough")
 
@@ -537,8 +536,8 @@ def test_ai_review_accepts_all_four_server_adapters():
     payload = {"symbol": "EUR/USD", "timeframe": "1m", "mode": "forex",
                "candles": [c.model_dump() for c in make_candles(60)]}
     request = AIReviewRequest(analysis=payload,
-                              providers=["openai", "gemini", "anthropic", "openai_compatible"])
-    assert len(request.providers) == 4
+                              providers=["openai", "gemini", "openai_compatible"])
+    assert len(request.providers) == 3
     import pytest
     with pytest.raises(ValidationError):
         AIReviewRequest(analysis=payload, providers=["unknown_provider"])
@@ -617,23 +616,6 @@ def test_chronos2_adapter_rejects_short_history():
     from chronos2_research import run_chronos2_forecast
     with pytest.raises(ValueError, match="at least 64"):
         run_chronos2_forecast([], "1m", 2)
-
-
-def test_anthropic_provider_can_be_configured_without_exposing_key(monkeypatch):
-    from fastapi.testclient import TestClient
-    import main
-    captured = {}
-    monkeypatch.setenv("APP_CONFIG_TOKEN", "test-admin-token-0123456789abcdef-1234567890")
-    monkeypatch.setattr(main, "_persist_provider_key", lambda provider, key, model: captured.update(
-        {"provider": provider, "key": key, "model": model}))
-    secret = "sk-ant-test-key-value-long-enough-123456789"
-    response = TestClient(main.app).post("/ai/configure",
-        json={"provider": "anthropic", "api_key": secret},
-        headers={"X-Admin-Token": "test-admin-token-0123456789abcdef-1234567890"})
-    assert response.status_code == 200
-    assert response.json()["model"] == "claude-sonnet-4-6"
-    assert secret not in response.text
-    assert captured == {"provider": "anthropic", "key": secret, "model": "claude-sonnet-4-6"}
 
 
 def test_ttm_adapter_uses_lazy_pretrained_model_and_inverse_scales(monkeypatch):
