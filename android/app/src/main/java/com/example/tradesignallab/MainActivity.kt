@@ -1287,7 +1287,7 @@ private fun TradeDashboard() {
                                             }, valueRange = 0f..5f, enabled = !engineConfigBusy)
                                         Text("الأطر الزمنية", style = MaterialTheme.typography.labelSmall)
                                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                                            listOf("1m", "5m", "15m", "1h").forEach { frame ->
+                                            listOf("1m", "5m", "15m", "30m", "1h", "4h").forEach { frame ->
                                                 val selected = (0 until (rule.optJSONArray("timeframes")?.length() ?: 0)).any { rule.optJSONArray("timeframes")?.optString(it) == frame }
                                                 FilterChip(selected = selected, onClick = {
                                                     val copy = JSONObject((engineConfig ?: config).toString())
