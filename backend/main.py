@@ -34,6 +34,7 @@ from ai_integration_audit import ai_integration_audit
 from security import install_security
 from exness_api import ExnessReadOnlyClient, ExnessConfigError, ExnessAPIError, configuration_status
 from exness_universe import classify_instrument
+from timeframe_catalog import TIMEFRAMES, TIMEFRAME_SECONDS, EXNESS_CANDLE_TIMEFRAMES
 from exness_live import ExnessLiveClient
 from live_execution_store import (reserve_request, update_request, recent_requests, unresolved_requests,
     record_execution_quote, record_execution_fill, execution_cost_observations,
@@ -63,7 +64,7 @@ def _request_uses_https(request: Request) -> bool:
     return forwarded == "https"
 
 
-INTERVALS = {"1m": "1min", "5m": "5min", "15m": "15min", "1h": "1h"}
+INTERVALS = TIMEFRAME_SECONDS
 MONITOR_AI_CACHE: Dict[str, tuple[float, dict]] = {}
 _AUTO_SCAN_UNIVERSE_CACHE: Dict[str, tuple[float, list[str]]] = {}
 _EXNESS_UNIVERSE_AUDIT_CACHE: Dict[str, tuple[float, dict]] = {}
@@ -131,7 +132,7 @@ class AnalyzeRequest(BaseModel):
     @model_validator(mode="after")
     def validate_request(self):
         if self.timeframe not in INTERVALS:
-            raise ValueError("Supported timeframes: 1m, 5m, 15m, 1h")
+            raise ValueError("Supported timeframes: 1m, 5m, 15m, 30m, 1h, 4h")
         if self.mode not in {"forex", "fixed_time"}:
             raise ValueError("mode must be forex or fixed_time")
         if not self.symbol.strip():
@@ -1714,9 +1715,9 @@ def exness_api_analyze(instrument: str, timeframe: str, start: str,
     Historical candles are deliberately marked non-live. This endpoint is read-only
     and returns an observation only; it never submits or stages an order.
     """
-    timeframe_map = {"1m": "M1", "5m": "M5", "15m": "M15", "1h": "H1"}
+    timeframe_map = EXNESS_CANDLE_TIMEFRAMES
     if timeframe not in timeframe_map:
-        raise HTTPException(status_code=422, detail="Supported analysis timeframes: 1m, 5m, 15m, 1h")
+        raise HTTPException(status_code=422, detail="Supported analysis timeframes: 1m, 5m, 15m, 30m, 1h, 4h")
     if mode not in {"forex", "fixed_time"}:
         raise HTTPException(status_code=422, detail="mode must be forex or fixed_time")
     if not isinstance(count, int) or count < 60 or count > 1000:
@@ -1812,7 +1813,7 @@ def _auto_live_flags(account_mode: str) -> Optional[str]:
 
 
 def _auto_live_candles(client, instrument: str, timeframe: str, count: int = 512):
-    tf = {"1m": "M1", "5m": "M5", "15m": "M15", "1h": "H1"}[timeframe]
+    tf = EXNESS_CANDLE_TIMEFRAMES[timeframe]
     seconds = auto_live.INTERVALS[timeframe]
     start = (datetime.now(timezone.utc) - timedelta(seconds=seconds * (count + 1))).isoformat()
     raw = client.read_candles(instrument, tf, start, count, "bid")
@@ -1862,6 +1863,11 @@ def _auto_scan_universe(client, account_mode: str) -> list[str]:
         raise ValueError("Exness returned no supported instrument symbols for this account")
     _AUTO_SCAN_UNIVERSE_CACHE[cache_key] = (time.time(), universe)
     return universe
+
+
+def _auto_scan_pairs(universe: list[str]) -> list[tuple[str, str]]:
+    """Stable account-instrument × supported-timeframe scan order."""
+    return [(symbol, timeframe) for symbol in universe for timeframe in TIMEFRAMES]
 
 
 def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict) -> dict:
@@ -2158,12 +2164,13 @@ def _auto_live_cycle() -> dict:
             universe = _auto_scan_universe(client, mode)
             if not universe:
                 return done("WAIT", "exness_instrument_universe_empty")
+            scan_pairs = _auto_scan_pairs(universe)
             cursor = int(st.get("scan_cursor", "0"))
-            if cursor >= len(universe):
+            if cursor >= len(scan_pairs):
                 cursor = 0
-            instrument = universe[cursor]
-            scan_context.update({"cursor": cursor, "total": len(universe)})
-            auto_live.set_state(scan_total=len(universe), scan_cursor=cursor)
+            instrument, timeframe = scan_pairs[cursor]
+            scan_context.update({"cursor": cursor, "total": len(scan_pairs)})
+            auto_live.set_state(scan_total=len(scan_pairs), scan_cursor=cursor)
         try:
             candles = _auto_live_candles(client, instrument, timeframe, count=513)
         except ExnessAPIError as exc:
@@ -3101,7 +3108,7 @@ async def exness_api_transaction_events(websocket: WebSocket, account_mode: str 
 
 @app.get("/engine/info")
 def engine_info():
-    return {"version":"1.34.20","timeframes":["1m","5m","15m","1h"],
+    return {"version":"1.34.22","timeframes":list(TIMEFRAMES),
       "modes":["forex"],"risk_profile":"low",
             "strategies":["EMA trend","MACD momentum","RSI filter","Bollinger mean context","Stochastic filter","Pin Bar","Engulfing","Breakout/Retest context","Liquidity sweep heuristic","ADX regime filter","Supertrend","Ichimoku context","CCI momentum","Williams %R filter","Aroon trend","Donchian breakout","Keltner breakout","DeMarker pressure","Bulls/Bears Power","ROC momentum","Awesome Oscillator"],
       "indicator_calculation_endpoint":"indicator_values is included in POST /analyze responses",
@@ -3127,7 +3134,7 @@ def vision_reconstruct_endpoint(payload: VisionReconstructionRequest):
         result = reconstruct_candles(
             image_base64=payload.image_base64, roi=payload.roi,
             price_at_top=payload.price_at_top, price_at_bottom=payload.price_at_bottom,
-            timeframe_seconds={"1m": 60, "5m": 300, "15m": 900, "1h": 3600}[payload.timeframe],
+            timeframe_seconds=TIMEFRAME_SECONDS[payload.timeframe],
             rightmost_timestamp=payload.rightmost_timestamp,
             bullish_color=payload.bullish_color, bearish_color=payload.bearish_color,
             max_candles=payload.max_candles, color_tolerance=payload.color_tolerance)
