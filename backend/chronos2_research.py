@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import threading
 from typing import Any
+from timeframe_catalog import TIMEFRAMES
 
 _PIPELINE = None
 _PIPELINE_LOCK = threading.Lock()
@@ -45,7 +46,7 @@ def run_chronos2_forecast(candles, timeframe: str, prediction_length: int = 3) -
         raise ValueError("prediction_length must be between 1 and 12")
     if len(candles) < 64:
         raise ValueError("Chronos-2 research requires at least 64 chronological candles")
-    if timeframe not in {"1m", "5m", "15m", "1h"}:
+    if timeframe not in TIMEFRAMES:
         raise ValueError("Unsupported timeframe")
 
     candles = list(candles[-512:])
