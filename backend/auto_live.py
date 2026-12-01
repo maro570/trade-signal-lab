@@ -6,8 +6,9 @@ from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any
+from timeframe_catalog import TIMEFRAME_SECONDS
 
-INTERVALS = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600}
+INTERVALS = TIMEFRAME_SECONDS
 DEFAULTS = {"armed": "0", "account_mode": "demo", "instrument": "EURUSD", "timeframe": "5m",
             "min_score": "90", "position_value": "100.00", "last_candle_ts": "0", "failures": "0",
             "halted_reason": "", "last_decision": "", "last_reason": "", "last_run_at": "",

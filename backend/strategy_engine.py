@@ -10,7 +10,9 @@ from __future__ import annotations
 import math
 from typing import Any
 
-TIMEFRAMES = {"1m", "5m", "15m", "1h"}
+from timeframe_catalog import TIMEFRAMES as SUPPORTED_TIMEFRAMES
+
+TIMEFRAMES = set(SUPPORTED_TIMEFRAMES)
 STRATEGIES = (
     "ema_directional_efficiency_trend",
     "donchian_atr_breakout",

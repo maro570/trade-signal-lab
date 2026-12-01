@@ -8,6 +8,7 @@ import json, math, os, subprocess, time, threading
 import engine_config_store
 from pathlib import Path
 from typing import Any
+from timeframe_catalog import TIMEFRAMES
 
 APP_ROOT = Path(os.getenv("TSL_APP_ROOT", "/app"))
 DATA_ROOT = APP_ROOT / "data"
@@ -58,7 +59,7 @@ def run_engine_forecast(engine_id: str, candles: list[Any], timeframe: str,
                         prediction_length: int = 3, timeout_seconds: int = 240) -> dict[str, Any]:
     if engine_id not in ENGINE_IDS:
         raise ValueError("unknown_engine_id")
-    if timeframe not in {"1m", "5m", "15m", "1h"}:
+    if timeframe not in TIMEFRAMES:
         raise ValueError("unsupported_timeframe")
     rows = _validated_candles(candles)
     spec = next(item for item in ENGINE_SPECS if item[0] == engine_id)
@@ -141,7 +142,7 @@ def _run_eight_engine_ensemble_locked(candles: list[Any], timeframe: str,
     global_rules = config.get("global", {})
     active = [(engine_id, rules.get(engine_id, {})) for engine_id in ENGINE_IDS
               if rules.get(engine_id, {}).get("enabled", True)
-              and timeframe in rules.get(engine_id, {}).get("timeframes", ["1m", "5m", "15m", "1h"])
+              and timeframe in rules.get(engine_id, {}).get("timeframes", list(TIMEFRAMES))
               and float(rules.get(engine_id, {}).get("weight", 1.0)) > 0]
     minimum_active = int(global_rules.get("minimum_active_engines", 5))
     outputs, failures = [], []

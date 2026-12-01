@@ -346,7 +346,7 @@ private fun TradeDashboard() {
                     val tradeOk = item.optBoolean("trade_supported_by_conditions", false)
                     val history = item.opt("historical_data_supported")
                     val tradeLabel = if (tradeOk) "الشروط الأساسية متاحة - تحتاج preflight" else "مستبعد: ${item.optString("trade_reason", "غير معروف")}"
-                    "$symbolName | $category | $tradeLabel | شموع تاريخية: $history"
+                    "$symbolName | ${item.optString("market_class", "unverified")} | $category | $tradeLabel | شموع تاريخية: $history"
                 }
             }
             val state = when {
@@ -357,7 +357,7 @@ private fun TradeDashboard() {
             val pageText = state + "\nالحساب " + payload.optString("account_mode") +
                 " • الأدوات: " + payload.optInt("universe_count") +
                 " • الدفعة: " + cursor + " → " + nextCursor +
-                "\nالفئات: " + (payload.optJSONObject("category_counts")?.toString() ?: "{}") +
+                "\nالفئات: " + (payload.optJSONObject("category_counts")?.toString() ?: "{}") + "\nتصنيف السوق (منفصل): " + (payload.optJSONObject("market_class_counts")?.toString() ?: "{}") +
                 "\n" + rows.joinToString("\n") +
                 "\n\nالأسهم والمؤشرات غير مدعومة في Trader API الحالية. نجاح الشموع التاريخية لا يثبت بث ticks الحي. الفحص للقراءة فقط ولا يرسل أوامر تداول."
             exnessUniverseAuditText = if (cursor == 0) pageText else exnessUniverseAuditText + "\n\n" + pageText
@@ -849,7 +849,7 @@ private fun TradeDashboard() {
                             }
                             Text("الفريم الزمني", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf("الكل", "1m", "5m", "15m", "1h").forEach { frame ->
+                                listOf("الكل", "1m", "5m", "15m", "30m", "1h", "4h").forEach { frame ->
                                     FilterChip(selected = historyTimeframeFilter == frame, onClick = { historyTimeframeFilter = frame }, label = { Text(frame) })
                                 }
                             }
@@ -1161,7 +1161,7 @@ private fun TradeDashboard() {
                                         }
                                         Text("الأطر الزمنية", style = MaterialTheme.typography.labelSmall)
                                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                                            listOf("1m", "5m", "15m", "1h").forEach { frame ->
+                                            listOf("1m", "5m", "15m", "30m", "1h", "4h").forEach { frame ->
                                                 val selected = (0 until (rule.optJSONArray("timeframes")?.length() ?: 0)).any { rule.optJSONArray("timeframes")?.optString(it) == frame }
                                                 FilterChip(selected = selected, onClick = {
                                                     val copy = JSONObject((strategyConfig ?: config).toString())
@@ -1287,7 +1287,7 @@ private fun TradeDashboard() {
                                             }, valueRange = 0f..5f, enabled = !engineConfigBusy)
                                         Text("الأطر الزمنية", style = MaterialTheme.typography.labelSmall)
                                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                                            listOf("1m", "5m", "15m", "1h").forEach { frame ->
+                                            listOf("1m", "5m", "15m", "30m", "1h", "4h").forEach { frame ->
                                                 val selected = (0 until (rule.optJSONArray("timeframes")?.length() ?: 0)).any { rule.optJSONArray("timeframes")?.optString(it) == frame }
                                                 FilterChip(selected = selected, onClick = {
                                                     val copy = JSONObject((engineConfig ?: config).toString())
@@ -1642,13 +1642,13 @@ private fun TradeDashboard() {
                             Checkbox(checked = scanAllAssets, onCheckedChange = { scanAllAssets = it; prefs.edit().putBoolean("live_scan_all_assets", it).apply() })
                             Column(Modifier.weight(1f)) {
                                 Text("فحص جميع أصول Exness تلقائيًا", fontWeight = FontWeight.Bold, color = Color(0xFF35E6A7))
-                                Text("يقارن 1m و5m و15m و1h لكل أصل، ويمسح الأصول على دفعات لتجنب تجاوز حدود Exness؛ قد تستغرق الدورة الكاملة وقتًا حسب عدد الأصول.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("يفحص كل أداة Exness على الفريمات الستة 1m و5m و15m و30m و1h و4h، ويمر على OTC والسوق الحقيقي بتصنيف منفصل؛ قد تستغرق الدورة وقتًا حسب عدد الأدوات.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                     if (!scanAllAssets) {
                         OutlinedTextField(value = liveInstrument, onValueChange = { liveInstrument = it.uppercase().filter { ch -> ch.isLetterOrDigit() || ch in "._-" }.take(11) }, label = { Text("رمز الأصل في Exness") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = liveTimeframe, onValueChange = { liveTimeframe = it }, label = { Text("الفريم: 1m / 5m / 15m / 1h") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = liveTimeframe, onValueChange = { liveTimeframe = it }, label = { Text("الفريم: 1m / 5m / 15m / 30m / 1h / 4h") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     }
                     OutlinedTextField(value = liveMinScore, onValueChange = { liveMinScore = it.filter(Char::isDigit).take(3) }, label = { Text("الحد الأدنى لقوة الإشارة (50–100)") }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     OutlinedTextField(value = liveVolume, onValueChange = { liveVolume = it.filter { ch -> ch.isDigit() || ch == '.' }.take(8) }, label = { Text("قيمة الصفقة المستهدفة بعملة الحساب (لا تتجاوزها قيمة التنفيذ)") }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
@@ -1673,7 +1673,7 @@ private fun TradeDashboard() {
                             liveBusy = false
                         }
                     }) { Text("إيقاف التداول") }
-                    Button(enabled = !liveBusy && !liveArmed && liveConfirmToken.length >= 32 && (scanAllAssets || (liveInstrument.isNotBlank() && liveTimeframe in setOf("1m", "5m", "15m", "1h"))), onClick = {
+                    Button(enabled = !liveBusy && !liveArmed && liveConfirmToken.length >= 32 && (scanAllAssets || (liveInstrument.isNotBlank() && liveTimeframe in setOf("1m", "5m", "15m", "30m", "1h", "4h"))), onClick = {
                         if (liveAccountMode == "real") {
                             showLiveActivationConfirm = true
                         } else {

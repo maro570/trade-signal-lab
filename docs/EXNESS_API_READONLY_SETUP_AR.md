@@ -21,10 +21,10 @@
 - `POST /exness/api/test-connection` — يوقّع طلب اكتشاف Access Point ثم يقرأ بيانات الحساب.
 - `GET /exness/api/instruments` — الأدوات المتاحة للحساب.
 - `GET /exness/api/candles?instrument=EURUSD&timeframe=M5&start=2026-01-01T00%3A00%3A00Z&count=300&price_type=bid` — شموع تاريخية.
-- `GET /exness/api/analyze?instrument=EURUSD&timeframe=5m&start=2026-01-01T00%3A00%3A00Z&count=300&price_type=bid&mode=forex` — يجلب الشموع ثم يمررها مباشرة لمحرك التحليل؛ يدعم 1m و5m و15m و1h، ويشترط 60 شمعة على الأقل.
+- `GET /exness/api/analyze?instrument=EURUSD&timeframe=5m&start=2026-01-01T00%3A00%3A00Z&count=300&price_type=bid&mode=forex` — يجلب الشموع ثم يمررها مباشرة لمحرك التحليل؛ يدعم 1m و5m و15m و30m و1h و4h، ويشترط 60 شمعة على الأقل.
 - `WS /exness/api/stream/ticks/EURUSD` — بث ticks عبر Backend بعد توقيع مصافحة WebSocket إلى Exness.
 
-يدعم جلب الشموع أطر Exness: S1, S5, S15, M1, M3, M5, M10, M15, M30, H1, H2, H4, D1, W1, MN. حد الطلب المحلي 1000 شمعة؛ يجب احترام حدود الحساب الفعلية التي تعيدها Exness وعدم اعتبار الحد المحلي ضماناً لحدود الوسيط.
+يقتصر جلب الشموع في هذا التطبيق على أطر Exness الستة: M1, M5, M15, M30, H1, H4. لا يدعم التحليل هنا D1 أو W1 أو MN أو أي إطار آخر، حتى لو كان Exness API يوفره في واجهات أخرى. حد الطلب المحلي 1000 شمعة؛ يجب احترام حدود الحساب الفعلية التي تعيدها Exness وعدم اعتبار الحد المحلي ضماناً لحدود الوسيط.
 
 ## أمان وتشغيل
 

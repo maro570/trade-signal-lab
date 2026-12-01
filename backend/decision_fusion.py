@@ -6,6 +6,7 @@ probability, does not establish profitability, and can never authorize orders.
 from __future__ import annotations
 
 from typing import Any
+from timeframe_catalog import TIMEFRAMES
 
 
 DIRECTIONS = {"BUY", "SELL"}
@@ -113,7 +114,7 @@ def build_signal_candidate(consensus: dict[str, Any], *, instrument: str,
         raise ValueError("candidate_requires_aligned_non_executable_consensus")
     if not isinstance(instrument, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,11}", instrument):
         raise ValueError("invalid_candidate_instrument")
-    if timeframe not in {"1m", "5m", "15m", "1h"}:
+    if timeframe not in TIMEFRAMES:
         raise ValueError("invalid_candidate_timeframe")
     if not isinstance(candle_timestamp, int) or candle_timestamp <= 0:
         raise ValueError("invalid_candidate_candle_timestamp")

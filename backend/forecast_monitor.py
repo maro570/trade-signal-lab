@@ -12,6 +12,7 @@ import sqlite3
 import time
 from pathlib import Path
 from typing import Any
+from timeframe_catalog import TIMEFRAME_SECONDS
 
 DEFAULT_DB = Path(__file__).parent / "data" / "forecast_monitor.sqlite3"
 
@@ -215,7 +216,7 @@ def performance_report(*, symbol: str | None = None, timeframe: str | None = Non
     }
 
 
-_TIMEFRAME_SECONDS = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600}
+_TIMEFRAME_SECONDS = TIMEFRAME_SECONDS
 
 def _candle_value(candle: Any, key: str) -> Any:
     return candle.get(key) if isinstance(candle, dict) else getattr(candle, key)

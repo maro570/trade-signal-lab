@@ -13,6 +13,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from timeframe_catalog import TIMEFRAMES
 
 
 def _db_path() -> Path:
@@ -152,7 +153,7 @@ def record_candidate_attribution(candidate_id: str, client_request_id: str,
     ):
         if not isinstance(value, str) or not 1 <= len(value) <= limit:
             raise ValueError("invalid_" + label)
-    if timeframe not in {"1m", "5m", "15m", "1h"}:
+    if timeframe not in TIMEFRAMES:
         raise ValueError("invalid_timeframe")
     if direction not in {"buy", "sell"}:
         raise ValueError("invalid_direction")

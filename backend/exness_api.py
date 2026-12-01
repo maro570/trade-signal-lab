@@ -9,6 +9,7 @@ import os
 import re
 import time
 from typing import Any
+from timeframe_catalog import EXNESS_CANDLE_TIMEFRAMES
 from datetime import datetime, timezone
 from urllib.parse import urlsplit, urlencode
 
@@ -201,7 +202,7 @@ class ExnessReadOnlyClient:
         """Fetch bounded historical OHLC candles; GET-only and account scoped."""
         if not re.fullmatch(r"[A-Za-z0-9._-]{1,11}", instrument):
             raise ExnessConfigError("Invalid Exness instrument symbol")
-        allowed_timeframes = {"S1", "S5", "S15", "M1", "M3", "M5", "M10", "M15", "M30", "H1", "H2", "H4", "D1", "W1", "MN"}
+        allowed_timeframes = set(EXNESS_CANDLE_TIMEFRAMES.values())
         if timeframe not in allowed_timeframes:
             raise ExnessConfigError("Unsupported Exness candle timeframe")
         if price_type not in {"bid", "ask", "both"}:

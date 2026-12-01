@@ -1,5 +1,14 @@
 from exness_universe import classify_instrument, infer_category
 
+def test_otc_and_real_market_are_separately_classified():
+    otc = classify_instrument("EURUSD-OTC", {"category": "forex"})
+    real = classify_instrument("EURUSD", {"category": "forex"})
+    assert otc["market_class"] == "otc"
+    assert otc["market_class_source"] == "explicit_symbol_suffix"
+    assert real["market_class"] == "real_market"
+    assert real["market_class"] != otc["market_class"]
+
+
 def test_official_category_overrides_symbol_guess():
     assert infer_category("AAPL", {"category": "stocks"}) == ("stocks", "exness_conditions")
     assert infer_category("BTCUSD", {"category": "forex"}) == ("forex", "exness_conditions")

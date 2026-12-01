@@ -4,11 +4,12 @@ Parameters are selected by one-step-ahead SSE on the supplied history only.
 This is a price forecast, not a trading signal or calibrated probability.
 """
 from __future__ import annotations
+from timeframe_catalog import TIMEFRAMES
 from math import isfinite
 
 
 def run_holt_forecast(candles, timeframe: str, prediction_length: int = 3) -> dict:
-    if timeframe not in {"1m", "5m", "15m", "1h"}:
+    if timeframe not in TIMEFRAMES:
         raise ValueError("Unsupported timeframe")
     if not 1 <= prediction_length <= 12:
         raise ValueError("prediction_length must be between 1 and 12")

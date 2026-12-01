@@ -7,10 +7,11 @@ import json, math, os, sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from timeframe_catalog import TIMEFRAMES as SUPPORTED_TIMEFRAMES
 
 ENGINE_IDS = ("chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
               "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m")
-TIMEFRAMES = ("1m", "5m", "15m", "1h")
+TIMEFRAMES = SUPPORTED_TIMEFRAMES
 
 
 def _path() -> Path:
@@ -84,8 +85,27 @@ def get_config() -> dict[str, Any]:
             db.execute("INSERT INTO engine_config_history VALUES(0,?,?,?)", (raw, now, "initial_defaults"))
             return {**_defaults(), "revision": 0, "updated_at": now,
                     "execution": "research_only", "live_eligible": False}
-        return {**json.loads(row["config_json"]), "revision": row["revision"],
-                "updated_at": row["updated_at"], "execution": "research_only", "live_eligible": False}
+        raw = json.loads(row["config_json"])
+        expanded = False
+        for engine in raw.get("engines", {}).values():
+            frames = engine.get("timeframes", [])
+            for frame in TIMEFRAMES:
+                if frame not in frames:
+                    frames.append(frame)
+                    expanded = True
+        if expanded:
+            revision = int(row["revision"]) + 1
+            now = datetime.now(timezone.utc).isoformat()
+            encoded = json.dumps(raw, sort_keys=True, allow_nan=False)
+            db.execute("INSERT INTO engine_config_history VALUES(?,?,?,?)",
+                       (revision, encoded, now, "timeframe_scope_expansion_1m_4h"))
+            db.execute("UPDATE engine_config SET revision=?,config_json=?,updated_at=? WHERE singleton=1",
+                       (revision, encoded, now))
+            db.commit()
+        else:
+            revision, now = int(row["revision"]), row["updated_at"]
+        return {**raw, "revision": revision, "updated_at": now,
+                "execution": "research_only", "live_eligible": False}
     finally:
         db.close()
 

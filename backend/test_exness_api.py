@@ -190,6 +190,23 @@ def test_exness_api_analyze_feeds_historical_candles_into_engine(monkeypatch):
     assert data["execution"] == "disabled"
 
 
+def test_exness_candle_client_accepts_only_the_six_selected_intraday_frames(monkeypatch):
+    from exness_api import ExnessReadOnlyClient, ExnessConfigError
+    client = object.__new__(ExnessReadOnlyClient)
+    client.access_point = "https://api.exness.com"
+    client.account_id = "123"
+    client._get_json = lambda host, path: {"candles": []}
+    for frame in ("M1", "M5", "M15", "M30", "H1", "H4"):
+        client.read_candles("EURUSD", frame, "2026-01-01T00:00:00Z", 60, "bid")
+    for frame in ("D1", "W1", "MN", "M3", "H2"):
+        try:
+            client.read_candles("EURUSD", frame, "2026-01-01T00:00:00Z", 60, "bid")
+        except ExnessConfigError:
+            pass
+        else:
+            raise AssertionError("unsupported Exness timeframe must be rejected")
+
+
 def test_exness_api_analyze_rejects_unsupported_timeframe_and_short_history():
     import main
     from fastapi.testclient import TestClient

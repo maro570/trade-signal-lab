@@ -49,9 +49,27 @@ def infer_category(symbol: str, conditions: dict[str, Any] | None = None) -> tup
         return "stock_or_unknown_candidate", "symbol_heuristic"
     return "unknown", "no_category_metadata"
 
+def _market_class(symbol: str, conditions: dict[str, Any]) -> tuple[str, str]:
+    for key in ("market_class", "market_type", "instrument_type"):
+        value = _text(conditions.get(key)).replace("-", "_").replace(" ", "_")
+        if value in {"otc", "over_the_counter"}:
+            return "otc", "exness_conditions:" + key
+        if value in {"real", "real_market", "exchange", "spot"}:
+            return "real_market", "exness_conditions:" + key
+    for key in ("is_otc", "otc"):
+        if conditions.get(key) is True:
+            return "otc", "exness_conditions:" + key
+        if conditions.get(key) is False:
+            return "real_market", "exness_conditions:" + key
+    if re.search(r"(?:[._-]OTC|OTC)$", symbol.upper()):
+        return "otc", "explicit_symbol_suffix"
+    return "real_market", "exness_account_instrument_universe"
+
+
 def classify_instrument(symbol: str, conditions: dict[str, Any] | None) -> dict[str, Any]:
     c = conditions if isinstance(conditions, dict) else {}
     category, category_source = infer_category(symbol, c)
+    market_class, market_class_source = _market_class(symbol, c)
     normalized_category = category.removesuffix("_candidate")
     trade_mode = _text(c.get("trade_mode"))
     unsupported = normalized_category in UNSUPPORTED_API_CATEGORIES
@@ -88,6 +106,8 @@ def classify_instrument(symbol: str, conditions: dict[str, Any] | None) -> dict[
         trade_reason = "conditions_allow_candidate_only_requires_live_preflight"
     return {
         "instrument": symbol.upper(),
+        "market_class": market_class,
+        "market_class_source": market_class_source,
         "category": category,
         "category_source": category_source,
         "trade_mode": trade_mode or None,

@@ -8,8 +8,9 @@ import hashlib
 import json
 import math
 from typing import Any
+from timeframe_catalog import TIMEFRAME_SECONDS as CANONICAL_TIMEFRAME_SECONDS
 
-TIMEFRAME_SECONDS = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600}
+TIMEFRAME_SECONDS = CANONICAL_TIMEFRAME_SECONDS
 
 
 def evaluate_signal_safety(*, symbol: str, timeframe: str, direction: str,

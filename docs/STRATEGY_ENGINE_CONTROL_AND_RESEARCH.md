@@ -36,7 +36,7 @@ Each of the six known strategy families has:
 - weight from 0 to 5;
 - allowed markets (forex, metals, energies, indices, crypto);
 - allowed regimes (trend, range, transition, high_volatility);
-- allowed timeframes (1m, 5m, 15m, 1h);
+- allowed timeframes (1m, 5m, 15m, 30m, 1h, 4h);
 - minimum rule strength from 0 to 5.
 
 Global settings control minimum agreement and weighted score. The strategy evaluator continues to report rule-confluence points, not probabilities.
