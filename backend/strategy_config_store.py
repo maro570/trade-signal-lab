@@ -127,8 +127,27 @@ def get_config() -> dict[str, Any]:
                        (0, json.dumps({"global": config["global"], "strategies": config["strategies"]}, sort_keys=True), now, "initial_defaults"))
             return {**config, "updated_at": now}
         raw = json.loads(row["config_json"])
-        return {**raw, "schema_version": 1, "revision": row["revision"],
-                "updated_at": row["updated_at"], "execution": "research_only", "live_eligible": False}
+        expanded = False
+        for strategy in raw.get("strategies", {}).values():
+            frames = strategy.get("timeframes", [])
+            for frame in TIMEFRAMES:
+                if frame not in frames:
+                    frames.append(frame)
+                    expanded = True
+        if expanded:
+            revision = int(row["revision"]) + 1
+            now = datetime.now(timezone.utc).isoformat()
+            encoded = json.dumps({"global": raw["global"], "strategies": raw["strategies"]},
+                                 ensure_ascii=False, sort_keys=True, allow_nan=False)
+            db.execute("INSERT INTO strategy_config_history VALUES(?,?,?,?)",
+                       (revision, encoded, now, "timeframe_scope_expansion_1m_4h"))
+            db.execute("UPDATE strategy_config SET revision=?,config_json=?,updated_at=? WHERE singleton=1",
+                       (revision, encoded, now))
+            db.commit()
+        else:
+            revision, now = int(row["revision"]), row["updated_at"]
+        return {**raw, "schema_version": 1, "revision": revision,
+                "updated_at": now, "execution": "research_only", "live_eligible": False}
     finally:
         db.close()
 
