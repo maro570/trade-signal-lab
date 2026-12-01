@@ -1914,6 +1914,10 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
         raise ValueError("daily_realized_loss_limit_reached")
 
     conditions = client.read_instrument_conditions(candidate["instrument"])
+    from exness_universe import classify_instrument
+    market_classification = classify_instrument(candidate["instrument"], conditions)
+    if market_classification.get("market_class") == "otc":
+        raise ValueError("otc_execution_blocked_until_separate_validation")
     if conditions.get("trade_mode") != "enabled":
         raise ValueError("instrument_trading_disabled")
     category = str(conditions.get("category", "")).lower()
@@ -2277,6 +2281,8 @@ def _auto_live_cycle() -> dict:
                 strategy_votes=strategy_report.get("votes"),
                 strategy_signals=strategy_report.get("strategy_signals"),
             )
+            from exness_universe import classify_instrument
+            candidate["market_class"] = classify_instrument(instrument, {}).get("market_class", "unverified")
             # Preserve the exact saved account profile through approval and
             # execution; otherwise the approval endpoint cannot resolve the
             # real-only profile from the pending candidate.
