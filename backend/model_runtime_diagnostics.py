@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util, os, platform
 from pathlib import Path
 from typing import Any
+from timeframe_catalog import TIMEFRAMES
 
 MODELS = {
     "chronos2": {"name":"Amazon Chronos-2","model_id":"amazon/chronos-2","packages":("chronos","torch","pandas"),"requirements_file":"requirements-ml-chronos2.txt","minimum_candles":64,"cache_folder":"models--amazon--chronos-2"},
@@ -124,7 +125,7 @@ def model_runtime_status() -> dict[str, Any]:
 def model_preflight(model_id: str, candle_count: int, timeframe: str) -> dict[str, Any]:
     if model_id not in MODELS: raise ValueError(f"model_id must be one of: {', '.join(MODELS)}")
     if candle_count < 0: raise ValueError("candle_count cannot be negative")
-    if timeframe not in {"1m","5m","15m","1h"}: raise ValueError("Unsupported timeframe; use 1m, 5m, 15m or 1h")
+    if timeframe not in TIMEFRAMES: raise ValueError("Unsupported timeframe; use 1m, 5m, 15m, 30m, 1h or 4h")
     spec=MODELS[model_id]; row=_row(model_id,spec)
     missing=[p for p,ok in row["packages"].items() if not ok]
     enough=candle_count>=spec["minimum_candles"]
