@@ -62,11 +62,18 @@ def test_analysis_request_rejects_partial_or_non_monotonic_timestamps():
         AnalyzeRequest(symbol="EUR/USD", timeframe="1m", candles=candles)
 
 
-def test_analysis_request_rejects_unknown_mode_and_timeframe():
+def test_analysis_accepts_all_six_intraday_timeframes():
+    for frame in ("1m", "5m", "15m", "30m", "1h", "4h"):
+        request = AnalyzeRequest(symbol="EUR/USD", timeframe=frame, mode="forex", candles=make_candles())
+        assert request.timeframe == frame
+
+
+def test_analysis_request_rejects_daily_weekly_monthly_and_unknown_mode():
     import pytest
     from pydantic import ValidationError
-    with pytest.raises(ValidationError):
-        AnalyzeRequest(symbol="EUR/USD", timeframe="30m", mode="forex", candles=make_candles())
+    for frame in ("1d", "1w", "1M", "D1", "W1", "MN"):
+        with pytest.raises(ValidationError):
+            AnalyzeRequest(symbol="EUR/USD", timeframe=frame, mode="forex", candles=make_candles())
     with pytest.raises(ValidationError):
         AnalyzeRequest(symbol="EUR/USD", timeframe="1m", mode="casino", candles=make_candles())
 
@@ -431,8 +438,8 @@ def test_automatic_ai_gate_blocks_neutral_opposing_or_high_risk_reviews():
 def test_engine_info_reports_current_release_and_modes():
     from main import engine_info
     info = engine_info()
-    assert info["version"] == "1.34.20"
-    assert info["timeframes"] == ["1m", "5m", "15m", "1h"]
+    assert info["version"] == "1.34.22"
+    assert info["timeframes"] == ["1m", "5m", "15m", "30m", "1h", "4h"]
     assert info["modes"] == ["forex"]
 
 
