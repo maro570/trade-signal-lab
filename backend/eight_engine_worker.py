@@ -8,6 +8,7 @@ from __future__ import annotations
 import json, math, os, sys, time
 from pathlib import Path
 from types import SimpleNamespace
+from timeframe_catalog import TIMEFRAMES
 
 PREFIX = "TSL_ENGINE_RESULT="
 
@@ -36,7 +37,7 @@ def run(payload):
     timeframe = str(payload["timeframe"])
     horizon = int(payload.get("prediction_length", 3))
     candles = [SimpleNamespace(**row) for row in payload["candles"]]
-    if timeframe not in {"1m", "5m", "15m", "1h"} or not 1 <= horizon <= 12:
+    if timeframe not in TIMEFRAMES or not 1 <= horizon <= 12:
         raise ValueError("unsupported_timeframe_or_prediction_length")
     if len(candles) < 512:
         raise ValueError("eight_engine_requires_512_candles")
