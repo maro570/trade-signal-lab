@@ -11,6 +11,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from timeframe_catalog import TIMEFRAMES as SUPPORTED_TIMEFRAMES
 
 STRATEGY_IDS = (
     "ema_directional_efficiency_trend",
@@ -20,7 +21,7 @@ STRATEGY_IDS = (
     "volatility_expansion",
     "liquidity_sweep_reversal",
 )
-TIMEFRAMES = ("1m", "5m", "15m", "1h")
+TIMEFRAMES = SUPPORTED_TIMEFRAMES
 MARKETS = ("forex", "metals", "indices", "energies", "crypto")
 REGIMES = ("trend", "range", "transition", "high_volatility")
 
