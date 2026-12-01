@@ -7,10 +7,11 @@ import json, math, os, sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from timeframe_catalog import TIMEFRAMES as SUPPORTED_TIMEFRAMES
 
 ENGINE_IDS = ("chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
               "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m")
-TIMEFRAMES = ("1m", "5m", "15m", "1h")
+TIMEFRAMES = SUPPORTED_TIMEFRAMES
 
 
 def _path() -> Path:
