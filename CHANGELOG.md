@@ -1,3 +1,9 @@
+## Exness universe and timeframe scope
+- Supported analysis frames are exactly 1m, 5m, 15m, 30m, 1h and 4h; D1/W1/MN and all other frames are rejected by analysis and candle-history APIs.
+- All-assets scanning walks the selected account's full Exness instrument list across all six supported frames using a resumable instrument/frame cursor.
+- Instrument audit results report real-market versus OTC classification separately with the evidence source; OTC is never inferred from a generic asset category.
+- Engine, strategy, forecast, signal-safety and Android timeframe controls share the same six-frame contract.
+
 # Trade Signal Lab — v1.34.17
 
 ## v1.34.17 — إصلاح ألوان النص وتحسينات الكفاءة
