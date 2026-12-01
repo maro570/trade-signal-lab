@@ -1656,9 +1656,12 @@ def exness_account_instrument_universe(
         if not page_symbols:
             next_cursor = cursor
         counts = {}
+        market_class_counts = {}
         for item in instruments:
             category = item.get("category", "unknown")
             counts[category] = counts.get(category, 0) + 1
+            market_class = item.get("market_class", "unverified")
+            market_class_counts[market_class] = market_class_counts.get(market_class, 0) + 1
         audit_complete = next_cursor >= len(symbols) and not rate_limited
         result = {
             "broker": "Exness", "account_mode": account_mode,
@@ -1669,7 +1672,7 @@ def exness_account_instrument_universe(
             "cursor": cursor, "next_cursor": next_cursor,
             "batch_size": batch_size, "has_more": next_cursor < len(symbols),
             "audit_complete": audit_complete, "rate_limited": rate_limited,
-            "category_counts": counts, "instruments": instruments,
+            "category_counts": counts, "market_class_counts": market_class_counts, "instruments": instruments,
             "api_documented_exclusions": {
                 "stocks": "not_supported_for_trading_or_market_data_by_current_Trader_API",
                 "indices": "not_supported_for_trading_or_market_data_by_current_Trader_API",
@@ -2461,7 +2464,7 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
                            x_live_trade_confirm: str = Header(default="", alias="X-Live-Trade-Confirm")):
     if req.account_mode not in {"demo", "real"}:
         raise HTTPException(422, "Select the saved Exness Demo or Real account profile")
-    if req.timeframe not in auto_live.INTERVALS: raise HTTPException(422, "Supported timeframes: 1m, 5m, 15m, 1h")
+    if req.timeframe not in auto_live.INTERVALS: raise HTTPException(422, "Supported timeframes: 1m, 5m, 15m, 30m, 1h, 4h")
     confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
     if len(confirmation) < 32 or not hmac.compare_digest(x_live_trade_confirm, confirmation):
         raise HTTPException(403, "Explicit live-trade confirmation is required")
