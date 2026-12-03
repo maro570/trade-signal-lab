@@ -16,6 +16,9 @@ def test_core_and_fortytwo_providers_require_explicit_free_tier_and_privacy_allo
     assert router.provider_api_allowed("fortytwo") is True
     assert router.provider_api_allowed("deepseek") is False
     monkeypatch.setenv("TSL_AI_PAID_USAGE_CONFIRMED_PROVIDERS", "deepseek")
+    assert router.provider_api_allowed("deepseek") is False
+    monkeypatch.setenv("TSL_AI_DEEPSEEK_DAILY_REQUEST_CAP", "20")
+    monkeypatch.setenv("TSL_AI_DEEPSEEK_DAILY_TOKEN_CAP", "50000")
     assert router.provider_api_allowed("deepseek") is True
     assert router.available_providers(configured) == ["gemini", "groq", "cloudflare", "zai", "deepseek", "fortytwo"]
 
