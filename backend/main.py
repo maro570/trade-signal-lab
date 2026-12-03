@@ -3996,7 +3996,9 @@ def ai_providers_endpoint():
                 "paid_usage_allowed_by_default": False,
                 "fortytwo_free_model_requires_explicit_data_sharing_acknowledgement": True,
                 "fortytwo_free_model_data_policy": "requests are collected and used to improve Fortytwo services; never send personal, confidential or secret data",
-                "deepseek_api_is_paid_and_requires_explicit_paid_usage_opt_in": True
+                "deepseek_api_is_paid_and_requires_explicit_paid_usage_opt_in": True,
+                "deepseek_demo_review_requires_separate_opt_in": True,
+                "deepseek_demo_review_opt_in": os.getenv("TSL_AI_DEEPSEEK_DEMO_REVIEW_ACCEPTED", "false").strip().lower() in {"1", "true", "yes", "on"}
             },
             "role": "independent_advisory_review_only",
             "keys_location": "backend/.env", "keys_exposed": False,
