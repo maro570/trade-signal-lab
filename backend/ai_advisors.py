@@ -11,6 +11,8 @@ PROVIDERS = {
     "groq": {"env": "GROQ_API_KEY", "default_model": "openai/gpt-oss-20b", "endpoint": "https://api.groq.com/openai/v1/chat/completions"},
     "cloudflare": {"env": "CLOUDFLARE_API_TOKEN", "default_model": "@cf/qwen/qwen3.8-27b", "endpoint": ""},
     "zai": {"env": "ZAI_API_KEY", "default_model": "glm-4.7-flash", "endpoint": "https://api.z.ai/api/paas/v4/chat/completions"},
+    "deepseek": {"env": "DEEPSEEK_API_KEY", "default_model": "deepseek-flash", "endpoint": "https://api.deepseek.com/chat/completions"},
+    "fortytwo": {"env": "FORTYTWO_API_KEY", "default_model": "deepseek/deepseek-v4.1-flash-1017:free", "endpoint": "https://api.fortytwo.network/v1/chat/completions"},
 }
 
 # In-process telemetry is deliberately non-persistent and resets on backend restart.
@@ -68,7 +70,9 @@ PROVIDER_ROLES = {
     "gemini": "المحلل الأساسي للسوق: يقرأ اتجاه الإشارة والسياق الفني والمؤشرات ويحدد ما ينقص قبل الاستنتاج.",
     "groq": "المراجع السريع: يفحص اتساق الإشارة بسرعة، ويلتقط التناقضات والمخاطر الواضحة عند الحاجة للاحتياط.",
     "cloudflare": "المراجع المستقل الثاني: يتحدى الافتراضات، ويبحث عن تفسير بديل أو بيانات ناقصة قبل قبول النتيجة.",
-    "zai": "المراجع النقدي والمشرف: يراجع الاستنتاج النهائي ويكشف التعارضات؛ وهو المشرف التشغيلي الأساسي للنظام."
+    "zai": "المراجع النقدي والمشرف: يراجع الاستنتاج النهائي ويكشف التعارضات؛ وهو المشرف التشغيلي الأساسي للنظام.",
+    "deepseek": "مراجع إضافي مستقل: يعيد فحص الاستنتاج الفني ويختبر التفسيرات البديلة؛ API مباشر مدفوع ولا يملك صلاحيات تنفيذ.",
+    "fortytwo": "مراجع تجريبي إضافي: يفحص ملخصًا فنيًا منزوع الهوية فقط؛ لا يستقبل بيانات حساب أو معلومات شخصية أو سرية ولا يملك صلاحيات تنفيذ."
 }
 
 
@@ -81,14 +85,18 @@ def provider_system_prompt(name: str, operational: bool = False) -> str:
             "zai": "You are the lead read-only production supervisor. Audit the whole sanitized system snapshot, identify the most important operational blockers, and prioritize concrete verification steps.",
             "gemini": "You are the first backup operations auditor. Independently verify readiness evidence and identify missing proof; do not discuss market direction.",
             "groq": "You are the rapid backup operations checker. Focus on urgent service, quota, and reconciliation failures; do not discuss market direction.",
-            "cloudflare": "You are the second independent backup operations auditor. Challenge optimistic assumptions and identify durability, monitoring, or evidence gaps; do not discuss market direction."
+            "cloudflare": "You are the second independent backup operations auditor. Challenge optimistic assumptions and identify durability, monitoring, or evidence gaps; do not discuss market direction.",
+            "deepseek": "You are an additional read-only backup operations auditor. Do not receive or request account credentials, personal data, or confidential account history.",
+            "fortytwo": "You are not authorized for operational supervision. If invoked, review only a non-confidential technical snapshot and state missing evidence; never request account or personal data."
         }[name]
         return SUPERVISOR_SYSTEM + " Assigned role: " + role
     role = {
         "gemini": "You are the lead technical market analyst. Assess the supplied indicators, regime, direction, and timeframe context. State what supports or weakens the engine view.",
         "groq": "You are the rapid independent signal checker. Check internal consistency, obvious contradictions, stale or missing inputs, and immediate risk flags.",
         "cloudflare": "You are the second independent market reviewer. Challenge the initial interpretation, consider a plausible alternative reading, and identify evidence that would invalidate the bias.",
-        "zai": "You are the senior critical reviewer. Audit the prior technical conclusion for hidden assumptions, conflicting evidence, and reasons to abstain; be conservative and favor neutral when evidence is incomplete."
+        "zai": "You are the senior critical reviewer. Audit the prior technical conclusion for hidden assumptions, conflicting evidence, and reasons to abstain; be conservative and favor neutral when evidence is incomplete.",
+        "deepseek": "You are an additional independent technical reviewer. Challenge the engine interpretation, identify alternative explanations and data-quality risks; abstain when evidence is incomplete.",
+        "fortytwo": "You are an experimental independent technical reviewer. Analyze only the supplied non-confidential, de-identified indicators and timeframe; do not infer account identity, holdings, balance, or private strategy information."
     }[name]
     return SYSTEM + " Assigned role: " + role
 
@@ -107,6 +115,10 @@ def provider_status() -> dict[str, Any]:
         if name=="cloudflare":
             result[name]["account_id_configured"]=bool(os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip())
             result[name]["configured"] = configured and result[name]["account_id_configured"]
+        if name == "fortytwo":
+            result[name]["free_model_data_policy"] = "requests_are_collected_and_used_to_improve_services; do_not_send_personal_or_confidential_data"
+        if name == "deepseek":
+            result[name]["billing"] = "paid_api; explicit_paid_usage_opt_in_required"
     return result
 
 
@@ -203,7 +215,14 @@ async def review_with_provider(name: str, snapshot: dict[str, Any],
         endpoint="https://generativelanguage.googleapis.com/v1beta/interactions"
     else:
         endpoint=cfg["endpoint"]
-    user="Review this sanitized technical snapshot. It is not a request to execute or place a trade:\n"+json.dumps(snapshot, ensure_ascii=False, allow_nan=False)
+    review_snapshot = snapshot
+    if name == "fortytwo":
+        # Free-model requests are collected for product/model improvement. Remove symbol,
+        # account mode, account data, IDs and all fields outside this strict technical allowlist.
+        allowed = {"timeframe", "engine_direction", "engine_score", "quality", "regime",
+                   "indicators", "risk_notes", "data_source", "is_live_data"}
+        review_snapshot = {key: snapshot[key] for key in allowed if key in snapshot}
+    user="Review this sanitized technical snapshot. It is not a request to execute or place a trade:\n"+json.dumps(review_snapshot, ensure_ascii=False, allow_nan=False)
     headers={"Content-Type":"application/json"}
     if name=="gemini":
         headers["x-goog-api-key"]=key
@@ -283,8 +302,8 @@ def compact_chat_messages(messages: list[dict[str, str]]) -> list[dict[str, str]
 
 async def chat_with_provider(name: str, messages: list[dict[str, str]]) -> dict[str, Any]:
     """Bounded conversational adapter. The model has no tools and cannot execute actions."""
-    if name not in {"gemini", "groq", "cloudflare", "zai"}:
-        raise ValueError("chat supports Gemini, GroqCloud, Cloudflare Workers AI and Z.AI")
+    if name not in {"gemini", "groq", "cloudflare", "zai", "deepseek"}:
+        raise ValueError("chat supports Gemini, GroqCloud, Cloudflare Workers AI, Z.AI and DeepSeek; Fortytwo free-model chat is disabled to prevent personal or confidential data sharing")
     cfg = PROVIDERS[name]
     key = os.getenv(cfg["env"], "").strip()
     if not key:
