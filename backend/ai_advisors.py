@@ -11,8 +11,8 @@ PROVIDERS = {
     "groq": {"env": "GROQ_API_KEY", "default_model": "openai/gpt-oss-20b", "endpoint": "https://api.groq.com/openai/v1/chat/completions"},
     "cloudflare": {"env": "CLOUDFLARE_API_TOKEN", "default_model": "@cf/qwen/qwen3.8-27b", "endpoint": ""},
     "zai": {"env": "ZAI_API_KEY", "default_model": "glm-4.7-flash", "endpoint": "https://api.z.ai/api/paas/v4/chat/completions"},
-    "deepseek": {"env": "DEEPSEEK_API_KEY", "default_model": "deepseek-flash", "endpoint": "https://api.deepseek.com/chat/completions"},
     "fortytwo": {"env": "FORTYTWO_API_KEY", "default_model": "deepseek/deepseek-v4.1-flash-1017:free", "endpoint": "https://api.fortytwo.network/v1/chat/completions"},
+    "deepseek": {"env": "DEEPSEEK_API_KEY", "default_model": "deepseek-flash", "endpoint": "https://api.deepseek.com/chat/completions"},
 }
 
 # In-process telemetry is deliberately non-persistent and resets on backend restart.
