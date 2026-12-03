@@ -232,7 +232,7 @@ class AIReviewRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_providers(self):
-        allowed={"gemini", "groq", "cloudflare", "zai"}
+        allowed={"gemini", "groq", "cloudflare", "zai", "deepseek", "fortytwo"}
         if len(set(self.providers)) != len(self.providers) or any(p not in allowed for p in self.providers):
             raise ValueError("providers must be a unique list of supported AI providers; an empty list uses the quota-aware router")
         return self
@@ -249,8 +249,8 @@ class AIChatRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_chat(self):
-        if self.provider not in {"gemini", "groq", "cloudflare", "zai"}:
-            raise ValueError("provider must be Gemini, GroqCloud, Cloudflare Workers AI or Z.AI")
+        if self.provider not in {"gemini", "groq", "cloudflare", "zai", "deepseek"}:
+            raise ValueError("provider must be Gemini, GroqCloud, Cloudflare Workers AI, Z.AI or DeepSeek; Fortytwo is review-only because its free tier collects request content")
         if any(item.role not in {"user", "assistant"} for item in self.messages):
             raise ValueError("chat roles must be user or assistant")
         if self.messages[-1].role != "user":
@@ -3707,6 +3707,9 @@ async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] =
     """Use one provider at a time with atomic daily request/token reservations."""
     configured = ai_provider_status()
     candidates = ai_provider_router.available_providers(configured)
+    if operational:
+        # Never send operational journals, account history or system internals to newly added providers.
+        candidates = [name for name in candidates if name not in {"deepseek", "fortytwo"}]
     if requested:
         requested_set = set(requested)
         candidates = [name for name in candidates if name in requested_set]
@@ -3761,7 +3764,8 @@ async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] =
 def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
     providers = ai_provider_status()
-    active_review_providers = {name: providers.get(name, {}) for name in ai_provider_router.available_providers(providers)}
+    active_review_providers = {name: providers.get(name, {}) for name in ai_provider_router.available_providers(providers)
+                               if name not in {"deepseek", "fortytwo"}}
     return {"supervisor": ai_supervisor.status(),
             "gemini": providers.get("gemini", {}), "zai": providers.get("zai", {}),
             "providers": providers,
@@ -3867,7 +3871,8 @@ def ai_supervisor_strategies(x_admin_token: str = Header(default="", alias="X-Ad
 async def ai_supervisor_review(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
     configured = ai_provider_status()
-    provider_names = ai_provider_router.available_providers(configured)
+    provider_names = [name for name in ai_provider_router.available_providers(configured)
+                      if name not in {"deepseek", "fortytwo"}]
     if not provider_names:
         return {"status": "skipped_no_eligible_provider", "execution": "advisory_only",
                 "provider_router": ai_provider_router.status(),
@@ -3909,7 +3914,7 @@ async def ai_chat_endpoint(req: AIChatRequest,
     """Authenticated conversational AI. Advisory only; no tools or trading permissions."""
     _require_supervisor_admin(x_admin_token)
     if not ai_provider_router.provider_api_allowed(req.provider):
-        raise HTTPException(503, "This AI provider is blocked until its free-tier-only status is explicitly confirmed in Blitz Environment.")
+        raise HTTPException(503, "This AI provider is blocked until its billing and data-handling policy is explicitly confirmed in Blitz Environment.")
     messages = compact_chat_messages([{"role": item.role, "content": item.content} for item in req.messages])
     estimated_tokens = _estimate_ai_tokens(messages, 1100)
     if not ai_provider_router.reserve_request(req.provider, estimated_tokens):
@@ -3941,20 +3946,26 @@ async def ai_chat_endpoint(req: AIChatRequest,
 def ai_providers_endpoint():
     """Show optional AI providers and persistent routing telemetry without exposing API keys."""
     providers = ai_provider_status()
-    confirmed_free_tier = [name for name in ("gemini", "groq", "cloudflare", "zai")
-                           if ai_provider_router.provider_api_allowed(name)]
+    confirmed_free_tier = [name for name in ai_provider_router.PROVIDER_ORDER
+                           if name != "deepseek" and ai_provider_router.provider_api_allowed(name)]
+    confirmed_paid_usage = [name for name in ai_provider_router.PROVIDER_ORDER
+                            if name == "deepseek" and ai_provider_router.provider_api_allowed(name)]
     return {"providers": providers,
             "provider_roles": PROVIDER_ROLES,
             "provider_router": ai_provider_router.status(),
-            "free_tier_policy": {
-                "confirmed_providers": confirmed_free_tier,
+            "provider_usage_policy": {
+                "confirmed_free_tier_providers": confirmed_free_tier,
+                "confirmed_paid_usage_providers": confirmed_paid_usage,
                 "eligible_providers": ai_provider_router.available_providers(providers),
-                "paid_usage_allowed_by_default": False
+                "paid_usage_allowed_by_default": False,
+                "fortytwo_free_model_requires_explicit_data_sharing_acknowledgement": True,
+                "fortytwo_free_model_data_policy": "requests are collected and used to improve Fortytwo services; never send personal, confidential or secret data",
+                "deepseek_api_is_paid_and_requires_explicit_paid_usage_opt_in": True
             },
             "role": "independent_advisory_review_only",
             "keys_location": "backend/.env", "keys_exposed": False,
             "configuration_available": len(os.getenv("APP_CONFIG_TOKEN", "").strip()) >= 32,
-            "note": "LLM reviews cannot create, modify, or override a trading signal."}
+            "note": "LLM reviews cannot create, modify, or override a trading signal. Fortytwo is limited to de-identified technical reviews; DeepSeek API is paid and opt-in."}
 
 
 @app.post("/ai/configure")
@@ -3994,7 +4005,7 @@ async def ai_configure_endpoint(request: Request, x_admin_token: str = Header(de
 async def ai_test_endpoint(req: AIProviderTestRequest):
     """Perform a real minimal provider request, independent of market data."""
     if not ai_provider_router.provider_api_allowed(req.provider):
-        raise HTTPException(503, "AI provider testing is blocked until its free-tier-only status is explicitly confirmed in Blitz Environment.")
+        raise HTTPException(503, "AI provider testing is blocked until its billing and data-handling policy is explicitly confirmed in Blitz Environment.")
     probe = {"symbol": "CONNECTION_TEST", "timeframe": "1m", "mode": "test",
              "engine_direction": "WAIT", "engine_score": 0, "quality": "test",
              "regime": "unknown", "indicators": {}, "risk_notes": ["Connectivity test only"],
