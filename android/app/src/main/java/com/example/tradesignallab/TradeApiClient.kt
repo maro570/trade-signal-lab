@@ -712,7 +712,7 @@ object TradeApiClient {
     fun chatWithAI(baseUrl: String, adminToken: String, provider: String,
                    messages: JSONArray): JSONObject {
         require(adminToken.isNotBlank()) { "أدخل APP_CONFIG_TOKEN في إعدادات الخادم لاستخدام محادثة AI." }
-        require(provider in setOf("gemini", "groq", "cloudflare", "zai")) { "اختر Gemini أو GroqCloud أو Cloudflare Workers AI أو Z.AI." }
+        require(provider in setOf("gemini", "groq", "cloudflare", "zai", "deepseek")) { "اختر Gemini أو GroqCloud أو Cloudflare Workers AI أو Z.AI أو DeepSeek." }
         require(messages.length() in 1..16) { "سياق المحادثة غير صالح." }
         requireServerReady(baseUrl)
         val body = JSONObject().put("provider", provider).put("messages", messages)
@@ -728,14 +728,14 @@ object TradeApiClient {
 
 
     fun reviewWithAI(baseUrl: String, symbol: String, timeframe: String, mode: String, candlesJson: String,
-                     providers: List<String> = listOf("gemini", "groq", "cloudflare", "zai")): JSONObject {
+                     providers: List<String> = emptyList()): JSONObject {
         val candles = JSONArray(candlesJson)
         require(candles.length() >= 60) { "أدخل 60 شمعة OHLC على الأقل قبل مراجعة AI." }
         val analysis = JSONObject().put("symbol", symbol.trim()).put("timeframe", timeframe)
             .put("mode", mode).put("candles", candles)
         val selected = JSONArray()
         providers.distinct().forEach { selected.put(it) }
-        require(selected.length() > 0) { "اختر مزود ذكاء اصطناعي واحدًا على الأقل." }
+        // An empty provider list deliberately delegates to the server's quota-aware six-provider router.
         return postJson(baseUrl, "/ai/review", JSONObject().put("analysis", analysis)
             .put("providers", selected))
     }
