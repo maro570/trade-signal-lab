@@ -167,11 +167,11 @@ private fun TradeDashboard() {
     var supervisorJournalText by remember { mutableStateOf("سجل التعلم لم يتم تحميله بعد.") }
     var supervisorReviewText by remember { mutableStateOf("ستظهر هنا مراجعة مزودي AI المجهزين لحالة الخادم والمحركات والتجارب.") }
     var supervisorReviewBusy by remember { mutableStateOf(false) }
-    var chatProvider by remember { mutableStateOf(prefs.getString("ai_chat_provider", "gemini")?.takeIf { it in setOf("gemini", "groq", "cloudflare", "zai", "deepseek") } ?: "gemini") }
+    var chatProvider by remember { mutableStateOf(prefs.getString("ai_chat_provider", "gemini")?.takeIf { it in setOf("gemini", "groq", "cloudflare", "zai") } ?: "gemini") }
     var eligibleAiProviders by remember { mutableStateOf(emptySet<String>()) }
     var chatInput by remember { mutableStateOf("") }
     var chatBusy by remember { mutableStateOf(false) }
-    var chatStatus by remember { mutableStateOf("المحادثة تستخدم مزودًا مؤهلًا؛ DeepSeek يتطلب موافقة على الاستخدام المدفوع، وFortytwo مخصص للمراجعة الفنية فقط.") }
+    var chatStatus by remember { mutableStateOf("المحادثة الاستشارية تستخدم أحد مزودي AI الأساسيين الأربعة؛ DeepSeek وFortytwo مخصصان للمراجعة الفنية فقط.") }
     var statsForecast by remember { mutableStateOf<JSONObject?>(null) }
     var statsRuntime by remember { mutableStateOf<JSONObject?>(null) }
     var statsProviders by remember { mutableStateOf<JSONObject?>(null) }
@@ -932,7 +932,7 @@ private fun TradeDashboard() {
                                 }) { Text("مسح") }
                             }
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("gemini" to "Gemini", "groq" to "GroqCloud", "cloudflare" to "Cloudflare AI", "zai" to "Z.AI", "deepseek" to "DeepSeek").forEach { (providerId, providerTitle) ->
+                                listOf("gemini" to "Gemini", "groq" to "GroqCloud", "cloudflare" to "Cloudflare AI", "zai" to "Z.AI").forEach { (providerId, providerTitle) ->
                                     FilterChip(selected = chatProvider == providerId, onClick = {
                                         chatProvider = providerId
                                         prefs.edit().putString("ai_chat_provider", providerId).apply()
