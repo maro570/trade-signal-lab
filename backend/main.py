@@ -3957,7 +3957,7 @@ def ai_providers_endpoint():
             "provider_router": ai_provider_router.status(),
             "free_tier_policy": {
                 "confirmed_providers": confirmed_free_tier,
-                "eligible_providers": ai_provider_router.available_providers(providers),
+                "eligible_providers": [name for name in ai_provider_router.available_providers(providers) if name != "deepseek"],
                 "paid_usage_allowed_by_default": False
             },
             "provider_usage_policy": {
@@ -4074,7 +4074,7 @@ async def ai_review_endpoint(req: AIReviewRequest):
     # Escalate only when the first usable opinion is uncertain, high-risk or conflicts
     # with the deterministic engine. Stop early if the second opinion agrees cleanly.
     escalation_reason = None
-    while valid and len(attempted) < 4 and (high_risk or disagreement or engine_disagreement or neutral_review):
+    while valid and len(attempted) < 6 and (high_risk or disagreement or engine_disagreement or neutral_review):
         if escalation_reason is None:
             if high_risk:
                 escalation_reason = "high_risk_review"
