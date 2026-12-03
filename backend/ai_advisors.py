@@ -117,6 +117,8 @@ def provider_status() -> dict[str, Any]:
             result[name]["configured"] = configured and result[name]["account_id_configured"]
         if name == "fortytwo":
             result[name]["free_model_data_policy"] = "requests_are_collected_and_used_to_improve_services; do_not_send_personal_or_confidential_data"
+            result[name]["configured"] = configured and result[name]["model"].endswith(":free")
+            result[name]["model_policy"] = "free_model_id_required"
         if name == "deepseek":
             result[name]["billing"] = "paid_api; explicit_paid_usage_opt_in_required"
     return result
@@ -206,6 +208,9 @@ async def review_with_provider(name: str, snapshot: dict[str, Any],
     instructions = system_prompt or SYSTEM
     if not key: return {"provider":name,"configured":False,"status":"skipped_no_api_key"}
     model=os.getenv("CLOUDFLARE_AI_MODEL" if name == "cloudflare" else name.upper()+"_MODEL", cfg["default_model"])
+    if name == "fortytwo" and not model.endswith(":free"):
+        return {"provider": name, "configured": False, "status": "blocked_non_free_model",
+                "message": "Fortytwo integration is restricted to the explicitly approved :free model."}
     if name=="cloudflare":
         account_id=os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
         if not account_id:
