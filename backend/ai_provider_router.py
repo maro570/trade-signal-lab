@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Iterable
 
 # Keep the original four providers first. New providers are opt-in fallbacks only.
-PROVIDER_ORDER = ("gemini", "groq", "cloudflare", "zai", "deepseek", "fortytwo")
+PROVIDER_ORDER = ("gemini", "groq", "cloudflare", "zai", "fortytwo", "deepseek")
 
 
 def _db_path() -> Path:
