@@ -276,8 +276,8 @@ class AIProviderTestRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_provider(self):
-        if self.provider not in {"gemini", "groq", "cloudflare", "zai"}:
-            raise ValueError("provider must be gemini, groq, cloudflare, or zai")
+        if self.provider not in {"gemini", "groq", "cloudflare", "zai", "deepseek", "fortytwo"}:
+            raise ValueError("provider must be one of the six supported AI reviewers")
         return self
 
 
@@ -3953,6 +3953,11 @@ def ai_providers_endpoint():
     return {"providers": providers,
             "provider_roles": PROVIDER_ROLES,
             "provider_router": ai_provider_router.status(),
+            "free_tier_policy": {
+                "confirmed_providers": confirmed_free_tier,
+                "eligible_providers": ai_provider_router.available_providers(providers),
+                "paid_usage_allowed_by_default": False
+            },
             "provider_usage_policy": {
                 "confirmed_free_tier_providers": confirmed_free_tier,
                 "confirmed_paid_usage_providers": confirmed_paid_usage,
