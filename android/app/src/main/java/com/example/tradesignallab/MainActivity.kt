@@ -1441,7 +1441,9 @@ private fun TradeDashboard() {
                                         }
                                         if (provider == "deepseek") {
                                             val deepseekEligible = (0 until eligibleProviders.length()).any { eligibleProviders.optString(it) == "deepseek" }
+                                            val demoReviewOptIn = providerUsagePolicy.optBoolean("deepseek_demo_review_opt_in", false)
                                             Text(if (deepseekEligible) "DeepSeek API مدفوع ومؤهل ضمن سقفي الطلبات والرموز اليوميين المضبوطين." else "DeepSeek API مدفوع؛ يلزم مفتاح API وموافقة الاستخدام المدفوع وسقفا يوميان موجبان قبل التفعيل.", style = MaterialTheme.typography.bodySmall, color = if (deepseekEligible) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.tertiary)
+                                            Text(if (demoReviewOptIn) "مراجعة نتائج Demo بواسطة DeepSeek مفعّلة بعد موافقة الخصوصية." else "مراجعة نتائج Demo بواسطة DeepSeek متوقفة حتى تفعيل موافقة الخصوصية المنفصلة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                                         }
                                         if (provider == "cloudflare") {
                                             Text("معرّف الحساب: ${if (item.optBoolean("account_id_configured")) "مُعدّ" else "مفقود"}", style = MaterialTheme.typography.bodySmall)
