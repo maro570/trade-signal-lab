@@ -248,6 +248,8 @@ async def review_with_provider(name: str, snapshot: dict[str, Any],
     else:
         headers["Authorization"]="Bearer "+key
         body={"model":model,"temperature":0,"max_tokens":500,"messages":[{"role":"system","content":instructions},{"role":"user","content":user}]}
+        if name in {"deepseek", "fortytwo"}:
+            body["response_format"] = {"type": "json_object"}
     started = time.monotonic()
     async with httpx.AsyncClient(timeout=httpx.Timeout(25.0, connect=8.0)) as client:
         response = await client.post(endpoint, headers=headers, json=body)
