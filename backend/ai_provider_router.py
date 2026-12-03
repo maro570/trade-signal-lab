@@ -355,6 +355,11 @@ def status(now: float | None = None) -> dict[str, dict]:
                     "local_requests_per_hour_cap": int(os.getenv("TSL_AI_FORTYTWO_MAX_REQUESTS_PER_HOUR", "200")),
                     "estimated_tokens_last_hour": hourly_tokens,
                     "local_hourly_token_cap": int(os.getenv("TSL_AI_FORTYTWO_HOURLY_TOKEN_CAP", "500000")),
+                    "rate_limited": bool(
+                        recent_minute >= int(os.getenv("TSL_AI_FORTYTWO_MAX_REQUESTS_PER_MINUTE", "8"))
+                        or recent_hour >= int(os.getenv("TSL_AI_FORTYTWO_MAX_REQUESTS_PER_HOUR", "200"))
+                        or hourly_tokens >= int(os.getenv("TSL_AI_FORTYTWO_HOURLY_TOKEN_CAP", "500000"))
+                    ),
                     "limits_scope": "this_app_instance_and_configured_sqlite_database_only"
                 }
             result[name] = {
@@ -373,7 +378,8 @@ def status(now: float | None = None) -> dict[str, dict]:
                 "requests_remaining": request_remaining, "tokens_remaining": token_remaining,
                 "quota_cap_configured": bool(request_cap or token_cap),
                 "quota_limited": bool((request_cap and requests + reserved_requests >= request_cap) or
-                                      (token_cap and tokens + reserved_tokens >= token_cap)),
+                                      (token_cap and tokens + reserved_tokens >= token_cap) or
+                                      (fortytwo_limits and fortytwo_limits.get("rate_limited"))),
                 "circuit_open": cooldown_until > moment,
                 "cooldown_until": cooldown_until or None,
                 "storage": "sqlite_configured_path",
