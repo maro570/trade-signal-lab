@@ -312,16 +312,13 @@ def compact_chat_messages(messages: list[dict[str, str]]) -> list[dict[str, str]
 
 async def chat_with_provider(name: str, messages: list[dict[str, str]]) -> dict[str, Any]:
     """Bounded conversational adapter. The model has no tools and cannot execute actions."""
-    if name not in {"gemini", "groq", "cloudflare", "zai", "deepseek"}:
-        raise ValueError("chat supports Gemini, GroqCloud, Cloudflare Workers AI, Z.AI and DeepSeek; Fortytwo free-model chat is disabled to prevent personal or confidential data sharing")
+    if name not in {"gemini", "groq", "cloudflare", "zai"}:
+        raise ValueError("chat is limited to the four primary providers; DeepSeek and Fortytwo are review-only")
     cfg = PROVIDERS[name]
     key = os.getenv(cfg["env"], "").strip()
     if not key:
         return {"provider": name, "status": "skipped_no_api_key"}
     model = os.getenv("CLOUDFLARE_AI_MODEL" if name == "cloudflare" else name.upper() + "_MODEL", cfg["default_model"])
-    if name == "deepseek" and model != "deepseek-flash":
-        return {"provider": name, "status": "blocked_unapproved_model",
-                "message": "Initial DeepSeek integration is restricted to the lower-cost deepseek-flash model."}
     safe_messages = compact_chat_messages(messages)
     if not safe_messages or safe_messages[-1]["role"] != "user":
         raise ValueError("last chat message must be a user message")
