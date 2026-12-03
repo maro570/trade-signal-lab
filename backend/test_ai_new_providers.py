@@ -177,3 +177,19 @@ def test_market_review_can_route_to_fortytwo_when_explicitly_selected(monkeypatc
         {"timeframe": "5m"}, requested=["fortytwo"], preferred_provider="fortytwo"
     ))
     assert result["selected_provider"] == "fortytwo"
+
+
+def test_new_providers_reject_unapproved_model_variants(monkeypatch):
+    monkeypatch.setenv("FORTYTWO_API_KEY", "test-fortytwo-key-not-real")
+    monkeypatch.setenv("FORTYTWO_MODEL", "deepseek/deepseek-v4.1-flash-1017")
+    fortytwo = ai_advisors.provider_status()["fortytwo"]
+    assert fortytwo["configured"] is False
+    result = asyncio.run(ai_advisors.review_with_provider("fortytwo", {"timeframe": "1m"}))
+    assert result["status"] == "blocked_non_free_model"
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-deepseek-key-not-real")
+    monkeypatch.setenv("DEEPSEEK_MODEL", "deepseek-v4-pro")
+    deepseek = ai_advisors.provider_status()["deepseek"]
+    assert deepseek["configured"] is False
+    result = asyncio.run(ai_advisors.review_with_provider("deepseek", {"timeframe": "1m"}))
+    assert result["status"] == "blocked_unapproved_model"
