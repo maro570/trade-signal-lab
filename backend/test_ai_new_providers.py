@@ -69,7 +69,7 @@ def test_fortytwo_review_sends_only_deidentified_technical_allowlist(monkeypatch
     assert call["endpoint"] == "https://api.fortytwo.network/v1/chat/completions"
     assert call["body"]["model"] == "deepseek/deepseek-v4.1-flash-1017:free"
     user_content = call["body"]["messages"][1]["content"]
-    sent = json.loads(user_content.split("\\n", 1)[1])
+    sent = json.loads(user_content.split("\n", 1)[1])
     assert sent == {
         "timeframe": "5m",
         "engine_direction": "WAIT",
