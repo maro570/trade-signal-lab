@@ -1030,6 +1030,25 @@ def ai_supervisor_demo_history_report(
         raise HTTPException(502, str(exc)) from None
 
 
+_DEEPSEEK_DEMO_PRIVATE_KEYS = {
+    "account_id", "account_fingerprint", "deal_id", "order_id", "position_id",
+    "login", "email", "phone", "api_key", "password", "access_token",
+    "raw_deals", "raw_orders", "credentials",
+}
+
+
+def _deepseek_demo_evidence_snapshot(value: Any) -> Any:
+    """Remove account/broker identifiers and raw records before optional paid DeepSeek review."""
+    if isinstance(value, dict):
+        return {str(key): _deepseek_demo_evidence_snapshot(item)
+                for key, item in value.items() if str(key).lower() not in _DEEPSEEK_DEMO_PRIVATE_KEYS}
+    if isinstance(value, list):
+        return [_deepseek_demo_evidence_snapshot(item) for item in value]
+    if isinstance(value, tuple):
+        return [_deepseek_demo_evidence_snapshot(item) for item in value]
+    return value
+
+
 @app.post("/ai/supervisor/demo-history/review")
 async def ai_supervisor_demo_history_review(
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
@@ -1106,7 +1125,9 @@ async def ai_supervisor_demo_history_review(
                     "testable recommendations. Never invent net PnL when costs are incomplete. "
                     "Do not authorize or execute Real trading. Return the required review JSON."
                 )
-                result = await review_with_provider(provider, snapshot, system_prompt=prompt)
+                provider_snapshot = (_deepseek_demo_evidence_snapshot(snapshot)
+                                     if provider == "deepseek" else snapshot)
+                result = await review_with_provider(provider, provider_snapshot, system_prompt=prompt)
             except Exception as exc:
                 result = {"provider": provider, "status": "review_failed",
                           "error_type": type(exc).__name__, "execution": "advisory_only"}
