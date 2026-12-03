@@ -107,7 +107,9 @@ def provider_api_allowed(name: str) -> bool:
     if name not in PROVIDER_ORDER:
         return False
     if name == "deepseek":
-        return name in _confirmed_set("TSL_AI_PAID_USAGE_CONFIRMED_PROVIDERS")
+        # Paid use requires both explicit consent and finite local daily guardrails.
+        return (name in _confirmed_set("TSL_AI_PAID_USAGE_CONFIRMED_PROVIDERS")
+                and _cap(name, "request") > 0 and _cap(name, "token") > 0)
     if name == "fortytwo":
         privacy_accepted = os.getenv("TSL_AI_FORTYTWO_FREE_DATA_SHARING_ACCEPTED", "").strip().lower() in {"1", "true", "yes", "on"}
         return privacy_accepted and name in _confirmed_set("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS")
