@@ -319,6 +319,9 @@ async def chat_with_provider(name: str, messages: list[dict[str, str]]) -> dict[
     if not key:
         return {"provider": name, "status": "skipped_no_api_key"}
     model = os.getenv("CLOUDFLARE_AI_MODEL" if name == "cloudflare" else name.upper() + "_MODEL", cfg["default_model"])
+    if name == "deepseek" and model != "deepseek-flash":
+        return {"provider": name, "status": "blocked_unapproved_model",
+                "message": "Initial DeepSeek integration is restricted to the lower-cost deepseek-flash model."}
     safe_messages = compact_chat_messages(messages)
     if not safe_messages or safe_messages[-1]["role"] != "user":
         raise ValueError("last chat message must be a user message")
