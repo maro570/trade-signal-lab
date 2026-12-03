@@ -68,6 +68,7 @@ def test_fortytwo_review_sends_only_deidentified_technical_allowlist(monkeypatch
     call = _FakeAsyncClient.calls[-1]
     assert call["endpoint"] == "https://api.fortytwo.network/v1/chat/completions"
     assert call["body"]["model"] == "deepseek/deepseek-v4.1-flash-1017:free"
+    assert call["body"]["response_format"] == {"type": "json_object"}
     user_content = call["body"]["messages"][1]["content"]
     sent = json.loads(user_content.split("\n", 1)[1])
     assert sent == {
@@ -99,6 +100,7 @@ def test_deepseek_review_uses_official_paid_api_model(monkeypatch):
     call = _FakeAsyncClient.calls[-1]
     assert call["endpoint"] == "https://api.deepseek.com/chat/completions"
     assert call["body"]["model"] == "deepseek-flash"
+    assert call["body"]["response_format"] == {"type": "json_object"}
 
 
 def test_fortytwo_rolling_limits_keep_headroom_below_published_free_tier(monkeypatch, tmp_path):
