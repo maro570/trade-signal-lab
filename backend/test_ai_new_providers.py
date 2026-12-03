@@ -139,3 +139,41 @@ def test_new_provider_request_models_allow_review_but_not_fortytwo_chat():
     assert AIChatRequest(provider="deepseek", messages=[{"role": "user", "content": "test"}]).provider == "deepseek"
     with pytest.raises(ValidationError):
         AIChatRequest(provider="fortytwo", messages=[{"role": "user", "content": "test"}])
+
+
+def test_operational_reviews_exclude_deepseek_and_fortytwo(monkeypatch):
+    import main
+
+    monkeypatch.setattr(main, "ai_provider_status", lambda: {
+        "deepseek": {"configured": True}, "fortytwo": {"configured": True}
+    })
+    monkeypatch.setattr(main.ai_provider_router, "available_providers",
+                        lambda _configured: ["deepseek", "fortytwo"])
+    result = asyncio.run(main._run_routed_ai_review({}, operational=True))
+    assert result["attempts"] == {}
+    assert result["selected_provider"] is None
+
+
+def test_market_review_can_route_to_fortytwo_when_explicitly_selected(monkeypatch):
+    import main
+
+    monkeypatch.setattr(main, "ai_provider_status", lambda: {"fortytwo": {"configured": True}})
+    monkeypatch.setattr(main.ai_provider_router, "available_providers",
+                        lambda _configured: ["fortytwo"])
+    monkeypatch.setattr(main.ai_provider_router, "select_provider",
+                        lambda providers: providers[0] if providers else None)
+    monkeypatch.setattr(main.ai_provider_router, "reserve_request", lambda *_args: True)
+    monkeypatch.setattr(main.ai_provider_router, "record_result", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(main.ai_provider_router, "status", lambda: {})
+
+    async def fake_review(provider, snapshot, system_prompt=None):
+        return {"provider": provider, "status": "ok", "review": {
+            "bias": "neutral", "risk_level": "medium", "red_flags": [],
+            "missing_data": [], "summary": "synthetic"
+        }}
+
+    monkeypatch.setattr(main, "review_with_provider", fake_review)
+    result = asyncio.run(main._run_routed_ai_review(
+        {"timeframe": "5m"}, requested=["fortytwo"], preferred_provider="fortytwo"
+    ))
+    assert result["selected_provider"] == "fortytwo"
