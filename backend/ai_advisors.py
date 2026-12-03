@@ -86,7 +86,7 @@ def provider_system_prompt(name: str, operational: bool = False) -> str:
             "gemini": "You are the first backup operations auditor. Independently verify readiness evidence and identify missing proof; do not discuss market direction.",
             "groq": "You are the rapid backup operations checker. Focus on urgent service, quota, and reconciliation failures; do not discuss market direction.",
             "cloudflare": "You are the second independent backup operations auditor. Challenge optimistic assumptions and identify durability, monitoring, or evidence gaps; do not discuss market direction.",
-            "deepseek": "You are an additional read-only backup operations auditor. Do not receive or request account credentials, personal data, or confidential account history.",
+            "deepseek": "You are a read-only Demo-evidence reviewer. Analyze only aggregated Demo performance evidence and configuration summaries. Never request or infer account identifiers, credentials, personal data, Real-account history, or raw broker records; all recommendations require human review.",
             "fortytwo": "You are not authorized for operational supervision. If invoked, review only a non-confidential technical snapshot and state missing evidence; never request account or personal data."
         }[name]
         return SUPERVISOR_SYSTEM + " Assigned role: " + role
