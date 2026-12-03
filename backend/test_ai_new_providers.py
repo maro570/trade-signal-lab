@@ -136,7 +136,8 @@ def test_new_provider_request_models_allow_review_but_not_fortytwo_chat():
         },
         "providers": ["fortytwo", "deepseek"]
     }).providers == ["fortytwo", "deepseek"]
-    assert AIChatRequest(provider="deepseek", messages=[{"role": "user", "content": "test"}]).provider == "deepseek"
+    with pytest.raises(ValidationError):
+        AIChatRequest(provider="deepseek", messages=[{"role": "user", "content": "test"}])
     with pytest.raises(ValidationError):
         AIChatRequest(provider="fortytwo", messages=[{"role": "user", "content": "test"}])
 
