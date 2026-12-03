@@ -1440,7 +1440,8 @@ private fun TradeDashboard() {
                                             if (rolling != null) Text("حدود Fortytwo المحلية: ${rolling.optInt("requests_last_minute")}/${rolling.optInt("local_requests_per_minute_cap")} طلب/دقيقة • ${rolling.optInt("requests_last_hour")}/${rolling.optInt("local_requests_per_hour_cap")} طلب/ساعة • ${rolling.optInt("estimated_tokens_last_hour")}/${rolling.optInt("local_hourly_token_cap")} رمز/ساعة", style = MaterialTheme.typography.bodySmall)
                                         }
                                         if (provider == "deepseek") {
-                                            Text("DeepSeek API مدفوع حسب عدد الرموز؛ تم تعطيل الاستخدام حتى تأكيد الموافقة وحدود الإنفاق.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                                            val deepseekEligible = (0 until eligibleProviders.length()).any { eligibleProviders.optString(it) == "deepseek" }
+                                            Text(if (deepseekEligible) "DeepSeek API مدفوع ومؤهل ضمن سقفي الطلبات والرموز اليوميين المضبوطين." else "DeepSeek API مدفوع؛ يلزم مفتاح API وموافقة الاستخدام المدفوع وسقفا يوميان موجبان قبل التفعيل.", style = MaterialTheme.typography.bodySmall, color = if (deepseekEligible) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.tertiary)
                                         }
                                         if (provider == "cloudflare") {
                                             Text("معرّف الحساب: ${if (item.optBoolean("account_id_configured")) "مُعدّ" else "مفقود"}", style = MaterialTheme.typography.bodySmall)
