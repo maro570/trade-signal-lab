@@ -121,6 +121,8 @@ def provider_status() -> dict[str, Any]:
             result[name]["model_policy"] = "free_model_id_required"
         if name == "deepseek":
             result[name]["billing"] = "paid_api; explicit_paid_usage_opt_in_required"
+            result[name]["configured"] = configured and result[name]["model"] == "deepseek-flash"
+            result[name]["model_policy"] = "deepseek_flash_only_initial_rollout"
     return result
 
 
@@ -211,6 +213,9 @@ async def review_with_provider(name: str, snapshot: dict[str, Any],
     if name == "fortytwo" and not model.endswith(":free"):
         return {"provider": name, "configured": False, "status": "blocked_non_free_model",
                 "message": "Fortytwo integration is restricted to the explicitly approved :free model."}
+    if name == "deepseek" and model != "deepseek-flash":
+        return {"provider": name, "configured": False, "status": "blocked_unapproved_model",
+                "message": "Initial DeepSeek integration is restricted to the lower-cost deepseek-flash model."}
     if name=="cloudflare":
         account_id=os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
         if not account_id:
