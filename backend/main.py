@@ -249,8 +249,8 @@ class AIChatRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_chat(self):
-        if self.provider not in {"gemini", "groq", "cloudflare", "zai", "deepseek"}:
-            raise ValueError("provider must be Gemini, GroqCloud, Cloudflare Workers AI, Z.AI or DeepSeek; Fortytwo is review-only because its free tier collects request content")
+        if self.provider not in {"gemini", "groq", "cloudflare", "zai"}:
+            raise ValueError("chat is limited to the four primary providers; DeepSeek and Fortytwo are review-only")
         if any(item.role not in {"user", "assistant"} for item in self.messages):
             raise ValueError("chat roles must be user or assistant")
         if self.messages[-1].role != "user":
@@ -1082,7 +1082,13 @@ async def ai_supervisor_demo_history_review(
         estimated_tokens = _estimate_ai_tokens(snapshot, 900)
         run_id = str(time.time_ns())
         reviewers = {}
-        for provider in ("gemini", "groq", "cloudflare", "zai"):
+        review_provider_order = ["gemini", "groq", "cloudflare", "zai"]
+        deepseek_demo_review_accepted = os.getenv("TSL_AI_DEEPSEEK_DEMO_REVIEW_ACCEPTED", "false").strip().lower() in {"1", "true", "yes", "on"}
+        if deepseek_demo_review_accepted and "deepseek" in eligible:
+            # DeepSeek direct API may receive only this Demo-only aggregated evidence snapshot
+            # after a separate privacy opt-in; no real-account history or broker identifiers are included.
+            review_provider_order.append("deepseek")
+        for provider in review_provider_order:
             if not configured.get(provider, {}).get("configured"):
                 reviewers[provider] = {"status": "skipped_not_configured"}
                 continue
@@ -1129,7 +1135,9 @@ async def ai_supervisor_demo_history_review(
         return {
             "status": "reviewed" if successful else "no_successful_reviewer",
             "reviewers": reviewers, "successful_reviewers": successful,
-            "all_four_reviewers_succeeded": len(successful) == 4,
+            "all_four_reviewers_succeeded": all(name in successful for name in ("gemini", "groq", "cloudflare", "zai")),
+            "deepseek_demo_review_enabled": deepseek_demo_review_accepted,
+            "deepseek_demo_review_attempted": "deepseek" in reviewers,
             "provider_router": ai_provider_router.status(),
             "raw_deals_or_identifiers_sent_to_ai": False,
             "settings_changed": False, "settings_recommendations_require_manual_review": True,
@@ -3772,7 +3780,7 @@ def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-
             "provider_roles": PROVIDER_ROLES,
             "provider_router": ai_provider_router.status(),
             "chat_providers": {name: providers.get(name, {}) for name in ai_provider_router.available_providers(providers)
-                               if name != "fortytwo"},
+                               if name not in {"deepseek", "fortytwo"}},
             "automatic_review": {
                 "enabled": any(item.get("configured", False) for item in active_review_providers.values()),
                 "providers": active_review_providers,
