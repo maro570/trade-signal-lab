@@ -212,8 +212,9 @@ private fun TradeDashboard() {
                     val journal = payload.optJSONObject("supervisor") ?: JSONObject()
                     val automaticReview = payload.optJSONObject("automatic_review") ?: JSONObject()
                     val configuredProviders = automaticReview.optJSONObject("providers") ?: JSONObject()
-                    eligibleAiProviders = configuredProviders.keys().asSequence()
-                        .filter { key -> configuredProviders.optJSONObject(key)?.optBoolean("configured", false) == true }
+                    val chatProviders = payload.optJSONObject("chat_providers") ?: configuredProviders
+                    eligibleAiProviders = chatProviders.keys().asSequence()
+                        .filter { key -> chatProviders.optJSONObject(key)?.optBoolean("configured", false) == true }
                         .toSet()
                     val allProviders = payload.optJSONObject("providers") ?: JSONObject()
                     val hasConfiguredProvider = configuredProviders.keys().asSequence().any { key ->
