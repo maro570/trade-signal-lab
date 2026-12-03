@@ -3,14 +3,24 @@ import time
 import ai_provider_router as router
 
 
-def test_all_four_providers_require_explicit_free_tier_allowlist(monkeypatch, tmp_path):
+def test_core_and_fortytwo_providers_require_explicit_free_tier_and_privacy_allowlist(monkeypatch, tmp_path):
     monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
-    configured = {name: {"configured": True} for name in ("gemini", "groq", "cloudflare", "zai")}
+    configured = {name: {"configured": True} for name in ("gemini", "groq", "cloudflare", "zai", "fortytwo", "deepseek")}
     monkeypatch.delenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", raising=False)
+    monkeypatch.delenv("TSL_AI_PAID_USAGE_CONFIRMED_PROVIDERS", raising=False)
+    monkeypatch.delenv("TSL_AI_FORTYTWO_FREE_DATA_SHARING_ACCEPTED", raising=False)
     assert router.available_providers(configured) == []
-    assert router.select_provider(["zai"]) is None
-    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "cloudflare,groq,zai,gemini")
-    assert router.available_providers(configured) == ["gemini", "groq", "cloudflare", "zai"]
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "cloudflare,groq,zai,gemini,fortytwo")
+    assert router.provider_api_allowed("fortytwo") is False
+    monkeypatch.setenv("TSL_AI_FORTYTWO_FREE_DATA_SHARING_ACCEPTED", "true")
+    assert router.provider_api_allowed("fortytwo") is True
+    assert router.provider_api_allowed("deepseek") is False
+    monkeypatch.setenv("TSL_AI_PAID_USAGE_CONFIRMED_PROVIDERS", "deepseek")
+    assert router.provider_api_allowed("deepseek") is False
+    monkeypatch.setenv("TSL_AI_DEEPSEEK_DAILY_REQUEST_CAP", "20")
+    monkeypatch.setenv("TSL_AI_DEEPSEEK_DAILY_TOKEN_CAP", "50000")
+    assert router.provider_api_allowed("deepseek") is True
+    assert router.available_providers(configured) == ["gemini", "groq", "cloudflare", "zai", "fortytwo", "deepseek"]
 
 
 def test_provider_rotation_uses_persistent_usage_counts(monkeypatch, tmp_path):
@@ -60,7 +70,7 @@ def test_zai_chat_and_api_test_are_blocked_until_allowlisted(monkeypatch):
     api_test = client.post("/ai/test", json={"provider": "zai"})
     assert chat.status_code == 503
     assert api_test.status_code == 503
-    assert "free-tier-only status" in chat.json()["detail"]
+    assert "billing and data-handling policy" in chat.json()["detail"]
 
 
  
@@ -83,8 +93,8 @@ def test_provider_status_exposes_free_policy_and_router_without_secrets(monkeypa
     response = TestClient(app).get("/ai/providers")
     assert response.status_code == 200
     data = response.json()
-    assert data["free_tier_policy"]["eligible_providers"] == ["gemini"]
-    assert data["free_tier_policy"]["paid_usage_allowed_by_default"] is False
+    assert data["provider_usage_policy"]["eligible_providers"] == ["gemini"]
+    assert data["provider_usage_policy"]["paid_usage_allowed_by_default"] is False
     assert "api_key" not in response.text.lower()
 
 
@@ -212,13 +222,15 @@ def test_gemini_is_primary_and_groq_is_fallback_when_both_free_confirmed(monkeyp
 def test_provider_roles_are_distinct_and_zai_leads_supervision():
     from ai_advisors import PROVIDER_ROLES, provider_system_prompt
 
-    assert set(PROVIDER_ROLES) == {"gemini", "groq", "cloudflare", "zai"}
-    assert len(set(PROVIDER_ROLES.values())) == 4
+    assert set(PROVIDER_ROLES) == {"gemini", "groq", "cloudflare", "zai", "deepseek", "fortytwo"}
+    assert len(set(PROVIDER_ROLES.values())) == 6
     assert "lead technical market analyst" in provider_system_prompt("gemini")
     assert "rapid independent signal checker" in provider_system_prompt("groq")
     assert "second independent market reviewer" in provider_system_prompt("cloudflare")
     assert "senior critical reviewer" in provider_system_prompt("zai")
     assert "lead read-only production supervisor" in provider_system_prompt("zai", operational=True)
+    assert "additional independent technical reviewer" in provider_system_prompt("deepseek")
+    assert "experimental independent technical reviewer" in provider_system_prompt("fortytwo")
     assert "backup operations auditor" in provider_system_prompt("gemini", operational=True)
 
 

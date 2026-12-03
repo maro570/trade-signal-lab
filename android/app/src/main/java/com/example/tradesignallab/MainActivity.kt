@@ -171,7 +171,7 @@ private fun TradeDashboard() {
     var eligibleAiProviders by remember { mutableStateOf(emptySet<String>()) }
     var chatInput by remember { mutableStateOf("") }
     var chatBusy by remember { mutableStateOf(false) }
-    var chatStatus by remember { mutableStateOf("المحادثة تستخدم أحد مزودي AI الأربعة وفق الإعدادات والحصص المتاحة على الخادم.") }
+    var chatStatus by remember { mutableStateOf("المحادثة الاستشارية تستخدم أحد مزودي AI الأساسيين الأربعة؛ DeepSeek وFortytwo مخصصان للمراجعة الفنية فقط.") }
     var statsForecast by remember { mutableStateOf<JSONObject?>(null) }
     var statsRuntime by remember { mutableStateOf<JSONObject?>(null) }
     var statsProviders by remember { mutableStateOf<JSONObject?>(null) }
@@ -212,8 +212,9 @@ private fun TradeDashboard() {
                     val journal = payload.optJSONObject("supervisor") ?: JSONObject()
                     val automaticReview = payload.optJSONObject("automatic_review") ?: JSONObject()
                     val configuredProviders = automaticReview.optJSONObject("providers") ?: JSONObject()
-                    eligibleAiProviders = configuredProviders.keys().asSequence()
-                        .filter { key -> configuredProviders.optJSONObject(key)?.optBoolean("configured", false) == true }
+                    val chatProviders = payload.optJSONObject("chat_providers") ?: configuredProviders
+                    eligibleAiProviders = chatProviders.keys().asSequence()
+                        .filter { key -> chatProviders.optJSONObject(key)?.optBoolean("configured", false) == true }
                         .toSet()
                     val allProviders = payload.optJSONObject("providers") ?: JSONObject()
                     val hasConfiguredProvider = configuredProviders.keys().asSequence().any { key ->
@@ -939,7 +940,7 @@ private fun TradeDashboard() {
                                 }
                             }
                             if (eligibleAiProviders.isEmpty()) {
-                                Text("لا يوجد مزود محادثة مؤهل حاليًا. يجب إعداد مفتاح المزود وتأكيد أن الحساب يعمل بالخطة المجانية فقط في Environment على Blitz.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                                Text("لا يوجد مزود محادثة مؤهل حاليًا. أعد المفتاح وفعّل موافقة الاستخدام المناسبة في Environment على Blitz.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                             } else {
                                 Text("المزودون المؤهلون: ${eligibleAiProviders.joinToString("، ")}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                             }
@@ -1395,10 +1396,10 @@ private fun TradeDashboard() {
                                 Text("مزودو الذكاء الاصطناعي عبر API", fontWeight = FontWeight.Bold)
                                 val providers = statsProviders?.optJSONObject("providers")
                                 val providerRouter = statsProviders?.optJSONObject("provider_router") ?: JSONObject()
-                                val freeTierPolicy = statsProviders?.optJSONObject("free_tier_policy") ?: JSONObject()
-                                val eligibleProviders = freeTierPolicy.optJSONArray("eligible_providers") ?: JSONArray()
+                                val providerUsagePolicy = statsProviders?.optJSONObject("provider_usage_policy") ?: JSONObject()
+                                val eligibleProviders = providerUsagePolicy.optJSONArray("eligible_providers") ?: JSONArray()
                                 val eligibleLabels = (0 until eligibleProviders.length()).joinToString("، ") { eligibleProviders.optString(it) }
-                                Text("المزودون المسموحون وفق تأكيد الخطة المجانية: ${eligibleLabels.ifBlank { "لا يوجد" }}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                                Text("المزودون المؤهلون وفق موافقات الخصوصية والفوترة والحصص: ${eligibleLabels.ifBlank { "لا يوجد" }}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                                 if (providers != null) {
                                     val providerNames = providers.keys()
                                     while (providerNames.hasNext()) {
@@ -1409,6 +1410,8 @@ private fun TradeDashboard() {
                                             "groq" -> "GroqCloud"
                                             "cloudflare" -> "Cloudflare Workers AI"
                                             "zai" -> "Z.AI"
+                                            "deepseek" -> "DeepSeek (مدفوع)"
+                                            "fortytwo" -> "Fortytwo (مجاني/مراجعة فقط)"
                                             else -> provider
                                         }
                                         val metrics = item.optJSONObject("metrics") ?: JSONObject()
@@ -1430,6 +1433,17 @@ private fun TradeDashboard() {
                                             }
                                             Text("ميزانية اليوم: $tokenUsage | $requestUsage | $quotaStatus", style = MaterialTheme.typography.bodySmall, color = if (routed.optBoolean("quota_limited")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary)
                                             Text("دوام سجل الراوتر: ${if (routed.optBoolean("durability_confirmed")) "مؤكد على التخزين الدائم" else "غير مؤكد؛ تحقق من وحدة التخزين على Blitz"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                                        }
+                                        if (provider == "fortytwo") {
+                                            Text("تنبيه خصوصية: طلبات النموذج المجاني تُجمع وتُستخدم لتحسين الخدمة؛ لا تُرسل بيانات شخصية أو سرية أو بيانات حساب Exness.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                            val rolling = routed?.optJSONObject("rolling_limits")
+                                            if (rolling != null) Text("حدود Fortytwo المحلية: ${rolling.optInt("requests_last_minute")}/${rolling.optInt("local_requests_per_minute_cap")} طلب/دقيقة • ${rolling.optInt("requests_last_hour")}/${rolling.optInt("local_requests_per_hour_cap")} طلب/ساعة • ${rolling.optInt("estimated_tokens_last_hour")}/${rolling.optInt("local_hourly_token_cap")} رمز/ساعة", style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        if (provider == "deepseek") {
+                                            val deepseekEligible = (0 until eligibleProviders.length()).any { eligibleProviders.optString(it) == "deepseek" }
+                                            val demoReviewOptIn = providerUsagePolicy.optBoolean("deepseek_demo_review_opt_in", false)
+                                            Text(if (deepseekEligible) "DeepSeek API مدفوع ومؤهل ضمن سقفي الطلبات والرموز اليوميين المضبوطين." else "DeepSeek API مدفوع؛ يلزم مفتاح API وموافقة الاستخدام المدفوع وسقفا يوميان موجبان قبل التفعيل.", style = MaterialTheme.typography.bodySmall, color = if (deepseekEligible) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.tertiary)
+                                            Text(if (demoReviewOptIn) "مراجعة نتائج Demo بواسطة DeepSeek مفعّلة بعد موافقة الخصوصية." else "مراجعة نتائج Demo بواسطة DeepSeek متوقفة حتى تفعيل موافقة الخصوصية المنفصلة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                                         }
                                         if (provider == "cloudflare") {
                                             Text("معرّف الحساب: ${if (item.optBoolean("account_id_configured")) "مُعدّ" else "مفقود"}", style = MaterialTheme.typography.bodySmall)

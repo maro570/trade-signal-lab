@@ -232,7 +232,7 @@ class AIReviewRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_providers(self):
-        allowed={"gemini", "groq", "cloudflare", "zai"}
+        allowed={"gemini", "groq", "cloudflare", "zai", "deepseek", "fortytwo"}
         if len(set(self.providers)) != len(self.providers) or any(p not in allowed for p in self.providers):
             raise ValueError("providers must be a unique list of supported AI providers; an empty list uses the quota-aware router")
         return self
@@ -250,7 +250,7 @@ class AIChatRequest(BaseModel):
     @model_validator(mode="after")
     def validate_chat(self):
         if self.provider not in {"gemini", "groq", "cloudflare", "zai"}:
-            raise ValueError("provider must be Gemini, GroqCloud, Cloudflare Workers AI or Z.AI")
+            raise ValueError("chat is limited to the four primary providers; DeepSeek and Fortytwo are review-only")
         if any(item.role not in {"user", "assistant"} for item in self.messages):
             raise ValueError("chat roles must be user or assistant")
         if self.messages[-1].role != "user":
@@ -276,8 +276,8 @@ class AIProviderTestRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_provider(self):
-        if self.provider not in {"gemini", "groq", "cloudflare", "zai"}:
-            raise ValueError("provider must be gemini, groq, cloudflare, or zai")
+        if self.provider not in {"gemini", "groq", "cloudflare", "zai", "deepseek", "fortytwo"}:
+            raise ValueError("provider must be one of the six supported AI reviewers")
         return self
 
 
@@ -1030,6 +1030,25 @@ def ai_supervisor_demo_history_report(
         raise HTTPException(502, str(exc)) from None
 
 
+_DEEPSEEK_DEMO_PRIVATE_KEYS = {
+    "account_id", "account_fingerprint", "deal_id", "order_id", "position_id",
+    "login", "email", "phone", "api_key", "password", "access_token",
+    "raw_deals", "raw_orders", "credentials",
+}
+
+
+def _deepseek_demo_evidence_snapshot(value: Any) -> Any:
+    """Remove account/broker identifiers and raw records before optional paid DeepSeek review."""
+    if isinstance(value, dict):
+        return {str(key): _deepseek_demo_evidence_snapshot(item)
+                for key, item in value.items() if str(key).lower() not in _DEEPSEEK_DEMO_PRIVATE_KEYS}
+    if isinstance(value, list):
+        return [_deepseek_demo_evidence_snapshot(item) for item in value]
+    if isinstance(value, tuple):
+        return [_deepseek_demo_evidence_snapshot(item) for item in value]
+    return value
+
+
 @app.post("/ai/supervisor/demo-history/review")
 async def ai_supervisor_demo_history_review(
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
@@ -1082,7 +1101,13 @@ async def ai_supervisor_demo_history_review(
         estimated_tokens = _estimate_ai_tokens(snapshot, 900)
         run_id = str(time.time_ns())
         reviewers = {}
-        for provider in ("gemini", "groq", "cloudflare", "zai"):
+        review_provider_order = ["gemini", "groq", "cloudflare", "zai"]
+        deepseek_demo_review_accepted = os.getenv("TSL_AI_DEEPSEEK_DEMO_REVIEW_ACCEPTED", "false").strip().lower() in {"1", "true", "yes", "on"}
+        if deepseek_demo_review_accepted and "deepseek" in eligible:
+            # DeepSeek direct API may receive only this Demo-only aggregated evidence snapshot
+            # after a separate privacy opt-in; no real-account history or broker identifiers are included.
+            review_provider_order.append("deepseek")
+        for provider in review_provider_order:
             if not configured.get(provider, {}).get("configured"):
                 reviewers[provider] = {"status": "skipped_not_configured"}
                 continue
@@ -1100,7 +1125,9 @@ async def ai_supervisor_demo_history_review(
                     "testable recommendations. Never invent net PnL when costs are incomplete. "
                     "Do not authorize or execute Real trading. Return the required review JSON."
                 )
-                result = await review_with_provider(provider, snapshot, system_prompt=prompt)
+                provider_snapshot = (_deepseek_demo_evidence_snapshot(snapshot)
+                                     if provider == "deepseek" else snapshot)
+                result = await review_with_provider(provider, provider_snapshot, system_prompt=prompt)
             except Exception as exc:
                 result = {"provider": provider, "status": "review_failed",
                           "error_type": type(exc).__name__, "execution": "advisory_only"}
@@ -1129,7 +1156,9 @@ async def ai_supervisor_demo_history_review(
         return {
             "status": "reviewed" if successful else "no_successful_reviewer",
             "reviewers": reviewers, "successful_reviewers": successful,
-            "all_four_reviewers_succeeded": len(successful) == 4,
+            "all_four_reviewers_succeeded": all(name in successful for name in ("gemini", "groq", "cloudflare", "zai")),
+            "deepseek_demo_review_enabled": deepseek_demo_review_accepted,
+            "deepseek_demo_review_attempted": "deepseek" in reviewers,
             "provider_router": ai_provider_router.status(),
             "raw_deals_or_identifiers_sent_to_ai": False,
             "settings_changed": False, "settings_recommendations_require_manual_review": True,
@@ -3707,6 +3736,9 @@ async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] =
     """Use one provider at a time with atomic daily request/token reservations."""
     configured = ai_provider_status()
     candidates = ai_provider_router.available_providers(configured)
+    if operational:
+        # Never send operational journals, account history or system internals to newly added providers.
+        candidates = [name for name in candidates if name not in {"deepseek", "fortytwo"}]
     if requested:
         requested_set = set(requested)
         candidates = [name for name in candidates if name in requested_set]
@@ -3761,12 +3793,15 @@ async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] =
 def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
     providers = ai_provider_status()
-    active_review_providers = {name: providers.get(name, {}) for name in ai_provider_router.available_providers(providers)}
+    active_review_providers = {name: providers.get(name, {}) for name in ai_provider_router.available_providers(providers)
+                               if name not in {"deepseek", "fortytwo"}}
     return {"supervisor": ai_supervisor.status(),
             "gemini": providers.get("gemini", {}), "zai": providers.get("zai", {}),
             "providers": providers,
             "provider_roles": PROVIDER_ROLES,
             "provider_router": ai_provider_router.status(),
+            "chat_providers": {name: providers.get(name, {}) for name in ai_provider_router.available_providers(providers)
+                               if name not in {"deepseek", "fortytwo"}},
             "automatic_review": {
                 "enabled": any(item.get("configured", False) for item in active_review_providers.values()),
                 "providers": active_review_providers,
@@ -3867,7 +3902,8 @@ def ai_supervisor_strategies(x_admin_token: str = Header(default="", alias="X-Ad
 async def ai_supervisor_review(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
     configured = ai_provider_status()
-    provider_names = ai_provider_router.available_providers(configured)
+    provider_names = [name for name in ai_provider_router.available_providers(configured)
+                      if name not in {"deepseek", "fortytwo"}]
     if not provider_names:
         return {"status": "skipped_no_eligible_provider", "execution": "advisory_only",
                 "provider_router": ai_provider_router.status(),
@@ -3909,7 +3945,7 @@ async def ai_chat_endpoint(req: AIChatRequest,
     """Authenticated conversational AI. Advisory only; no tools or trading permissions."""
     _require_supervisor_admin(x_admin_token)
     if not ai_provider_router.provider_api_allowed(req.provider):
-        raise HTTPException(503, "This AI provider is blocked until its free-tier-only status is explicitly confirmed in Blitz Environment.")
+        raise HTTPException(503, "This AI provider is blocked until its billing and data-handling policy is explicitly confirmed in Blitz Environment.")
     messages = compact_chat_messages([{"role": item.role, "content": item.content} for item in req.messages])
     estimated_tokens = _estimate_ai_tokens(messages, 1100)
     if not ai_provider_router.reserve_request(req.provider, estimated_tokens):
@@ -3941,20 +3977,33 @@ async def ai_chat_endpoint(req: AIChatRequest,
 def ai_providers_endpoint():
     """Show optional AI providers and persistent routing telemetry without exposing API keys."""
     providers = ai_provider_status()
-    confirmed_free_tier = [name for name in ("gemini", "groq", "cloudflare", "zai")
-                           if ai_provider_router.provider_api_allowed(name)]
+    confirmed_free_tier = [name for name in ai_provider_router.PROVIDER_ORDER
+                           if name != "deepseek" and ai_provider_router.provider_api_allowed(name)]
+    confirmed_paid_usage = [name for name in ai_provider_router.PROVIDER_ORDER
+                            if name == "deepseek" and ai_provider_router.provider_api_allowed(name)]
     return {"providers": providers,
             "provider_roles": PROVIDER_ROLES,
             "provider_router": ai_provider_router.status(),
             "free_tier_policy": {
                 "confirmed_providers": confirmed_free_tier,
-                "eligible_providers": ai_provider_router.available_providers(providers),
+                "eligible_providers": [name for name in ai_provider_router.available_providers(providers) if name != "deepseek"],
                 "paid_usage_allowed_by_default": False
+            },
+            "provider_usage_policy": {
+                "confirmed_free_tier_providers": confirmed_free_tier,
+                "confirmed_paid_usage_providers": confirmed_paid_usage,
+                "eligible_providers": ai_provider_router.available_providers(providers),
+                "paid_usage_allowed_by_default": False,
+                "fortytwo_free_model_requires_explicit_data_sharing_acknowledgement": True,
+                "fortytwo_free_model_data_policy": "requests are collected and used to improve Fortytwo services; never send personal, confidential or secret data",
+                "deepseek_api_is_paid_and_requires_explicit_paid_usage_opt_in": True,
+                "deepseek_demo_review_requires_separate_opt_in": True,
+                "deepseek_demo_review_opt_in": os.getenv("TSL_AI_DEEPSEEK_DEMO_REVIEW_ACCEPTED", "false").strip().lower() in {"1", "true", "yes", "on"}
             },
             "role": "independent_advisory_review_only",
             "keys_location": "backend/.env", "keys_exposed": False,
             "configuration_available": len(os.getenv("APP_CONFIG_TOKEN", "").strip()) >= 32,
-            "note": "LLM reviews cannot create, modify, or override a trading signal."}
+            "note": "LLM reviews cannot create, modify, or override a trading signal. Fortytwo is limited to de-identified technical reviews; DeepSeek API is paid and opt-in."}
 
 
 @app.post("/ai/configure")
@@ -3994,7 +4043,7 @@ async def ai_configure_endpoint(request: Request, x_admin_token: str = Header(de
 async def ai_test_endpoint(req: AIProviderTestRequest):
     """Perform a real minimal provider request, independent of market data."""
     if not ai_provider_router.provider_api_allowed(req.provider):
-        raise HTTPException(503, "AI provider testing is blocked until its free-tier-only status is explicitly confirmed in Blitz Environment.")
+        raise HTTPException(503, "AI provider testing is blocked until its billing and data-handling policy is explicitly confirmed in Blitz Environment.")
     probe = {"symbol": "CONNECTION_TEST", "timeframe": "1m", "mode": "test",
              "engine_direction": "WAIT", "engine_score": 0, "quality": "test",
              "regime": "unknown", "indicators": {}, "risk_notes": ["Connectivity test only"],
@@ -4056,7 +4105,7 @@ async def ai_review_endpoint(req: AIReviewRequest):
     # Escalate only when the first usable opinion is uncertain, high-risk or conflicts
     # with the deterministic engine. Stop early if the second opinion agrees cleanly.
     escalation_reason = None
-    while valid and len(attempted) < 4 and (high_risk or disagreement or engine_disagreement or neutral_review):
+    while valid and len(attempted) < 6 and (high_risk or disagreement or engine_disagreement or neutral_review):
         if escalation_reason is None:
             if high_risk:
                 escalation_reason = "high_risk_review"

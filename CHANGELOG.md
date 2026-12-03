@@ -1,3 +1,12 @@
+## مزودا AI إضافيان: Fortytwo وDeepSeek
+- الإبقاء على Gemini وGroqCloud وCloudflare Workers AI وZ.AI كمزودين أساسيين دون استبدال.
+- إضافة DeepSeek API المباشر باستخدام `deepseek-flash`؛ مدفوع، ويتطلب موافقة مستقلة وسقفي طلبات/رموز يوميين موجبين قبل السماح بالتوجيه.
+- إضافة Fortytwo باستخدام نموذج `deepseek/deepseek-v4.1-flash-1017:free`؛ مراجعة فنية فقط مع قائمة حقول تقنية منزوعة الهوية، ولا يُسمح بالمحادثة أو الإشراف التشغيلي.
+- تطبيق حدود Fortytwo المحلية المحافظة للطلبات والرموز، مع عرض عدادات نافذة الدقيقة/الساعة في حالة المزود.
+- استبعاد DeepSeek وFortytwo من المحادثة وسجلات الإشراف التشغيلي؛ Fortytwo مستبعد من تاريخ Demo، بينما DeepSeek يمكنه مراجعة ملخص Demo المجمع فقط بعد موافقة خصوصية منفصلة وإزالة المعرفات والسجلات الخام.
+- إضافة اختبارات لبوابات الخصوصية والفوترة، وفلترة بيانات Fortytwo، والحدود المتحركة، ونماذج طلبات API.
+- جميع مزودي AI استشاريون فقط؛ لا يملكون صلاحية تنفيذ أوامر أو تغيير إعدادات أو تفعيل Real.
+
 ## Exness universe and timeframe scope
 - Supported analysis frames are exactly 1m, 5m, 15m, 30m, 1h and 4h; D1/W1/MN and all other frames are rejected by analysis and candle-history APIs.
 - All-assets scanning walks the selected account's full Exness instrument list across all six supported frames using a resumable instrument/frame cursor.

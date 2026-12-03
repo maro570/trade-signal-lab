@@ -11,7 +11,8 @@ import time
 from pathlib import Path
 from typing import Iterable
 
-PROVIDER_ORDER = ("gemini", "groq", "cloudflare", "zai")
+# Keep the original four providers first. New providers are opt-in fallbacks only.
+PROVIDER_ORDER = ("gemini", "groq", "cloudflare", "zai", "fortytwo", "deepseek")
 
 
 def _db_path() -> Path:
@@ -62,13 +63,19 @@ def _connect() -> sqlite3.Connection:
     for column, declaration in migrations.items():
         if column not in existing:
             db.execute(f"ALTER TABLE provider_state ADD COLUMN {column} {declaration}")
+    db.execute("""CREATE TABLE IF NOT EXISTS provider_request_events (
+        provider TEXT NOT NULL, requested_at REAL NOT NULL,
+        estimated_tokens INTEGER NOT NULL DEFAULT 0
+    )""")
+    db.execute("CREATE INDEX IF NOT EXISTS idx_provider_request_events_time ON provider_request_events(provider, requested_at)")
     return db
 
 
 def _cap(provider: str, kind: str) -> int:
     key = f"TSL_AI_{provider.upper()}_DAILY_{kind.upper()}_CAP"
+    defaults = {("fortytwo", "token"): "3500000"}
     try:
-        return max(0, int(os.getenv(key, "0").strip()))
+        return max(0, int(os.getenv(key, defaults.get((provider, kind), "0")).strip()))
     except (TypeError, ValueError):
         return 0
 
@@ -91,16 +98,22 @@ def _usage_counts(usage: dict | None) -> tuple[int, int]:
         return 0, 0
 
 
+def _confirmed_set(env_name: str) -> set[str]:
+    return {item.strip().lower() for item in os.getenv(env_name, "").split(",") if item.strip()}
+
+
 def provider_api_allowed(name: str) -> bool:
-    """Require an explicit free-tier allowlist entry for every supported external API."""
+    """Require explicit billing/privacy opt-in; paid DeepSeek is never treated as free."""
     if name not in PROVIDER_ORDER:
         return False
-    confirmed = {
-        item.strip().lower()
-        for item in os.getenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "").split(",")
-        if item.strip()
-    }
-    return name in confirmed
+    if name == "deepseek":
+        # Paid use requires both explicit consent and finite local daily guardrails.
+        return (name in _confirmed_set("TSL_AI_PAID_USAGE_CONFIRMED_PROVIDERS")
+                and _cap(name, "request") > 0 and _cap(name, "token") > 0)
+    if name == "fortytwo":
+        privacy_accepted = os.getenv("TSL_AI_FORTYTWO_FREE_DATA_SHARING_ACCEPTED", "").strip().lower() in {"1", "true", "yes", "on"}
+        return privacy_accepted and name in _confirmed_set("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS")
+    return name in _confirmed_set("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS")
 
 
 
@@ -190,6 +203,30 @@ def reserve_request(provider: str, estimated_tokens: int = 0,
         if token_cap and tokens + reserved_tokens + estimate > token_cap:
             db.rollback()
             return False
+        if provider == "fortytwo":
+            # Fortytwo Free uses rolling account-level limits. Keep conservative local
+            # headroom below the published 10 RPM / 250 RPH ceilings.
+            rpm = max(1, int(os.getenv("TSL_AI_FORTYTWO_MAX_REQUESTS_PER_MINUTE", "8")))
+            rph = max(1, int(os.getenv("TSL_AI_FORTYTWO_MAX_REQUESTS_PER_HOUR", "200")))
+            hourly_token_cap = max(1, int(os.getenv("TSL_AI_FORTYTWO_HOURLY_TOKEN_CAP", "500000")))
+            db.execute("DELETE FROM provider_request_events WHERE requested_at < ?", (moment - 86400,))
+            recent_minute = db.execute(
+                "SELECT COUNT(*) FROM provider_request_events WHERE provider=? AND requested_at>?",
+                (provider, moment - 60)
+            ).fetchone()[0]
+            recent_hour = db.execute(
+                "SELECT COUNT(*) FROM provider_request_events WHERE provider=? AND requested_at>?",
+                (provider, moment - 3600)
+            ).fetchone()[0]
+            hourly_tokens = db.execute(
+                "SELECT COALESCE(SUM(estimated_tokens),0) FROM provider_request_events WHERE provider=? AND requested_at>?",
+                (provider, moment - 3600)
+            ).fetchone()[0]
+            if recent_minute >= rpm or recent_hour >= rph or hourly_tokens + estimate > hourly_token_cap:
+                db.rollback()
+                return False
+            db.execute("INSERT INTO provider_request_events(provider,requested_at,estimated_tokens) VALUES(?,?,?)",
+                       (provider, moment, estimate))
         if row:
             db.execute(
                 """UPDATE provider_state SET request_day=?,
@@ -298,6 +335,33 @@ def status(now: float | None = None) -> dict[str, dict]:
             cooldown_until = float(row["cooldown_until"] or 0) if row else 0
             request_remaining = max(0, request_cap - requests - reserved_requests) if request_cap else None
             token_remaining = max(0, token_cap - tokens - reserved_tokens) if token_cap else None
+            fortytwo_limits = None
+            if name == "fortytwo":
+                recent_minute = db.execute(
+                    "SELECT COUNT(*) FROM provider_request_events WHERE provider=? AND requested_at>?",
+                    (name, moment - 60)
+                ).fetchone()[0]
+                recent_hour = db.execute(
+                    "SELECT COUNT(*) FROM provider_request_events WHERE provider=? AND requested_at>?",
+                    (name, moment - 3600)
+                ).fetchone()[0]
+                hourly_tokens = db.execute(
+                    "SELECT COALESCE(SUM(estimated_tokens),0) FROM provider_request_events WHERE provider=? AND requested_at>?",
+                    (name, moment - 3600)
+                ).fetchone()[0]
+                fortytwo_limits = {
+                    "requests_last_minute": recent_minute, "requests_last_hour": recent_hour,
+                    "local_requests_per_minute_cap": int(os.getenv("TSL_AI_FORTYTWO_MAX_REQUESTS_PER_MINUTE", "8")),
+                    "local_requests_per_hour_cap": int(os.getenv("TSL_AI_FORTYTWO_MAX_REQUESTS_PER_HOUR", "200")),
+                    "estimated_tokens_last_hour": hourly_tokens,
+                    "local_hourly_token_cap": int(os.getenv("TSL_AI_FORTYTWO_HOURLY_TOKEN_CAP", "500000")),
+                    "rate_limited": bool(
+                        recent_minute >= int(os.getenv("TSL_AI_FORTYTWO_MAX_REQUESTS_PER_MINUTE", "8"))
+                        or recent_hour >= int(os.getenv("TSL_AI_FORTYTWO_MAX_REQUESTS_PER_HOUR", "200"))
+                        or hourly_tokens >= int(os.getenv("TSL_AI_FORTYTWO_HOURLY_TOKEN_CAP", "500000"))
+                    ),
+                    "limits_scope": "this_app_instance_and_configured_sqlite_database_only"
+                }
             result[name] = {
                 "requests_today": requests, "successes": row["successes"] if row else 0,
                 "failures": row["failures"] if row else 0,
@@ -314,12 +378,14 @@ def status(now: float | None = None) -> dict[str, dict]:
                 "requests_remaining": request_remaining, "tokens_remaining": token_remaining,
                 "quota_cap_configured": bool(request_cap or token_cap),
                 "quota_limited": bool((request_cap and requests + reserved_requests >= request_cap) or
-                                      (token_cap and tokens + reserved_tokens >= token_cap)),
+                                      (token_cap and tokens + reserved_tokens >= token_cap) or
+                                      (fortytwo_limits and fortytwo_limits.get("rate_limited"))),
                 "circuit_open": cooldown_until > moment,
                 "cooldown_until": cooldown_until or None,
                 "storage": "sqlite_configured_path",
                 "durability_confirmed": durable,
                 "durability_warning": None if durable else "Verify the SQLite path is on a durable mounted volume before setting TSL_AI_ROUTER_PERSISTENT=true.",
+                "rolling_limits": fortytwo_limits,
             }
         return result
     finally:
