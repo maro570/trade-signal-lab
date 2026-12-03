@@ -194,3 +194,28 @@ def test_new_providers_reject_unapproved_model_variants(monkeypatch):
     assert deepseek["configured"] is False
     result = asyncio.run(ai_advisors.review_with_provider("deepseek", {"timeframe": "1m"}))
     assert result["status"] == "blocked_unapproved_model"
+
+
+def test_deepseek_demo_snapshot_removes_identifiers_and_raw_records():
+    from main import _deepseek_demo_evidence_snapshot
+
+    source = {
+        "account_mode": "demo",
+        "demo_history_evidence": {
+            "account_fingerprint": "hashed-fingerprint",
+            "deals_total": 42,
+            "instrument_activity_counts": {"EURUSD": 20},
+            "raw_deals": [{"deal_id": "12345"}],
+            "position_lifecycle_summary": {"positions_seen": 12, "position_id": "98765"},
+        },
+        "configuration_snapshot": {"strategy_revision": 3},
+        "review_constraints": {"advisory_only": True},
+    }
+    sanitized = _deepseek_demo_evidence_snapshot(source)
+    evidence = sanitized["demo_history_evidence"]
+    assert "account_fingerprint" not in evidence
+    assert "raw_deals" not in evidence
+    assert "position_id" not in evidence["position_lifecycle_summary"]
+    assert evidence["deals_total"] == 42
+    assert evidence["instrument_activity_counts"] == {"EURUSD": 20}
+    assert sanitized["configuration_snapshot"]["strategy_revision"] == 3
