@@ -69,7 +69,7 @@ SERVER="$(find "$ROOT/runtime" -type f -name llama-server -perm -u+x -print -qui
 PIDFILE="$ROOT/llama-server.pid"
 if [ -s "$PIDFILE" ]; then
   OLD_PID="$(cat "$PIDFILE")"
-  if [[ "$OLD_PID" =~ ^[0-9]+$ ]] && [ -r "/proc/$OLD_PID/cmdline" ] && tr '\\0' ' ' < "/proc/$OLD_PID/cmdline" | grep -q 'llama-server'; then
+  if [[ "$OLD_PID" =~ ^[0-9]+$ ]] && [ -r "/proc/$OLD_PID/cmdline" ] && tr '\0' ' ' < "/proc/$OLD_PID/cmdline" | grep -q 'llama-server'; then
     echo "llama-server is already running as PID $OLD_PID"
     exit 0
   fi
