@@ -22,3 +22,6 @@ Run one inference at a time in the server process manager, keep context modest, 
 
 ## Learning separation
 Numeric trade outcomes must be reconciled and persisted by backend learning modules; an LLM response is never a training label. Demo and Real ledgers remain separate. Only closed, deduplicated, strategy-attributed, cost-verified trades can enter strategy-performance optimization. Real account history remains read-only and must not be sent to external AI providers.
+
+## Android AI screen integration
+The existing Android AI chat screen exposes a selectable "AI المحلي (الخادم)" option. The app sends only the conversation request to the authenticated backend endpoint; all inference happens in the loopback llama.cpp process on the server. The app does not download, store, or execute the GGUF model. The option appears as eligible only when the server health probe succeeds.
