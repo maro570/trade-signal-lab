@@ -267,3 +267,68 @@ def test_routed_review_prefers_gemini_for_market_and_zai_for_supervision(monkeyp
     assert "lead technical market analyst" in calls[0][1]
     assert calls[1][0] == "zai"
     assert "lead read-only production supervisor" in calls[1][1]
+
+
+def test_auto_chat_falls_back_after_rate_limit(monkeypatch, tmp_path):
+    import asyncio
+    import main
+
+    monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
+    configured = {name: {"configured": True} for name in ("gemini", "groq")}
+    monkeypatch.setattr(main, "ai_provider_status", lambda: configured)
+    monkeypatch.setattr(main.ai_provider_router, "available_providers",
+                        lambda _configured: ["gemini", "groq"])
+    monkeypatch.setattr(main.ai_provider_router, "select_provider",
+                        lambda providers: providers[0] if providers else None)
+    monkeypatch.setattr(main.ai_provider_router, "reserve_request", lambda *_args: True)
+    monkeypatch.setattr(main.ai_provider_router, "record_result", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(main.ai_provider_router, "status", lambda: {})
+    calls = []
+
+    async def fake_chat(provider, messages):
+        calls.append(provider)
+        if provider == "gemini":
+            return {"provider": provider, "status": "provider_error", "http_status": 429,
+                    "retry_after_seconds": 120}
+        return {"provider": provider, "status": "ok", "model": "test-model",
+                "reply": "fallback reply", "usage": {"input_tokens": 2, "output_tokens": 3}}
+
+    monkeypatch.setattr(main, "chat_with_provider", fake_chat)
+    routed = asyncio.run(main._run_routed_ai_chat(
+        [{"role": "user", "content": "hello"}], requested_provider="auto"
+    ))
+    assert calls == ["gemini", "groq"]
+    assert routed["selected_provider"] == "groq"
+    assert routed["attempted_providers"] == ["gemini", "groq"]
+    assert routed["result"]["reply"] == "fallback reply"
+    assert routed["fallback_exhausted"] is False
+
+
+def test_auto_chat_only_uses_primary_chat_providers(monkeypatch, tmp_path):
+    import asyncio
+    import main
+
+    monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
+    configured = {name: {"configured": True} for name in
+                  ("gemini", "groq", "cloudflare", "zai", "fortytwo", "deepseek")}
+    monkeypatch.setattr(main, "ai_provider_status", lambda: configured)
+    monkeypatch.setattr(main.ai_provider_router, "available_providers",
+                        lambda _configured: ["gemini", "groq", "cloudflare", "zai", "fortytwo", "deepseek"])
+    monkeypatch.setattr(main.ai_provider_router, "select_provider",
+                        lambda providers: providers[0] if providers else None)
+    monkeypatch.setattr(main.ai_provider_router, "reserve_request", lambda *_args: True)
+    monkeypatch.setattr(main.ai_provider_router, "record_result", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(main.ai_provider_router, "status", lambda: {})
+    calls = []
+
+    async def fake_chat(provider, messages):
+        calls.append(provider)
+        return {"provider": provider, "status": "ok", "reply": "ok", "model": "test"}
+
+    monkeypatch.setattr(main, "chat_with_provider", fake_chat)
+    routed = asyncio.run(main._run_routed_ai_chat(
+        [{"role": "user", "content": "hello"}], requested_provider="auto"
+    ))
+    assert routed["selected_provider"] == "gemini"
+    assert calls == ["gemini"]
+    assert "fortytwo" not in calls and "deepseek" not in calls
