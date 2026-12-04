@@ -215,6 +215,15 @@ private fun TradeDashboard() {
         }.getOrDefault(emptyList()))
     }
 
+    LaunchedEffect(liveAccountMode, liveArmed, serverConnected) {
+        prefs.edit()
+            .putString("live_account_mode", liveAccountMode)
+            .putBoolean("live_auto_monitor_enabled", liveArmed)
+            .putBoolean("last_server_connected", serverConnected)
+            .apply()
+        TradeDashboardWidget.updateAll(context)
+    }
+
     LaunchedEffect(baseUrl, backendApiToken, appConfigToken) {
         while (true) {
             if (appConfigToken.isBlank()) {
@@ -849,7 +858,7 @@ private fun TradeDashboard() {
                 }
             }
             
-            Text("SMART ANALYSIS  •  EXNESS CONNECTIVITY  •  CONTROLLED EXECUTION", style = MaterialTheme.typography.labelSmall, color = Color(0xFF42CDAA), letterSpacing = .5.sp)                }
+                            }
                 "trades" -> {
                     val availableHistoryInstruments = (liveJournalItems.map { it.optString("instrument", "").uppercase() } +
                         brokerDealItems.map { (it.optJSONObject("deal") ?: JSONObject()).optString("instrument", "").uppercase() })
@@ -1511,6 +1520,7 @@ private fun TradeDashboard() {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("الإشعارات", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Text("تنبيهات الصفقات والاتصال والموافقة على الدخول أو الرفض.", style = MaterialTheme.typography.bodyMedium)
+                            Text("لإضافة الأداة: اضغط مطولًا على الشاشة الرئيسية ← الأدوات ← Trade Signal Lab.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                             Button(onClick = { activity?.requestTradeEventNotifications() }, modifier = Modifier.fillMaxWidth()) { Text("تفعيل إذن الإشعارات") }
                             Button(onClick = { postLiveTradingNotification(context, "إشعار تجريبي", "إشعارات Trade Signal Lab تعمل على هذا الجهاز.") }, modifier = Modifier.fillMaxWidth()) { Text("إرسال إشعار تجريبي") }
                         }
