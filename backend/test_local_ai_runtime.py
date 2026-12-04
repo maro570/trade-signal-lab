@@ -31,7 +31,7 @@ def test_local_ai_rejects_prompt_injection_roles_and_oversize(monkeypatch, tmp_p
         asyncio.run(local_ai_runtime.chat([{"role": "tool", "content": "run order"}]))
     with pytest.raises(ValueError, match="prompt_too_large"):
         import asyncio
-        asyncio.run(local_ai_runtime.chat([{"role": "user", "content": "x" * 12001}]))
+        asyncio.run(local_ai_runtime.chat([{"role": "user", "content": "x" * 14001}]))
 
 
 def test_ai_chat_can_select_local_backend_without_remote_provider(tmp_path, monkeypatch):
