@@ -20,9 +20,9 @@ class TradeOpportunityService : Service() {
         super.onCreate()
         createChannels()
         startForeground(8801, NotificationCompat.Builder(this, CHANNEL_SERVICE)
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle("Trade Signal Lab يعمل بالخلفية")
-            .setContentText("مراقبة فرص التداول وإرسال إشعارات الموافقة")
+            .setSmallIcon(R.drawable.ic_trade_notification)
+            .setContentTitle("Trade Signal Lab")
+            .setContentText("مراقبة الصفقات")
             .setOngoing(true).setOnlyAlertOnce(true).build())
         scope.launch {
             var failures = 0
@@ -50,12 +50,14 @@ class TradeOpportunityService : Service() {
             val wasConnected = connectionPrefs.getBoolean("last_server_connected", false)
             connectionPrefs.edit().putBoolean("last_server_connected", true)
                 .putBoolean("blitz_wake_notification_shown", false).apply()
+            TradeDashboardWidget.updateAll(this)
             if (!hadState || !wasConnected) postConnectionNotification(this, true)
         } catch (e: BlitzServerAsleepException) {
             serverHealthy = false
             val wasConnected = connectionPrefs.getBoolean("last_server_connected", false)
             if (wasConnected) postConnectionNotification(this, false)
             connectionPrefs.edit().putBoolean("last_server_connected", false).apply()
+            TradeDashboardWidget.updateAll(this)
             postServerWakeRequiredNotification(this, base)
             return
         } catch (_: Exception) {
@@ -63,16 +65,38 @@ class TradeOpportunityService : Service() {
             val wasConnected = connectionPrefs.getBoolean("last_server_connected", false)
             if (wasConnected) postConnectionNotification(this, false)
             connectionPrefs.edit().putBoolean("last_server_connected", false).apply()
+            TradeDashboardWidget.updateAll(this)
             return
         }
         runCatching { pollJournal(base, connectionPrefs) }
         val pending = TradeApiClient.autoLivePending(base)
-        if (!pending.optBoolean("pending", false)) return
-        val c = pending.optJSONObject("candidate") ?: return
+        if (!pending.optBoolean("pending", false)) {
+            clearPendingWidgetCandidate(connectionPrefs)
+            return
+        }
+        val c = pending.optJSONObject("candidate") ?: run {
+            clearPendingWidgetCandidate(connectionPrefs)
+            return
+        }
         val id = c.optString("candidate_id")
-        if (id.isBlank() || id == lastCandidateId) return
+        if (id.isBlank()) {
+            clearPendingWidgetCandidate(connectionPrefs)
+            return
+        }
+        connectionPrefs.edit().putString("widget_pending_candidate", c.toString()).apply()
+        TradeDashboardWidget.updateAll(this)
+        if (id == lastCandidateId) return
         lastCandidateId = id
         showOpportunity(c)
+    }
+
+    private fun clearPendingWidgetCandidate(prefs: android.content.SharedPreferences) {
+        val previous = runCatching { JSONObject(prefs.getString("widget_pending_candidate", "{}") ?: "{}") }.getOrDefault(JSONObject())
+        val previousId = previous.optString("candidate_id")
+        if (previousId.isNotBlank()) getSystemService(NotificationManager::class.java).cancel(previousId.hashCode())
+        prefs.edit().remove("widget_pending_candidate").apply()
+        lastCandidateId = ""
+        TradeDashboardWidget.updateAll(this)
     }
 
     private fun pollJournal(base: String, prefs: android.content.SharedPreferences) {
@@ -125,13 +149,17 @@ class TradeOpportunityService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(this, CHANNEL_JOURNAL)
-            .setSmallIcon(android.R.drawable.stat_notify_more)
-            .setContentTitle("$label • $account")
-            .setContentText("$instrument $side")
+            .setSmallIcon(R.drawable.ic_trade_notification)
+            .setContentTitle(label)
+            .setSubText("Exness • $account")
+            .setContentText("$instrument • $side")
             .setStyle(NotificationCompat.BigTextStyle().bigText("$label\nالحساب: $account\nالأداة: $instrument\nالاتجاه: $side\nتحقق من الحالة النهائية داخل Exness عند الحاجة."))
             .setContentIntent(open)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setColor(0xFF20C997.toInt())
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .build()
         getSystemService(NotificationManager::class.java)
             .notify(("journal:" + key + ":" + status).hashCode(), notification)
@@ -146,7 +174,7 @@ class TradeOpportunityService : Service() {
         val tp = c.optDouble("take_profit", 0.0)
         val upside = if (entry > 0.0) kotlin.math.abs(tp - entry) / entry * 100.0 else 0.0
         val downside = if (entry > 0.0) kotlin.math.abs(entry - sl) / entry * 100.0 else 0.0
-        val body = "$side • ${c.optString("timeframe")} • قوة ${c.optInt("score")}/100 • حجم ${c.optString("volume")} • عائد سعري محتمل ${"%.2f".format(upside)}% مقابل مخاطرة ${"%.2f".format(downside)}% • دخول ${c.optString("entry")} • وقف ${c.optString("stop_loss")} • هدف ${c.optString("take_profit")}"
+        val body = "$side • ${c.optString("timeframe")} • قوة ${c.optInt("score")}/100 • دخول ${c.optString("entry")} • وقف ${c.optString("stop_loss")} • هدف ${c.optString("take_profit")}"
         val yes = PendingIntent.getBroadcast(this, id.hashCode(), Intent(this, TradeOpportunityActionReceiver::class.java)
             .setAction(ACTION_APPROVE).putExtra(EXTRA_CANDIDATE_ID, id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val no = PendingIntent.getBroadcast(this, id.hashCode() xor 0x55aa, Intent(this, TradeOpportunityActionReceiver::class.java)
@@ -155,10 +183,13 @@ class TradeOpportunityService : Service() {
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(this, CHANNEL_OPPORTUNITY)
             .setSmallIcon(android.R.drawable.stat_notify_more).setContentTitle(title).setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$body\nانتهاء الفرصة: بعد 120 ثانية تقريبًا. أعد فحص السعر قبل التنفيذ."))
-            .setContentIntent(open).setAutoCancel(false).setPriority(NotificationCompat.PRIORITY_MAX)
-            .addAction(android.R.drawable.checkbox_on_background, "نعم • دخول", yes)
-            .addAction(android.R.drawable.ic_delete, "لا • تجاهل", no).build()
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$body\nالعائد المحتمل ${"%.2f".format(upside)}% • المخاطرة ${"%.2f".format(downside)}%"))
+            .setContentIntent(open).setAutoCancel(false).setOnlyAlertOnce(true)
+            .setTimeoutAfter(120_000L).setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM).setColor(0xFF20C997.toInt())
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .addAction(android.R.drawable.checkbox_on_background, "دخول", yes)
+            .addAction(android.R.drawable.ic_delete, "رفض", no).build()
         getSystemService(NotificationManager::class.java).notify(id.hashCode(), n)
     }
 
@@ -167,11 +198,11 @@ class TradeOpportunityService : Service() {
             val nm = getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel(CHANNEL_SERVICE, "مراقبة التداول بالخلفية", NotificationManager.IMPORTANCE_LOW))
             nm.createNotificationChannel(NotificationChannel(CHANNEL_OPPORTUNITY, "فرص التداول والموافقة", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "تأكيد أو رفض فرص التداول الحقيقية"
+                description = "موافقة أو رفض فرص التداول"
                 enableVibration(true)
             })
             nm.createNotificationChannel(NotificationChannel(CHANNEL_JOURNAL, "تحديثات سجل الصفقات", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "إشعارات تغيّر حالة عمليات Demo وReal"
+                description = "تحديثات تنفيذ وإغلاق الصفقات"
                 enableVibration(true)
             })
         }
@@ -214,11 +245,15 @@ class TradeOpportunityActionReceiver : BroadcastReceiver() {
                         if (base.isBlank() || confirmation.length < 32) throw IllegalStateException("بيانات الموافقة غير متاحة؛ افتح التطبيق")
                         val result = TradeApiClient.autoLiveApprove(base, confirmation, id)
                         manager.cancel(id.hashCode())
+                        prefs.edit().remove("widget_pending_candidate").apply()
+                        TradeDashboardWidget.updateAll(context)
                         postLiveTradingNotification(context, "تم إرسال طلب الصفقة بعد موافقتك", "${result.optString("decision")} • تحقق من حالة التنفيذ النهائية في Exness")
                     }
                     TradeOpportunityService.ACTION_REJECT -> {
                         if (base.isNotBlank()) TradeApiClient.autoLiveReject(base, id)
                         manager.cancel(id.hashCode())
+                        prefs.edit().remove("widget_pending_candidate").apply()
+                        TradeDashboardWidget.updateAll(context)
                     }
                 }
             } catch (e: Exception) {

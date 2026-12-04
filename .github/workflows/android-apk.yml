@@ -21,6 +21,7 @@ on:
       - '.github/workflows/android-apk.yml'
       - 'requirements*.txt'
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - 'android/**'
       - 'backend/**'
