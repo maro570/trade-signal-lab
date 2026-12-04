@@ -185,8 +185,9 @@ private fun TradeDashboard() {
     var supervisorJournalText by remember { mutableStateOf("سجل التعلم لم يتم تحميله بعد.") }
     var supervisorReviewText by remember { mutableStateOf("ستظهر هنا مراجعة مزودي AI المجهزين لحالة الخادم والمحركات والتجارب.") }
     var supervisorReviewBusy by remember { mutableStateOf(false) }
-    var chatProvider by remember { mutableStateOf(prefs.getString("ai_chat_provider", "gemini")?.takeIf { it in setOf("gemini", "groq", "cloudflare", "zai") } ?: "gemini") }
+    var chatProvider by remember { mutableStateOf(prefs.getString("ai_chat_provider", "auto")?.takeIf { it in setOf("auto", "gemini", "groq", "cloudflare", "zai") } ?: "auto") }
     var eligibleAiProviders by remember { mutableStateOf(emptySet<String>()) }
+    var aiProviderSnapshot by remember { mutableStateOf<JSONObject?>(null) }
     var chatInput by remember { mutableStateOf("") }
     var chatBusy by remember { mutableStateOf(false) }
     var chatStatus by remember { mutableStateOf("المحادثة الاستشارية تستخدم أحد مزودي AI الأساسيين الأربعة؛ DeepSeek وFortytwo مخصصان للمراجعة الفنية فقط.") }
@@ -213,6 +214,34 @@ private fun TradeDashboard() {
             val saved = JSONArray(prefs.getString("ai_chat_messages", "[]") ?: "[]")
             (0 until saved.length()).mapNotNull { saved.optJSONObject(it)?.let { item -> JSONObject(item.toString()) } }
         }.getOrDefault(emptyList()))
+    }
+
+    LaunchedEffect(activeScreen, baseUrl, backendApiToken) {
+        if (activeScreen == "ai_chat") {
+            while (true) {
+                val snapshot = withContext(Dispatchers.IO) {
+                    runCatching {
+                        TradeApiClient.setApiToken(backendApiToken)
+                        TradeApiClient.aiProviderStatus(baseUrl)
+                    }
+                }
+                snapshot.onSuccess { payload ->
+                    aiProviderSnapshot = payload
+                    val policy = payload.optJSONObject("free_tier_policy") ?: JSONObject()
+                    val allowed = policy.optJSONArray("eligible_providers") ?: JSONArray()
+                    val providerRows = payload.optJSONObject("providers") ?: JSONObject()
+                    val primary = setOf("gemini", "groq", "cloudflare", "zai")
+                    eligibleAiProviders = (0 until allowed.length()).mapNotNull { allowed.optString(it) }
+                        .filter { it in primary && providerRows.optJSONObject(it)?.optBoolean("configured", false) == true }
+                        .toSet()
+                    if (chatProvider != "auto" && chatProvider !in eligibleAiProviders) {
+                        chatProvider = "auto"
+                        prefs.edit().putString("ai_chat_provider", "auto").apply()
+                    }
+                }
+                delay(30_000L)
+            }
+        }
     }
 
     LaunchedEffect(liveAccountMode, liveArmed, serverConnected) {
@@ -984,11 +1013,66 @@ private fun TradeDashboard() {
                                 }) { Text("مسح") }
                             }
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("gemini" to "Gemini", "groq" to "GroqCloud", "cloudflare" to "Cloudflare AI", "zai" to "Z.AI").forEach { (providerId, providerTitle) ->
+                                listOf("auto" to "تلقائي", "gemini" to "Gemini", "groq" to "GroqCloud", "cloudflare" to "Cloudflare AI", "zai" to "Z.AI").forEach { (providerId, providerTitle) ->
                                     FilterChip(selected = chatProvider == providerId, onClick = {
                                         chatProvider = providerId
                                         prefs.edit().putString("ai_chat_provider", providerId).apply()
-                                    }, enabled = !chatBusy && providerId in eligibleAiProviders, label = { Text(providerTitle) })
+                                    }, enabled = !chatBusy && ((providerId == "auto" && eligibleAiProviders.isNotEmpty()) || providerId in eligibleAiProviders), label = { Text(providerTitle) })
+                                }
+                            }
+                            Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp), color = Color(0xFF101F30), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF24465B)), modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                        Text("حالة مزودي AI والحصص", fontWeight = FontWeight.Bold)
+                                        Text("تحديث تلقائي 30ث", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                                    }
+                                    val providerRows = aiProviderSnapshot?.optJSONObject("providers") ?: JSONObject()
+                                    val routerRows = aiProviderSnapshot?.optJSONObject("provider_router") ?: JSONObject()
+                                    val eligibleRows = aiProviderSnapshot?.optJSONObject("free_tier_policy")?.optJSONArray("eligible_providers") ?: JSONArray()
+                                    val displayProviders = listOf(
+                                        "gemini" to "Gemini", "groq" to "GroqCloud",
+                                        "cloudflare" to "Cloudflare AI", "zai" to "Z.AI",
+                                        "fortytwo" to "FortyTwo • مراجعة فقط",
+                                        "deepseek" to "DeepSeek • مدفوع"
+                                    )
+                                    displayProviders.forEach { (providerId, providerTitle) ->
+                                        val provider = providerRows.optJSONObject(providerId) ?: JSONObject()
+                                        val usage = routerRows.optJSONObject(providerId) ?: JSONObject()
+                                        val allowed = (0 until eligibleRows.length()).any { eligibleRows.optString(it) == providerId }
+                                        val configured = provider.optBoolean("configured", false)
+                                        val circuitOpen = usage.optBoolean("circuit_open", false)
+                                        val limited = usage.optBoolean("quota_limited", false)
+                                        val requestsRemaining = usage.opt("requests_remaining")
+                                        val requestCap = usage.opt("daily_request_cap")
+                                        val tokensRemaining = usage.opt("tokens_remaining")
+                                        val tokenCap = usage.opt("daily_token_cap")
+                                        val hasLocalCap = (requestCap != null && requestCap != JSONObject.NULL) || (tokenCap != null && tokenCap != JSONObject.NULL)
+                                        val quotaText = if (hasLocalCap) {
+                                            "متبقي طلبات: " + (if (requestsRemaining == null || requestsRemaining == JSONObject.NULL) "—" else requestsRemaining.toString()) +
+                                                " • رموز: " + (if (tokensRemaining == null || tokensRemaining == JSONObject.NULL) "—" else tokensRemaining.toString())
+                                        } else "السقف المحلي غير مضبوط"
+                                        val state = when {
+                                            !configured -> "المفتاح/الإعداد غير مكتمل"
+                                            circuitOpen -> "تهدئة مؤقتة"
+                                            limited -> "بلغ السقف المحلي"
+                                            allowed -> "جاهز للتوجيه"
+                                            providerId == "fortytwo" -> "يتطلب موافقة مشاركة البيانات"
+                                            providerId == "deepseek" -> "مدفوع ويتطلب موافقة وسقفًا ماليًا"
+                                            else -> "غير مؤهل حسب سياسة الاستخدام"
+                                        }
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                Text(providerTitle, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                                Text(state, style = MaterialTheme.typography.labelSmall, color = if (allowed && !circuitOpen && !limited) Color(0xFF12C995) else MaterialTheme.colorScheme.tertiary)
+                                            }
+                                            Text(quotaText + " • اليوم: " + usage.optInt("requests_today", 0) + " طلب • " +
+                                                usage.optInt("tokens_today", 0) + " رمز • " +
+                                                (usage.opt("last_latency_ms")?.toString() ?: "—") + " ms",
+                                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        if (providerId != "deepseek") HorizontalDivider(color = Color(0xFF24394D))
+                                    }
+                                    Text("التوجيه التلقائي يستخدم المزود المؤهل الأقل استهلاكًا والأكثر جاهزية، وينتقل لبديل عند الحصة أو الخطأ. DeepSeek وFortyTwo لا يدخلان في المحادثة.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                             if (eligibleAiProviders.isEmpty()) {
@@ -1053,7 +1137,10 @@ private fun TradeDashboard() {
                                                     val next = chatMessages + JSONObject().put("role", "assistant").put("provider", payload.optString("provider", chatProvider)).put("content", answer)
                                                     chatMessages = next
                                                     prefs.edit().putString("ai_chat_messages", JSONArray(next).toString()).apply()
-                                                    chatStatus = "وصل الرد • ${payload.optString("model", chatProvider)}"
+                                                    val usedProviders = payload.optJSONArray("attempted_providers") ?: JSONArray()
+                                                    val routeLabel = (0 until usedProviders.length()).joinToString(" ← ") { usedProviders.optString(it).uppercase() }
+                                                    chatStatus = "وصل الرد عبر ${payload.optString("provider", chatProvider).uppercase()} • ${payload.optString("model", chatProvider)}" +
+                                                        (if (usedProviders.length() > 1) " • تحويل تلقائي: $routeLabel" else "")
                                                 } else {
                                                     chatStatus = "لم يصل رد صالح من مزود AI."
                                                 }
