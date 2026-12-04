@@ -4043,11 +4043,13 @@ async def _run_routed_ai_chat(messages: list[dict[str, str]],
                     "attempted_providers": list(attempts),
                     "fallback_exhausted": False,
                     "provider_router": ai_provider_router.status(),
+                    "candidates": candidates,
                     "attempts": attempts}
     return {"selected_provider": None, "result": None,
             "attempted_providers": list(attempts),
             "fallback_exhausted": bool(candidates),
             "provider_router": ai_provider_router.status(),
+            "candidates": candidates,
             "attempts": attempts}
 
 
@@ -4062,7 +4064,7 @@ async def ai_chat_endpoint(req: AIChatRequest,
     if not result:
         if req.provider != "auto" and not ai_provider_router.provider_api_allowed(req.provider):
             raise HTTPException(503, "This AI provider is blocked until its billing and data-handling policy is explicitly confirmed in Blitz Environment.")
-        if not routed.get("attempted_providers"):
+        if not routed.get("candidates"):
             raise HTTPException(503, "No configured and policy-approved chat provider is currently available.")
         raise HTTPException(429, "All eligible chat providers are cooling down or have exhausted their configured daily request/token budgets.")
     return {"provider": result["provider"], "model": result.get("model"),
