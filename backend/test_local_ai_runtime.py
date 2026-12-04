@@ -32,3 +32,26 @@ def test_local_ai_rejects_prompt_injection_roles_and_oversize(monkeypatch, tmp_p
     with pytest.raises(ValueError, match="prompt_too_large"):
         import asyncio
         asyncio.run(local_ai_runtime.chat([{"role": "user", "content": "x" * 12001}]))
+
+
+def test_ai_chat_can_select_local_backend_without_remote_provider(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "l" * 40)
+    calls = []
+
+    async def fake_local_chat(messages):
+        calls.append(messages)
+        return {"provider": "local", "model": "test-local", "reply": "local reply",
+                "advisory_only": True, "can_execute_orders": False,
+                "can_change_settings": False, "can_enable_real_trading": False}
+
+    monkeypatch.setattr(main.local_ai_runtime, "chat", fake_local_chat)
+    client = TestClient(main.app)
+    response = client.post("/ai/chat", headers={"X-Admin-Token": "l" * 40},
+                           json={"provider": "local", "messages": [{"role": "user", "content": "test"}]})
+    assert response.status_code == 200
+    assert response.json()["provider"] == "local"
+    assert response.json()["can_execute_orders"] is False
+    assert len(calls) == 1
