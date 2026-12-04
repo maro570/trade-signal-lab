@@ -1,0 +1,117 @@
+"""Server-local LLM gateway for Trade Signal Lab.
+
+The model is hosted by a separately managed llama.cpp server on loopback.
+No model weights, inference runtime, or provider credentials belong in the Android app.
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from urllib.parse import urlparse
+from typing import Any
+
+import httpx
+
+
+DEFAULT_BASE_URL = "http://127.0.0.1:8088"
+DEFAULT_MODEL_ALIAS = "tsl-local"
+MAX_PROMPT_CHARS = 12000
+MAX_MESSAGES = 12
+
+
+def _enabled() -> bool:
+    return os.getenv("TSL_LOCAL_AI_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _base_url() -> str:
+    value = os.getenv("TSL_LOCAL_AI_BASE_URL", DEFAULT_BASE_URL).strip().rstrip("/")
+    parsed = urlparse(value)
+    # Prevent accidentally forwarding private trading context to a remote host.
+    if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
+        raise ValueError("local_ai_endpoint_must_be_loopback_http")
+    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise ValueError("local_ai_endpoint_invalid")
+    return value
+
+
+def _model_path() -> Path:
+    return Path(os.getenv("TSL_LOCAL_AI_MODEL_PATH", "/app/data/models/LFM2.5-350M-Q4_K_M.gguf"))
+
+
+def _memory_snapshot() -> dict[str, int | None]:
+    current = maximum = None
+    try:
+        current = int(Path("/sys/fs/cgroup/memory.current").read_text().strip())
+        raw_max = Path("/sys/fs/cgroup/memory.max").read_text().strip()
+        maximum = int(raw_max) if raw_max != "max" else None
+    except (OSError, ValueError):
+        pass
+    return {"current_bytes": current, "maximum_bytes": maximum,
+            "available_bytes": max(0, maximum - current) if maximum is not None and current is not None else None}
+
+
+def status() -> dict[str, Any]:
+    if not _enabled():
+        return {"enabled": False, "ready": False, "runtime": "llama.cpp_server_loopback",
+                "location": "backend_server_only", "reason": "local_ai_disabled",
+                "model_weights_in_android_app": False}
+    try:
+        base = _base_url()
+    except ValueError as exc:
+        return {"enabled": True, "ready": False, "runtime": "llama.cpp_server_loopback",
+                "location": "backend_server_only", "reason": str(exc),
+                "model_weights_in_android_app": False}
+    model = _model_path()
+    memory = _memory_snapshot()
+    model_exists = model.is_file()
+    memory_ok = memory["available_bytes"] is None or memory["available_bytes"] >= 400 * 1024 * 1024
+    return {"enabled": True, "ready": False, "runtime": "llama.cpp_server_loopback",
+            "location": "backend_server_only", "endpoint": base,
+            "model_configured": model_exists, "memory_guard_passed": memory_ok,
+            "memory": memory, "reason": None if model_exists and memory_ok else
+            ("model_file_missing" if not model_exists else "insufficient_memory_headroom"),
+            "model_weights_in_android_app": False}
+
+
+async def chat(messages: list[dict[str, str]], *, max_tokens: int = 256) -> dict[str, Any]:
+    state = status()
+    if not state.get("enabled"):
+        raise RuntimeError("local_ai_disabled")
+    if not state.get("model_configured"):
+        raise RuntimeError("local_ai_model_file_missing")
+    if not state.get("memory_guard_passed"):
+        raise RuntimeError("local_ai_memory_guard_blocked")
+    if not isinstance(messages, list) or not messages or len(messages) > MAX_MESSAGES:
+        raise ValueError("local_ai_message_count_invalid")
+    clean: list[dict[str, str]] = []
+    total = 0
+    for item in messages:
+        if not isinstance(item, dict) or item.get("role") not in {"system", "user", "assistant"}:
+            raise ValueError("local_ai_message_invalid")
+        content = item.get("content")
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("local_ai_message_invalid")
+        total += len(content)
+        if total > MAX_PROMPT_CHARS:
+            raise ValueError("local_ai_prompt_too_large")
+        clean.append({"role": item["role"], "content": content})
+    base = _base_url()
+    payload = {"model": os.getenv("TSL_LOCAL_AI_MODEL_ALIAS", DEFAULT_MODEL_ALIAS),
+               "messages": clean, "temperature": 0.1,
+               "max_tokens": max(32, min(int(max_tokens), 512)),
+               "stream": False}
+    timeout = httpx.Timeout(45.0, connect=1.0)
+    async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
+        response = await client.post(base + "/v1/chat/completions", json=payload)
+        response.raise_for_status()
+        data = response.json()
+    choices = data.get("choices") if isinstance(data, dict) else None
+    message = choices[0].get("message") if isinstance(choices, list) and choices else None
+    reply = message.get("content") if isinstance(message, dict) else None
+    if not isinstance(reply, str) or not reply.strip():
+        raise RuntimeError("local_ai_empty_response")
+    return {"provider": "local", "model": data.get("model", payload["model"]),
+            "reply": reply[:12000], "usage": data.get("usage", {}),
+            "runtime": "llama.cpp", "location": "backend_server_only",
+            "advisory_only": True, "can_execute_orders": False,
+            "can_change_settings": False, "can_enable_real_trading": False}
