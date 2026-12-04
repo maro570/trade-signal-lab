@@ -55,3 +55,16 @@ def test_ai_chat_can_select_local_backend_without_remote_provider(tmp_path, monk
     assert response.json()["provider"] == "local"
     assert response.json()["can_execute_orders"] is False
     assert len(calls) == 1
+
+
+def test_local_ai_fails_closed_when_cgroup_memory_is_unknown(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_LOCAL_AI_ENABLED", "true")
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"test")
+    monkeypatch.setenv("TSL_LOCAL_AI_MODEL_PATH", str(model))
+    monkeypatch.setattr(local_ai_runtime, "_memory_snapshot",
+                        lambda: {"current_bytes": None, "maximum_bytes": None, "available_bytes": None})
+    result = local_ai_runtime.status()
+    assert result["ready"] is False
+    assert result["memory_guard_passed"] is False
+    assert result["reason"] == "cgroup_memory_unavailable"
