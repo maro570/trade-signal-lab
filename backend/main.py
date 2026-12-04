@@ -4055,10 +4055,10 @@ async def _run_routed_ai_chat(messages: list[dict[str, str]],
 
 
 @app.get("/ai/local/status")
-def local_ai_status(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+async def local_ai_status(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     """Report server-local inference readiness; never expose model path or secrets."""
     _require_supervisor_admin(x_admin_token)
-    result = local_ai_runtime.status()
+    result = await local_ai_runtime.readiness()
     result.pop("endpoint", None)
     result.pop("memory", None)
     return result
