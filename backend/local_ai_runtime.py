@@ -100,6 +100,24 @@ async def readiness() -> dict[str, Any]:
     return state
 
 
+def readiness_sync() -> dict[str, Any]:
+    """Synchronous loopback health probe for synchronous FastAPI status handlers."""
+    state = status()
+    if not state.get("enabled") or not state.get("model_configured") or not state.get("memory_guard_passed"):
+        return state
+    try:
+        base = _base_url()
+        with httpx.Client(timeout=httpx.Timeout(2.0, connect=0.5), trust_env=False) as client:
+            response = client.get(base + "/health")
+        state["ready"] = response.status_code == 200
+        if not state["ready"]:
+            state["reason"] = "local_ai_server_health_check_failed"
+    except (httpx.HTTPError, ValueError):
+        state["ready"] = False
+        state["reason"] = "local_ai_server_unreachable"
+    return state
+
+
 async def chat(messages: list[dict[str, str]], *, max_tokens: int = 256) -> dict[str, Any]:
     state = status()
     if not state.get("enabled"):
