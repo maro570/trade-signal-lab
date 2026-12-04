@@ -34,9 +34,9 @@ if limit.exists() and current.exists():
     raw = limit.read_text().strip()
     if raw != "max":
         available = int(raw) - int(current.read_text().strip())
-        required = 650 * 1024 * 1024
+        required = 900 * 1024 * 1024
         if available < required:
-            raise SystemExit(f"STOP: only {available // (1024*1024)} MiB cgroup headroom; need {required // (1024*1024)} MiB to stage safely. Stop engines/jobs and retry.")
+            raise SystemExit(f"STOP: only {available // (1024*1024)} MiB cgroup headroom; need {required // (1024*1024)} MiB before staging safely. Stop engines/jobs and retry.")
 PY
 
 if ! find "$ROOT/runtime" -type f -name llama-server -perm -u+x -print -quit | grep -q .; then
@@ -66,6 +66,26 @@ MODEL="/app/data/models/LFM2.5-350M-Q4_K_M.gguf"
 SERVER="$(find "$ROOT/runtime" -type f -name llama-server -perm -u+x -print -quit)"
 [ -n "$SERVER" ] && [ -x "$SERVER" ] || { echo "llama-server binary missing"; exit 1; }
 [ -s "$MODEL" ] || { echo "GGUF model missing"; exit 1; }
+PIDFILE="$ROOT/llama-server.pid"
+if [ -s "$PIDFILE" ]; then
+  OLD_PID="$(cat "$PIDFILE")"
+  if [[ "$OLD_PID" =~ ^[0-9]+$ ]] && [ -r "/proc/$OLD_PID/cmdline" ] && tr '\\0' ' ' < "/proc/$OLD_PID/cmdline" | grep -q 'llama-server'; then
+    echo "llama-server is already running as PID $OLD_PID"
+    exit 0
+  fi
+  rm -f "$PIDFILE"
+fi
+python3 - <<'PY'
+from pathlib import Path
+limit = Path("/sys/fs/cgroup/memory.max")
+current = Path("/sys/fs/cgroup/memory.current")
+if not limit.exists() or not current.exists() or limit.read_text().strip() == "max":
+    raise SystemExit("STOP: cgroup memory limit is unavailable; refusing to start local inference.")
+available = int(limit.read_text().strip()) - int(current.read_text().strip())
+required = 900 * 1024 * 1024
+if available < required:
+    raise SystemExit(f"STOP: only {available // (1024*1024)} MiB memory headroom; need {required // (1024*1024)} MiB. Pause engine jobs first.")
+PY
 # One request at a time; small context and CPU-only execution.
 nohup "$SERVER" --model "$MODEL" --alias tsl-local --host 127.0.0.1 --port 8088 \
   --ctx-size 1024 --parallel 1 --threads 2 --batch-size 64 --ubatch-size 32 \
