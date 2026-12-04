@@ -3855,10 +3855,10 @@ async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] =
 
 
 @app.get("/ai/supervisor/status")
-async def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
     providers = ai_provider_status()
-    local_state = await local_ai_runtime.readiness()
+    local_state = local_ai_runtime.readiness_sync()
     providers["local"] = {"configured": bool(local_state.get("ready")),
                           "enabled": bool(local_state.get("enabled")),
                           "ready": bool(local_state.get("ready")),
@@ -4122,10 +4122,10 @@ async def ai_chat_endpoint(req: AIChatRequest,
 
 
 @app.get("/ai/providers")
-async def ai_providers_endpoint():
+def ai_providers_endpoint():
     """Show optional AI providers and persistent routing telemetry without exposing API keys."""
     providers = ai_provider_status()
-    local_state = await local_ai_runtime.readiness()
+    local_state = local_ai_runtime.readiness_sync()
     providers["local"] = {"configured": bool(local_state.get("ready")),
                           "enabled": bool(local_state.get("enabled")),
                           "ready": bool(local_state.get("ready")),
