@@ -17,6 +17,19 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.material.icons.filled.QueryStats
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -100,6 +113,10 @@ private fun TradeDashboard() {
     val context = LocalContext.current
     val activity = context as? MainActivity
     val scope = rememberCoroutineScope()
+    val connectionAccent by animateColorAsState(
+        targetValue = if (serverConnected) Color(0xFF42E6AE) else Color(0xFFFF7187),
+        label = "connection-accent"
+    )
     val prefs = remember { context.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE) }
     var baseUrl by remember { mutableStateOf(prefs.getString("backend_url", null)?.trim()?.takeIf { it.isNotEmpty() } ?: "https://bakar.prod.page") }
     var backendApiToken by remember { mutableStateOf(SecureTokenStore.readApiToken(context)) }
@@ -609,51 +626,77 @@ private fun TradeDashboard() {
         // Without an explicit content color, Compose falls back to Color.Black for any Text that has no color.
         contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
-            Surface(color = Color(0xFF061321), tonalElevation = 6.dp, shadowElevation = 8.dp) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 18.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp), color = Color(0xFF063B32), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF00D98A))) {
-                            Text("↗", modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp), color = Color(0xFF20F0A2), fontSize = 25.sp, fontWeight = FontWeight.Black)
+            Surface(color = Color.Transparent, tonalElevation = 0.dp, shadowElevation = 10.dp) {
+                Column(
+                    Modifier.fillMaxWidth().background(
+                        Brush.horizontalGradient(listOf(Color(0xFF071A2A), Color(0xFF0A302D), Color(0xFF071A2A)))
+                    ).padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Surface(shape = RoundedCornerShape(15.dp), color = Color(0xFF063B32), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF20DFA5))) {
+                            Text("↗", modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp), color = Color(0xFF5AF0BC), fontSize = 25.sp, fontWeight = FontWeight.Black)
                         }
-                        Column {
-                            Text("TRADE SIGNAL LAB", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
-                            Text("SMART TRADING ASSISTANT", style = MaterialTheme.typography.labelSmall, color = Color(0xFF39D9B0), letterSpacing = .8.sp)
+                        Spacer(Modifier.width(11.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("TRADE SIGNAL LAB", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp)
+                            Text("SMART TRADING • EXNESS", style = MaterialTheme.typography.labelSmall, color = Color(0xFF62DDB8), letterSpacing = .8.sp)
+                        }
+                        Surface(shape = RoundedCornerShape(50), color = connectionAccent.copy(alpha = .13f), border = androidx.compose.foundation.BorderStroke(1.dp, connectionAccent.copy(alpha = .42f))) {
+                            Row(Modifier.padding(horizontal = 11.dp, vertical = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Box(Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(connectionAccent))
+                                Text(if (serverConnected) "متصل" else "غير متصل", color = connectionAccent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
-                    }
-                    Surface(shape = MaterialTheme.shapes.large, color = if (serverConnected) MaterialTheme.colorScheme.primary.copy(alpha = .14f) else MaterialTheme.colorScheme.error.copy(alpha = .12f)) {
-                        Text(if (serverConnected) "متصل" else "غير متصل", modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp), color = if (serverConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
-                    }
-                    TextButton(onClick = { showAccountSettings = true }) { Text("الإعدادات") }
-                    TextButton(onClick = {
-                        showLiveTradingSettings = true
-                        scope.launch {
-                            liveBusy = true
-                            liveStatusText = "جارٍ فحص حالة التداول على الخادم…"
-                            val result = withContext(Dispatchers.IO) { runCatching {
-                                TradeApiClient.setApiToken(backendApiToken)
-                                TradeApiClient.autoLiveStatus(baseUrl)
-                            } }
-                            result.onSuccess { status ->
-                                liveArmed = status.optBoolean("armed", false)
-                                if (liveArmed) {
-                                    liveAccountMode = status.optString("account_mode", liveAccountMode).takeIf { it in setOf("demo", "real") } ?: liveAccountMode
-                                    prefs.edit().putString("live_account_mode", liveAccountMode).apply()
-                                } else {
-                                    liveAccountMode = prefs.getString("live_account_mode", "demo") ?: "demo"
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(onClick = { showAccountSettings = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp)) {
+                            Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(7.dp))
+                            Text("الحسابات والإعدادات")
+                        }
+                        Button(
+                            onClick = {
+                                showLiveTradingSettings = true
+                                scope.launch {
+                                    liveBusy = true
+                                    liveStatusText = "جارٍ فحص حالة التداول على الخادم…"
+                                    val result = withContext(Dispatchers.IO) { runCatching {
+                                        TradeApiClient.setApiToken(backendApiToken)
+                                        TradeApiClient.autoLiveStatus(baseUrl)
+                                    } }
+                                    result.onSuccess { status ->
+                                        liveArmed = status.optBoolean("armed", false)
+                                        if (liveArmed) {
+                                            liveAccountMode = status.optString("account_mode", liveAccountMode).takeIf { it in setOf("demo", "real") } ?: liveAccountMode
+                                            prefs.edit().putString("live_account_mode", liveAccountMode).apply()
+                                        } else {
+                                            liveAccountMode = prefs.getString("live_account_mode", "demo") ?: "demo"
+                                        }
+                                        liveStatusText = "الحالة: " + (if (liveArmed) "مفعّل" else "متوقف") + " • الحساب: " + (if (liveAccountMode == "real") "حقيقي" else "تجريبي") + " • آخر قرار: " + status.optString("last_decision", "—")
+                                    }.onFailure { liveStatusText = "تعذر جلب الحالة: " + (it.message ?: "خطأ اتصال") }
+                                    liveBusy = false
                                 }
-                                liveStatusText = "الحالة: ${if (liveArmed) "مفعّل" else "متوقف"} • الحساب: ${if (liveAccountMode == "real") "حقيقي" else "تجريبي"} • ${if (status.optBoolean("scan_all_assets")) "فحص جميع الأصول: ${status.optInt("scan_cursor")}/${status.optInt("scan_total")}" else "أصل وفريم محددان"} • آخر قرار: ${status.optString("last_decision", "—")} • ${status.optString("last_reason", "")}".take(500)
-                            }.onFailure { liveStatusText = "تعذر جلب الحالة: ${it.message ?: "خطأ اتصال"}" }
-                            liveBusy = false
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(13.dp)
+                        ) {
+                            Icon(Icons.Filled.ShowChart, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(7.dp))
+                            Text("إدارة التداول")
                         }
-                    }) { Text("التداول") }
+                    }
                 }
             }
         }
     ) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp, vertical = 14.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize()
+                .background(Brush.verticalGradient(listOf(Color(0xFF061321), Color(0xFF071827), Color(0xFF050D17))))
+                .padding(padding)
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .verticalScroll(rememberScrollState())
+                .animateContentSize(),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
         ) {
@@ -1513,9 +1556,35 @@ private fun TradeDashboard() {
                     }
                 }
             }
-            NavigationBar(containerColor = Color(0xFF071624), tonalElevation = 8.dp) {
-                listOf("home" to "الرئيسية", "ai_chat" to "محادثة AI", "trades" to "الصفقات", "stats" to "الإحصائيات", "notifications" to "الإشعارات", "settings" to "الإعدادات").forEach { (key, label) ->
-                    NavigationBarItem(selected = activeScreen == key, onClick = { activeScreen = key }, icon = { Text(when (key) { "home" -> "⌂"; "ai_chat" -> "✦"; "trades" -> "↗"; "stats" -> "▥"; "notifications" -> "♢"; else -> "⚙" }, fontSize = 19.sp) }, label = { Text(label, fontSize = 9.sp, maxLines = 1) })
+            NavigationBar(containerColor = Color(0xFF071624), tonalElevation = 0.dp) {
+                listOf("home" to "الرئيسية", "ai_chat" to "AI", "trades" to "الصفقات", "stats" to "الأداء", "notifications" to "التنبيهات", "settings" to "الإعدادات").forEach { (key, label) ->
+                    val selected = activeScreen == key
+                    NavigationBarItem(
+                        selected = selected,
+                        onClick = { activeScreen = key },
+                        icon = {
+                            Icon(
+                                imageVector = when (key) {
+                                    "home" -> Icons.Filled.Home
+                                    "ai_chat" -> Icons.Filled.AutoAwesome
+                                    "trades" -> Icons.Filled.ShowChart
+                                    "stats" -> Icons.Filled.QueryStats
+                                    "notifications" -> Icons.Filled.Notifications
+                                    else -> Icons.Filled.Settings
+                                },
+                                contentDescription = label,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        },
+                        label = { Text(label, fontSize = 9.sp, maxLines = 1, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Color(0xFF06271E),
+                            selectedTextColor = Color(0xFF53E5B4),
+                            indicatorColor = Color(0xFF36D9A2).copy(alpha = .18f),
+                            unselectedIconColor = Color(0xFF8EA6B8),
+                            unselectedTextColor = Color(0xFF8EA6B8)
+                        )
+                    )
                 }
             }
 
