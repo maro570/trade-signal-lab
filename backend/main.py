@@ -3871,8 +3871,9 @@ async def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-
             "providers": providers,
             "provider_roles": PROVIDER_ROLES,
             "provider_router": ai_provider_router.status(),
-            "chat_providers": {name: providers.get(name, {}) for name in ai_provider_router.available_providers(providers)
-                               if name not in {"deepseek", "fortytwo"}},
+            "chat_providers": ({name: providers.get(name, {}) for name in ai_provider_router.available_providers(providers)
+                                if name not in {"deepseek", "fortytwo"}}
+                               | ({"local": providers["local"]} if local_state.get("ready") else {})),
             "automatic_review": {
                 "enabled": any(item.get("configured", False) for item in active_review_providers.values()),
                 "providers": active_review_providers,
