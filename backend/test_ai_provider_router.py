@@ -332,3 +332,26 @@ def test_auto_chat_only_uses_primary_chat_providers(monkeypatch, tmp_path):
     assert routed["selected_provider"] == "gemini"
     assert calls == ["gemini"]
     assert "fortytwo" not in calls and "deepseek" not in calls
+
+
+def test_primary_free_providers_have_finite_local_default_caps(monkeypatch):
+    import ai_provider_router as router
+
+    for provider in ("gemini", "groq", "cloudflare", "zai"):
+        monkeypatch.delenv(f"TSL_AI_{provider.upper()}_DAILY_REQUEST_CAP", raising=False)
+        monkeypatch.delenv(f"TSL_AI_{provider.upper()}_DAILY_TOKEN_CAP", raising=False)
+        assert router._cap(provider, "request") == 25
+        assert router._cap(provider, "token") == 40000
+    monkeypatch.setenv("TSL_AI_GEMINI_DAILY_REQUEST_CAP", "0")
+    assert router._cap("gemini", "request") == 0
+    monkeypatch.setenv("TSL_AI_GEMINI_DAILY_REQUEST_CAP", "7")
+    assert router._cap("gemini", "request") == 7
+
+
+def test_deepseek_never_gets_implicit_paid_caps(monkeypatch):
+    import ai_provider_router as router
+
+    monkeypatch.delenv("TSL_AI_DEEPSEEK_DAILY_REQUEST_CAP", raising=False)
+    monkeypatch.delenv("TSL_AI_DEEPSEEK_DAILY_TOKEN_CAP", raising=False)
+    assert router._cap("deepseek", "request") == 0
+    assert router._cap("deepseek", "token") == 0
