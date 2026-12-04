@@ -1137,7 +1137,10 @@ private fun TradeDashboard() {
                                                     val next = chatMessages + JSONObject().put("role", "assistant").put("provider", payload.optString("provider", chatProvider)).put("content", answer)
                                                     chatMessages = next
                                                     prefs.edit().putString("ai_chat_messages", JSONArray(next).toString()).apply()
-                                                    chatStatus = "وصل الرد • ${payload.optString("model", chatProvider)}"
+                                                    val usedProviders = payload.optJSONArray("attempted_providers") ?: JSONArray()
+                                                    val routeLabel = (0 until usedProviders.length()).joinToString(" ← ") { usedProviders.optString(it).uppercase() }
+                                                    chatStatus = "وصل الرد عبر ${payload.optString("provider", chatProvider).uppercase()} • ${payload.optString("model", chatProvider)}" +
+                                                        (if (usedProviders.length() > 1) " • تحويل تلقائي: $routeLabel" else "")
                                                 } else {
                                                     chatStatus = "لم يصل رد صالح من مزود AI."
                                                 }
