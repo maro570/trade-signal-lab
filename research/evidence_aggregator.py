@@ -24,6 +24,8 @@ REPORTS = {
     "mlflow_summary": "mlflow-summary.json",
     "quantstats": "quantstats-summary.json",
     "duckdb_quality": "duckdb-quality-summary.json",
+    "engine_weight_proposals": "engine-weight-proposals.json",
+    "strategy_proposals": "strategy-proposals.json",
 }
 FORBIDDEN = ("key", "token", "password", "secret", "account", "deal", "order",
              "position", "email", "phone", "credential", "authorization", "url", "path")

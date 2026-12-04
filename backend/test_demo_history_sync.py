@@ -122,9 +122,9 @@ def test_evidence_report_aggregates_without_exposing_raw_deal_ids(tmp_path, monk
     monkeypatch.setenv("TSL_DEMO_HISTORY_DB_PATH", str(tmp_path / "history.sqlite3"))
     page = {"items": [
         {"event_time": "2026-01-01T00:00:00Z", "deal": {
-            "deal_id": "201", "type": "open", "instrument": "EURUSD", "position_id": "p1"}},
+            "deal_id": "201", "order_id": "900", "type": "open", "instrument": "EURUSD", "position_id": "p1"}},
         {"event_time": "2026-01-01T00:10:00Z", "deal": {
-            "deal_id": "202", "type": "close", "instrument": "EURUSD", "position_id": "p1",
+            "deal_id": "202", "order_id": "901", "type": "close", "instrument": "EURUSD", "position_id": "p1",
             "volume": "0.01", "commission": "-0.10",
             "profit": {"amount": "2.50", "currency": "USD"}}},
         {"event_time": "2026-01-01T00:11:00Z", "deal": {
@@ -150,6 +150,12 @@ def test_evidence_report_aggregates_without_exposing_raw_deal_ids(tmp_path, monk
     assert report["gross_close_profit_by_currency"] == {"USD": "2.50"}
     assert report["gross_profit_is_not_net_pnl"] is True
     assert report["historical_closed_orders_total"] == 1
+    assert report["order_deal_linkage"]["deal_order_id_count"] == 2
+    assert report["order_deal_linkage"]["closed_order_id_count"] == 1
+    assert report["order_deal_linkage"]["matched_order_id_count"] == 1
+    assert report["order_deal_linkage"]["unmatched_deal_order_id_count"] == 1
+    assert report["order_deal_linkage"]["matched_position_id_count"] == 1
+    assert report["order_deal_linkage"]["raw_identifiers_exposed"] is False
     assert report["position_lifecycle_summary"]["net_pnl_calculated"] is False
     assert report["raw_deals_and_identifiers_sent_to_ai"] is False
     assert '"deal_id"' not in encoded and '"position_id"' not in encoded and '"order_id"' not in encoded
@@ -171,6 +177,14 @@ def test_demo_history_review_calls_all_four_eligible_agents_without_side_effects
             return cls()
         def read_account(self):
             return {"account_id": self.account_id}
+        def read_snapshot(self):
+            return {
+                "orders": [{"order_id": "7001", "state": "placed", "order_type": "limit",
+                            "instrument": "EURUSD", "direction": "buy", "position_id": "8001"}],
+                "positions": [{"position_id": "8001", "state": "open",
+                               "instrument": "EURUSD", "direction": "buy"}],
+                "account_state": {"balance": "500.00", "equity": "501.00"},
+            }
 
     monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeClient)
     monkeypatch.setattr(main.demo_history_sync, "evidence_report",
@@ -200,6 +214,11 @@ def test_demo_history_review_calls_all_four_eligible_agents_without_side_effects
         assert snapshot["account_mode"] == "demo"
         assert snapshot["review_constraints"]["may_change_settings"] is False
         assert "raw_deals_and_identifiers_sent_to_ai" in snapshot["demo_history_evidence"]
+        current = snapshot["demo_history_evidence"]["current_snapshot_summary"]
+        assert current["pending_orders_count"] == 1
+        assert current["open_positions_count"] == 1
+        assert current["account_balances_or_equity_sent_to_ai"] is False
+        assert current["raw_order_or_position_ids_sent_to_ai"] is False
         assert system_prompt and "Exness Demo evidence" in system_prompt
         return {"provider": provider, "status": "ok",
                 "review": {"bias": "neutral", "risk_level": "low",
@@ -217,3 +236,30 @@ def test_demo_history_review_calls_all_four_eligible_agents_without_side_effects
     assert data["settings_changed"] is False
     assert data["orders_sent"] is False
     assert data["real_trading_enabled_by_ai"] is False
+
+
+def test_current_demo_snapshot_is_summarized_without_ids_or_balances():
+    import json
+    import main
+
+    summary = main._summarize_demo_current_snapshot({
+        "orders": [
+            {"order_id": "9001", "position_id": "8001", "state": "placed",
+             "order_type": "limit", "instrument": "EURUSD", "direction": "buy"},
+            {"order_id": "9002", "state": "filled", "order_type": "market",
+             "instrument": "GBPUSD", "direction": "sell"},
+        ],
+        "positions": [
+            {"position_id": "8001", "state": "open", "instrument": "EURUSD", "direction": "buy"},
+        ],
+        "account_state": {"balance": "500.00", "equity": "501.00"},
+    })
+    encoded = json.dumps(summary)
+    assert summary["active_orders_count"] == 2
+    assert summary["pending_orders_count"] == 1
+    assert summary["open_positions_count"] == 1
+    assert summary["orders_by_state"] == {"filled": 1, "placed": 1}
+    assert summary["account_state_available"] is True
+    assert summary["account_balances_or_equity_sent_to_ai"] is False
+    assert "9001" not in encoded and "8001" not in encoded
+    assert "500.00" not in encoded and "501.00" not in encoded

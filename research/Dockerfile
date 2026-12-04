@@ -11,4 +11,4 @@ RUN python -m pip install --upgrade pip && pip install -r requirements.txt
 COPY research/ ./research/
 USER research
 
-ENTRYPOINT ["python", "research/forecast_benchmark.py"]
+ENTRYPOINT ["python", "research/run_research_cycle.py"]

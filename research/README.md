@@ -148,3 +148,56 @@ until a complete cost-adjusted equity curve is proven. Optuna tuning remains blo
 until a valid training/validation dataset and untouched holdout are available. The AI
 reviewers can critique evidence and propose tests, but cannot change settings, risk
 limits, or place orders. Real-account promotion remains a separate approval gate.
+
+
+## One-command research cycle and evidence bundle
+
+Use `research/run_research_cycle.py` inside the isolated worker after mounting a
+read-only copy of the forecast journal. It always runs the chronological forecast
+benchmark and writes a complete bundle with explicit statuses. Optional tools run
+only when their matching source files are supplied.
+
+```bash
+python research/run_research_cycle.py \
+  --forecast-db /data/readonly/forecast_monitor.sqlite3 \
+  --output-dir research-output
+```
+
+Optional matched-cohort inputs:
+
+```bash
+python research/run_research_cycle.py \
+  --forecast-db /data/readonly/forecast_monitor.sqlite3 \
+  --output-dir research-output \
+  --drift-reference reference-errors.csv \
+  --drift-current recent-errors.csv \
+  --statsforecast-input matched-candles.csv --freq 5min \
+  --horizon 1 --windows 5 \
+  --duckdb-input research-snapshot.parquet
+```
+
+To log aggregate forecast metrics to the separately managed MLflow tracking server,
+add `--mlflow` and configure `MLFLOW_TRACKING_URI`. To upload the sanitized bundle
+to the Demo review service, configure `TSL_RESEARCH_EVIDENCE_API_URL` and the existing
+`APP_CONFIG_TOKEN` in the worker's protected runtime environment, then add
+`--upload`. Never place these secrets in command-line arguments, source files,
+GitHub, or chat.
+
+The orchestrator deliberately writes Optuna and QuantStats as `blocked` until their
+evidence prerequisites are met. It does not optimize parameters, construct a fake
+equity curve, or fill missing reports with fabricated metrics. Evidently drift is
+reported as an HTML artifact plus sample metadata; the metadata is not a numeric
+drift score. DuckDB emits only aggregate row/column/null counts, not raw rows.
+
+### Engine and strategy proposal reports
+
+The research cycle also emits `engine-weight-proposals.json`. It compares only the
+eight approved engines inside identical symbol/timeframe/horizon/regime cohorts and
+uses validation metrics only. Candidate multipliers are bounded to 0.90–1.10; holdout
+metrics are reported separately and never used to calculate a proposal. The output is
+advisory only and does not update `engine_config.sqlite3`.
+
+It also emits `strategy-proposals.json` with an explicit blocked status until the
+Exness cost-sign/currency semantics are verified and a complete cost-adjusted Demo
+outcome dataset exists. AI reviewers may critique the evidence and suggest tests, but
+neither AI nor the research worker can save production settings.
