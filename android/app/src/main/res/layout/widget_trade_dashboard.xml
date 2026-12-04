@@ -41,6 +41,15 @@
         android:textStyle="bold" />
 
     <TextView
+        android:id="@+id/widget_balance"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:text="الرصيد: —"
+        android:textColor="#AFC1D3"
+        android:textSize="11sp" />
+
+    <TextView
         android:id="@+id/widget_engine"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
