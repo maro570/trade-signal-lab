@@ -47,6 +47,14 @@ jobs:
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Compile backend
         run: python -m compileall -q backend
+      - name: Validate server-local AI installer and keep model off Android
+        shell: bash
+        run: |
+          bash -n scripts/install_server_local_ai.sh
+          if find android -type f \( -name '*.gguf' -o -name 'llama-server' \) | grep -q .; then
+            echo 'Local model weights or inference binary must never be packaged in Android.'
+            exit 1
+          fi
       - name: Run backend regression suite
         working-directory: backend
         run: python -m pytest -q

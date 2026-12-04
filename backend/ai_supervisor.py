@@ -207,7 +207,7 @@ def record_demo_trade(deal_id: str, strategy_key: str, instrument: str,
         raise ValueError("invalid_strategy_key")
     if not isinstance(instrument, str) or not 1 <= len(instrument) <= 20:
         raise ValueError("invalid_instrument")
-    if timeframe not in {"1m", "5m", "15m", "1h"}:
+    if timeframe not in TIMEFRAMES:
         raise ValueError("invalid_timeframe")
     if direction not in {"buy", "sell"}:
         raise ValueError("invalid_direction")
