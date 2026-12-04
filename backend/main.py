@@ -250,8 +250,8 @@ class AIChatRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_chat(self):
-        if self.provider not in {"auto", "gemini", "groq", "cloudflare", "zai"}:
-            raise ValueError("chat supports automatic routing or one of the four primary providers; DeepSeek and Fortytwo are review-only")
+        if self.provider not in {"auto", "local", "gemini", "groq", "cloudflare", "zai"}:
+            raise ValueError("chat supports local server AI, automatic routing, or one of the four primary providers; DeepSeek and Fortytwo are review-only")
         if any(item.role not in {"user", "assistant"} for item in self.messages):
             raise ValueError("chat roles must be user or assistant")
         if self.messages[-1].role != "user":
@@ -4088,6 +4088,15 @@ async def ai_chat_endpoint(req: AIChatRequest,
     """Authenticated conversational AI. Advisory only; no tools or trading permissions."""
     _require_supervisor_admin(x_admin_token)
     messages = compact_chat_messages([{"role": item.role, "content": item.content} for item in req.messages])
+    if req.provider == "local":
+        try:
+            return await local_ai_runtime.chat(messages)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
+        except RuntimeError as exc:
+            raise HTTPException(503, str(exc)) from None
+        except httpx.HTTPError:
+            raise HTTPException(503, "local_ai_server_unavailable") from None
     routed = await _run_routed_ai_chat(messages, req.provider)
     result = routed.get("result")
     if not result:
@@ -4106,9 +4115,15 @@ async def ai_chat_endpoint(req: AIChatRequest,
 
 
 @app.get("/ai/providers")
-def ai_providers_endpoint():
+async def ai_providers_endpoint():
     """Show optional AI providers and persistent routing telemetry without exposing API keys."""
     providers = ai_provider_status()
+    local_state = await local_ai_runtime.readiness()
+    providers["local"] = {"configured": bool(local_state.get("ready")),
+                          "enabled": bool(local_state.get("enabled")),
+                          "ready": bool(local_state.get("ready")),
+                          "runtime": "llama.cpp", "location": "backend_server_only",
+                          "model_weights_in_android_app": False}
     confirmed_free_tier = [name for name in ai_provider_router.PROVIDER_ORDER
                            if name != "deepseek" and ai_provider_router.provider_api_allowed(name)]
     confirmed_paid_usage = [name for name in ai_provider_router.PROVIDER_ORDER
@@ -4118,7 +4133,7 @@ def ai_providers_endpoint():
             "provider_router": ai_provider_router.status(),
             "free_tier_policy": {
                 "confirmed_providers": confirmed_free_tier,
-                "eligible_providers": [name for name in ai_provider_router.available_providers(providers) if name != "deepseek"],
+                "eligible_providers": [name for name in ai_provider_router.available_providers(providers) if name != "deepseek"] + (["local"] if local_state.get("ready") else []),
                 "paid_usage_allowed_by_default": False
             },
             "provider_usage_policy": {
