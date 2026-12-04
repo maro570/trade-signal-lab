@@ -905,7 +905,7 @@ private fun TradeDashboard() {
                             Text("سجل طلبات التنفيذ • ${historyAccountMode.uppercase()}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             Text(liveJournalMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (filteredJournal.isEmpty()) {
-                                Text("لا توجد عمليات مطابقة للفلاتر. قد لا يحتوي سجل بعض الطلبات على بيانات الفريم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("لا توجد نتائج مطابقة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else {
                                 filteredJournal.forEach { item ->
                                     val key = item.optString("idempotency_key")
@@ -954,9 +954,9 @@ private fun TradeDashboard() {
                                 }
                             }
                             if (historyTimeframeFilter != "الكل") {
-                                Text("تنبيه: Exness قد لا يعيد الفريم الزمني ضمن بيانات الصفقة التاريخية؛ عند غيابه لا يمكن تصنيف الصفقة على فريم محدد، لذلك ستظهر فقط السجلات التي تحتوي فعلاً على هذه المعلومة.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+                                Text("الصفقات التي لا تتضمن فريمًا لن تظهر عند التصفية بالفريم.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
                             }
-                            Text("لا يتم خلط Demo مع Real. كما لا نحسب ربحاً أو خسارة إلا من القيم التي أعادها الوسيط فعلياً.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("سجلات Demo وReal منفصلة؛ الربح من بيانات Exness فقط.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -983,12 +983,12 @@ private fun TradeDashboard() {
                                 }
                             }
                             if (eligibleAiProviders.isEmpty()) {
-                                Text("لا يوجد مزود محادثة مؤهل حاليًا. أعد المفتاح وفعّل موافقة الاستخدام المناسبة في Environment على Blitz.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                                Text("لا يوجد مزود جاهز. راجع إعدادات الخادم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                             } else {
                                 Text("المزودون المؤهلون: ${eligibleAiProviders.joinToString("، ")}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                             }
                             if (chatMessages.isEmpty()) {
-                                Text("مرحبًا! اسألني عن السوق أو التحليل أو المحركات أو إدارة المخاطر. لا أرى أسعارًا حية أو تفاصيل حسابك إلا إذا وفرها التطبيق أو كتبتها هنا.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("اسأل عن السوق أو الاستراتيجيات أو إدارة المخاطر.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else {
                                 chatMessages.takeLast(60).forEach { message ->
                                     val isUser = message.optString("role") == "user"
@@ -1057,7 +1057,7 @@ private fun TradeDashboard() {
                                 }
                             ) { Text(if (chatBusy) "جارٍ الرد…" else "إرسال الرسالة") }
                             if (appConfigToken.length < 32) {
-                                Text("أدخل APP_CONFIG_TOKEN المحفوظ في إعدادات الاتصال لاستخدام المحادثة. مفاتيح Gemini وGroqCloud وCloudflare وZ.AI تبقى في Environment على الخادم ولا تُحفظ على الهاتف.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                                Text("أدخل APP_CONFIG_TOKEN. مفاتيح مزودي AI تبقى على الخادم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                             }
                         }
                     }
@@ -1091,7 +1091,7 @@ private fun TradeDashboard() {
                                 } else {
                                     Text("لا توجد نتائج تنبؤ مكتملة كافية للعرض بعد.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                Text("تنبيه: لا يُرتّب أي محرك قبل بلوغ الحد الأدنى للعينة؛ المقاييس تصف السجل فقط ولا تضمن الربحية.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                                Text("لا ترتيب قبل اكتمال العينة المطلوبة؛ الأداء السابق لا يضمن الربح.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                             }
                         }
                         Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
@@ -1126,7 +1126,7 @@ private fun TradeDashboard() {
                                         Text("• ${item.optString("strategy_key")} — صفقات مغلقة: ${item.optInt("closed_demo_trades")} | نجاح: ${item.opt("win_rate")?.toString() ?: "—"} | صافي: ${item.opt("net_profit")?.toString() ?: "—"} ${item.optString("currency")} | PF: ${item.opt("profit_factor")?.toString() ?: "—"} | DD: ${item.opt("max_drawdown_currency")?.toString() ?: "—"} | الحالة: ${item.optString("status")}", style = MaterialTheme.typography.bodySmall)
                                     }
                                 } else {
-                                    Text("لا توجد نتائج استراتيجيات مغلقة ومثبتة في سجل Demo بعد، أو أن APP_CONFIG_TOKEN غير متوفر. لا تُحتسب نتائج Real ضمن تعلم الاستراتيجيات.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("لا توجد نتائج Demo مغلقة كافية بعد. نتائج Real لا تدخل التعلم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -1431,7 +1431,7 @@ private fun TradeDashboard() {
                                 } else {
                                     Text("لا توجد نتائج موثقة كافية لاقتراح تغيير آمن. يجب أن تكون الصفقات مغلقة ومطابقة مع Exness وتشمل التكاليف.", style = MaterialTheme.typography.bodySmall)
                                 }
-                                Text("هذه اقتراحات فقط. لا يغيّر النظام الأوزان تلقائيًا ولا يستخدم نتائج Real للتعلم. راجعها ثم عدّلها واحفظها يدويًا من مركز الاستراتيجيات.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                                Text("اقتراحات فقط؛ التعديل والحفظ يدويان، ونتائج Real مستبعدة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                             }
                         }
                         Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
@@ -1492,18 +1492,18 @@ private fun TradeDashboard() {
                                             Text("معرّف الحساب: ${if (item.optBoolean("account_id_configured")) "مُعدّ" else "مفقود"}", style = MaterialTheme.typography.bodySmall)
                                         }
                                     }
-                                    Text("عدادات Tokens مؤقتة منذ آخر تشغيل؛ عدادات الراوتر للطلبات محفوظة في SQLite، لكن بقاؤها بعد إعادة تشغيل الحاوية يتطلب تأكيد التخزين الدائم. هذه الأرقام لا تمثل إجمالي الفوترة لدى المزود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                                    Text("عدادات Tokens مؤقتة؛ لا تمثل إجمالي الفوترة لدى المزود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                                 } else {
                                     Text("تعذر قراءة حالة مزودي API من الخادم.", style = MaterialTheme.typography.bodySmall)
                                 }
                                 val aiReviewCount = (0 until (statsAiEvents?.length() ?: 0)).count { index ->
                                     statsAiEvents?.optJSONObject(index)?.optString("event_type") == "ai_review"
                                 }
-                                Text("مراجعات AI المسجلة في سجل النظام: $aiReviewCount من آخر ${statsAiEvents?.length() ?: 0} حدث. عدادات Tokens تعرض ما أعادته استجابات المزودين فقط؛ لا تعرض التكلفة لأن أسعار الخطط والفوترة تختلف ولا توفر الواجهات الحالية قيمة موحدة موثوقة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("هذه شاشة مراقبة منفصلة عن محادثة AI؛ لا ترسل طلبات للمزودين ولا تغيّر مفاتيحهم أو إعداداتهم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                                Text("مراجعات AI: $aiReviewCount • الأحداث: ${statsAiEvents?.length() ?: 0}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                
                             }
                         }
-                        Text("النتائج البحثية ومقاييس Demo لا تثبت أداء Real أو ربحية مستقبلية. هذه الشاشة للقراءة فقط ولا تنفذ أوامر تداول.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("مقاييس Demo لا تضمن أداء Real. هذه الشاشة للقراءة فقط.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 "notifications" -> {
@@ -1602,7 +1602,7 @@ private fun TradeDashboard() {
                         FilterChip(selected = exnessAccountMode == "demo", onClick = { exnessAccountMode = "demo"; exnessUniverseNextCursor = prefs.getInt("exness_universe_cursor_demo", 0); exnessUniverseAuditTrigger++ }, label = { Text("Demo") })
                         FilterChip(selected = exnessAccountMode == "real", onClick = { exnessAccountMode = "real"; exnessUniverseNextCursor = prefs.getInt("exness_universe_cursor_real", 0); exnessUniverseAuditTrigger++ }, label = { Text("حقيقي") })
                     }
-                    Text("رابط خادم Blitz الافتراضي: https://bakar.prod.page. يُحمّل تلقائيًا عند أول تشغيل، ويمكن تغييره هنا عند الحاجة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    Text("الخادم الافتراضي: bakar.prod.page", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it; prefs.edit().putString("backend_url", it.trim()).apply() }, label = { Text("رابط خادم Blitz") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = backendApiToken, onValueChange = { backendApiToken = it; SecureTokenStore.saveApiToken(context, it); TradeApiClient.setApiToken(it) }, label = { Text("TSL_API_TOKEN") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     Divider()
@@ -1681,7 +1681,7 @@ private fun TradeDashboard() {
             title = { Text("محرك التداول الآلي") },
             text = {
                 Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("محرك تحليل واحد مشترك لـ Demo وReal؛ يختار BUY أو SELL أو WAIT، ثم يرسل التنفيذ إلى ملف الحساب الذي تختاره. يلزم تأكيد صريح عند كل تفعيل للمحرك.", style = MaterialTheme.typography.bodySmall)
+                    Text("محرك واحد لـ Demo وReal؛ يتطلب تأكيدًا عند التشغيل.", style = MaterialTheme.typography.bodySmall)
                     Surface(shape = MaterialTheme.shapes.large, color = Color(0xFF082A2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF12C995))) {
                         Column(Modifier.fillMaxWidth().padding(12.dp)) {
                             Text("حساب التنفيذ", fontWeight = FontWeight.Bold, color = Color(0xFF35E6A7))
@@ -1689,13 +1689,13 @@ private fun TradeDashboard() {
                                 FilterChip(selected = liveAccountMode == "demo", onClick = { liveAccountMode = "demo"; prefs.edit().putString("live_account_mode", "demo").apply() }, enabled = !liveArmed, label = { Text("Exness Demo") })
                                 FilterChip(selected = liveAccountMode == "real", onClick = { liveAccountMode = "real"; prefs.edit().putString("live_account_mode", "real").apply() }, enabled = !liveArmed, label = { Text("Exness Real") })
                             }
-                            Text(if (liveAccountMode == "demo") "يستخدم ملف Exness Demo المحفوظ. لا يبدأ التنفيذ الآلي إلا بعد اجتياز فحوص جاهزية الخادم والمحركات." else "يستخدم ملف Exness Real المحفوظ. يظل التنفيذ الحقيقي محظورًا حتى اجتياز جميع بوابات الجاهزية وتفعيل الحماية.", style = MaterialTheme.typography.bodySmall)
+                            Text(if (liveAccountMode == "demo") "حساب Exness Demo" else "حساب Exness Real • فحوص أمان إلزامية", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("طريقة تنفيذ الصفقات", fontWeight = FontWeight.SemiBold)
-                            Text(if (realAutoExecuteWithoutApproval) "دخول تلقائي مباشر: ينفذ الفرص المؤهلة دون انتظار موافقتك على كل صفقة." else "تأكيد قبل الدخول: ينتظر موافقتك قبل تنفيذ كل صفقة.", style = MaterialTheme.typography.bodySmall)
+                            Text(if (realAutoExecuteWithoutApproval) "تنفيذ تلقائي للفرص المؤهلة." else "يتطلب موافقتك على كل صفقة.", style = MaterialTheme.typography.bodySmall)
                         }
                         Switch(checked = realAutoExecuteWithoutApproval, onCheckedChange = { enabled ->
                             val previous = realAutoExecuteWithoutApproval
@@ -1719,13 +1719,13 @@ private fun TradeDashboard() {
                             }
                         })
                     }
-                    Text(if (liveAccountMode == "real") "حماية Real: يتطلب تشغيل الحساب الحقيقي تأكيدًا منفصلًا، ولا يستطيع هذا المفتاح تجاوز بوابات المخاطر أو تفعيل Real." else "حساب Demo: يمكنك اختبار الوضعين؛ تظل أوامر التنفيذ خاضعة لفحوص الخادم وإدارة المخاطر.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    Text(if (liveAccountMode == "real") "Real محمي بفحوص الخادم والمخاطر." else "Demo يخضع لفحوص الخادم والمخاطر.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     Surface(shape = MaterialTheme.shapes.large, color = Color(0xFF082A2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF12C995))) {
                         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             Checkbox(checked = scanAllAssets, onCheckedChange = { scanAllAssets = it; prefs.edit().putBoolean("live_scan_all_assets", it).apply() })
                             Column(Modifier.weight(1f)) {
                                 Text("فحص جميع أصول Exness تلقائيًا", fontWeight = FontWeight.Bold, color = Color(0xFF35E6A7))
-                                Text("يفحص كل أداة Exness على الفريمات الستة 1m و5m و15m و30m و1h و4h، ويمر على OTC والسوق الحقيقي بتصنيف منفصل؛ قد تستغرق الدورة وقتًا حسب عدد الأدوات.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("الفريمات: 1m • 5m • 15m • 30m • 1h • 4h", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
