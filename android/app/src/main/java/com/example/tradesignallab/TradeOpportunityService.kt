@@ -183,10 +183,13 @@ class TradeOpportunityService : Service() {
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(this, CHANNEL_OPPORTUNITY)
             .setSmallIcon(android.R.drawable.stat_notify_more).setContentTitle(title).setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$body\nانتهاء الفرصة: بعد 120 ثانية تقريبًا. أعد فحص السعر قبل التنفيذ."))
-            .setContentIntent(open).setAutoCancel(false).setPriority(NotificationCompat.PRIORITY_MAX)
-            .addAction(android.R.drawable.checkbox_on_background, "نعم • دخول", yes)
-            .addAction(android.R.drawable.ic_delete, "لا • تجاهل", no).build()
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$body\nالعائد المحتمل ${"%.2f".format(upside)}% • المخاطرة ${"%.2f".format(downside)}%"))
+            .setContentIntent(open).setAutoCancel(false).setOnlyAlertOnce(true)
+            .setTimeoutAfter(120_000L).setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM).setColor(0xFF20C997.toInt())
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .addAction(android.R.drawable.checkbox_on_background, "دخول", yes)
+            .addAction(android.R.drawable.ic_delete, "رفض", no).build()
         getSystemService(NotificationManager::class.java).notify(id.hashCode(), n)
     }
 
