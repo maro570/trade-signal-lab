@@ -113,10 +113,6 @@ private fun TradeDashboard() {
     val context = LocalContext.current
     val activity = context as? MainActivity
     val scope = rememberCoroutineScope()
-    val connectionAccent by animateColorAsState(
-        targetValue = if (serverConnected) Color(0xFF42E6AE) else Color(0xFFFF7187),
-        label = "connection-accent"
-    )
     val prefs = remember { context.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE) }
     var baseUrl by remember { mutableStateOf(prefs.getString("backend_url", null)?.trim()?.takeIf { it.isNotEmpty() } ?: "https://bakar.prod.page") }
     var backendApiToken by remember { mutableStateOf(SecureTokenStore.readApiToken(context)) }
@@ -126,6 +122,10 @@ private fun TradeDashboard() {
     var serverLatencyMs by remember { mutableStateOf<Long?>(null) }
     var serverLastCheck by remember { mutableStateOf("") }
     var serverConnected by remember { mutableStateOf(false) }
+    val connectionAccent by animateColorAsState(
+        targetValue = if (serverConnected) Color(0xFF42E6AE) else Color(0xFFFF7187),
+        label = "connection-accent"
+    )
     var serverProbeTrigger by remember { mutableIntStateOf(0) }
     var analysisText by remember { mutableStateOf("لا توجد نتيجة تحليل بعد") }
     var aiReviewText by remember { mutableStateOf("يختار الخادم مزود AI واحدًا للمراجعة، مع تدوير الاستخدام والانتقال إلى بديل عند نفاد الحصة أو فشل الاتصال.") }
