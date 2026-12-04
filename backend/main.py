@@ -244,7 +244,7 @@ class AIChatMessage(BaseModel):
 
 
 class AIChatRequest(BaseModel):
-    provider: str = "gemini"
+    provider: str = "auto"
     messages: List[AIChatMessage] = Field(min_length=1, max_length=16)
 
     @model_validator(mode="after")
