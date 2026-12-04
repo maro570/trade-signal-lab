@@ -3855,9 +3855,15 @@ async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] =
 
 
 @app.get("/ai/supervisor/status")
-def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+async def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
     providers = ai_provider_status()
+    local_state = await local_ai_runtime.readiness()
+    providers["local"] = {"configured": bool(local_state.get("ready")),
+                          "enabled": bool(local_state.get("enabled")),
+                          "ready": bool(local_state.get("ready")),
+                          "runtime": "llama.cpp", "location": "backend_server_only",
+                          "model_weights_in_android_app": False}
     active_review_providers = {name: providers.get(name, {}) for name in ai_provider_router.available_providers(providers)
                                if name not in {"deepseek", "fortytwo"}}
     return {"supervisor": ai_supervisor.status(),
