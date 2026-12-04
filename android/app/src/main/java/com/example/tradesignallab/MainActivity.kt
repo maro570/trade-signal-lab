@@ -408,6 +408,10 @@ private fun TradeDashboard() {
                 withContext(Dispatchers.Main) {
                     realAccountSummary = real?.let { "${it.optString("account_name", "Exness Real")} • الرصيد ${it.optString("balance")} ${it.optString("currency")} • حقوق الملكية ${it.optString("equity")} • الهامش المستخدم ${it.optString("used_margin")}" } ?: "الحساب الحقيقي غير محفوظ أو تعذر جلب الرصيد."
                     demoAccountSummary = demo?.let { "${it.optString("account_name", "Exness Demo")} • الرصيد ${it.optString("balance")} ${it.optString("currency")} • حقوق الملكية ${it.optString("equity")}" } ?: "الحساب التجريبي غير محفوظ أو تعذر جلب الرصيد."
+                    prefs.edit()
+                        .putString("widget_balance_demo", demo?.let { "${it.optString("balance")} ${it.optString("currency")}" } ?: "—")
+                        .putString("widget_balance_real", real?.let { "${it.optString("balance")} ${it.optString("currency")}" } ?: "—")
+                        .apply()
                     val realCurrency = real?.optString("currency", "")?.takeIf { it.isNotBlank() }
                     val demoCurrency = demo?.optString("currency", "")?.takeIf { it.isNotBlank() }
                     realCurrency?.let { prefs.edit().putString("real_account_currency", it).apply() }
@@ -763,11 +767,6 @@ private fun TradeDashboard() {
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-                    )
-                    Text(
-                        "هذه القيمة هي إجمالي قيمة المركز لكل صفقة، وليست الهامش المستخدم. يرفض الخادم التنفيذ إذا لم تسمح شروط Exness بتحقيق القيمة المطلوبة دون تجاوز حدود الحماية.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(startStopMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
