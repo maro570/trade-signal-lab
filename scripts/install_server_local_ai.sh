@@ -21,7 +21,7 @@ command -v python3 >/dev/null 2>&1 || fail "python3 is required"
 [ "$(uname -s)" = "Linux" ] || fail "Linux server required"
 [ "$(uname -m)" = "x86_64" ] || fail "This pinned CPU archive is x86_64; no unsupported binary will be installed"
 [ -d /app/data ] || fail "/app/data durable mount is missing"
-mkdir -p "$ROOT/bin" "$ROOT/tmp" "$MODEL_DIR"
+mkdir -p "$ROOT/bin" "$ROOT/runtime" "$ROOT/tmp" "$MODEL_DIR"
 FREE_MB="$(df -Pm /app/data | awk 'NR==2 {print $4}')"
 [ "${FREE_MB:-0}" -ge "$MIN_FREE_MB" ] || fail "Need at least ${MIN_FREE_MB} MB free on /app/data; found ${FREE_MB:-unknown} MB"
 
@@ -39,13 +39,14 @@ if limit.exists() and current.exists():
             raise SystemExit(f"STOP: only {available // (1024*1024)} MiB cgroup headroom; need {required // (1024*1024)} MiB to stage safely. Stop engines/jobs and retry.")
 PY
 
-if [ ! -x "$ROOT/bin/llama-server" ]; then
+if ! find "$ROOT/runtime" -type f -name llama-server -perm -u+x -print -quit | grep -q .; then
   curl --fail --location --retry 3 --connect-timeout 20 "$ARCHIVE_URL" -o "$ROOT/tmp/$ARCHIVE"
   mkdir -p "$ROOT/tmp/llama-extract"
   tar -xzf "$ROOT/tmp/$ARCHIVE" -C "$ROOT/tmp/llama-extract"
   SERVER="$(find "$ROOT/tmp/llama-extract" -type f -name llama-server -print -quit)"
   [ -n "$SERVER" ] || fail "llama-server not found in official release archive"
-  install -m 0755 "$SERVER" "$ROOT/bin/llama-server"
+  # Keep the release's complete directory layout and shared libraries intact.
+  cp -a "$ROOT/tmp/llama-extract/." "$ROOT/runtime/"
   rm -rf "$ROOT/tmp/llama-extract" "$ROOT/tmp/$ARCHIVE"
 fi
 
@@ -62,8 +63,8 @@ cat > "$ROOT/start-local-ai.sh" <<'START'
 set -Eeuo pipefail
 ROOT="/app/data/tsl-ml-runtime/local-ai"
 MODEL="/app/data/models/LFM2.5-350M-Q4_K_M.gguf"
-SERVER="$ROOT/bin/llama-server"
-[ -x "$SERVER" ] || { echo "llama-server binary missing"; exit 1; }
+SERVER="$(find "$ROOT/runtime" -type f -name llama-server -perm -u+x -print -quit)"
+[ -n "$SERVER" ] && [ -x "$SERVER" ] || { echo "llama-server binary missing"; exit 1; }
 [ -s "$MODEL" ] || { echo "GGUF model missing"; exit 1; }
 # One request at a time; small context and CPU-only execution.
 nohup "$SERVER" --model "$MODEL" --alias tsl-local --host 127.0.0.1 --port 8088 \
@@ -93,7 +94,7 @@ STOP
 chmod 0755 "$ROOT/stop-local-ai.sh"
 
 echo "STAGED_OK"
-echo "Binary: $ROOT/bin/llama-server"
+echo "Binary: $(find "$ROOT/runtime" -type f -name llama-server -print -quit)"
 echo "Model: $MODEL"
 echo "Start only after stopping heavy engine jobs: $ROOT/start-local-ai.sh"
 echo "Stop: $ROOT/stop-local-ai.sh"
