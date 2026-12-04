@@ -20,7 +20,7 @@ class TradeOpportunityService : Service() {
         super.onCreate()
         createChannels()
         startForeground(8801, NotificationCompat.Builder(this, CHANNEL_SERVICE)
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setSmallIcon(R.drawable.ic_trade_notification)
             .setContentTitle("Trade Signal Lab")
             .setContentText("مراقبة الصفقات")
             .setOngoing(true).setOnlyAlertOnce(true).build())
@@ -149,7 +149,7 @@ class TradeOpportunityService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(this, CHANNEL_JOURNAL)
-            .setSmallIcon(android.R.drawable.stat_notify_more)
+            .setSmallIcon(R.drawable.ic_trade_notification)
             .setContentTitle(label)
             .setSubText("Exness • $account")
             .setContentText("$instrument • $side")
