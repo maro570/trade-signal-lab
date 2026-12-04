@@ -73,9 +73,20 @@ def _connect() -> sqlite3.Connection:
 
 def _cap(provider: str, kind: str) -> int:
     key = f"TSL_AI_{provider.upper()}_DAILY_{kind.upper()}_CAP"
-    defaults = {("fortytwo", "token"): "3500000"}
+    # Conservative app-local ceilings for the four approved free-tier chat providers.
+    # Explicit environment values (including 0) always override these defaults.
+    defaults = {
+        ("gemini", "request"): "25", ("gemini", "token"): "40000",
+        ("groq", "request"): "25", ("groq", "token"): "40000",
+        ("cloudflare", "request"): "25", ("cloudflare", "token"): "40000",
+        ("zai", "request"): "25", ("zai", "token"): "40000",
+        ("fortytwo", "token"): "3500000",
+    }
+    raw = os.getenv(key)
+    if raw is None:
+        raw = defaults.get((provider, kind), "0")
     try:
-        return max(0, int(os.getenv(key, defaults.get((provider, kind), "0")).strip()))
+        return max(0, int(raw.strip()))
     except (TypeError, ValueError):
         return 0
 
