@@ -27,9 +27,9 @@ def _base_url() -> str:
     value = os.getenv("TSL_LOCAL_AI_BASE_URL", DEFAULT_BASE_URL).strip().rstrip("/")
     parsed = urlparse(value)
     # Prevent accidentally forwarding private trading context to a remote host.
-    if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
+    if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "::1"}:
         raise ValueError("local_ai_endpoint_must_be_loopback_http")
-    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+    if parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in {"", "/"}:
         raise ValueError("local_ai_endpoint_invalid")
     return value
 
@@ -64,12 +64,14 @@ def status() -> dict[str, Any]:
     model = _model_path()
     memory = _memory_snapshot()
     model_exists = model.is_file()
-    memory_ok = memory["available_bytes"] is None or memory["available_bytes"] >= 400 * 1024 * 1024
+    memory_ok = memory["available_bytes"] is not None and memory["available_bytes"] >= 400 * 1024 * 1024
     return {"enabled": True, "ready": False, "runtime": "llama.cpp_server_loopback",
             "location": "backend_server_only", "endpoint": base,
             "model_configured": model_exists, "memory_guard_passed": memory_ok,
             "memory": memory, "reason": None if model_exists and memory_ok else
-            ("model_file_missing" if not model_exists else "insufficient_memory_headroom"),
+            ("model_file_missing" if not model_exists else
+             "cgroup_memory_unavailable" if memory["available_bytes"] is None else
+             "insufficient_memory_headroom"),
             "model_weights_in_android_app": False}
 
 
