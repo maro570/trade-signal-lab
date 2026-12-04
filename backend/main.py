@@ -249,8 +249,8 @@ class AIChatRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_chat(self):
-        if self.provider not in {"gemini", "groq", "cloudflare", "zai"}:
-            raise ValueError("chat is limited to the four primary providers; DeepSeek and Fortytwo are review-only")
+        if self.provider not in {"auto", "gemini", "groq", "cloudflare", "zai"}:
+            raise ValueError("chat supports automatic routing or one of the four primary providers; DeepSeek and Fortytwo are review-only")
         if any(item.role not in {"user", "assistant"} for item in self.messages):
             raise ValueError("chat roles must be user or assistant")
         if self.messages[-1].role != "user":
@@ -4003,36 +4003,73 @@ async def ai_supervisor_review(x_admin_token: str = Header(default="", alias="X-
     return results
 
 
+async def _run_routed_ai_chat(messages: list[dict[str, str]],
+                              requested_provider: str = "auto") -> dict:
+    """Route chat through configured primary providers with atomic quota reservations and fallback."""
+    configured = ai_provider_status()
+    candidates = [name for name in ai_provider_router.available_providers(configured)
+                  if name in {"gemini", "groq", "cloudflare", "zai"}]
+    if requested_provider != "auto":
+        candidates = [name for name in candidates if name == requested_provider]
+    remaining = list(candidates)
+    estimated_tokens = _estimate_ai_tokens(messages, 1100)
+    attempts = {}
+    while remaining:
+        provider = ai_provider_router.select_provider(remaining)
+        if provider is None:
+            break
+        remaining.remove(provider)
+        if not ai_provider_router.reserve_request(provider, estimated_tokens):
+            attempts[provider] = {"provider": provider, "status": "quota_exhausted"}
+            continue
+        started = time.monotonic()
+        try:
+            result = await chat_with_provider(provider, messages)
+        except Exception as exc:
+            result = {"provider": provider, "status": "review_failed",
+                      "error_type": type(exc).__name__}
+        status = result.get("status", "unknown") if isinstance(result, dict) else "invalid_response"
+        ai_provider_router.record_result(
+            provider, status,
+            http_status=result.get("http_status") if isinstance(result, dict) else None,
+            latency_ms=int((time.monotonic() - started) * 1000),
+            usage=result.get("usage") if isinstance(result, dict) else None,
+            estimated_tokens=estimated_tokens, reserved=True,
+            retry_after_seconds=result.get("retry_after_seconds") if isinstance(result, dict) else None
+        )
+        attempts[provider] = result
+        if status == "ok" and isinstance(result, dict) and result.get("reply"):
+            return {"selected_provider": provider, "result": result,
+                    "attempted_providers": list(attempts),
+                    "fallback_exhausted": False,
+                    "provider_router": ai_provider_router.status(),
+                    "attempts": attempts}
+    return {"selected_provider": None, "result": None,
+            "attempted_providers": list(attempts),
+            "fallback_exhausted": bool(candidates),
+            "provider_router": ai_provider_router.status(),
+            "attempts": attempts}
+
+
 @app.post("/ai/chat")
 async def ai_chat_endpoint(req: AIChatRequest,
                            x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     """Authenticated conversational AI. Advisory only; no tools or trading permissions."""
     _require_supervisor_admin(x_admin_token)
-    if not ai_provider_router.provider_api_allowed(req.provider):
-        raise HTTPException(503, "This AI provider is blocked until its billing and data-handling policy is explicitly confirmed in Blitz Environment.")
     messages = compact_chat_messages([{"role": item.role, "content": item.content} for item in req.messages])
-    estimated_tokens = _estimate_ai_tokens(messages, 1100)
-    if not ai_provider_router.reserve_request(req.provider, estimated_tokens):
-        raise HTTPException(429, "This provider is cooling down or its configured daily AI request/token budget is exhausted; choose another eligible provider or wait for quota reset.")
-    started = time.monotonic()
-    try:
-        result = await chat_with_provider(req.provider, messages)
-    except (ValueError, httpx.HTTPError):
-        ai_provider_router.record_result(req.provider, "review_failed", latency_ms=int((time.monotonic() - started) * 1000),
-                                         estimated_tokens=estimated_tokens, reserved=True)
-        raise HTTPException(502, "AI provider request failed. Check provider configuration and server connectivity.")
-    ai_provider_router.record_result(
-        req.provider, result.get("status", "unknown"), http_status=result.get("http_status"),
-        latency_ms=int((time.monotonic() - started) * 1000), usage=result.get("usage"),
-        estimated_tokens=estimated_tokens, reserved=True,
-        retry_after_seconds=result.get("retry_after_seconds")
-    )
-    if result.get("status") == "skipped_no_api_key":
-        raise HTTPException(503, f"{req.provider} API key is not configured on the backend.")
-    if result.get("status") != "ok":
-        raise HTTPException(502, result.get("message", "AI provider returned no usable answer."))
+    routed = await _run_routed_ai_chat(messages, req.provider)
+    result = routed.get("result")
+    if not result:
+        if req.provider != "auto" and not ai_provider_router.provider_api_allowed(req.provider):
+            raise HTTPException(503, "This AI provider is blocked until its billing and data-handling policy is explicitly confirmed in Blitz Environment.")
+        if not routed.get("attempted_providers"):
+            raise HTTPException(503, "No configured and policy-approved chat provider is currently available.")
+        raise HTTPException(429, "All eligible chat providers are cooling down or have exhausted their configured daily request/token budgets.")
     return {"provider": result["provider"], "model": result.get("model"),
             "reply": result["reply"], "usage": result.get("usage", {}),
+            "attempted_providers": routed["attempted_providers"],
+            "fallback_exhausted": routed["fallback_exhausted"],
+            "provider_router": routed["provider_router"],
             "advisory_only": True, "can_execute_orders": False,
             "can_change_settings": False, "can_enable_real_trading": False}
 
