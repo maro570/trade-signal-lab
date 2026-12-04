@@ -26,6 +26,7 @@ import ai_provider_router
 import strategy_config_store
 import engine_config_store
 import ai_supervisor
+import local_ai_runtime
 import demo_history_sync
 import demo_order_history_sync
 import research_evidence_store
@@ -4051,6 +4052,34 @@ async def _run_routed_ai_chat(messages: list[dict[str, str]],
             "provider_router": ai_provider_router.status(),
             "candidates": candidates,
             "attempts": attempts}
+
+
+@app.get("/ai/local/status")
+def local_ai_status(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Report server-local inference readiness; never expose model path or secrets."""
+    _require_supervisor_admin(x_admin_token)
+    result = local_ai_runtime.status()
+    result.pop("endpoint", None)
+    result.pop("memory", None)
+    return result
+
+
+@app.post("/ai/local/chat")
+async def local_ai_chat(req: AIChatRequest,
+                        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Use only the loopback-hosted server model; advisory with no trading permissions."""
+    _require_supervisor_admin(x_admin_token)
+    messages = compact_chat_messages([{"role": item.role, "content": item.content}
+                                      for item in req.messages])
+    try:
+        result = await local_ai_runtime.chat(messages)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from None
+    except httpx.HTTPError:
+        raise HTTPException(503, "local_ai_server_unavailable") from None
+    return result
 
 
 @app.post("/ai/chat")
