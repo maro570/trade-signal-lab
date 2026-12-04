@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Persistently schedule best-effort health probes even when the dashboard is not open.
         BackendKeepAliveWorker.ensureScheduled(this)
+        TradeDashboardWidget.updateAll(this)
         eventsNotificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
         // Fail-safe: every fresh app launch starts stopped; the user must press Start.
         if (getSharedPreferences("trade_signal_settings", MODE_PRIVATE).getBoolean("live_auto_monitor_enabled", false)) {
@@ -640,7 +641,7 @@ private fun TradeDashboard() {
                         Spacer(Modifier.width(11.dp))
                         Column(Modifier.weight(1f)) {
                             Text("TRADE SIGNAL LAB", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp)
-                            Text("SMART TRADING • EXNESS", style = MaterialTheme.typography.labelSmall, color = Color(0xFF62DDB8), letterSpacing = .8.sp)
+                            Text("EXNESS • TRADING", style = MaterialTheme.typography.labelSmall, color = Color(0xFF62DDB8), letterSpacing = .8.sp)
                         }
                         Surface(shape = RoundedCornerShape(50), color = connectionAccent.copy(alpha = .13f), border = androidx.compose.foundation.BorderStroke(1.dp, connectionAccent.copy(alpha = .42f))) {
                             Row(Modifier.padding(horizontal = 11.dp, vertical = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -653,7 +654,7 @@ private fun TradeDashboard() {
                         OutlinedButton(onClick = { showAccountSettings = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp)) {
                             Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(7.dp))
-                            Text("الحسابات والإعدادات")
+                            Text("الحساب")
                         }
                         Button(
                             onClick = {
@@ -683,7 +684,7 @@ private fun TradeDashboard() {
                         ) {
                             Icon(Icons.Filled.ShowChart, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(7.dp))
-                            Text("إدارة التداول")
+                            Text("التداول")
                         }
                     }
                 }
@@ -707,7 +708,7 @@ private fun TradeDashboard() {
                 Column(Modifier.padding(22.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(if (liveArmed) "النظام يعمل" else "النظام متوقف", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
                         color = if (liveArmed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                    Text(if (liveArmed) "تحليل السوق وتنفيذ صفقات الحساب المختار ومراقبتها" else "اضغط لتهيئة وتشغيل محرك التداول الآلي", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (liveArmed) "مراقبة السوق نشطة" else "جاهز للتشغيل", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(14.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -788,7 +789,7 @@ private fun TradeDashboard() {
                     }
                     Text(if (liveAccountMode == "real") "الحساب الحقيقي" else "الحساب التجريبي", color = if (liveAccountMode == "real") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold)
                     Text(if (liveAccountMode == "real") realAccountSummary else demoAccountSummary, style = MaterialTheme.typography.bodyMedium)
-                    Text("الرصيد المعروض خاص بالحساب المختار فقط. يمكن التبديل عند توقف المحرك؛ لا يمكن تغيير حساب جلسة تداول نشطة.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("الرصيد للحساب المحدد.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
@@ -845,10 +846,10 @@ private fun TradeDashboard() {
                         modifier = Modifier.fillMaxWidth()
                     ) { Text(if (supervisorReviewBusy) "جارٍ فحص النظام..." else "راجع النظام الآن بواسطة مزود AI") }
                     Text(supervisorReviewText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("الوكيل يراقب ويقدم توصيات فقط. لا يفتح صفقات ولا يغير إعدادات ولا يفعّل الحساب الحقيقي.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                    
                 }
             }
-            Text("تفاصيل الصفقات وسجلها الكامل متاحان في نافذة «الصفقات» المستقلة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            
             Text("SMART ANALYSIS  •  EXNESS CONNECTIVITY  •  CONTROLLED EXECUTION", style = MaterialTheme.typography.labelSmall, color = Color(0xFF42CDAA), letterSpacing = .5.sp)                }
                 "trades" -> {
                     val availableHistoryInstruments = (liveJournalItems.map { it.optString("instrument", "").uppercase() } +
@@ -874,7 +875,7 @@ private fun TradeDashboard() {
                     Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("سجل الصفقات", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text("اختر الحساب والفلاتر لعرض صفقاته فقط. هذه الاختيارات مستقلة عن حساب تشغيل المحرك.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("حدد الحساب والفلاتر.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 FilterChip(selected = historyAccountMode == "demo", onClick = {
                                     historyAccountMode = "demo"
@@ -1510,7 +1511,7 @@ private fun TradeDashboard() {
                     Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("الإشعارات", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text("ستصلك إشعارات عند تغير اتصال الخادم أو Exness وعند فتح أو إغلاق صفقة. قد يقيّد Android الإشعارات إذا أوقفت الإذن من إعدادات الهاتف.", style = MaterialTheme.typography.bodyMedium)
+                            Text("تنبيهات الصفقات والاتصال والموافقة على الدخول أو الرفض.", style = MaterialTheme.typography.bodyMedium)
                             Button(onClick = { activity?.requestTradeEventNotifications() }, modifier = Modifier.fillMaxWidth()) { Text("تفعيل إذن الإشعارات") }
                             Button(onClick = { postLiveTradingNotification(context, "إشعار تجريبي", "إشعارات Trade Signal Lab تعمل على هذا الجهاز.") }, modifier = Modifier.fillMaxWidth()) { Text("إرسال إشعار تجريبي") }
                         }
@@ -1551,7 +1552,7 @@ private fun TradeDashboard() {
                             }
                             Button(onClick = { showAccountSettings = true }, modifier = Modifier.fillMaxWidth()) { Text("اتصال الخادم وحسابات Exness") }
                             Button(onClick = { activeScreen = "notifications" }, modifier = Modifier.fillMaxWidth()) { Text("إعدادات الإشعارات") }
-                            Text("يُحفظ رابط الخادم تلقائيًا، وتُدار رموز الاتصال وملفات حسابات Exness من هذه الشاشة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            
                         }
                     }
                 }
@@ -1597,7 +1598,7 @@ private fun TradeDashboard() {
             title = { Text("الحسابات والاتصال") },
             text = {
                 Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("أدخل رموز الخادم كما هي مسماة في Environment على Blitz. يجب أن يكون TSL_API_TOKEN وAPP_CONFIG_TOKEN مختلفين. تحفظ بيانات حسابات Exness مشفرة على الخادم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("بيانات الاتصال وحساب Exness.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = exnessAccountMode == "demo", onClick = { exnessAccountMode = "demo"; exnessUniverseNextCursor = prefs.getInt("exness_universe_cursor_demo", 0); exnessUniverseAuditTrigger++ }, label = { Text("Demo") })
                         FilterChip(selected = exnessAccountMode == "real", onClick = { exnessAccountMode = "real"; exnessUniverseNextCursor = prefs.getInt("exness_universe_cursor_real", 0); exnessUniverseAuditTrigger++ }, label = { Text("حقيقي") })
