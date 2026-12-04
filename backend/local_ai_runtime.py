@@ -73,6 +73,24 @@ def status() -> dict[str, Any]:
             "model_weights_in_android_app": False}
 
 
+async def readiness() -> dict[str, Any]:
+    """Probe the loopback inference server without generating a completion."""
+    state = status()
+    if not state.get("enabled") or not state.get("model_configured") or not state.get("memory_guard_passed"):
+        return state
+    try:
+        base = _base_url()
+        async with httpx.AsyncClient(timeout=httpx.Timeout(2.0, connect=0.5), trust_env=False) as client:
+            response = await client.get(base + "/health")
+        state["ready"] = response.status_code == 200
+        if not state["ready"]:
+            state["reason"] = "local_ai_server_health_check_failed"
+    except (httpx.HTTPError, ValueError):
+        state["ready"] = False
+        state["reason"] = "local_ai_server_unreachable"
+    return state
+
+
 async def chat(messages: list[dict[str, str]], *, max_tokens: int = 256) -> dict[str, Any]:
     state = status()
     if not state.get("enabled"):
