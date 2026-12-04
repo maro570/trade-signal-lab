@@ -42,6 +42,7 @@ class TradeDashboardWidget : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_connection, if (connected) "● متصل" else "● غير متصل")
             views.setTextColor(R.id.widget_connection, if (connected) 0xFF46DDB0.toInt() else 0xFFFF7888.toInt())
             views.setTextViewText(R.id.widget_account, "Exness $account")
+            views.setTextViewText(R.id.widget_balance, "الرصيد: " + (prefs.getString("widget_balance_" + account.lowercase(), "—") ?: "—"))
             views.setTextViewText(R.id.widget_engine, if (running) "المراقبة تعمل" else "المراقبة متوقفة")
             views.setTextViewText(R.id.widget_candidate, if (hasCandidate) {
                 "${candidate.optString("instrument")}  •  ${candidate.optString("side").uppercase()}  •  ${candidate.optString("timeframe")}\nقوة ${candidate.optInt("score")}/100"
