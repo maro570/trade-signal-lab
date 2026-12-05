@@ -3111,6 +3111,33 @@ async def _ai_supervisor_start_loop():
                 except Exception:
                     pass
 
+            try:
+                real_sync_result = await asyncio.to_thread(_sync_real_learning_history)
+                ai_supervisor.record_event(
+                    event_id=f"real-history-sync:{time.time_ns()}",
+                    account_mode="real", event_type="execution_status",
+                    payload={"component": "real_history_sync",
+                             "status": real_sync_result.get("status", "unknown"),
+                             "reason": "isolated_broker_read_only_real_history_poll",
+                             "details": {"pages_read": int(real_sync_result.get("pages_read", 0)),
+                                         "items_scanned": int(real_sync_result.get("items_scanned", 0)),
+                                         "outcomes_imported": int(real_sync_result.get("outcomes_imported", 0)),
+                                         "outcomes_skipped": int(real_sync_result.get("outcomes_skipped", 0))}}
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logging.warning("AI supervisor Real history sync failed: %s", type(exc).__name__)
+                try:
+                    ai_supervisor.record_event(
+                        event_id=f"real-history-sync-error:{time.time_ns()}",
+                        account_mode="real", event_type="exception",
+                        payload={"component": "real_history_sync",
+                                 "error_type": type(exc).__name__, "status": "sync_failed"}
+                    )
+                except Exception:
+                    pass
+
             configured_providers = ai_provider_status()
             provider_names = ai_provider_router.available_providers(configured_providers)
             if provider_names:
