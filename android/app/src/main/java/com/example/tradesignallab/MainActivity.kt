@@ -191,7 +191,7 @@ private fun TradeDashboard() {
     var aiProviderSnapshot by remember { mutableStateOf<JSONObject?>(null) }
     var chatInput by remember { mutableStateOf("") }
     var chatBusy by remember { mutableStateOf(false) }
-    var chatStatus by remember { mutableStateOf("يمكنك اختيار AI المحلي الذي يعمل على الخادم، أو أحد مزودي AI الخارجيين الأربعة. DeepSeek وFortytwo للمراجعة الفنية فقط.") }
+    var chatStatus by remember { mutableStateOf("المحادثة تبدأ بالعقل المحلي على الخادم. يمكنك اختيار مزود خارجي يدويًا عند الحاجة؛ لا يمتلك المساعد صلاحية تنفيذ الصفقات أو تغيير الإعدادات.") }
     var statsForecast by remember { mutableStateOf<JSONObject?>(null) }
     var statsRuntime by remember { mutableStateOf<JSONObject?>(null) }
     var statsProviders by remember { mutableStateOf<JSONObject?>(null) }
