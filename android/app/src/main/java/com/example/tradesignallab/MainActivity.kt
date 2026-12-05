@@ -1775,7 +1775,7 @@ private fun TradeDashboard() {
                                     val details = payload.optJSONObject("details") ?: JSONObject()
                                     val kind = event.optString("event_type", "system")
                                     val title = when {
-                                        payload.optString("component") == "local_ai_primary_supervisor" -> "العقل المحلي • مراجعة"
+                                        payload.optString("component").startsWith("local_ai_") -> "العقل المحلي • مراجعة"
                                         kind == "risk_gate" -> "بوابة المخاطر"
                                         kind == "engine_health" -> "صحة المحركات"
                                         kind == "analysis" -> "إشارة بحثية"
