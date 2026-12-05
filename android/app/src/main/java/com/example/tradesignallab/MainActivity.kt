@@ -1861,41 +1861,69 @@ private fun TradeDashboard() {
                     }
                 }
                 else -> {
-                    Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("الإعدادات", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Surface(
-                                shape = MaterialTheme.shapes.large,
-                                color = Color(0xFF0B1B2B),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF12C995)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("التداول الحقيقي • Exness Real", fontWeight = FontWeight.Bold, color = Color(0xFF35E6A7))
-                                    Text(
-                                        if (liveArmed && liveAccountMode == "real") "التداول الحقيقي مفعّل على الخادم." else "التداول الحقيقي متوقف افتراضيًا. يمكنك تشغيله من هنا بعد فحوص الجاهزية والتأكيد الصريح.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Button(
-                                        enabled = !liveBusy && (!liveArmed || liveAccountMode == "real"),
-                                        onClick = {
-                                            liveAccountMode = "real"
-                                            prefs.edit().putString("live_account_mode", "real").apply()
-                                            showLiveTradingSettings = true
-                                        },
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(if (liveArmed && liveAccountMode == "real") "إدارة / إيقاف التداول الحقيقي" else "تشغيل التداول الحقيقي")
-                                    }
-                                    if (liveArmed && liveAccountMode == "demo") {
-                                        Text("أوقف جلسة Demo أولًا قبل الانتقال إلى Real.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
-                                    }
+                    UiSectionHeading("مركز الإعدادات", "تحكم واضح في الحساب والاتصال والتنبيهات")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        UiMetricCard("حساب التداول", liveAccountMode.uppercase(),
+                            if (liveAccountMode == "demo") "تجريبي" else "حقيقي",
+                            if (liveAccountMode == "demo") Color(0xFF6BBEFF) else Color(0xFFFFC36B), Modifier.weight(1f))
+                        UiMetricCard("المراقبة", if (liveArmed) "نشطة" else "متوقفة",
+                            "حالة المحرك", if (liveArmed) Color(0xFF42DDAA) else Color(0xFFFFB86B), Modifier.weight(1f))
+                    }
+                    Surface(shape = RoundedCornerShape(22.dp), color = Color(0xFF0B1B2B),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF12C995)),
+                        modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Icon(Icons.Filled.ShowChart, contentDescription = null, tint = Color(0xFF35E6A7))
+                                Spacer(Modifier.width(8.dp))
+                                Text("إدارة التداول", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.weight(1f))
+                                Surface(shape = RoundedCornerShape(50), color = if (liveArmed) Color(0xFF123F35) else Color(0xFF3A2C1C)) {
+                                    Text(if (liveArmed) "نشط" else "متوقف", modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        color = if (liveArmed) Color(0xFF5AE6B7) else Color(0xFFFFC36B), style = MaterialTheme.typography.labelSmall)
                                 }
                             }
-                            Button(onClick = { showAccountSettings = true }, modifier = Modifier.fillMaxWidth()) { Text("اتصال الخادم وحسابات Exness") }
-                            Button(onClick = { activeScreen = "notifications" }, modifier = Modifier.fillMaxWidth()) { Text("إعدادات الإشعارات") }
-                            
+                            Text("Real لا يبدأ بمجرد فتح الإعدادات؛ يتطلب فحص الجاهزية وتأكيدًا منفصلًا.", style = MaterialTheme.typography.bodySmall, color = Color(0xFFA9BECE))
+                            Button(enabled = !liveBusy && (!liveArmed || liveAccountMode == "real"), onClick = {
+                                liveAccountMode = "real"
+                                prefs.edit().putString("live_account_mode", "real").apply()
+                                showLiveTradingSettings = true
+                            }, modifier = Modifier.fillMaxWidth()) {
+                                Text(if (liveArmed && liveAccountMode == "real") "إدارة / إيقاف التداول الحقيقي" else "إعداد تداول Exness Real")
+                            }
+                            if (liveArmed && liveAccountMode == "demo") {
+                                Text("أوقف جلسة Demo أولًا قبل الانتقال إلى Real.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                            }
+                        }
+                    }
+                    Surface(shape = RoundedCornerShape(22.dp), color = Color(0xFF0B1B2B),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF24465B)),
+                        modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Text("الحساب والاتصال", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("بيانات Exness المشفرة ورموز الوصول محفوظة في أماكنها المخصصة.", style = MaterialTheme.typography.bodySmall, color = Color(0xFFA9BECE))
+                            Button(onClick = { showAccountSettings = true }, modifier = Modifier.fillMaxWidth()) {
+                                Icon(Icons.Filled.Settings, contentDescription = null)
+                                Spacer(Modifier.width(7.dp))
+                                Text("فتح إعدادات حساب Exness والخادم")
+                            }
+                        }
+                    }
+                    Surface(shape = RoundedCornerShape(22.dp), color = Color(0xFF0B1B2B),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF24465B)),
+                        modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Text("التنبيهات والمساعد", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            OutlinedButton(onClick = { activeScreen = "notifications" }, modifier = Modifier.fillMaxWidth()) {
+                                Icon(Icons.Filled.Notifications, contentDescription = null)
+                                Spacer(Modifier.width(7.dp))
+                                Text("مركز التنبيهات")
+                            }
+                            OutlinedButton(onClick = { activeScreen = "ai_chat" }, modifier = Modifier.fillMaxWidth()) {
+                                Icon(Icons.Filled.AutoAwesome, contentDescription = null)
+                                Spacer(Modifier.width(7.dp))
+                                Text("محادثة الذكاء الاصطناعي")
+                            }
                         }
                     }
                 }
@@ -1908,7 +1936,12 @@ private fun TradeDashboard() {
             onDismissRequest = { if (!accountSaveBusy) showAccountSettings = false },
             title = { Text("الحسابات والاتصال") },
             text = {
-                Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                    UiSectionHeading("اتصال آمن", "إدارة ملف Exness والخادم من نافذة واحدة")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        UiMetricCard("الملف", exnessAccountMode.uppercase(), "ملف الحساب المحدد", Color(0xFF6BBEFF), Modifier.weight(1f))
+                        UiMetricCard("الخادم", if (serverConnected) "متصل" else "غير متصل", "اتصال التطبيق", if (serverConnected) Color(0xFF42DDAA) else Color(0xFFFF7187), Modifier.weight(1f))
+                    }
                     Text("بيانات الاتصال وحساب Exness.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = exnessAccountMode == "demo", onClick = { exnessAccountMode = "demo"; exnessUniverseNextCursor = prefs.getInt("exness_universe_cursor_demo", 0); exnessUniverseAuditTrigger++ }, label = { Text("Demo") })
@@ -2008,7 +2041,12 @@ private fun TradeDashboard() {
             onDismissRequest = { if (!liveBusy) showLiveTradingSettings = false },
             title = { Text("محرك التداول الآلي") },
             text = {
-                Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    UiSectionHeading("إعداد دورة التداول", "اختر الحساب وطريقة الموافقة وحدود البحث")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        UiMetricCard("الحساب", liveAccountMode.uppercase(), "Exness", if (liveAccountMode == "demo") Color(0xFF6BBEFF) else Color(0xFFFFC36B), Modifier.weight(1f))
+                        UiMetricCard("الموافقة", if (realAutoExecuteWithoutApproval) "تلقائي" else "يدوي", "قبل التنفيذ", if (realAutoExecuteWithoutApproval) Color(0xFFFFC36B) else Color(0xFF42DDAA), Modifier.weight(1f))
+                    }
                     Text("محرك واحد لـ Demo وReal؛ يتطلب تأكيدًا عند التشغيل.", style = MaterialTheme.typography.bodySmall)
                     Surface(shape = MaterialTheme.shapes.large, color = Color(0xFF082A2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF12C995))) {
                         Column(Modifier.fillMaxWidth().padding(12.dp)) {
