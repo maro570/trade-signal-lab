@@ -2,7 +2,7 @@ import local_ai_tools
 def test_tool_catalog_keeps_management_tools_read_only_and_allows_public_search():
     names = {item["function"]["name"] for item in local_ai_tools.TOOL_DEFINITIONS}
     assert names == {"search_web", "get_system_overview", "get_recent_errors", "get_engine_configuration", "get_strategy_configuration",
-        "get_forward_engine_accuracy", "get_demo_learning_summary", "get_real_activity_summary", "get_ai_provider_health"}
+        "get_forward_engine_accuracy", "get_demo_learning_summary", "get_real_activity_summary", "get_ai_provider_health", "get_project_control_plane"}
     assert not any("set_" in name or "update_" in name or "trade" in name for name in names)
     assert local_ai_tools.dispatch_tool("get_system_overview", {})["ok"] is True
 def test_unknown_tool_rejected():
@@ -128,3 +128,24 @@ def test_recent_error_tool_is_sanitized_and_spans_demo_real_and_system(monkeypat
     assert "never-share" not in encoded
     assert "private" not in encoded
     assert result["raw_tracebacks_included"] is False
+
+
+
+def test_project_control_plane_is_read_only_and_reports_observability_limits(monkeypatch):
+    import local_ai_runtime
+
+    monkeypatch.setattr(local_ai_runtime, "status", lambda: {
+        "enabled": True, "ready": False, "model_configured": True,
+        "memory_guard_passed": True, "internet_search_status": "not_checked"
+    })
+    result = local_ai_tools.dispatch_tool("get_project_control_plane", {})
+    assert result["ok"] is True
+    assert result["read_only"] is True
+    assert result["automatic_changes_applied"] is False
+    assert result["subsystems"]["backend"]["status"] == "responding"
+    assert result["subsystems"]["android_app"]["status"] == "not_runtime_observable_from_backend"
+    assert result["subsystems"]["local_ai"]["runtime_ready"] is False
+    assert result["authority"]["source_code_write"] is False
+    assert result["authority"]["configuration_write"] is False
+    assert result["authority"]["broker_order_execution"] is False
+    assert result["authority"]["real_trading_activation"] is False
