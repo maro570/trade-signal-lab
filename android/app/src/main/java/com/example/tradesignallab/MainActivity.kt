@@ -250,6 +250,9 @@ private fun TradeDashboard() {
     var engineConfigBusy by remember { mutableStateOf(false) }
     var demoOptimization by remember { mutableStateOf<JSONObject?>(null) }
     var demoOptimizationStatus by remember { mutableStateOf("اقتراحات التحسين لم تُحمّل بعد.") }
+    var learningProposalItems by remember { mutableStateOf(JSONArray()) }
+    var learningProposalBusy by remember { mutableStateOf(false) }
+    var learningProposalStatus by remember { mutableStateOf("لم يتم تحميل مقترحات التعلم بعد.") }
     var localStrategyReviewText by remember { mutableStateOf("لم تُشغّل مراجعة العقل المحلي لنتائج Demo بعد.") }
     var localStrategyReviewBusy by remember { mutableStateOf(false) }
     var localStrategyReviewCompleted by remember { mutableStateOf(false) }
@@ -441,6 +444,9 @@ private fun TradeDashboard() {
                         runCatching { TradeApiClient.getEngineConfigHistory(baseUrl, appConfigToken) }
                             .onSuccess { engineHistory = it.optJSONArray("items") ?: JSONArray() }
                         runCatching { TradeApiClient.getDemoOptimizationProposals(baseUrl, appConfigToken) }
+                        runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) }
+                            .onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
+                            .onFailure { learningProposalStatus = "تعذر تحميل المقترحات: ${it.message}" }
                             .onSuccess { optimization = it }
                     }
                     arrayOf(forecast, runtime, providers, strategies, events, controls, controlHistory, engines, engineHistory, optimization)
@@ -1482,6 +1488,91 @@ private fun TradeDashboard() {
                                 } else {
                                     Text("لا توجد نتائج Demo مغلقة كافية بعد. نتائج Real لا تدخل التعلم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
+                            }
+                        }
+                        Surface(shape = RoundedCornerShape(22.dp), color = Color(0xFF0B1B2B),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF26765F)),
+                            modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("التعلم والتحسين بموافقتك", fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.titleMedium, color = Color(0xFF65E5B7))
+                                Text("المصدر: صفقات Demo المغلقة بعد احتساب التكاليف. لا تُستخدم بيانات Real، ولا تُرسل أوامر تداول.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(learningProposalStatus, style = MaterialTheme.typography.bodySmall)
+                                Button(onClick = {
+                                    if (!learningProposalBusy && appConfigToken.length >= 32) {
+                                        learningProposalBusy = true
+                                        scope.launch {
+                                            val result = withContext(Dispatchers.IO) { runCatching {
+                                                TradeApiClient.setApiToken(backendApiToken)
+                                                TradeApiClient.createLearningProposal(baseUrl, appConfigToken)
+                                            } }
+                                            result.onSuccess { proposal ->
+                                                learningProposalStatus = "تم إنشاء مقترح محفوظ • بانتظار قرارك"
+                                                val pending = withContext(Dispatchers.IO) { runCatching {
+                                                    TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken)
+                                                } }
+                                                pending.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
+                                            }.onFailure { learningProposalStatus = "تعذر إنشاء المقترح: ${it.message}" }
+                                            learningProposalBusy = false
+                                        }
+                                    }
+                                }, enabled = !learningProposalBusy && appConfigToken.length >= 32,
+                                    modifier = Modifier.fillMaxWidth()) {
+                                    Text(if (learningProposalBusy) "جارٍ تحليل نتائج Demo…" else "إنشاء مقترح تعلم جديد")
+                                }
+                                if (learningProposalItems.length() == 0) {
+                                    Text("لا توجد مقترحات معلّقة. أنشئ مقترحًا بعد توافر نتائج Demo كافية.",
+                                        style = MaterialTheme.typography.bodySmall)
+                                } else {
+                                    for (i in 0 until learningProposalItems.length()) {
+                                        val item = learningProposalItems.optJSONObject(i) ?: continue
+                                        if (item.optString("status") == "pending") {
+                                            Surface(shape = RoundedCornerShape(15.dp), color = Color(0xFF102238),
+                                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF31536A)),
+                                                modifier = Modifier.fillMaxWidth()) {
+                                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                                    Text("مقترح ${item.optString("proposal_id").take(8)}", fontWeight = FontWeight.SemiBold)
+                                                    Text("إصدار الاستراتيجيات ${item.optInt("base_strategy_revision")} • المحركات ${item.optInt("base_engine_revision")}",
+                                                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                        Button(onClick = {
+                                                            learningProposalBusy = true
+                                                            scope.launch {
+                                                                val result = withContext(Dispatchers.IO) { runCatching {
+                                                                    TradeApiClient.setApiToken(backendApiToken)
+                                                                    TradeApiClient.decideLearningProposal(baseUrl, appConfigToken, item.optString("proposal_id"), true)
+                                                                } }
+                                                                result.onSuccess { learningProposalStatus = if (it.optBoolean("settings_changed")) "تم تطبيق التغييرات التي وافقت عليها." else "تمت الموافقة؛ لا توجد تغييرات مؤهلة للتطبيق." }
+                                                                    .onFailure { learningProposalStatus = "لم يُطبق المقترح: ${it.message}" }
+                                                                val pending = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) } }
+                                                                pending.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
+                                                                statsRefreshTrigger++
+                                                                learningProposalBusy = false
+                                                            }
+                                                        }, enabled = !learningProposalBusy, modifier = Modifier.weight(1f)) { Text("موافقة وتطبيق") }
+                                                        OutlinedButton(onClick = {
+                                                            learningProposalBusy = true
+                                                            scope.launch {
+                                                                val result = withContext(Dispatchers.IO) { runCatching {
+                                                                    TradeApiClient.setApiToken(backendApiToken)
+                                                                    TradeApiClient.decideLearningProposal(baseUrl, appConfigToken, item.optString("proposal_id"), false)
+                                                                } }
+                                                                result.onSuccess { learningProposalStatus = "تم رفض المقترح دون تغيير الإعدادات." }
+                                                                    .onFailure { learningProposalStatus = "تعذر رفض المقترح: ${it.message}" }
+                                                                val pending = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) } }
+                                                                pending.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
+                                                                learningProposalBusy = false
+                                                            }
+                                                        }, enabled = !learningProposalBusy, modifier = Modifier.weight(1f)) { Text("رفض") }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                Text("أوزان المحركات لا تتغير دون بيانات توقعات مستقبلية مؤهلة. لا يمكن اعتماد مقترح قديم بعد تغير الإعدادات.",
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
                             }
                         }
                         Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
