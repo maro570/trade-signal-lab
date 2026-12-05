@@ -22,7 +22,7 @@ MIN_DISK_MB=900
 fail() { echo "ERROR: $*" >&2; exit 1; }
 
 download() {
-  python3 -c 'import sys,urllib.request; src,dst=sys.argv[1:3]; req=urllib.request.Request(src,headers={"User-Agent":"TradeSignalLab-Installer/1.0"}); r=urllib.request.urlopen(req,timeout=60); f=open(dst,"wb"); exec("while True:\\n b=r.read(1048576)\\n if not b: break\\n f.write(b)"); f.close(); r.close()' "$1" "$2"
+  python3 -c 'import sys,urllib.request,shutil; src,dst=sys.argv[1:3]; req=urllib.request.Request(src,headers={"User-Agent":"TradeSignalLab-Installer/1.0"}); r=urllib.request.urlopen(req,timeout=60); f=open(dst,"wb"); shutil.copyfileobj(r,f); f.close(); r.close()' "$1" "$2"
 }
 
 [ "$(uname -s)" = "Linux" ] || fail "Linux is required."
