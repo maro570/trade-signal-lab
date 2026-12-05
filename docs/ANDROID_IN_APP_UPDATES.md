@@ -1,32 +1,57 @@
-# Android signing and in-app update setup
+# إعداد التحديث من داخل تطبيق Android
 
-## One-time signing key bootstrap
+## 1) إنشاء مفتاح توقيع ثابت — مرة واحدة فقط
 
-If you do not already have the exact signing key used by the installed APK, run **Actions → Initialize persistent Android signing key → Run workflow** and enter `CREATE`. The workflow creates a permanent keystore and uploads a private Actions artifact named `trade-signal-lab-signing-bootstrap` for one day only.
+إذا لم يكن لديك مفتاح التوقيع الأصلي الذي بُنيت به النسخة المثبتة حالياً:
 
-Download that artifact immediately. It contains the keystore and its credentials. Treat it like a password vault: do not share it, do not commit it, and delete the downloaded copy from shared devices after adding the secrets.
+1. افتح المستودع في GitHub ثم **Actions**.
+2. اختر **Initialize persistent Android signing key** ثم **Run workflow**.
+3. اكتب `CREATE` في خانة التأكيد وشغّل العملية.
+4. بعد نجاحها نزّل Artifact باسم `trade-signal-lab-signing-bootstrap` فوراً؛ صلاحية الملف يوم واحد فقط.
+5. يحتوي الملف على keystore وكلمات مروره. احتفظ به في مكان خاص وآمن، ولا ترفعه إلى المستودع أو ترسله في المحادثات.
 
-Add these repository Actions secrets:
-- `ANDROID_KEYSTORE_BASE64`: full contents of `ANDROID_KEYSTORE_BASE64.txt`
-- `ANDROID_KEYSTORE_PASSWORD`: value from `ANDROID_SIGNING_SECRETS.txt`
-- `ANDROID_KEY_ALIAS`: value from `ANDROID_SIGNING_SECRETS.txt`
-- `ANDROID_KEY_PASSWORD`: value from `ANDROID_SIGNING_SECRETS.txt`
+**لا تشغّل إنشاء المفتاح مرة ثانية بعد حفظه.** فقدان المفتاح يمنع تحديث النسخ الموقعة به لاحقاً.
 
-**Run bootstrap only once.** Losing this keystore means future APKs cannot update installations signed with it.
+## 2) إضافة أسرار GitHub
 
-## Blitz backend environment
+من GitHub افتح:
+**Settings → Secrets and variables → Actions → New repository secret**
 
-Set:
-- `APP_UPDATE_GITHUB_TOKEN`: a fine-grained GitHub token with read-only Contents access to this private repository.
-- `APP_UPDATE_REPOSITORY=maro570/trade-signal-lab`
-- Keep the existing `APP_CONFIG_TOKEN` unchanged.
+أضف القيم التالية من الملفات الموجودة داخل الـArtifact:
 
-Do not paste any password, keystore, base64 value, or GitHub token into ChatGPT or source code.
+| اسم السر | القيمة |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | المحتوى الكامل لملف `ANDROID_KEYSTORE_BASE64.txt` |
+| `ANDROID_KEYSTORE_PASSWORD` | قيمة `ANDROID_KEYSTORE_PASSWORD` |
+| `ANDROID_KEY_ALIAS` | قيمة `ANDROID_KEY_ALIAS` |
+| `ANDROID_KEY_PASSWORD` | قيمة `ANDROID_KEY_PASSWORD` |
 
-## Existing installed APK warning
+بعد حفظ الأسرار، احذف الملفات التي نزلتها من أي جهاز مشترك. لا تضع أي قيمة سرية داخل الكود أو في ChatGPT.
 
-Android permits in-place updates only when the new APK has the same application ID, a compatible version code, and the same signing certificate. Previous CI debug APKs may have been signed with an ephemeral runner key. If the installed APK certificate differs from the new permanent key, Android will refuse the update; the first move to the permanent key then requires a one-time uninstall/reinstall, which can erase app-local data. Do not uninstall until any local-only data has been exported or confirmed recoverable. Subsequent updates signed with the permanent key can be installed in place.
+## 3) إضافة إعدادات الخادم
 
-## How the updater works
+في صفحة Environment Variables الخاصة بتطبيق Blitz أضف:
 
-After the secrets and Blitz environment values are configured, pushes to `main` publish a signed release APK and checksum. Settings → Update checks the private release through the authenticated backend proxy, downloads the APK, verifies SHA-256 on both server and device, then opens Android's installer. Android still requires the user to approve installation.
+| الاسم | القيمة |
+|---|---|
+| `APP_UPDATE_GITHUB_TOKEN` | Fine-grained GitHub token بصلاحية **Contents: Read-only** لهذا المستودع الخاص |
+| `APP_UPDATE_REPOSITORY` | `maro570/trade-signal-lab` |
+
+اترك `APP_CONFIG_TOKEN` الحالي كما هو ولا تغيّره. لا ترسل لي رمز GitHub أو أي كلمة مرور.
+
+## 4) تنبيه مهم بخصوص النسخة المثبتة حالياً
+
+لكي يحدّث Android التطبيق فوق النسخة القديمة مع الاحتفاظ بالبيانات، يجب أن يكون **توقيع النسخة الجديدة مطابقاً تماماً لتوقيع النسخة المثبتة**، مع رقم إصدار أعلى ومعرّف تطبيق نفسه.
+
+بعض نسخ Debug القديمة قد تكون وُقّعت بمفتاح مؤقت من GitHub Actions. إذا كان هذا هو حال نسختك، فلن يقبل Android التحديث فوقها بالمفتاح الدائم الجديد؛ وقد يلزم تثبيت نظيف مرة واحدة، وهذا قد يمسح بيانات التطبيق المحلية. **لا تحذف التطبيق الحالي قبل التأكد من تصدير أي بيانات محلية مهمة أو أنها محفوظة على الخادم.**
+
+بعد الانتقال إلى المفتاح الدائم، ستُوقّع الإصدارات التالية بالمفتاح نفسه ويمكن تحديثها من داخل التطبيق.
+
+## 5) طريقة الاستخدام
+
+بعد دمج التغييرات وإعداد الأسرار:
+- كل إصدار جديد يُنشر من فرع `main` ينتج APK موقّعاً وملف SHA-256.
+- من التطبيق افتح **الإعدادات → تحديث التطبيق → فحص التحديث**.
+- إذا ظهر إصدار أحدث، اضغط **تنزيل وتثبيت**.
+- يتحقق الخادم والهاتف من SHA-256 قبل فتح مثبت Android.
+- قد يطلب Android السماح بالتثبيت من هذا المصدر، ثم تأكيد التثبيت يدوياً. لا يمكن للتطبيق العادي تثبيت APK بصمت.
