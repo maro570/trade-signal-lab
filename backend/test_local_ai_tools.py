@@ -2,7 +2,7 @@ import local_ai_tools
 def test_tool_catalog_keeps_management_tools_read_only_and_allows_public_search():
     names = {item["function"]["name"] for item in local_ai_tools.TOOL_DEFINITIONS}
     assert names == {"search_web", "get_system_overview", "get_recent_errors", "get_engine_configuration", "get_strategy_configuration",
-        "get_forward_engine_accuracy", "get_demo_learning_summary", "get_real_activity_summary", "get_ai_provider_health", "get_project_control_plane"}
+        "get_forward_engine_accuracy", "get_demo_learning_summary", "get_real_activity_summary", "get_ai_provider_health", "get_project_control_plane", "inspect_project_source"}
     assert not any("set_" in name or "update_" in name or "trade" in name for name in names)
     assert local_ai_tools.dispatch_tool("get_system_overview", {})["ok"] is True
 def test_unknown_tool_rejected():
@@ -149,3 +149,25 @@ def test_project_control_plane_is_read_only_and_reports_observability_limits(mon
     assert result["authority"]["configuration_write"] is False
     assert result["authority"]["broker_order_execution"] is False
     assert result["authority"]["real_trading_activation"] is False
+
+
+
+def test_source_inspection_is_allowlisted_bounded_and_redacts_secrets(monkeypatch, tmp_path):
+    safe_file = tmp_path / "safe.py"
+    safe_file.write_text('API_KEY = "very-secret-value-12345"\\nprint("hello")\\n', encoding="utf-8")
+    monkeypatch.setattr(local_ai_tools, "_PROJECT_SOURCE_ALLOWLIST", {"test/safe.py": safe_file})
+    result = local_ai_tools.dispatch_tool("inspect_project_source", {})
+    assert result["ok"] is True
+    assert result["allowlist_only"] is True
+    assert result["arbitrary_paths_allowed"] is False
+    assert result["write_permission"] is False
+    assert result["command_execution"] is False
+    encoded = str(result)
+    assert "very-secret-value-12345" not in encoded
+    assert "[REDACTED]" in encoded
+    assert "1: API_KEY" in encoded
+
+
+def test_source_inspection_unknown_tool_arguments_rejected():
+    assert local_ai_tools.dispatch_tool("inspect_project_source", {"path": "/etc/passwd"}) == {
+        "ok": False, "error": "tool_takes_no_arguments"}
