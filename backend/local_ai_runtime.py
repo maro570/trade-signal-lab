@@ -107,7 +107,10 @@ def status() -> dict[str, Any]:
             ("model_file_missing" if not model_exists else
              "cgroup_memory_unavailable" if memory["available_bytes"] is None else
              "insufficient_memory_headroom"),
-            "model_weights_in_android_app": False}
+            "model_weights_in_android_app": False,
+            "inference_control": {"max_parallel_requests": 1,
+                                  "busy": _LOCAL_AI_CHAT_LOCK.locked(),
+                                  "coordination_scope": "backend_process_only"}}
 
 
 async def readiness() -> dict[str, Any]:
