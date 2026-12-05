@@ -264,7 +264,6 @@ private fun TradeDashboard() {
     var strategyConfigHistory by remember { mutableStateOf(JSONArray()) }
     var strategyConfigStatus by remember { mutableStateOf("إعدادات الاستراتيجيات لم تُحمّل بعد.") }
     var strategyConfigBusy by remember { mutableStateOf(false) }
-    var showStrategyCenter by remember { mutableStateOf(false) }
     var engineConfig by remember { mutableStateOf<JSONObject?>(null) }
     var engineConfigHistory by remember { mutableStateOf(JSONArray()) }
     var engineConfigStatus by remember { mutableStateOf("إعدادات المحركات لم تُحمّل بعد.") }
@@ -1592,7 +1591,6 @@ private fun TradeDashboard() {
                                         Text("نتائج الاستراتيجيات", fontWeight = FontWeight.Bold)
                                         Text("الأداء الفعلي لصفقات Demo المغلقة", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    OutlinedButton(onClick = { showStrategyCenter = true }) { Text("مركز الاستراتيجيات") }
                                 }
                                 if (statsStrategies != null && statsStrategies!!.length() > 0) {
                                     for (i in 0 until minOf(statsStrategies!!.length(), 6)) {
@@ -1631,6 +1629,76 @@ private fun TradeDashboard() {
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+
+                                HorizontalDivider()
+                                Text("التحليل والتعلّم وموافقاتك", fontWeight = FontWeight.Bold)
+                                Text("المحركات والاستراتيجيات ومؤشرات الحسابات ومراجعة AI كلها ضمن لوحة الأداء. التعلم يقترح فقط، والتطبيق بعد موافقتك.",
+                                    style = MaterialTheme.typography.bodySmall, color = Color(0xFF70E8C0))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(enabled = !supervisorReviewBusy && appConfigToken.isNotBlank() && serverConnected,
+                                        onClick = {
+                                            supervisorReviewBusy = true
+                                            scope.launch {
+                                                val result = withContext(Dispatchers.IO) { runCatching { TradeApiClient.runAISupervisorReview(baseUrl, appConfigToken) } }
+                                                result.onSuccess { supervisorReviewText = "اكتمل التحليل؛ راجع التفاصيل في سجل الأحداث." }
+                                                    .onFailure { supervisorReviewText = "تعذر التحليل: " + it.message }
+                                                supervisorReviewBusy = false
+                                            }
+                                        }, modifier = Modifier.weight(1f)) { Text(if (supervisorReviewBusy) "جارٍ التحليل..." else "تحليل شامل") }
+                                    Button(enabled = !learningProposalBusy && appConfigToken.isNotBlank() && serverConnected,
+                                        onClick = {
+                                            learningProposalBusy = true
+                                            scope.launch {
+                                                val result = withContext(Dispatchers.IO) { runCatching { TradeApiClient.createLearningProposal(baseUrl, appConfigToken) } }
+                                                result.onSuccess { learningProposalStatus = "اقتراح جديد بانتظار موافقتك." }
+                                                    .onFailure { learningProposalStatus = "تعذر إنشاء الاقتراح: " + it.message }
+                                                val pending = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) } }
+                                                pending.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
+                                                learningProposalBusy = false
+                                            }
+                                        }, modifier = Modifier.weight(1f)) { Text(if (learningProposalBusy) "يتعلم..." else "اقتراح تعلّم") }
+                                }
+                                if (supervisorReviewText.isNotBlank()) Text(supervisorReviewText, style = MaterialTheme.typography.bodySmall)
+                                Text(learningProposalStatus, style = MaterialTheme.typography.bodySmall)
+                                if (learningProposalItems.length() == 0) {
+                                    Text("لا توجد اقتراحات معلقة.", style = MaterialTheme.typography.bodySmall)
+                                } else {
+                                    for (i in 0 until minOf(learningProposalItems.length(), 8)) {
+                                        val proposal = learningProposalItems.optJSONObject(i) ?: continue
+                                        val pending = proposal.optString("status", "pending") == "pending"
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                            Text("اقتراح " + proposal.optString("proposal_id", "—"), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                            TextButton(enabled = pending && !learningProposalBusy, onClick = {
+                                                learningProposalBusy = true
+                                                scope.launch {
+                                                    val decision = withContext(Dispatchers.IO) { runCatching {
+                                                        TradeApiClient.decideLearningProposal(baseUrl, appConfigToken, proposal.optString("proposal_id"), true)
+                                                    } }
+                                                    decision.onSuccess { learningProposalStatus = "تمت الموافقة على التغيير المقترح." }
+                                                        .onFailure { learningProposalStatus = "تعذرت الموافقة: " + it.message }
+                                                    val latest = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) } }
+                                                    latest.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
+                                                    learningProposalBusy = false
+                                                    statsRefreshTrigger++
+                                                }
+                                            }) { Text("موافقة") }
+                                            TextButton(enabled = pending && !learningProposalBusy, onClick = {
+                                                learningProposalBusy = true
+                                                scope.launch {
+                                                    val decision = withContext(Dispatchers.IO) { runCatching {
+                                                        TradeApiClient.decideLearningProposal(baseUrl, appConfigToken, proposal.optString("proposal_id"), false)
+                                                    } }
+                                                    decision.onSuccess { learningProposalStatus = "تم رفض الاقتراح؛ لم تتغير الإعدادات." }
+                                                        .onFailure { learningProposalStatus = "تعذر الرفض: " + it.message }
+                                                    val latest = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) } }
+                                                    latest.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
+                                                    learningProposalBusy = false
+                                                }
+                                            }) { Text("رفض") }
+                                        }
+                                    }
+                                }
+
                                 Text("حالة المحركات", fontWeight = FontWeight.Bold)
                                 if (engines != null && engines.length() > 0) {
                                     for (i in 0 until engines.length()) {
@@ -1990,65 +2058,6 @@ private fun TradeDashboard() {
             }
         }
         }
-    }
-
-    if (showStrategyCenter) {
-        StrategyCenterDialog(
-            config = strategyConfig,
-            history = strategyConfigHistory,
-            busy = strategyConfigBusy,
-            status = strategyConfigStatus,
-            onDismiss = { if (!strategyConfigBusy) showStrategyCenter = false },
-            onRefresh = { statsRefreshTrigger++ },
-            onSave = { payload ->
-                strategyConfigBusy = true
-                strategyConfigStatus = "جارٍ حفظ إعدادات الاستراتيجيات والتحقق من رقم المراجعة..."
-                scope.launch {
-                    val result = withContext(Dispatchers.IO) {
-                        runCatching {
-                            TradeApiClient.saveStrategyConfig(
-                                baseUrl, appConfigToken, payload,
-                                strategyConfig?.optInt("revision", 0) ?: 0
-                            )
-                        }
-                    }
-                    result.onSuccess { saved ->
-                        strategyConfig = saved
-                        strategyConfigStatus = "تم حفظ الإعدادات في سجل الإصدارات. التغييرات بحثية فقط ولا تفعّل التداول الحقيقي."
-                        withContext(Dispatchers.IO) {
-                            runCatching { TradeApiClient.getStrategyConfigHistory(baseUrl, appConfigToken) }
-                        }.onSuccess { strategyConfigHistory = it.optJSONArray("items") ?: JSONArray() }
-                    }.onFailure { error ->
-                        strategyConfigStatus = "لم تُحفظ الإعدادات: ${error.message ?: "تعذر الاتصال بالخادم"}"
-                    }
-                    strategyConfigBusy = false
-                }
-            },
-            onRollback = { revision ->
-                strategyConfigBusy = true
-                strategyConfigStatus = "جارٍ استعادة المراجعة $revision..."
-                scope.launch {
-                    val result = withContext(Dispatchers.IO) {
-                        runCatching {
-                            TradeApiClient.rollbackStrategyConfig(
-                                baseUrl, appConfigToken, revision,
-                                strategyConfig?.optInt("revision", 0) ?: 0
-                            )
-                        }
-                    }
-                    result.onSuccess { restored ->
-                        strategyConfig = restored
-                        strategyConfigStatus = "تم إنشاء مراجعة جديدة باستعادة الإعدادات السابقة. تبقى الاستراتيجيات بحثية فقط."
-                        withContext(Dispatchers.IO) {
-                            runCatching { TradeApiClient.getStrategyConfigHistory(baseUrl, appConfigToken) }
-                        }.onSuccess { strategyConfigHistory = it.optJSONArray("items") ?: JSONArray() }
-                    }.onFailure { error ->
-                        strategyConfigStatus = "تعذر التراجع: ${error.message ?: "تعذر الاتصال بالخادم"}"
-                    }
-                    strategyConfigBusy = false
-                }
-            }
-        )
     }
 
     if (showAccountSettings) {
