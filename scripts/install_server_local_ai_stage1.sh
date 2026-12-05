@@ -109,20 +109,39 @@ fi
 
 python3 - <<'PY'
 from pathlib import Path
-limit = Path("/sys/fs/cgroup/memory.max")
-current = Path("/sys/fs/cgroup/memory.current")
-if not limit.exists() or not current.exists():
-    raise SystemExit("STOP: cgroup memory readings unavailable; inference not started.")
-raw = limit.read_text().strip()
-if raw == "max":
-    raise SystemExit("STOP: cgroup memory limit unknown; inference not started.")
-available = int(raw) - int(current.read_text().strip())
+
+candidates = (
+    (Path("/sys/fs/cgroup/memory.max"), Path("/sys/fs/cgroup/memory.current"), "v2"),
+    (Path("/sys/fs/cgroup/memory/memory.limit_in_bytes"),
+     Path("/sys/fs/cgroup/memory/memory.usage_in_bytes"), "v1"),
+)
+snapshot = None
+for limit_path, usage_path, version in candidates:
+    try:
+        if not limit_path.is_file() or not usage_path.is_file():
+            continue
+        raw = limit_path.read_text().strip()
+        usage = int(usage_path.read_text().strip())
+        if raw == "max":
+            continue
+        limit = int(raw)
+        if limit >= (1 << 60):
+            continue
+        snapshot = (limit - usage, version)
+        break
+    except (OSError, ValueError):
+        continue
+
+if snapshot is None:
+    raise SystemExit("STOP: cgroup v1/v2 memory readings unavailable or unlimited; inference not started.")
+available, version = snapshot
 required = 900 * 1024 * 1024
 if available < required:
     raise SystemExit(
-        f"STOP: only {available // (1024*1024)} MiB headroom; "
+        f"STOP: only {available // (1024*1024)} MiB headroom (cgroup {version}); "
         f"need {required // (1024*1024)} MiB. Pause engine inference jobs and retry."
     )
+print(f"Memory admission passed: {available // (1024*1024)} MiB headroom (cgroup {version}).")
 PY
 
 nohup "$SERVER" --model "$MODEL" --alias tsl-local \
