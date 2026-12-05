@@ -316,6 +316,7 @@ private fun TradeDashboard() {
                 }
                 notificationBatch.onSuccess { payload ->
                     val rows = payload.optJSONArray("items") ?: JSONArray()
+                    supervisorEvents = rows
                     val statePrefs = context.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE)
                     val previousId = statePrefs.getString("last_ai_supervisor_notification_event", "").orEmpty()
                     val newestId = if (rows.length() > 0) rows.optJSONObject(0)?.optString("event_id").orEmpty() else ""
