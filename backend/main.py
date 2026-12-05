@@ -4106,6 +4106,18 @@ async def ai_chat_endpoint(req: AIChatRequest,
             raise HTTPException(503, "local_ai_server_unavailable") from None
     routed = await _run_routed_ai_chat(messages, req.provider)
     result = routed.get("result")
+    if not result and req.provider == "auto":
+        # Use the server-local model only as a guarded fallback when remote routing fails.
+        try:
+            local_state = await local_ai_runtime.readiness()
+            if local_state.get("ready"):
+                local_result = await local_ai_runtime.chat(messages)
+                local_result["attempted_providers"] = routed.get("attempted_providers", [])
+                local_result["fallback_exhausted"] = routed.get("fallback_exhausted", False)
+                local_result["fallback_reason"] = "remote_provider_unavailable"
+                return local_result
+        except (ValueError, RuntimeError, httpx.HTTPError):
+            pass
     if not result:
         if req.provider != "auto" and not ai_provider_router.provider_api_allowed(req.provider):
             raise HTTPException(503, "This AI provider is blocked until its billing and data-handling policy is explicitly confirmed in Blitz Environment.")
