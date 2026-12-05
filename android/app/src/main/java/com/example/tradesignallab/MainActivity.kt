@@ -1435,7 +1435,7 @@ private fun TradeDashboard() {
                                         Text("مصدر التعلم الأساسي للنتائج المغلقة", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     Text(
-                                        if (statsStrategies.isNullOrEmpty()) "تجميع البيانات" else "${statsStrategies?.length() ?: 0} استراتيجية",
+                                        if ((statsStrategies == null || statsStrategies!!.length() == 0)) "تجميع البيانات" else "${statsStrategies?.length() ?: 0} استراتيجية",
                                         color = Color(0xFF55E7B5), style = MaterialTheme.typography.labelMedium
                                     )
                                 }
