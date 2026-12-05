@@ -361,6 +361,23 @@ object TradeApiClient {
     fun autoLiveReject(baseUrl: String, candidateId: String): JSONObject =
         postJson(baseUrl, "/exness/live/auto/reject", JSONObject().put("candidate_id", candidateId))
 
+    /** Demo learning/research is read-only and must not pass through the live-order readiness gates. */
+    fun autoLiveResearchStart(baseUrl: String, adminToken: String, accountMode: String, instrument: String,
+                              timeframe: String, scanAllAssets: Boolean = true): JSONObject {
+        require(adminToken.isNotBlank()) { "أدخل APP_CONFIG_TOKEN لتأكيد دورة البحث." }
+        require(accountMode in setOf("demo", "real")) { "اختر حساب Exness Demo أو Real." }
+        val payload = JSONObject().put("account_mode", accountMode).put("instrument", instrument.trim())
+            .put("timeframe", timeframe).put("scan_all_assets", scanAllAssets)
+        val req = request(baseUrl, "/exness/live/auto/research/start")
+            .header("X-Admin-Token", adminToken.trim())
+            .post(payload.toString().toRequestBody(jsonType)).build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP \${response.code}: \${body.take(400)}")
+            return JSONObject(body)
+        }
+    }
+
     fun autoLiveStart(baseUrl: String, confirmToken: String, accountMode: String, instrument: String,
                       timeframe: String, minScore: Int, positionValue: String = "100.00", aiProvider: String = "",
                       scanAllAssets: Boolean = false, requireTradeApproval: Boolean = true): JSONObject {
