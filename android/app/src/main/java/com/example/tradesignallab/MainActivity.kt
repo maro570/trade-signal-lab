@@ -346,6 +346,7 @@ private fun TradeDashboard() {
                                     component == "local_ai_primary_supervisor" -> "مراجعة العقل المحلي"
                                     kind == "risk_gate" -> "تنبيه بوابة المخاطر"
                                     kind == "engine_health" -> "تنبيه حالة المحركات"
+                                    kind == "analysis" -> "إشارة بحثية من محركات Demo"
                                     kind == "exception" -> "تنبيه خطأ بالنظام"
                                     else -> "تحديث من مشرف Trade Signal Lab"
                                 }
