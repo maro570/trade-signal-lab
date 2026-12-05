@@ -298,6 +298,7 @@ private fun TradeDashboard() {
                     val localProvider = allProviders.optJSONObject("local") ?: JSONObject()
                     val localReady = localProvider.optBoolean("ready", localProvider.optBoolean("configured", false))
                     val localEnabled = localProvider.optBoolean("enabled", false)
+                    val localWebSearch = localProvider.optBoolean("internet_search_enabled", false)
                     val localReason = localProvider.optString("reason", "فحص الجاهزية لم يكتمل")
                     val hasConfiguredProvider = configuredProviders.keys().asSequence().any { key ->
                         configuredProviders.optJSONObject(key)?.optBoolean("configured", false) == true
@@ -308,7 +309,7 @@ private fun TradeDashboard() {
                     val demoSync = payload.optJSONObject("demo_history_sync") ?: JSONObject()
                     val demoSyncLabel = if (demoSync.optBoolean("enabled", false) && demoSync.optBoolean("demo_profile_configured", false)) "مزامنة سجل Demo مفعلة" else "مزامنة Demo بانتظار إعداد الحساب"
                     supervisorStatusText = when {
-                        localReady -> "العقل المحلي جاهز على الخادم • llama.cpp • مراجعة استشارية وقراءة فقط • $demoSyncLabel"
+                        localReady -> "العقل المحلي جاهز على الخادم • llama.cpp • ${if (localWebSearch) "بحث إنترنت مباشر" else "بحث الإنترنت غير متاح"} • مراجعة استشارية وقراءة فقط • $demoSyncLabel"
                         localEnabled -> "العقل المحلي مفعّل لكنه غير جاهز حاليًا: $localReason • $demoSyncLabel"
                         hasConfiguredProvider && automaticReview.optBoolean("enabled", false) ->
                             "مراجعة AI بمزود واحد مع تدوير الاستخدام والبدائل • كل ${automaticReview.optInt("interval_seconds", 900) / 60} دقيقة • $demoSyncLabel"
