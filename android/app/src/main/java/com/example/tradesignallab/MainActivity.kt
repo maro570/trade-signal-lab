@@ -343,7 +343,7 @@ private fun TradeDashboard() {
                                     data.optString("reason").ifBlank { data.optString("status", "حدث جديد") }
                                 }
                                 val title = when {
-                                    component == "local_ai_primary_supervisor" -> "مراجعة العقل المحلي"
+                                    component.startsWith("local_ai_") -> "مراجعة العقل المحلي"
                                     kind == "risk_gate" -> "تنبيه بوابة المخاطر"
                                     kind == "engine_health" -> "تنبيه حالة المحركات"
                                     kind == "analysis" -> "إشارة بحثية من محركات Demo"
