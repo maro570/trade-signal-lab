@@ -2010,7 +2010,11 @@ private fun TradeDashboard() {
                             } }
                             result.onSuccess { status ->
                                 liveArmed = status.optBoolean("armed", false)
-                                liveStatusText = if (liveArmed)  "تم تفعيل محرك ${liveAccountMode.uppercase()}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص اليدوي مفعّل"}." else "لم يؤكد الخادم تفعيل المحرك."
+                                liveStatusText = if (liveArmed && liveAccountMode == "demo") {
+                                    "تم تشغيل دورة Demo البحثية للقراءة فقط. لا تُرسل أوامر تداول؛ تُجمع النتائج للتعلم."
+                                } else if (liveArmed) {
+                                    "تم تفعيل محرك ${liveAccountMode.uppercase()}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص اليدوي مفعّل"}."
+                                } else "لم يؤكد الخادم تفعيل المحرك."
                                 if (liveArmed) {
                                     SecureTokenStore.saveTradeConfirmation(context, liveConfirmToken)
                                     prefs.edit().putBoolean("live_auto_monitor_enabled", true).putBoolean("live_scan_all_assets", scanAllAssets).apply()
