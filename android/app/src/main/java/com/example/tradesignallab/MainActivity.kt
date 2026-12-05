@@ -358,7 +358,7 @@ private fun TradeDashboard() {
     }
 
     LaunchedEffect(activeScreen, baseUrl, appConfigToken) {
-        if (activeScreen == "ai_chat" && appConfigToken.isNotBlank()) {
+        if (activeScreen in setOf("ai_chat", "notifications") && appConfigToken.isNotBlank()) {
             while (true) {
                 val pending = withContext(Dispatchers.IO) {
                     runCatching {
