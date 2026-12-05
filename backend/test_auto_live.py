@@ -438,6 +438,7 @@ def test_opposite_signal_exit_never_closes_same_direction_position(monkeypatch):
 def test_lifecycle_force_checks_unarmed_configured_account_and_keeps_account_states_separate(monkeypatch, tmp_path):
     import main
     import auto_live
+    monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": True}, "real": {"configured": True}})
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "lifecycle-state.db"))
     monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "lifecycle-journal.db"))
     auto_live.set_state(account_mode="real", lifecycle_status="not_checked")
@@ -462,6 +463,7 @@ def test_unarmed_account_lifecycle_failure_does_not_halt_other_selected_account(
     import pytest
     import main
     import auto_live
+    monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": True}, "real": {"configured": True}})
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "separate-state.db"))
     monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "separate-journal.db"))
     auto_live.set_state(armed="1", account_mode="real", lifecycle_status="healthy")
