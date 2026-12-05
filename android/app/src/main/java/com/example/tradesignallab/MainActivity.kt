@@ -7,6 +7,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.os.Build
 import android.os.Bundle
+import android.net.Uri
+import android.provider.Settings as AndroidSettings
+import androidx.core.content.FileProvider
+import java.io.FileOutputStream
 import android.os.Environment
 import android.content.ContentValues
 import android.provider.MediaStore
@@ -32,6 +36,7 @@ import androidx.compose.material.icons.filled.QueryStats
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -162,6 +167,9 @@ private fun TradeDashboard() {
     var analysisText by remember { mutableStateOf("لا توجد نتيجة تحليل بعد") }
     var aiReviewText by remember { mutableStateOf("يختار الخادم مزود AI واحدًا للمراجعة، مع تدوير الاستخدام والانتقال إلى بديل عند نفاد الحصة أو فشل الاتصال.") }
     var appConfigToken by remember { mutableStateOf(SecureTokenStore.readAppConfigToken(context)) }
+    var appUpdateStatus by remember { mutableStateOf("تحقق من وجود إصدار أحدث للتطبيق.") }
+    var appUpdateInfo by remember { mutableStateOf<JSONObject?>(null) }
+    var appUpdateBusy by remember { mutableStateOf(false) }
     var mlResearchText by remember { mutableStateOf("نموذج ML المحلي اختياري ويتطلب 320 شمعة وتثبيت requirements-ml.txt على الخادم.") }
     var chronosForecastText by remember { mutableStateOf("Chronos-2 اختياري ويتطلب تثبيت requirements-ml-chronos2.txt وتنزيل أوزان النموذج عند أول طلب.") }
     var ttmForecastText by remember { mutableStateOf("TinyTimeMixer اختياري ويتطلب تثبيت requirements-ml-ttm.txt وتنزيل checkpoint عند أول طلب، ويحتاج 512 شمعة.") }
@@ -2298,6 +2306,90 @@ private fun TradeDashboard() {
                                 Spacer(Modifier.width(7.dp))
                                 Text("فتح إعدادات حساب Exness والخادم")
                             }
+                        }
+                    }
+                    Surface(shape = RoundedCornerShape(22.dp), color = Color(0xFF0B1B2B),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF19A77F)),
+                        modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Icon(Icons.Filled.SystemUpdate, contentDescription = null, tint = Color(0xFF35E6A7))
+                                Spacer(Modifier.width(8.dp))
+                                Text("تحديث التطبيق", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.weight(1f))
+                                Surface(shape = RoundedCornerShape(50), color = Color(0xFF123F35)) {
+                                    Text("v${BuildConfig.VERSION_NAME}", modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        color = Color(0xFF5AE6B7), style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                            Text(appUpdateStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            appUpdateInfo?.let { info ->
+                                Text("الإصدار المتاح: ${info.optString("version_name", "—")} • رقم ${info.optInt("version_code", 0)}",
+                                    style = MaterialTheme.typography.bodyMedium, color = Color(0xFFBFF5E3))
+                                Text(info.optString("release_notes", "تحسينات وإصلاحات."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(
+                                    enabled = !appUpdateBusy,
+                                    onClick = {
+                                        appUpdateBusy = true
+                                        appUpdateStatus = "جارٍ فحص الإصدار من الخادم…"
+                                        scope.launch {
+                                            val result = withContext(Dispatchers.IO) { runCatching {
+                                                TradeApiClient.setApiToken(backendApiToken)
+                                                TradeApiClient.getAppUpdateInfo(baseUrl, appConfigToken)
+                                            } }
+                                            result.onSuccess { info ->
+                                                appUpdateInfo = info
+                                                val available = info.optInt("version_code", 0) > BuildConfig.VERSION_CODE
+                                                appUpdateStatus = if (available) "يتوفر تحديث جديد. يمكنك تثبيته مع الاحتفاظ ببيانات التطبيق." else "أنت تستخدم أحدث إصدار منشور."
+                                            }.onFailure { appUpdateStatus = "تعذر فحص التحديث: ${it.message ?: "خطأ اتصال"}" }
+                                            appUpdateBusy = false
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text(if (appUpdateBusy) "جارٍ الفحص…" else "فحص التحديث") }
+                                Button(
+                                    enabled = !appUpdateBusy && (appUpdateInfo?.optInt("version_code", 0) ?: 0) > BuildConfig.VERSION_CODE,
+                                    onClick = {
+                                        appUpdateBusy = true
+                                        appUpdateStatus = "جارٍ تنزيل التحديث والتحقق منه…"
+                                        scope.launch {
+                                            val result = withContext(Dispatchers.IO) { runCatching {
+                                                TradeApiClient.setApiToken(backendApiToken)
+                                                val info = appUpdateInfo ?: error("افحص التحديث أولاً.")
+                                                val bytes = TradeApiClient.downloadAppUpdate(baseUrl, appConfigToken)
+                                                require(bytes.size > 1024 * 1024) { "ملف التحديث غير مكتمل." }
+                                                val file = File(context.cacheDir, "updates/trade-signal-lab-update.apk")
+                                                file.parentFile?.mkdirs()
+                                                FileOutputStream(file).use { it.write(bytes); it.fd.sync() }
+                                                file
+                                            } }
+                                            result.onSuccess { file ->
+                                                appUpdateBusy = false
+                                                appUpdateStatus = "تم التنزيل. افتح مُثبّت Android وأكّد التحديث."
+                                                val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+                                                if (android.os.Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
+                                                    val settingsIntent = Intent(AndroidSettings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                                        Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    context.startActivity(settingsIntent)
+                                                } else {
+                                                    val installIntent = Intent(Intent.ACTION_VIEW)
+                                                        .setDataAndType(uri, "application/vnd.android.package-archive")
+                                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    context.startActivity(installIntent)
+                                                }
+                                            }.onFailure {
+                                                appUpdateStatus = "فشل التحديث: ${it.message ?: "خطأ غير معروف"}"
+                                                appUpdateBusy = false
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text(if (appUpdateBusy) "جارٍ التنزيل…" else "تنزيل وتثبيت") }
+                            }
+                            Text("يتطلب توقيعاً ثابتاً مطابقاً للنسخة المثبتة. سيطلب Android تأكيد التثبيت؛ لا يتم التحديث بصمت.",
+                                style = MaterialTheme.typography.labelSmall, color = Color(0xFFA9BECE))
                         }
                     }
                     Surface(shape = RoundedCornerShape(22.dp), color = Color(0xFF0B1B2B),
