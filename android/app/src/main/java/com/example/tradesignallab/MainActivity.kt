@@ -802,6 +802,46 @@ private fun TradeDashboard() {
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
         ) {
+            Surface(
+                shape = RoundedCornerShape(17.dp),
+                color = Color(0xFF0B1B2B),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1B4C50)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 12.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("مساحة العمل", style = MaterialTheme.typography.labelSmall, color = Color(0xFF65DDBB))
+                        Text(
+                            when (activeScreen) {
+                                "home" -> "لوحة التحكم"
+                                "trades" -> "الصفقات والسجل"
+                                "ai_chat" -> "محادثة العقل المحلي"
+                                "stats" -> "الأداء والمحركات والاستراتيجيات"
+                                "notifications" -> "مركز التنبيهات"
+                                else -> "إعدادات النظام"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (liveAccountMode == "real") Color(0xFF4A1E2A) else Color(0xFF123C35),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, if (liveAccountMode == "real") Color(0xFFFF7388) else Color(0xFF2CCB9A))
+                    ) {
+                        Text(
+                            if (liveAccountMode == "real") "REAL" else "DEMO",
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            color = if (liveAccountMode == "real") Color(0xFFFFA4B2) else Color(0xFF8EF0CB),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
             when (activeScreen) {
                 "home" -> {
             Spacer(Modifier.height(10.dp))
