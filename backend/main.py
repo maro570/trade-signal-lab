@@ -3984,6 +3984,14 @@ async def ai_supervisor_local_demo_review(
         })
     evidence = ai_supervisor.strategy_family_metrics()
     current = strategy_config_store.get_config()
+    deterministic_review = ai_supervisor_demo_optimization_proposals(x_admin_token=x_admin_token)
+    deterministic_suggestions = [
+        {key: item.get(key) for key in (
+            "strategy_key", "current_weight", "suggested_weight", "action",
+            "reason", "qualified_segments"
+        )}
+        for item in deterministic_review.get("suggestions", [])
+    ]
     engines = engine_config_store.get_config()
     provider_snapshot = ai_provider_status()
     provider_snapshot["local"] = {
@@ -3996,6 +4004,7 @@ async def ai_supervisor_local_demo_review(
     packet = {
         "account_mode": "demo",
         "strategy_performance": evidence,
+        "deterministic_demo_suggestions": deterministic_suggestions,
         "engine_configuration": {
             "revision": engines["revision"],
             "global": engines["global"],
