@@ -30,6 +30,7 @@ TOOL_DEFINITIONS = [
     {"type": "function", "function": {"name": "get_demo_learning_summary", "description": "Read Demo-only closed-trade evidence and metrics; Real trades are excluded.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {"name": "get_real_activity_summary", "description": "Read minimal sanitized Real activity for monitoring only, never for learning.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {"name": "get_ai_provider_health", "description": "Read provider configuration and process metrics without secrets.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "get_project_control_plane", "description": "Read one sanitized project-wide control-plane snapshot covering backend, local AI, Android observability limits, engines, strategies, Demo, Real, providers and recent errors. Read-only; does not edit source code, settings, accounts or trades.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
 ]
 
 # These keys are intentionally narrower than the journal's storage allowlist.
@@ -389,6 +390,65 @@ def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[st
         return {"ok": True, "account_mode": "real", "events": _safe_events("real", 20),
                 "learning_enabled": False, "configuration_write_permission": False,
                 "execution_permission": False, "read_only": True}
+    if name == "get_project_control_plane":
+        # Lazy import avoids coupling the tool catalog to local inference startup.
+        import local_ai_runtime
+        local_status = local_ai_runtime.status()
+        engines = dispatch_tool("get_engine_configuration", {})
+        strategies = dispatch_tool("get_strategy_configuration", {})
+        forecasts = dispatch_tool("get_forward_engine_accuracy", {})
+        demo = dispatch_tool("get_demo_learning_summary", {})
+        real = dispatch_tool("get_real_activity_summary", {})
+        providers = dispatch_tool("get_ai_provider_health", {})
+        errors = dispatch_tool("get_recent_errors", {})
+        system = dispatch_tool("get_system_overview", {})
+        return {
+            "ok": True,
+            "report_type": "read_only_project_control_plane",
+            "observed_at": datetime.now().astimezone().isoformat(),
+            "subsystems": {
+                "backend": {"status": "responding", "observation": "local tool executed inside backend process"},
+                "local_ai": {
+                    "enabled": bool(local_status.get("enabled")),
+                    "configured": bool(local_status.get("model_configured")),
+                    "memory_guard_passed": bool(local_status.get("memory_guard_passed")),
+                    "runtime_ready": bool(local_status.get("ready")),
+                    "internet_search_status": str(local_status.get("internet_search_status", "not_checked")),
+                    "observation_limit": "status snapshot only; inference and outbound internet require readiness/chat execution"
+                },
+                "android_app": {
+                    "status": "not_runtime_observable_from_backend",
+                    "observation_limit": "backend cannot confirm installed app screen state, device lifecycle, or current APK"
+                },
+                "exness_accounts": {
+                    "status": "separate_profile_verification_required",
+                    "observation_limit": "no credentials, account identifiers, balances, or order permissions are exposed to this tool"
+                }
+            },
+            "research_configuration": {
+                "engines": engines.get("configuration") if engines.get("ok") else {"status": "unavailable"},
+                "strategies": strategies.get("configuration") if strategies.get("ok") else {"status": "unavailable"}
+            },
+            "evidence": {
+                "forward_engine_metrics": forecasts if forecasts.get("ok") else {"status": "unavailable"},
+                "demo_learning": demo if demo.get("ok") else {"status": "unavailable"},
+                "real_monitoring": real if real.get("ok") else {"status": "unavailable"}
+            },
+            "ai_providers": providers.get("providers", {}) if providers.get("ok") else {},
+            "recent_errors": errors.get("errors", []) if errors.get("ok") else [],
+            "system_journal": system.get("journal", {}) if system.get("ok") else {},
+            "authority": {
+                "source_code_read": False,
+                "source_code_write": False,
+                "shell_or_command_execution": False,
+                "configuration_write": False,
+                "broker_order_execution": False,
+                "real_trading_activation": False,
+                "learning_scope": "demo_only_until_separately_verified"
+            },
+            "read_only": True,
+            "automatic_changes_applied": False
+        }
     if name == "get_ai_provider_health":
         configured = provider_status()
         safe = {}
