@@ -283,3 +283,49 @@ def test_local_system_prompt_contains_arabic_fail_closed_and_authority_boundarie
     assert "Real" in prompt
     assert "Exness" in prompt
     assert "ممنوع" in prompt
+
+
+def test_local_chat_is_single_flight(monkeypatch):
+    import asyncio
+
+    active = 0
+    peak = 0
+
+    async def fake_unlocked(messages, *, max_tokens=256):
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        await asyncio.sleep(0.01)
+        active -= 1
+        return {"reply": "ok"}
+
+    monkeypatch.setattr(local_ai_runtime, "_chat_unlocked", fake_unlocked)
+    monkeypatch.setattr(local_ai_runtime, "status", lambda: {
+        "enabled": True, "model_configured": True, "memory_guard_passed": True
+    })
+
+    async def run():
+        return await asyncio.gather(
+            local_ai_runtime.chat([{"role": "user", "content": "one"}]),
+            local_ai_runtime.chat([{"role": "user", "content": "two"}]),
+        )
+
+    results = asyncio.run(run())
+    assert len(results) == 2
+    assert peak == 1
+
+
+def test_local_chat_rechecks_memory_after_lock(monkeypatch):
+    import asyncio
+
+    monkeypatch.setattr(local_ai_runtime, "_chat_unlocked",
+                        lambda *args, **kwargs: None)
+    monkeypatch.setattr(local_ai_runtime, "status", lambda: {
+        "enabled": True, "model_configured": True, "memory_guard_passed": False
+    })
+
+    async def run():
+        with pytest.raises(RuntimeError, match="local_ai_memory_guard_blocked"):
+            await local_ai_runtime.chat([{"role": "user", "content": "check"}])
+
+    asyncio.run(run())
