@@ -488,3 +488,10 @@ def test_unarmed_account_lifecycle_failure_does_not_halt_other_selected_account(
     assert state["lifecycle_status"] == "healthy"
     assert state["armed"] == "1"
     assert state["account_mode"] == "real"
+
+
+def test_market_data_cooldown_state_persists(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "cooldown.db"))
+    assert al.get_state()["market_data_cooldown_until"] == "0"
+    al.set_state(market_data_cooldown_until="1790000120")
+    assert al.get_state()["market_data_cooldown_until"] == "1790000120"
