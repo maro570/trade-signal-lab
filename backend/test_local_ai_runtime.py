@@ -273,3 +273,13 @@ def test_auto_chat_uses_local_ai_when_remote_providers_are_unavailable(monkeypat
     assert response.json()["provider"] == "local"
     assert response.json()["fallback_reason"] == "remote_provider_unavailable"
     assert response.json()["can_execute_orders"] is False
+
+
+def test_local_system_prompt_contains_arabic_fail_closed_and_authority_boundaries():
+    prompt = local_ai_runtime.LOCAL_SYSTEM_PROMPT
+    assert "512" in prompt
+    assert "WAIT" in prompt
+    assert "Demo" in prompt
+    assert "Real" in prompt
+    assert "Exness" in prompt
+    assert "ممنوع" in prompt
