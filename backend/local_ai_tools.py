@@ -340,11 +340,12 @@ def _safe_recent_errors(limit: int = 12) -> list[dict[str, Any]]:
             payload = {}
         if not isinstance(payload, dict):
             payload = {}
+        sanitized = ai_supervisor._safe_payload(payload)
         result.append({
             "event_id": str(row.get("event_id", ""))[:80],
             "account_mode": str(row.get("account_mode", "system"))[:12],
             "occurred_at": row.get("occurred_at"),
-            "payload": {key: value for key, value in payload.items() if key in _EVENT_KEYS},
+            "payload": {key: value for key, value in sanitized.items() if key in _EVENT_KEYS},
         })
     return result
 
