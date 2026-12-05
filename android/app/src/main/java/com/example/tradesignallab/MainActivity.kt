@@ -336,7 +336,8 @@ private fun TradeDashboard() {
                             val kind = item.optString("event_type")
                             val data = item.optJSONObject("payload") ?: JSONObject()
                             val component = data.optString("component")
-                            if (kind in setOf("ai_review", "engine_health", "risk_gate", "exception", "reconciliation", "execution_status")) {
+                            if (kind in setOf("ai_review", "engine_health", "risk_gate", "exception", "reconciliation", "execution_status") ||
+                                (kind == "analysis" && data.optString("source") == "eight_engine_strategy_consensus")) {
                                 val details = data.optJSONObject("details") ?: JSONObject()
                                 val summary = details.optString("summary").ifBlank {
                                     data.optString("reason").ifBlank { data.optString("status", "حدث جديد") }
