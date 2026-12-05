@@ -91,7 +91,7 @@ def test_tool_call_limit_keeps_assistant_calls_paired_with_results(monkeypatch):
     calls = [
         {"id": f"call-{i}", "type": "function",
          "function": {"name": "get_system_overview", "arguments": "{}"}}
-        for i in range(4)
+        for i in range(7)
     ]
     requests = []
 
@@ -131,13 +131,13 @@ def test_tool_call_limit_keeps_assistant_calls_paired_with_results(monkeypatch):
     assistant_call_message = next(item for item in sent_messages
                                    if item.get("role") == "assistant" and item.get("tool_calls"))
     tool_results = [item for item in sent_messages if item.get("role") == "tool"]
-    assert len(assistant_call_message["tool_calls"]) == 3
-    assert len(tool_results) == 3
+    assert len(assistant_call_message["tool_calls"]) == 6
+    assert len(tool_results) == 6
     assert {item["tool_call_id"] for item in tool_results} == {
         item["id"] for item in assistant_call_message["tool_calls"]
     }
-    assert len(dispatched) == 3
-    assert result["tool_calls_used"] == 3
+    assert len(dispatched) == 6
+    assert result["tool_calls_used"] == 6
     assert result["reply"] == "تم"
 
 
