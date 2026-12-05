@@ -161,6 +161,16 @@ jobs:
           APK='android/app/build/outputs/apk/release/app-release.apk'
           test -s "$APK"
           sha256sum "$APK" > android-apk-sha256.txt
+      - name: Read version metadata from Gradle
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        shell: bash
+        run: |
+          VERSION_CODE="$(sed -n 's/^[[:space:]]*versionCode = \\([0-9][0-9]*\\).*/\\1/p' android/app/build.gradle.kts | head -n 1)"
+          VERSION_NAME="$(sed -n 's/^[[:space:]]*versionName = "\\([^"]*\\)".*/\\1/p' android/app/build.gradle.kts | head -n 1)"
+          test -n "$VERSION_CODE"
+          test -n "$VERSION_NAME"
+          echo "TSL_VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "TSL_VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
       - name: Publish versioned APK release
         if: env.ANDROID_KEYSTORE_BASE64 != ''
         uses: softprops/action-gh-release@v2
@@ -169,8 +179,8 @@ jobs:
           name: Trade Signal Lab Android ${{ github.run_number }}
           body: |
             Automated signed Android release.
-            TSL_VERSION_CODE=86
-            TSL_VERSION_NAME=1.34.23
+            TSL_VERSION_CODE=${{ env.TSL_VERSION_CODE }}
+            TSL_VERSION_NAME=${{ env.TSL_VERSION_NAME }}
           files: |
             android/app/build/outputs/apk/release/app-release.apk
             android-apk-sha256.txt
