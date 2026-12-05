@@ -33,6 +33,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
         uses: actions/checkout@v4
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -77,15 +78,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Set up JDK 17
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
       - name: Set up Android SDK
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
         uses: android-actions/setup-android@v4
       - name: Install Android platform and build tools
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
         run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - name: Set up Gradle
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
@@ -94,8 +99,10 @@ jobs:
         run: gradle --no-daemon --stacktrace --build-cache :app:compileDebugKotlin
 
   android-release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.ANDROID_KEYSTORE_BASE64 != ''
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
     timeout-minutes: 40
     needs: [backend-tests, android-kotlin-compile]
     permissions:
@@ -117,6 +124,7 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Restore persistent release signing key
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -134,15 +142,18 @@ jobs:
           echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
           echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
       - name: Build signed release APK
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
         working-directory: android
         run: gradle --no-daemon --stacktrace --build-cache assembleRelease
       - name: Verify APK and calculate checksum
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
         shell: bash
         run: |
           APK='android/app/build/outputs/apk/release/app-release.apk'
           test -s "$APK"
           sha256sum "$APK" > android-apk-sha256.txt
       - name: Publish versioned APK release
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-v${{ github.event.repository.name }}-${{ github.run_number }}-${{ github.run_attempt }}
