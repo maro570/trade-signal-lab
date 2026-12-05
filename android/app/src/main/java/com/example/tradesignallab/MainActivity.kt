@@ -131,10 +131,6 @@ private fun TradeDashboard() {
     val context = LocalContext.current
     val activity = context as? MainActivity
     val scope = rememberCoroutineScope()
-    DisposableEffect(activity) {
-        activity?.setHomeNavigationHandler { activeScreen = "home" }
-        onDispose { activity?.setHomeNavigationHandler(null) }
-    }
     val prefs = remember { context.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE) }
     var baseUrl by remember { mutableStateOf(prefs.getString("backend_url", null)?.trim()?.takeIf { it.isNotEmpty() } ?: "https://bakar.prod.page") }
     var backendApiToken by remember { mutableStateOf(SecureTokenStore.readApiToken(context)) }
@@ -181,6 +177,10 @@ private fun TradeDashboard() {
     var liveAccountMode by remember { mutableStateOf(prefs.getString("live_account_mode", "demo") ?: "demo") }
     var liveConfirmToken by remember { mutableStateOf(SecureTokenStore.readAppConfigToken(context).ifBlank { SecureTokenStore.readTradeConfirmation(context) }) }
     var activeScreen by remember { mutableStateOf("home") }
+    DisposableEffect(activity) {
+        activity?.setHomeNavigationHandler { activeScreen = "home" }
+        onDispose { activity?.setHomeNavigationHandler(null) }
+    }
     BackHandler(
         enabled = activeScreen != "home" || showAccountSettings || showLiveTradingSettings || showLiveActivationConfirm
     ) {
