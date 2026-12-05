@@ -1072,7 +1072,7 @@ private fun TradeDashboard() {
                                     FilterChip(selected = chatProvider == providerId, onClick = {
                                         chatProvider = providerId
                                         prefs.edit().putString("ai_chat_provider", providerId).apply()
-                                    }, enabled = !chatBusy && ((providerId == "auto" && eligibleAiProviders.isNotEmpty()) || providerId in eligibleAiProviders), label = { Text(providerTitle) })
+                                    }, enabled = !chatBusy && (providerId == "local" || (providerId == "auto" && eligibleAiProviders.isNotEmpty()) || providerId in eligibleAiProviders), label = { Text(providerTitle) })
                                 }
                             }
                             Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp), color = Color(0xFF101F30), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF24465B)), modifier = Modifier.fillMaxWidth()) {
