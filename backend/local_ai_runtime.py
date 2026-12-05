@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import json
+import asyncio
 from pathlib import Path
 from urllib.parse import urlparse
 from typing import Any
@@ -21,6 +22,8 @@ MAX_MESSAGES = 17
 # Keep the local model idle when the server is under memory pressure.
 # This matches the conservative 900 MiB headroom required by the launcher.
 LOCAL_AI_MIN_HEADROOM_BYTES = 900 * 1024 * 1024
+# Serialize local inference inside this backend process; no parallel local generations.
+_LOCAL_AI_CHAT_LOCK = asyncio.Lock()
 LOCAL_SYSTEM_PROMPT = (
     "أنت المساعد المحلي لمشروع Trade Signal Lab. أجب بالعربية الواضحة والمختصرة، واذكر ما تعرفه وما لا تعرفه. "
     "أنت طبقة شرح وتحليل ومراقبة؛ لست مصدر القرار النهائي ولا منفذ الصفقات. "
@@ -143,7 +146,7 @@ def readiness_sync() -> dict[str, Any]:
     return state
 
 
-async def chat(messages: list[dict[str, str]], *, max_tokens: int = 256) -> dict[str, Any]:
+async def _chat_unlocked(messages: list[dict[str, str]], *, max_tokens: int = 256) -> dict[str, Any]:
     state = status()
     if not state.get("enabled"):
         raise RuntimeError("local_ai_disabled")
@@ -238,3 +241,15 @@ async def chat(messages: list[dict[str, str]], *, max_tokens: int = 256) -> dict
             "runtime": "llama.cpp", "location": "backend_server_only",
             "advisory_only": True, "tool_calls_used": tool_calls_used, "tool_permissions": "read_only", "can_execute_orders": False,
             "can_change_settings": False, "can_enable_real_trading": False}
+
+async def chat(messages: list[dict[str, str]], *, max_tokens: int = 256) -> dict[str, Any]:
+    """Serialize local inference and re-check the memory gate after acquiring the lock."""
+    async with _LOCAL_AI_CHAT_LOCK:
+        state = status()
+        if not state.get("enabled"):
+            raise RuntimeError("local_ai_disabled")
+        if not state.get("model_configured"):
+            raise RuntimeError("local_ai_model_file_missing")
+        if not state.get("memory_guard_passed"):
+            raise RuntimeError("local_ai_memory_guard_blocked")
+        return await _chat_unlocked(messages, max_tokens=max_tokens)
