@@ -573,3 +573,38 @@ def test_server_error_capture_records_only_route_template_and_safe_metadata(monk
     assert payload["http_status"] == 502
     assert "api_key" not in str(payload)
     assert "real" not in payload["component"]
+
+
+
+def test_local_project_review_is_authenticated_read_only_and_records_no_changes(monkeypatch):
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "p" * 40)
+    monkeypatch.setattr(main.local_ai_runtime, "readiness", lambda: _ready_async())
+    calls = []
+    async def fake_chat(messages, max_tokens=256):
+        calls.append(messages)
+        return {"provider": "local", "reply": "مراجعة اختبارية", "internet_search_status": "available"}
+    async def _ready_async():
+        return {"ready": True, "enabled": True}
+    monkeypatch.setattr(main.local_ai_runtime, "chat", fake_chat)
+    events = []
+    monkeypatch.setattr(main.ai_supervisor, "record_event", lambda **kwargs: events.append(kwargs))
+    client = TestClient(main.app)
+    denied = client.post("/ai/supervisor/project-review")
+    assert denied.status_code in (401, 403)
+    response = client.post("/ai/supervisor/project-review",
+                           headers={"X-Admin-Token": "p" * 40})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["provider"] == "local"
+    assert payload["reply"] == "مراجعة اختبارية"
+    assert payload["read_only"] is True
+    assert payload["source_code_changed"] is False
+    assert payload["settings_changed"] is False
+    assert payload["orders_sent"] is False
+    assert payload["android_runtime_observed"] is False
+    assert len(calls) == 1
+    assert len(events) == 1
+    assert events[0]["payload"]["component"] == "local_ai_project_control_plane_review"
