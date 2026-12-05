@@ -56,6 +56,17 @@ import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
     private lateinit var eventsNotificationPermissionLauncher: ActivityResultLauncher<String>
+    private var navigateHomeOnNewIntent: (() -> Unit)? = null
+
+    fun setHomeNavigationHandler(handler: (() -> Unit)?) {
+        navigateHomeOnNewIntent = handler
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        navigateHomeOnNewIntent?.invoke()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -120,6 +131,10 @@ private fun TradeDashboard() {
     val context = LocalContext.current
     val activity = context as? MainActivity
     val scope = rememberCoroutineScope()
+    DisposableEffect(activity) {
+        activity?.setHomeNavigationHandler { activeScreen = "home" }
+        onDispose { activity?.setHomeNavigationHandler(null) }
+    }
     val prefs = remember { context.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE) }
     var baseUrl by remember { mutableStateOf(prefs.getString("backend_url", null)?.trim()?.takeIf { it.isNotEmpty() } ?: "https://bakar.prod.page") }
     var backendApiToken by remember { mutableStateOf(SecureTokenStore.readApiToken(context)) }
