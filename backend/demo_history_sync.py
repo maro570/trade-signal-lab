@@ -390,10 +390,15 @@ def sync(
     pages_read = items_scanned = 0
     total_imported = total_skipped = total_observed = 0
     try:
+        learning_deferred = False
+
         def process_pending_closes() -> tuple[int, int, int]:
+            nonlocal learning_deferred
             imported = skipped = observed = 0
+            if learning_deferred:
+                return imported, skipped, observed
             while True:
-                pending_rows = db.execute("""SELECT payload_json FROM demo_history_deals
+                pending_rows = db.execute("""SELECT deal_id,payload_json FROM demo_history_deals
                     WHERE account_fingerprint=? AND deal_type='close' AND learning_processed=0
                     ORDER BY event_time ASC LIMIT 1000""", (account_key,)).fetchall()
                 if not pending_rows:
@@ -403,7 +408,12 @@ def sync(
                 imported += int(outcome.get("outcomes_imported", 0))
                 skipped += int(outcome.get("outcomes_skipped", 0))
                 observed += int(outcome.get("closed_deals_observed", 0))
-                pending_ids = [str(item["deal"]["deal_id"]) for item in pending_items]
+                if outcome.get("deferred") is True:
+                    # Keep these rows pending so a later code/config fix can reprocess them.
+                    # Stop this batch to avoid repeatedly invoking a known-blocked learner.
+                    learning_deferred = True
+                    break
+                pending_ids = [str(row["deal_id"]) for row in pending_rows]
                 db.executemany("""UPDATE demo_history_deals SET learning_processed=1
                     WHERE account_fingerprint=? AND deal_id=?""",
                     [(account_key, deal_id) for deal_id in pending_ids])
@@ -525,6 +535,7 @@ def sync(
                 "minimum_request_interval_seconds": round(min_request_interval, 3),
                 "outcomes_imported": total_imported, "outcomes_skipped": total_skipped,
                 "closed_deals_observed": total_observed,
+                "learning_deferred": learning_deferred,
                 "pagination_resumable": True, "cursor_storage": "durable_sqlite",
                 "account_lifetime_complete": False,
                 "coverage_scope": "current_exness_published_history_age_window_only",
