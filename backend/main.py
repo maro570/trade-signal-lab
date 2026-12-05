@@ -2830,6 +2830,8 @@ def exness_live_auto_approve(req: AutoLiveCandidateDecision,
         raise HTTPException(403, "Explicit trade approval is required")
     if st.get("armed") != "1":
         raise HTTPException(423, "Auto-trading is stopped; no order was sent")
+    if st.get("research_only", "0") == "1":
+        raise HTTPException(423, "Research-only Demo session: candidate approval is disabled and no order was sent")
     try:
         candidate = json.loads(st.get("pending_candidate", ""))
     except (TypeError, ValueError):
