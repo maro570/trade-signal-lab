@@ -1832,7 +1832,7 @@ private fun TradeDashboard() {
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text("المسح والتحسين التلقائي", fontWeight = FontWeight.Bold, color = Color(0xFF35E6A7))
                             Text("كل أصول Exness • 1m، 5m، 15m، 30m، 1h، 4h", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("تُختار الإشارات والإعدادات البحثية تلقائيًا من نتائج Demo ومراجعة AI. لا توجد منزلقات أو أوزان يدوية.",
+                            Text("تُراجع نتائج Demo ومراجعات AI تلقائيًا. تبقى تغييرات الإعدادات خاضعة لشروط التعلّم والتحقق قبل اعتمادها.",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
