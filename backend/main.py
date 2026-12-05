@@ -4238,19 +4238,21 @@ def create_ai_learning_proposal(x_admin_token: str = Header(default="", alias="X
     engines = engine_config_store.get_config()
     review = ai_supervisor_demo_optimization_proposals(x_admin_token=x_admin_token)
     proposed_strategy = review["proposed_config"]
-    # Engine weights stay unchanged until forward-only accuracy has enough comparable,
-    # resolved observations; no fabricated engine evidence is allowed.
-    proposed_engines = {"global": engines["global"], "engines": engines["engines"]}
+    # Strategy weights use closed, cost-inclusive Demo deals. Engine weights use
+    # only resolved forward forecasts, compared within identical symbol/timeframe/horizon.
+    import forecast_monitor
+    from engine_weight_learning import suggest_engine_weights
+    forward_report = forecast_monitor.performance_report(limit=5000, minimum_samples=30)
+    proposed_engines, engine_suggestions = suggest_engine_weights(
+        forward_report.get("records", []), engines, minimum_samples=30)
     evidence = {
         "account_mode": "demo",
-        "source": "closed_demo_cost_inclusive_outcomes",
+        "source": "closed_demo_cost_inclusive_outcomes_and_forward_forecasts",
         "strategy_suggestions": review["suggestions"],
-        "engine_suggestions": [
-            {"engine": key, "current_weight": value["weight"],
-             "suggested_weight": value["weight"], "action": "hold_pending_forward_evidence",
-             "reason": "No qualified, comparable forward-only engine evidence is attached to this proposal."}
-            for key, value in engines["engines"].items()
-        ],
+        "engine_suggestions": engine_suggestions,
+        "forward_forecast_samples": forward_report.get("metrics", {}).get("samples", 0),
+        "qualified_comparable_engine_groups": sum(
+            1 for row in engine_suggestions if row.get("comparable_groups", 0) > 0),
         "real_data_used": False,
         "orders_sent": False,
     }
