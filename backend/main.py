@@ -3984,10 +3984,34 @@ async def ai_supervisor_local_demo_review(
         })
     evidence = ai_supervisor.strategy_family_metrics()
     current = strategy_config_store.get_config()
+    engines = engine_config_store.get_config()
+    provider_snapshot = ai_provider_status()
+    provider_snapshot["local"] = {
+        "configured": bool(state.get("enabled")),
+        "ready": bool(state.get("ready")),
+        "runtime": "llama.cpp",
+        "location": "backend_server_only",
+    }
     # Build a compact, sanitized evidence packet; no broker IDs, credentials, or Real outcomes.
     packet = {
         "account_mode": "demo",
         "strategy_performance": evidence,
+        "engine_configuration": {
+            "revision": engines["revision"],
+            "global": engines["global"],
+            "engines": {
+                key: {"enabled": value.get("enabled"), "weight": value.get("weight"),
+                      "timeframes": value.get("timeframes", [])}
+                for key, value in engines["engines"].items()
+            },
+        },
+        "ai_provider_health": {
+            key: {"configured": value.get("configured", False),
+                  "ready": value.get("ready", value.get("configured", False)),
+                  "model": value.get("model"),
+                  "metrics": value.get("metrics", {})}
+            for key, value in provider_snapshot.items() if isinstance(value, dict)
+        },
         "current_strategy_config": {
             "revision": current["revision"],
             "global": current["global"],
@@ -4009,7 +4033,7 @@ async def ai_supervisor_local_demo_review(
     prompt = (
         "أنت العقل المحلي المشرف على Trade Signal Lab. حلل بيانات Demo المرفقة فقط، "
         "واستخدم أدوات القراءة المتاحة للتحقق من إعدادات الاستراتيجيات وملخص Demo والمحركات ومزودي AI. "
-        "راجع الاستراتيجيات الست كل واحدة على حدة، واذكر لكل واحدة: الحالة (زيادة وزن صغيرة/خفض وزن صغير/تثبيت/بيانات غير كافية)، "
+        "راجع الاستراتيجيات الست والمحركات الثمانية وحالة مزودي AI كلًّا على حدة، واذكر لكل استراتيجية: الحالة (زيادة وزن صغيرة/خفض وزن صغير/تثبيت/بيانات غير كافية)، "
         "الدليل الرقمي، الأسواق والأطر التي يظهر فيها الدليل، والمخاطر أو فجوات العينة. "
         "لا تستنتج السببية من مطابقة الإشارة، ولا تخترع نتائج أو تكاليف. "
         "لا تقترح تغييرًا إذا لم تجتز العينة بوابة 30 صفقة و7 أيام وExpectancy موجب وPF لا يقل عن 1.2 وWin rate لا يقل عن 52%. "
