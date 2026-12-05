@@ -1624,7 +1624,32 @@ private fun TradeDashboard() {
                     }
                 }
                 "notifications" -> {
-                    UiSectionHeading("التنبيهات", "الأحداث المهمة فقط")
+                    UiSectionHeading("مركز التنبيهات", "اضغط على أي تنبيه لفتح تفاصيله الكاملة")
+                    val selectedEvent = (0 until supervisorEvents.length()).mapNotNull { supervisorEvents.optJSONObject(it) }
+                        .firstOrNull { it.optString("event_id") == selectedNotificationEventId }
+                    if (selectedEvent != null) {
+                        val eventPayload = selectedEvent.optJSONObject("payload") ?: JSONObject()
+                        val eventDetails = eventPayload.optJSONObject("details") ?: JSONObject()
+                        Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF102238),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF25C995)),
+                            modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("التفاصيل الكاملة • ${selectedEvent.optString("event_type")}", fontWeight = FontWeight.Bold)
+                                Text("الحساب: ${selectedEvent.optString("account_mode")} • الوقت: ${selectedEvent.optString("event_time")}",
+                                    style = MaterialTheme.typography.labelSmall, color = Color(0xFF62DDB4))
+                                Text(eventDetails.optString("summary").ifBlank {
+                                    eventPayload.optString("reason").ifBlank { eventPayload.optString("status", "لا يوجد ملخص") }
+                                }, style = MaterialTheme.typography.bodyLarge)
+                                Text("تفاصيل الحدث:\n${eventPayload.toString(2)}", style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = { selectedNotificationEventId = "" }, modifier = Modifier.weight(1f)) { Text("إغلاق") }
+                                    Button(onClick = { activeScreen = if (selectedEvent.optString("event_type") == "execution_status") "trades" else "ai_chat" },
+                                        modifier = Modifier.weight(1f)) { Text("فتح الموافقات") }
+                                }
+                            }
+                        }
+                    }
                     Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B),
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -1655,13 +1680,18 @@ private fun TradeDashboard() {
                                     val summary = details.optString("summary").ifBlank {
                                         payload.optString("reason").ifBlank { payload.optString("status", "") }
                                     }
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.Top) {
-                                        Box(Modifier.padding(top = 5.dp).size(7.dp).clip(RoundedCornerShape(50)).background(Color(0xFF55E7B5)))
-                                        Spacer(Modifier.width(10.dp))
-                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(title, fontWeight = FontWeight.SemiBold)
-                                            if (summary.isNotBlank()) Text(summary, style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
+                                    Surface(shape = RoundedCornerShape(13.dp),
+                                        color = if (event.optString("event_id") == selectedNotificationEventId) Color(0xFF153B39) else Color(0xFF102238),
+                                        modifier = Modifier.fillMaxWidth().clickable { selectedNotificationEventId = event.optString("event_id") }) {
+                                        Row(Modifier.padding(10.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(title, fontWeight = FontWeight.SemiBold)
+                                                if (summary.isNotBlank()) Text(summary, style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                                                Text(event.optString("account_mode").uppercase() + " • " + event.optString("event_time"),
+                                                    style = MaterialTheme.typography.labelSmall, color = Color(0xFF62DDB4))
+                                            }
+                                            Icon(Icons.Filled.ChevronRight, contentDescription = "عرض التفاصيل", tint = Color(0xFF62DDB4))
                                         }
                                     }
                                     if (i < minOf(supervisorEvents.length(), 25) - 1) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
