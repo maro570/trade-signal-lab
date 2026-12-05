@@ -799,7 +799,7 @@ private fun TradeDashboard() {
                     }
                 }
             }
-        }
+        },
         bottomBar = {
             NavigationBar(
                 containerColor = Color(0xFF081827),
