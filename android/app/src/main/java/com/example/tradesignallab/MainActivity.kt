@@ -1431,6 +1431,13 @@ private fun TradeDashboard() {
                                     val rules = config.optJSONObject("strategies") ?: JSONObject()
                                     strategyRows.forEach { (key, label) ->
                                         val rule = rules.optJSONObject(key) ?: JSONObject()
+                                        Surface(
+                                            shape = RoundedCornerShape(17.dp),
+                                            color = Color(0xFF102238),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF24465B)),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                             Column(Modifier.weight(1f)) {
                                                 Text(label, fontWeight = FontWeight.SemiBold)
@@ -1509,6 +1516,8 @@ private fun TradeDashboard() {
                                                 strategyConfig = copy
                                             }, valueRange = 0f..5f, steps = 4, enabled = !strategyConfigBusy)
                                         Divider(color = MaterialTheme.colorScheme.outlineVariant)
+                                        }
+                                        }
                                     }
                                     val strategyGlobal = config.optJSONObject("global") ?: JSONObject()
                                     Text("الحد الأدنى لاتفاق الاستراتيجيات: ${"%.2f".format(strategyGlobal.optDouble("minimum_agreement", 0.67))}", style = MaterialTheme.typography.labelSmall)
@@ -1595,6 +1604,13 @@ private fun TradeDashboard() {
                                     val rules = config.optJSONObject("engines") ?: JSONObject()
                                     engineRows.forEach { (key, label) ->
                                         val rule = rules.optJSONObject(key) ?: JSONObject()
+                                        Surface(
+                                            shape = RoundedCornerShape(17.dp),
+                                            color = Color(0xFF102238),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF24465B)),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                             Column(Modifier.weight(1f)) {
                                                 Text(label, fontWeight = FontWeight.SemiBold)
@@ -1628,6 +1644,8 @@ private fun TradeDashboard() {
                                             }
                                         }
                                         Divider(color = MaterialTheme.colorScheme.outlineVariant)
+                                        }
+                                        }
                                     }
                                     val global = config.optJSONObject("global") ?: JSONObject()
                                     Text("الحد الأدنى للمحركات الفعالة: ${global.optInt("minimum_active_engines", 5)} من 8", style = MaterialTheme.typography.labelSmall)
