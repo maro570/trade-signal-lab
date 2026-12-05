@@ -457,3 +457,41 @@ def test_internet_probe_fails_closed_on_http_error(monkeypatch):
     assert result["internet_search_enabled"] is False
     assert result["internet_search_status"] == "unavailable"
     assert result["internet_search_error"] == "search_endpoint_unavailable"
+
+
+
+def test_new_exception_diagnosis_uses_local_ai_and_records_notification_event(monkeypatch):
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "d" * 40)
+    calls = []
+    events = []
+
+    async def ready():
+        return {"ready": True, "enabled": True, "internet_search_enabled": True,
+                "internet_search_status": "available"}
+
+    async def diagnose(messages, *, max_tokens=256):
+        calls.append((messages, max_tokens))
+        return {"provider": "local", "reply": "السبب المحتمل: مهلة اتصال بالخادم. تحقق من الشبكة.",
+                "internet_search_status": "available", "can_execute_orders": False}
+
+    monkeypatch.setattr(main.local_ai_runtime, "readiness", ready)
+    monkeypatch.setattr(main.local_ai_runtime, "chat", diagnose)
+    monkeypatch.setattr(main.ai_supervisor, "record_event",
+                        lambda **kwargs: events.append(kwargs) or True)
+
+    response = TestClient(main.app).post(
+        "/ai/supervisor/diagnose-errors", headers={"X-Admin-Token": "d" * 40}
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["provider"] == "local"
+    assert body["orders_sent"] is False
+    assert body["settings_changed"] is False
+    assert body["event_id"]
+    assert len(calls) == 1 and calls[0][1] == 320
+    assert events[0]["event_type"] == "ai_review"
+    assert events[0]["payload"]["component"] == "local_ai_error_diagnostics"
+    assert events[0]["payload"]["details"]["orders_sent"] is False
