@@ -1669,9 +1669,19 @@ private fun TradeDashboard() {
                                 Text("التفاصيل الكاملة • ${selectedEvent.optString("event_type")}", fontWeight = FontWeight.Bold)
                                 Text("الحساب: ${selectedEvent.optString("account_mode")} • الوقت: ${selectedEvent.optString("occurred_at")}",
                                     style = MaterialTheme.typography.labelSmall, color = Color(0xFF62DDB4))
-                                Text(eventDetails.optString("summary").ifBlank {
+                                val detailReason = eventDetails.optString("summary").ifBlank {
                                     eventPayload.optString("reason").ifBlank { eventPayload.optString("status", "لا يوجد ملخص") }
-                                }, style = MaterialTheme.typography.bodyLarge)
+                                }
+                                val detailReasonArabic = when {
+                                    detailReason.startsWith("exness_market_data_rate_limited") ->
+                                        "Exness فرضت حدًا مؤقتًا على طلبات بيانات السوق. أوقف النظام إعادة الطلبات وينتظر قبل المحاولة التالية."
+                                    detailReason == "server_returned_http_5xx" ->
+                                        "الخادم أعاد خطأ داخليًا (HTTP 5xx). راجع مسار الطلب ونوع الاستثناء أدناه لتحديد نقطة العطل."
+                                    detailReason.startsWith("market_data_unavailable_for_instrument") ->
+                                        "بيانات هذه الأداة أو هذا الفريم غير متاحة لحساب Exness الحالي. راجع رمز HTTP والأداة والفريم أدناه."
+                                    else -> detailReason
+                                }
+                                Text(detailReasonArabic, style = MaterialTheme.typography.bodyLarge)
                                 listOf(
                                     "component" to "المكوّن",
                                     "request_method" to "طريقة الطلب",
@@ -1727,12 +1737,21 @@ private fun TradeDashboard() {
                                         kind == "exception" -> "خطأ بالنظام"
                                         else -> "تحديث النظام"
                                     }
-                                    val summary = details.optString("summary").ifBlank {
+                                    val rawSummary = details.optString("summary").ifBlank {
                                         payload.optString("reason").ifBlank {
                                             payload.optString("status").ifBlank {
                                                 payload.optString("error_type").ifBlank { payload.optString("component") }
                                             }
                                         }
+                                    }
+                                    val summary = when {
+                                        rawSummary.startsWith("exness_market_data_rate_limited") ->
+                                            "تحديد مؤقت لمعدل طلبات بيانات السوق من Exness؛ تم تفعيل فترة انتظار آمنة"
+                                        rawSummary == "server_returned_http_5xx" ->
+                                            "خطأ داخلي من الخادم؛ اضغط لعرض المسار ونوع الاستثناء"
+                                        rawSummary.startsWith("market_data_unavailable_for_instrument") ->
+                                            "بيانات الأداة أو الفريم غير متاحة لهذا الحساب"
+                                        else -> rawSummary
                                     }
                                     Surface(shape = RoundedCornerShape(13.dp),
                                         color = if (event.optString("event_id") == selectedNotificationEventId) Color(0xFF153B39) else Color(0xFF102238),
