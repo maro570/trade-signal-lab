@@ -2092,10 +2092,10 @@ private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
         else -> "إعدادات النظام"
     }
     val subtitle = when (activeScreen) {
-        "home" -> "نظرة مباشرة على حالة الحساب ودورة البحث"
+        "home" -> "حالة حساب Exness المحدد"
         "trades" -> "متابعة الصفقات والنتائج وسجل Exness"
         "ai_chat" -> "مراجعة محلية مساعدة • دون صلاحية تنفيذ الصفقات"
-        "stats" -> "قياس المحركات والاستراتيجيات ومزودي الذكاء الاصطناعي"
+        "stats" -> "ملخص النتائج والتعلّم الآلي"
         "notifications" -> "أحداث النظام ومراجعات المخاطر والتنبيهات"
         else -> "إدارة الاتصال والحساب وضوابط التشغيل"
     }
