@@ -42,3 +42,21 @@ def test_recovery_uses_existing_launcher_and_never_installs_model(monkeypatch, t
     assert result["started"] is True
     assert calls == [["bash", str(script)]]
     assert not (tmp_path / "model.gguf").exists()
+
+
+def test_sync_readiness_never_blocks_or_starts_recovery(monkeypatch):
+    monkeypatch.setattr(local_ai_runtime, "_enabled", lambda: True)
+    monkeypatch.setattr(local_ai_runtime, "status", lambda: {
+        "enabled": True, "model_configured": True, "memory_guard_passed": True,
+        "reason": None,
+    })
+    monkeypatch.setattr(local_ai_runtime, "_probe_internet_sync", lambda: {
+        "internet_search_enabled": False, "internet_search_status": "unavailable",
+    })
+    monkeypatch.setattr(local_ai_runtime, "_probe_local_health_sync", lambda: False)
+    monkeypatch.setattr(local_ai_runtime, "_try_start_local_server",
+                        lambda: (_ for _ in ()).throw(AssertionError("sync readiness must not start or wait")))
+    result = local_ai_runtime.readiness_sync()
+    assert result["ready"] is False
+    assert result["reason"] == "local_ai_server_unreachable"
+    assert "recovery" not in result
