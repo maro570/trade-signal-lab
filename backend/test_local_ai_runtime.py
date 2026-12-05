@@ -9,6 +9,8 @@ def test_local_ai_is_disabled_by_default(monkeypatch):
     assert result["ready"] is False
     assert result["location"] == "backend_server_only"
     assert result["model_weights_in_android_app"] is False
+    assert result["internet_search_enabled"] is False
+    assert result["internet_search_status"] == "not_checked"
 
 
 def test_local_ai_rejects_remote_endpoint(monkeypatch):
@@ -401,3 +403,57 @@ def test_local_ai_prompt_explains_safe_internet_research():
 
     assert "search_web" in local_ai_runtime.LOCAL_SYSTEM_PROMPT
     assert "محتوى خارجي غير موثوق" in local_ai_runtime.LOCAL_SYSTEM_PROMPT
+
+
+
+def test_internet_probe_reports_available_only_after_successful_public_search_response(monkeypatch):
+    class FakeResponse:
+        status_code = 200
+        text = "<html>search endpoint response</html>"
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            assert kwargs["trust_env"] is False
+            assert kwargs["follow_redirects"] is False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, params):
+            assert url == "https://html.duckduckgo.com/html/"
+            assert "q" in params
+            return FakeResponse()
+
+    monkeypatch.setattr(local_ai_runtime.httpx, "Client", FakeClient)
+    result = local_ai_runtime._probe_internet_sync()
+    assert result["internet_search_enabled"] is True
+    assert result["internet_search_status"] == "available"
+    assert result["internet_search_http_status"] == 200
+
+
+def test_internet_probe_fails_closed_on_http_error(monkeypatch):
+    class FakeResponse:
+        status_code = 403
+        text = "blocked"
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, params):
+            return FakeResponse()
+
+    monkeypatch.setattr(local_ai_runtime.httpx, "Client", FakeClient)
+    result = local_ai_runtime._probe_internet_sync()
+    assert result["internet_search_enabled"] is False
+    assert result["internet_search_status"] == "unavailable"
+    assert result["internet_search_error"] == "search_endpoint_unavailable"
