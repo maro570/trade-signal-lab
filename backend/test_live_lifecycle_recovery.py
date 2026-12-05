@@ -1,5 +1,15 @@
+import pytest
 import auto_live
 import main
+
+
+@pytest.fixture(autouse=True)
+def configured_profiles_for_lifecycle_tests(monkeypatch):
+    # These tests exercise reconciliation after profile selection; unconfigured-profile
+    # behavior is covered explicitly by the two tests that override this status.
+    monkeypatch.setattr(main, "exness_profile_status", lambda: {
+        "demo": {"configured": True}, "real": {"configured": True}
+    })
 
 
 def test_lifecycle_skips_unconfigured_profile_without_broker_request(tmp_path, monkeypatch):
