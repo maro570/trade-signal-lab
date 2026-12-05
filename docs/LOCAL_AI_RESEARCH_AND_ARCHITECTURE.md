@@ -14,8 +14,6 @@ Use a deterministic Python supervisor as the always-on brain and an intermittent
 - Specialized small-model tool fine-tunes were reviewed but are not part of this deployment; no model downloads or swaps are planned.
 - Qwen3.5 4B/9B: reject for this host's current RAM. Do not download.
 - Hermes Agent (https://github.com/NousResearch/hermes-agent): borrow skill/memory/scheduling/audit concepts only. Do not install full daemon; broad terminal/browser tools and subagents are inappropriate beside broker integration.
-- FortyTwo Engine (https://engine.fortytwo.network/): optional external reviewer only after explicit key and privacy policy. Its free tier says prompts/responses may be used to improve services; send no credentials or confidential account/journal data.
-- DeepSeek API (https://api-docs.deepseek.com/): optional paid reviewer only with explicit opt-in and a hard spend ceiling. Current API supports tool calls/JSON; never assume free.
 - Gemini, Groq, Cloudflare Workers AI, Z.AI: keep as the existing provider candidates, subject to quota and data policy. TokenRouter remains removed after the reported 403. OpenAI and Anthropic remain excluded.
 - UI Moments: correct project is https://github.com/guanmo-ai/ui-moments and https://guanmo-ai.github.io/ui-moments/. Use as front-end inspiration only; extract individual controls and check third-party licenses, not a runtime dependency.
 
@@ -81,6 +79,4 @@ Phase 5: Real monitoring only; reconcile fills, fees, slippage and operational e
 - vectorbt: https://github.com/polakowo/vectorbt
 - Freqtrade lookahead analysis: https://www.freqtrade.io/en/latest/lookahead-analysis/
 - Hermes Agent: https://github.com/NousResearch/hermes-agent
-- FortyTwo: https://engine.fortytwo.network/
-- DeepSeek API: https://api-docs.deepseek.com/
 - UI Moments: https://github.com/guanmo-ai/ui-moments
