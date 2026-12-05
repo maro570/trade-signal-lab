@@ -125,19 +125,22 @@ def test_demo_research_start_is_read_only_and_accepts_4h_without_live_gates(tmp_
     assert al.get_state()["orders_sent"] == "0"
 
 
-def test_auto_live_start_demo_is_blocked_until_ensemble_is_approved(tmp_path, monkeypatch):
+def test_auto_live_start_demo_falls_back_to_read_only_when_ensemble_is_not_approved(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     import main
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "start.db"))
     monkeypatch.setenv("APP_CONFIG_TOKEN", "z" * 40)
     monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
+    monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": True}, "real": {"configured": False}})
     client = TestClient(main.app)
     response = client.post("/exness/live/auto/start", json={"account_mode": "demo"},
                            headers={"X-Live-Trade-Confirm": "z" * 40})
-    assert response.status_code == 423
-    assert "Eight-engine" in response.json()["detail"]
-    assert al.get_state()["armed"] == "0"
-def test_auto_live_start_stays_blocked_even_when_demo_flag_is_enabled(tmp_path, monkeypatch):
+    assert response.status_code == 200
+    assert response.json()["armed"] is True
+    assert response.json()["research_only"] is True
+    assert "read-only research" in response.json()["start_notice"]
+    assert al.get_state()["orders_sent"] == "0"
+def test_auto_live_start_demo_falls_back_to_research_when_ensemble_is_not_ready(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     import main
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "demo-start.db"))
@@ -148,9 +151,10 @@ def test_auto_live_start_stays_blocked_even_when_demo_flag_is_enabled(tmp_path, 
     response = TestClient(main.app).post("/exness/live/auto/start",
         headers={"X-Live-Trade-Confirm": "d" * 40},
         json={"account_mode": "demo", "instrument": "EURUSD", "timeframe": "5m"})
-    assert response.status_code == 423
-    assert "Eight-engine" in response.json()["detail"]
-    assert al.get_state()["armed"] == "0"
+    assert response.status_code == 200
+    assert response.json()["research_only"] is True
+    assert response.json()["armed"] is True
+    assert al.get_state()["orders_sent"] == "0"
 def test_auto_live_real_start_is_blocked_until_ensemble_is_approved(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     import main
