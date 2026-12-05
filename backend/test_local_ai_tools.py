@@ -134,7 +134,7 @@ def test_recent_error_tool_is_sanitized_and_spans_demo_real_and_system(monkeypat
 def test_project_control_plane_is_read_only_and_reports_observability_limits(monkeypatch):
     import local_ai_runtime
 
-    monkeypatch.setattr(local_ai_runtime, "status", lambda: {
+    monkeypatch.setattr(local_ai_runtime, "readiness_sync", lambda: {
         "enabled": True, "ready": False, "model_configured": True,
         "memory_guard_passed": True, "internet_search_status": "not_checked"
     })
