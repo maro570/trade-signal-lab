@@ -2372,13 +2372,14 @@ private fun TradeDashboard() {
                                             } }
                                             result.onSuccess { file ->
                                                 appUpdateBusy = false
-                                                appUpdateStatus = "تم التنزيل. افتح مُثبّت Android وأكّد التحديث."
                                                 val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
                                                 if (android.os.Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
+                                                    appUpdateStatus = "تم تنزيل الملف. اسمح بتثبيت التطبيقات من هذا المصدر، ثم ارجع واضغط «تنزيل وتثبيت» مرة أخرى."
                                                     val settingsIntent = Intent(AndroidSettings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                                                         Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                                     context.startActivity(settingsIntent)
                                                 } else {
+                                                    appUpdateStatus = "تم التنزيل. افتح مُثبّت Android وأكّد التحديث."
                                                     val installIntent = Intent(Intent.ACTION_VIEW)
                                                         .setDataAndType(uri, "application/vnd.android.package-archive")
                                                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
