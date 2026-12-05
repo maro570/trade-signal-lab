@@ -1,3 +1,12 @@
+import pytest
+
+@pytest.fixture(autouse=True)
+def configured_profiles_for_universe_route_tests(monkeypatch):
+    import main
+    monkeypatch.setattr(main, "exness_profile_status", lambda: {
+        "demo": {"configured": True}, "real": {"configured": True}
+    })
+
 from main import _auto_scan_universe, _auto_scan_pairs, _AUTO_SCAN_UNIVERSE_CACHE
 
 

@@ -407,6 +407,7 @@ def test_exness_account_deals_route_is_profile_scoped_and_read_only(monkeypatch)
                 "has_more": False
             }
 
+    monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": True}, "real": {"configured": True}})
     monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeClient)
     response = TestClient(main.app).get(
         "/exness/accounts/demo/deals",
@@ -433,6 +434,7 @@ def test_exness_account_deals_rejects_profile_identity_mismatch(monkeypatch):
         def read_account(self):
             return {"account_id": "999999"}
 
+    monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": True}, "real": {"configured": True}})
     monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeClient)
     response = TestClient(main.app).get(
         "/exness/accounts/real/deals",

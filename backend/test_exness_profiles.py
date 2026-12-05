@@ -97,6 +97,7 @@ def test_profile_connection_checks_configured_account_identity(monkeypatch):
         def from_profile(cls, mode): return cls()
         def discover_access_point(self): return "https://ap-123.exness.com"
         def read_account(self): return {"account_id": "123456", "account_name": "Standard", "settings": {"currency": "USD", "leverage": "1:100"}}
+    monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": True}, "real": {"configured": True}})
     monkeypatch.setattr(main.ExnessReadOnlyClient, "from_profile", FakeClient.from_profile)
     response = TestClient(main.app).post("/exness/accounts/demo/test-connection")
     assert response.status_code == 200, response.text
@@ -113,6 +114,7 @@ def test_profile_connection_rejects_account_identity_mismatch(monkeypatch):
         def from_profile(cls, mode): return cls()
         def discover_access_point(self): return "https://ap-123.exness.com"
         def read_account(self): return {"account_id": "999999", "settings": {}}
+    monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": True}, "real": {"configured": True}})
     monkeypatch.setattr(main.ExnessReadOnlyClient, "from_profile", FakeClient.from_profile)
     response = TestClient(main.app).post("/exness/accounts/real/test-connection")
     assert response.status_code == 502
@@ -258,6 +260,7 @@ def test_account_snapshot_endpoint_returns_only_safe_account_summary(monkeypatch
         def read_snapshot(self):
             return {"account_state": {"balance": "1500.00", "equity": "1490.00", "used_margin": "25.00", "free_margin": "1465.00"}}
 
+    monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": True}, "real": {"configured": True}})
     monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeSnapshotClient)
     response = TestClient(main.app).get("/exness/accounts/real/snapshot")
     assert response.status_code == 200
