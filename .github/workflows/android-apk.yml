@@ -98,7 +98,7 @@ jobs:
     env:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
     timeout-minutes: 40
-    needs: [backend-tests, android-kotlin-compile]
+    needs: [android-kotlin-compile]
     permissions:
       contents: write
     steps:
