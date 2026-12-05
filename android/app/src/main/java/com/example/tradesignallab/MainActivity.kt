@@ -349,6 +349,27 @@ private fun TradeDashboard() {
         }
     }
 
+    LaunchedEffect(activeScreen, baseUrl, appConfigToken) {
+        if (activeScreen == "ai_chat" && appConfigToken.isNotBlank()) {
+            while (true) {
+                val pending = withContext(Dispatchers.IO) {
+                    runCatching {
+                        TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken)
+                    }
+                }
+                pending.onSuccess {
+                    learningProposalItems = it.optJSONArray("items") ?: JSONArray()
+                    learningProposalStatus = if (learningProposalItems.length() > 0)
+                        "توجد ${learningProposalItems.length()} موافقة تعلم بانتظار قرارك."
+                    else "لا توجد موافقات تعلم معلقة حالياً."
+                }.onFailure {
+                    learningProposalStatus = "تعذر تحديث الموافقات: ${it.message ?: "خطأ اتصال"}"
+                }
+                delay(30_000L)
+            }
+        }
+    }
+
     LaunchedEffect(liveAccountMode, liveArmed, serverConnected) {
         prefs.edit()
             .putString("live_account_mode", liveAccountMode)
