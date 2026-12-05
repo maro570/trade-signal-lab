@@ -4350,6 +4350,47 @@ def decide_ai_learning_proposal(req: LearningProposalDecisionRequest,
         raise HTTPException(status_code=409, detail=str(exc)) from None
 
 
+@app.post("/ai/supervisor/diagnose-errors")
+async def ai_supervisor_diagnose_errors(
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Immediately diagnose newly observed exception events using local AI only."""
+    _require_supervisor_admin(x_admin_token)
+    state = await local_ai_runtime.readiness()
+    if not state.get("ready"):
+        raise HTTPException(status_code=503, detail={
+            "code": "local_ai_not_ready",
+            "reason": state.get("reason", "local_ai_unavailable"),
+            "settings_changed": False, "orders_sent": False,
+        })
+    result = await local_ai_runtime.chat(
+        [{"role": "user", "content": (
+            "شخّص الأخطاء المسجلة حديثًا الآن. استخدم get_recent_errors أولًا، "
+            "ثم search_web للبحث عن نوع الخطأ والمكوّن فقط دون أي معرّفات أو أسرار. "
+            "لكل خطأ اذكر المكوّن، السبب المؤكد إن توفر أو الاحتمال بوضوح، الدليل، "
+            "وخطوات تحقق وإصلاح آمنة. لا تدّع أن الإصلاح تم اختباره. "
+            "إذا لم توجد أخطاء حديثة فقل ذلك. لا تغيّر إعدادات ولا تنفذ أوامر أو صفقات. أجب بالعربية."
+        )}],
+        max_tokens=320,
+    )
+    summary = str(result.get("reply", "")).strip()[:1100]
+    if summary:
+        ai_supervisor.record_event(
+            event_id=f"local-ai-error-diagnosis:{time.time_ns()}",
+            account_mode="system", event_type="ai_review",
+            payload={
+                "status": "diagnosed",
+                "component": "local_ai_error_diagnostics",
+                "reason": "new_exception_notification",
+                "details": {"summary": summary, "orders_sent": False,
+                            "settings_changed": False, "internet_search_status": result.get("internet_search_status", "unknown")},
+            },
+        )
+    return {"status": "diagnosed" if summary else "empty_diagnosis",
+            "reply": summary, "provider": "local",
+            "orders_sent": False, "settings_changed": False,
+            "can_execute_orders": False, "can_change_settings": False}
+
+
 @app.post("/ai/supervisor/local-demo-review")
 async def ai_supervisor_local_demo_review(
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
