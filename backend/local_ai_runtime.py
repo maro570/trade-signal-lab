@@ -26,7 +26,6 @@ MAX_MESSAGES = 17
 # This matches the conservative 900 MiB headroom required by the launcher.
 LOCAL_AI_MIN_HEADROOM_BYTES = 900 * 1024 * 1024
 
-_LOCAL_AI_RECOVERY_LOCK = threading.Lock()
 _LAST_LOCAL_AI_START_ATTEMPT = 0.0
 _LOCAL_AI_START_COOLDOWN_SECONDS = 30.0
 _LOCAL_AI_ROOT = Path("/app/data/tsl-ml-runtime/local-ai")
@@ -267,19 +266,18 @@ async def readiness() -> dict[str, Any]:
 def readiness_sync() -> dict[str, Any]:
     """Synchronous loopback health probe for synchronous FastAPI status handlers."""
     state = status()
-    state.update(_probe_internet_sync())
+    # Synchronous status/tool callers must not make outbound network requests.
+    # The async supervisor readiness path performs the actual internet probe.
+    state.update({
+        "internet_search_enabled": False,
+        "internet_search_status": "not_checked",
+        "internet_search_provider": "DuckDuckGo",
+    })
     if not state.get("enabled") or not state.get("model_configured") or not state.get("memory_guard_passed"):
         return state
+    # Synchronous status/tool callers must never block for server startup.
+    # Recovery is performed by the async readiness path in the supervisor loop.
     state["ready"] = _probe_local_health_sync()
-    if not state["ready"]:
-        recovery = _try_start_local_server()
-        import time as _time
-        for _ in range(8):
-            _time.sleep(1)
-            if _probe_local_health_sync():
-                state["ready"] = True
-                break
-        state["recovery"] = recovery
     if not state["ready"]:
         state["reason"] = "local_ai_server_unreachable"
     else:
