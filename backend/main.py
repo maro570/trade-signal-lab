@@ -800,6 +800,10 @@ def exness_account_profile_snapshot(account_mode: str):
 def exness_account_profile_test(account_mode: str):
     if account_mode not in {"demo", "real"}:
         raise HTTPException(422, detail="account_mode must be demo or real")
+    if not exness_profile_status().get(account_mode, {}).get("configured", False):
+        return {"broker": "Exness", "account_mode": account_mode,
+                "configured": False, "status": "not_configured",
+                "connection_verified": False, "execution": "read_only_test_no_orders_sent"}
     try:
         client = ExnessReadOnlyClient.from_profile(account_mode)
         access_point = client.discover_access_point()
@@ -825,6 +829,11 @@ def exness_account_profile_preflight(account_mode: str, instrument: str):
         raise HTTPException(422, detail="account_mode must be demo or real")
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,11}", instrument):
         raise HTTPException(422, detail="Invalid Exness instrument")
+    if not exness_profile_status().get(account_mode, {}).get("configured", False):
+        return {"broker": "Exness", "account_mode": account_mode, "instrument": instrument,
+                "configured": False, "connection_read_verified": False,
+                "readiness_blockers": ["exness_profile_not_configured"],
+                "execution": "read_only_preflight_no_orders_sent"}
     try:
         client = ExnessReadOnlyClient.from_profile(account_mode)
         account = client.read_account()
@@ -1386,6 +1395,11 @@ def exness_account_deals(account_mode: str, from_time: Optional[str] = None,
     """Read historical deals for exactly one saved Exness profile. No orders are sent."""
     if account_mode not in {"demo", "real"}:
         raise HTTPException(status_code=422, detail="account_mode must be demo or real")
+    if not exness_profile_status().get(account_mode, {}).get("configured", False):
+        return {"broker": "Exness", "account_mode": account_mode,
+                "configured": False, "status": "not_configured", "items": [],
+                "next_cursor": None, "has_more": False,
+                "execution": "read_only_history_no_orders_sent"}
     try:
         client = ExnessReadOnlyClient.from_profile(account_mode)
 
@@ -1822,6 +1836,11 @@ def exness_account_instrument_universe(
         raise HTTPException(status_code=422, detail="account_mode must be demo or real")
     if cursor < 0 or batch_size < 1 or batch_size > 50:
         raise HTTPException(status_code=422, detail="cursor must be >= 0 and batch_size must be 1..50")
+    if not exness_profile_status().get(account_mode, {}).get("configured", False):
+        return {"broker": "Exness", "account_mode": account_mode,
+                "configured": False, "status": "not_configured", "instruments": [],
+                "next_cursor": None, "has_more": False, "audit_complete": False,
+                "execution": "read_only_universe_audit_no_orders_sent"}
     try:
         client = ExnessReadOnlyClient.from_profile(account_mode)
         account = client.read_account()
