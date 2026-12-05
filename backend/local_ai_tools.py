@@ -371,7 +371,7 @@ _SOURCE_REVIEW_NEEDLES = {
 }
 
 _SOURCE_SECRET_PATTERNS = [
-    re.compile(r'(?i)(api[_-]?key|access[_-]?token|secret|password|client[_-]?secret)(\s*[=:]\s*)\\S{6,}'),
+    re.compile(r'(?i)(api[_-]?key|access[_-]?token|secret|password|client[_-]?secret)(\s*[=:]\s*)\S{6,}'),
     re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._~+/-]{12,}"),
     re.compile(r"(?i)(APP_CONFIG_TOKEN\s*=\s*)[^\s#]{12,}"),
 ]
