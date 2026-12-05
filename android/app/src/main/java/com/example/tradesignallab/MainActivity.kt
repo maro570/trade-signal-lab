@@ -1888,9 +1888,36 @@ private fun TradeDashboard() {
                                         }
                                         val metrics = item.optJSONObject("metrics") ?: JSONObject()
                                         val configured = item.optBoolean("configured", false)
-                                        Text("• $providerLabel — ${if (configured) "مُعدّ" else "بانتظار الإعداد"} | النموذج: ${item.optString("model", "غير معلن")}", fontWeight = FontWeight.SemiBold)
-                                        Text("الطلبات: ${metrics.optInt("requests")} | ناجحة: ${metrics.optInt("successes")} | فاشلة: ${metrics.optInt("failures")} | آخر استجابة: ${metrics.opt("last_latency_ms")?.toString() ?: "—"} ms", style = MaterialTheme.typography.bodySmall)
-                                        Text("Tokens المسجلة منذ آخر تشغيل: إدخال ${metrics.optInt("input_tokens")} • إخراج ${metrics.optInt("output_tokens")} • الإجمالي ${metrics.optInt("total_tokens")} | آخر حالة: ${metrics.optString("last_status", "لم يُختبر")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        val requests = metrics.optInt("requests")
+                                        val successes = metrics.optInt("successes")
+                                        val failures = metrics.optInt("failures")
+                                        val successRate = if (requests > 0) successes.toFloat() * 100f / requests.toFloat() else 0f
+                                        Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFF102238),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF24465B)),
+                                            modifier = Modifier.fillMaxWidth()) {
+                                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween) {
+                                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                        Text(providerLabel, fontWeight = FontWeight.Bold)
+                                                        Text("النموذج: ${item.optString("model", "غير معلن")}",
+                                                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    }
+                                                    Text(if (configured) "مُعدّ" else "بانتظار الإعداد",
+                                                        color = if (configured) Color(0xFF55E7B5) else Color(0xFFFFC36B),
+                                                        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                                }
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                                    UiMetricCard("الطلبات", requests.toString(), "إجمالي مسجل", Color(0xFF6BBEFF), Modifier.weight(1f))
+                                                    UiMetricCard("ناجحة", successes.toString(), "استجابات", Color(0xFF42DDAA), Modifier.weight(1f))
+                                                    UiMetricCard("فاشلة", failures.toString(), "أخطاء", Color(0xFFFF8798), Modifier.weight(1f))
+                                                }
+                                                UiPerformanceBar("معدل نجاح الطلبات", successRate,
+                                                    if (requests > 0) "${"%.1f".format(successRate)}%" else "لا توجد عينات", Color(0xFF42DDAA))
+                                                Text("آخر استجابة: ${metrics.opt("last_latency_ms")?.toString() ?: "—"} ms • آخر حالة: ${metrics.optString("last_status", "لم يُختبر")}",
+                                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text("Tokens: إدخال ${metrics.optInt("input_tokens")} • إخراج ${metrics.optInt("output_tokens")} • الإجمالي ${metrics.optInt("total_tokens")}",
+                                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         val routed = providerRouter.optJSONObject(provider)
                                         if (routed != null) {
                                             Text("عداد الراوتر المحفوظ اليوم: ${routed.optInt("requests_today")} طلب • نجاح ${routed.optInt("successes")} • فشل ${routed.optInt("failures")} • القاطع: ${if (routed.optBoolean("circuit_open")) "مفتوح مؤقتًا" else "مغلق"}", style = MaterialTheme.typography.bodySmall)
@@ -1919,6 +1946,8 @@ private fun TradeDashboard() {
                                         }
                                         if (provider == "cloudflare") {
                                             Text("معرّف الحساب: ${if (item.optBoolean("account_id_configured")) "مُعدّ" else "مفقود"}", style = MaterialTheme.typography.bodySmall)
+                                        }
+                                            }
                                         }
                                     }
                                     Text("عدادات Tokens مؤقتة؛ لا تمثل إجمالي الفوترة لدى المزود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
