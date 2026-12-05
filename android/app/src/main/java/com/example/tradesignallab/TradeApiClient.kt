@@ -768,6 +768,31 @@ object TradeApiClient {
         }
     }
 
+    fun realHistoryStatus(baseUrl: String, adminToken: String): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لعرض سجل Real." }
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/ai/supervisor/real-history/status")
+            .header("X-Admin-Token", adminToken.trim()).get().build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(400)}")
+            return JSONObject(body)
+        }
+    }
+
+    fun syncRealHistory(baseUrl: String, adminToken: String): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لمزامنة سجل Real." }
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/ai/supervisor/real-history/sync")
+            .header("X-Admin-Token", adminToken.trim())
+            .post(JSONObject().toString().toRequestBody(jsonType)).build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(400)}")
+            return JSONObject(body)
+        }
+    }
+
     fun runLocalDemoStrategyReview(baseUrl: String, adminToken: String): JSONObject {
         require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لتشغيل مراجعة العقل المحلي لنتائج Demo." }
         requireServerReady(baseUrl)
