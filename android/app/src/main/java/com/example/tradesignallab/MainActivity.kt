@@ -780,14 +780,7 @@ private fun TradeDashboard() {
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Surface(shape = RoundedCornerShape(15.dp), color = Color(0xFF063B32), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF20DFA5))) {
-                            Text("↗", modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp), color = Color(0xFF5AF0BC), fontSize = 25.sp, fontWeight = FontWeight.Black)
-                        }
-                        Spacer(Modifier.width(11.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("TRADE SIGNAL LAB", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp)
-                            Text("EXNESS • TRADING", style = MaterialTheme.typography.labelSmall, color = Color(0xFF62DDB8), letterSpacing = .8.sp)
-                        }
+                        Spacer(Modifier.weight(1f))
                         Surface(shape = RoundedCornerShape(50), color = connectionAccent.copy(alpha = .13f), border = androidx.compose.foundation.BorderStroke(1.dp, connectionAccent.copy(alpha = .42f))) {
                             Row(Modifier.padding(horizontal = 11.dp, vertical = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Box(Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(connectionAccent))
@@ -1396,7 +1389,20 @@ private fun TradeDashboard() {
                                     for (i in 0 until byModel.length()) {
                                         val row = byModel.optJSONObject(i) ?: continue
                                         val m = row.optJSONObject("metrics") ?: JSONObject()
-                                        Text("• ${row.optString("group")} — عينات ${m.optInt("samples")} | MAE ${m.opt("mae")} | sMAPE ${m.opt("smape_pct")}% | اتجاه ${m.opt("directional_accuracy_pct")}%", style = MaterialTheme.typography.bodySmall)
+                                        Surface(shape = RoundedCornerShape(15.dp), color = Color(0xFF102238),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF24465B)),
+                                    modifier = Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                        Text(row.optString("group"), fontWeight = FontWeight.Bold, color = Color(0xFFEAF5FC))
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            UiMetricCard("العينات", m.optInt("samples").toString(), "مكتملة", Color(0xFF6BBEFF), Modifier.weight(1f))
+                                            UiMetricCard("MAE", m.opt("mae")?.toString() ?: "—", "خطأ مطلق", Color(0xFFFFC36B), Modifier.weight(1f))
+                                            UiMetricCard("sMAPE", m.opt("smape_pct")?.toString()?.plus("%") ?: "—", "خطأ نسبي", Color(0xFFB39DFF), Modifier.weight(1f))
+                                        }
+                                        UiPerformanceBar("دقة الاتجاه", m.optDouble("directional_accuracy_pct", 0.0).toFloat(),
+                                            "${m.opt("directional_accuracy_pct")?.toString() ?: "—"}%", Color(0xFF42DDAA))
+                                    }
+                                }
                                     }
                                 } else {
                                     Text("لا توجد نتائج تنبؤ مكتملة كافية للعرض بعد.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1412,7 +1418,22 @@ private fun TradeDashboard() {
                                 if (activeEight != null && activeEight.length() > 0) {
                                     for (i in 0 until activeEight.length()) {
                                         val item = activeEight.optJSONObject(i) ?: continue
-                                        Text("• ${item.optString("id", "محرك")}: ${item.optString("status", "غير محدد")} | ملفات الأوزان: ${item.optInt("weight_file_count")} | بيئة Python: ${if (item.optBoolean("environment_python_present")) "موجودة" else "غير موجودة"}", style = MaterialTheme.typography.bodySmall)
+                                        Surface(shape = RoundedCornerShape(14.dp), color = Color(0xFF102238),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF24465B)),
+                                            modifier = Modifier.fillMaxWidth()) {
+                                            Row(Modifier.fillMaxWidth().padding(11.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                                Box(Modifier.size(9.dp).clip(RoundedCornerShape(50)).background(
+                                                    if (item.optString("status").contains("PASS", true) || item.optString("status").contains("READY", true)) Color(0xFF42DDAA) else Color(0xFFFFC36B)))
+                                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                    Text(item.optString("id", "محرك"), fontWeight = FontWeight.SemiBold)
+                                                    Text("أوزان: ${item.optInt("weight_file_count")} • Python: ${if (item.optBoolean("environment_python_present")) "جاهزة" else "غير متاحة"}",
+                                                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                                Text(item.optString("status", "غير محدد"), style = MaterialTheme.typography.labelSmall,
+                                                    color = Color(0xFF55E7B5), fontWeight = FontWeight.Bold)
+                                            }
+                                        }
                                     }
                                 } else {
                                     Text("قائمة المحركات الثمانية غير متاحة في استجابة الخادم.", style = MaterialTheme.typography.bodySmall)
@@ -1433,7 +1454,23 @@ private fun TradeDashboard() {
                                 if (statsStrategies != null && statsStrategies!!.length() > 0) {
                                     for (i in 0 until statsStrategies!!.length()) {
                                         val item = statsStrategies!!.optJSONObject(i) ?: continue
-                                        Text("• ${item.optString("strategy_key")} — صفقات مغلقة: ${item.optInt("closed_demo_trades")} | نجاح: ${item.opt("win_rate")?.toString() ?: "—"} | صافي: ${item.opt("net_profit")?.toString() ?: "—"} ${item.optString("currency")} | PF: ${item.opt("profit_factor")?.toString() ?: "—"} | DD: ${item.opt("max_drawdown_currency")?.toString() ?: "—"} | الحالة: ${item.optString("status")}", style = MaterialTheme.typography.bodySmall)
+                                        Surface(shape = RoundedCornerShape(15.dp), color = Color(0xFF102238),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF24465B)),
+                                            modifier = Modifier.fillMaxWidth()) {
+                                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                                Text(item.optString("strategy_key"), fontWeight = FontWeight.Bold)
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                                    UiMetricCard("صفقات مغلقة", item.optInt("closed_demo_trades").toString(), "Demo", Color(0xFF6BBEFF), Modifier.weight(1f))
+                                                    UiMetricCard("صافي النتيجة", "${item.opt("net_profit")?.toString() ?: "—"} ${item.optString("currency")}", "بعد التكاليف المسجلة", Color(0xFF42DDAA), Modifier.weight(1f))
+                                                }
+                                                val rawWin = item.optDouble("win_rate", 0.0)
+                                                val winPct = if (rawWin in 0.0..1.0) rawWin * 100.0 else rawWin
+                                                UiPerformanceBar("معدل النجاح", winPct.toFloat(),
+                                                    item.opt("win_rate")?.toString() ?: "—", Color(0xFF42DDAA))
+                                                Text("PF ${item.opt("profit_factor")?.toString() ?: "—"} • أقصى تراجع ${item.opt("max_drawdown_currency")?.toString() ?: "—"} • ${item.optString("status")}",
+                                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
                                         val segments = item.optJSONArray("by_instrument_timeframe")
                                         if (segments != null) {
                                             for (j in 0 until segments.length()) {
@@ -2423,8 +2460,6 @@ private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text("TRADE SIGNAL LAB  /  WORKSPACE", style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF75DCC0), letterSpacing = .8.sp, fontWeight = FontWeight.Bold)
                 Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold,
                     color = Color(0xFFF3F8FC))
                 Text(subtitle, style = MaterialTheme.typography.bodySmall,
@@ -2555,6 +2590,23 @@ private fun saveExportToDownloads(context: Context, bytes: ByteArray, filename: 
 }
 
 private fun JSONArray.joinStrings(): String = (0 until length()).joinToString("، ") { optString(it) }
+
+@Composable
+private fun UiPerformanceBar(label: String, value: Float, valueLabel: String, accent: Color) {
+    val progress = (value.coerceIn(0f, 100f) / 100f)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = Color(0xFFB9CADA))
+            Text(valueLabel, style = MaterialTheme.typography.labelMedium, color = accent, fontWeight = FontWeight.Bold)
+        }
+        LinearProgressIndicator(
+            progress = progress,
+            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)),
+            color = accent,
+            trackColor = Color(0xFF20364A)
+        )
+    }
+}
 
 @Composable
 private fun UiSectionHeading(title: String, subtitle: String) {
