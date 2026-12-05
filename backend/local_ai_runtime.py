@@ -205,6 +205,7 @@ def readiness_sync() -> dict[str, Any]:
 
 async def _chat_unlocked(messages: list[dict[str, str]], *, max_tokens: int = 256) -> dict[str, Any]:
     state = status()
+    internet_state = await _probe_internet()
     if not state.get("enabled"):
         raise RuntimeError("local_ai_disabled")
     if not state.get("model_configured"):
@@ -311,7 +312,8 @@ async def _chat_unlocked(messages: list[dict[str, str]], *, max_tokens: int = 25
     return {"provider": "local", "model": data.get("model", payload["model"]),
             "reply": reply[:12000], "usage": data.get("usage", {}),
             "runtime": "llama.cpp", "location": "backend_server_only",
-            "internet_access": "public_web_search_via_backend",
+            "internet_access": "available" if internet_state.get("internet_search_enabled") else "unavailable",
+            "internet_search_status": internet_state.get("internet_search_status", "unavailable"),
             "advisory_only": True, "tool_calls_used": tool_calls_used, "tool_permissions": "read_only", "can_execute_orders": False,
             "can_change_settings": False, "can_enable_real_trading": False}
 
