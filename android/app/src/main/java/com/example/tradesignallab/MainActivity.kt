@@ -60,11 +60,13 @@ class MainActivity : ComponentActivity() {
         BackendKeepAliveWorker.ensureScheduled(this)
         TradeDashboardWidget.updateAll(this)
         eventsNotificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
-        // Fail-safe: never resume opportunity monitoring or execution automatically after a process restart.
-        // A fresh user action is required to start a new Demo research session or an explicitly approved live session.
-        getSharedPreferences("trade_signal_settings", MODE_PRIVATE).edit()
-            .putBoolean("live_auto_monitor_enabled", false).apply()
-        TradeOpportunityService.stop(this)
+        // Fail-safe on a fresh launch only; do not stop an active session during configuration recreation.
+        // A process restart requires a fresh user action before monitoring or execution resumes.
+        if (savedInstanceState == null) {
+            getSharedPreferences("trade_signal_settings", MODE_PRIVATE).edit()
+                .putBoolean("live_auto_monitor_enabled", false).apply()
+            TradeOpportunityService.stop(this)
+        }
         window.statusBarColor = android.graphics.Color.rgb(7, 17, 31)
         window.navigationBarColor = android.graphics.Color.rgb(7, 17, 31)
         setContent {
