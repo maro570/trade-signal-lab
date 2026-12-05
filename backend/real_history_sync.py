@@ -17,7 +17,7 @@ from typing import Any, Callable
 
 
 def _db_path() -> Path:
-    configured = os.getenv("TSL_DEMO_HISTORY_DB_PATH", "").strip()
+    configured = os.getenv("TSL_REAL_HISTORY_DB_PATH", "").strip()
     if configured:
         return Path(configured)
     data_dir = Path(os.getenv("TSL_DATA_DIR", str(Path(__file__).resolve().parent / "data")))
