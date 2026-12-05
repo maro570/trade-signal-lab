@@ -110,6 +110,14 @@ def test_demo_research_start_is_read_only_and_accepts_4h_without_live_gates(tmp_
     assert state["account_mode"] == "demo"
     assert state["timeframe"] == "4h"
     assert state["orders_sent"] == "0"
+    approval = TestClient(main.app).post(
+        "/exness/live/auto/approve",
+        headers={"X-Live-Trade-Confirm": "r" * 40},
+        json={"candidate_id": "research-candidate-0001"},
+    )
+    assert approval.status_code == 423
+    assert "Research-only" in approval.json()["detail"]
+    assert al.get_state()["orders_sent"] == "0"
 
 
 def test_auto_live_start_demo_is_blocked_until_ensemble_is_approved(tmp_path, monkeypatch):
