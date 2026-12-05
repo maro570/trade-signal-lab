@@ -162,7 +162,11 @@ def _forward_engine_metrics() -> dict[str, Any]:
     rows = _read_rows(
         forecast_monitor._db_path(),
         """SELECT symbol,timeframe,model,horizon_candles,origin_close,forecast_close,actual_close
-           FROM forecast_observations WHERE actual_close IS NOT NULL
+           FROM forecast_observations
+           WHERE actual_close IS NOT NULL AND resolved_at IS NOT NULL
+             AND timeframe IN ('1m','5m','15m','30m','1h','4h')
+             AND model IN ('chronos_bolt_tiny','chronos_2','granite_ttm_r2','kronos_mini',
+                           'toto_2_22m','toto_2_4m','tirex','sundial_base_128m')
            ORDER BY resolved_at DESC LIMIT 3000""",
     )
     grouped: dict[tuple[str, str, str, int], list[tuple[float, float, float]]] = defaultdict(list)
