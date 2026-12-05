@@ -312,7 +312,7 @@ private fun TradeDashboard() {
             }
             if (appConfigToken.isNotBlank() && supervisorStatusLoaded) {
                 val notificationBatch = withContext(Dispatchers.IO) {
-                    runCatching { TradeApiClient.aiSupervisorEvents(baseUrl, appConfigToken, "system", 80) }
+                    runCatching { TradeApiClient.aiSupervisorEvents(baseUrl, appConfigToken, "all", 80) }
                 }
                 notificationBatch.onSuccess { payload ->
                     val rows = payload.optJSONArray("items") ?: JSONArray()
