@@ -303,6 +303,48 @@ private fun TradeDashboard() {
                     supervisorStatusText = "تعذر تحميل حالة وكيل AI: ${result.exceptionOrNull()?.message ?: "خطأ اتصال"}"
                 }
             }
+            if (appConfigToken.isNotBlank() && result.isSuccess) {
+                val notificationBatch = withContext(Dispatchers.IO) {
+                    runCatching { TradeApiClient.aiSupervisorEvents(baseUrl, appConfigToken, "system", 80) }
+                }
+                notificationBatch.onSuccess { payload ->
+                    val rows = payload.optJSONArray("items") ?: JSONArray()
+                    val statePrefs = context.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE)
+                    val previousId = statePrefs.getString("last_ai_supervisor_notification_event", "").orEmpty()
+                    val newestId = if (rows.length() > 0) rows.optJSONObject(0)?.optString("event_id").orEmpty() else ""
+                    if (previousId.isBlank()) {
+                        if (newestId.isNotBlank()) statePrefs.edit().putString("last_ai_supervisor_notification_event", newestId).apply()
+                    } else {
+                        val fresh = mutableListOf<JSONObject>()
+                        var reachedPrevious = false
+                        for (index in 0 until rows.length()) {
+                            val item = rows.optJSONObject(index) ?: continue
+                            if (item.optString("event_id") == previousId) { reachedPrevious = true; break }
+                            fresh.add(item)
+                        }
+                        fresh.asReversed().takeLast(8).forEach { item ->
+                            val kind = item.optString("event_type")
+                            val data = item.optJSONObject("payload") ?: JSONObject()
+                            val component = data.optString("component")
+                            if (kind in setOf("ai_review", "engine_health", "risk_gate", "exception", "reconciliation", "execution_status")) {
+                                val details = data.optJSONObject("details") ?: JSONObject()
+                                val summary = details.optString("summary").ifBlank {
+                                    data.optString("reason").ifBlank { data.optString("status", "حدث جديد") }
+                                }
+                                val title = when {
+                                    component == "local_ai_primary_supervisor" -> "مراجعة العقل المحلي"
+                                    kind == "risk_gate" -> "تنبيه بوابة المخاطر"
+                                    kind == "engine_health" -> "تنبيه حالة المحركات"
+                                    kind == "exception" -> "تنبيه خطأ بالنظام"
+                                    else -> "تحديث من مشرف Trade Signal Lab"
+                                }
+                                postAISupervisorEventNotification(context, item.optString("event_id"), title, summary)
+                            }
+                        }
+                        if (newestId.isNotBlank()) statePrefs.edit().putString("last_ai_supervisor_notification_event", newestId).apply()
+                    }
+                }
+            }
             delay(60_000L)
         }
     }
@@ -2038,6 +2080,19 @@ fun postLiveTradingNotification(context: Context, title: String, body: String) {
         .setContentIntent(tradeAppPendingIntent(context)).setAutoCancel(true)
         .setPriority(NotificationCompat.PRIORITY_HIGH).build()
     context.getSystemService(NotificationManager::class.java).notify(7501, notification)
+}
+
+fun postAISupervisorEventNotification(context: Context, eventId: String, title: String, body: String) {
+    if (!canPostTradeNotifications(context)) return
+    ensureTradeNotificationsChannel(context)
+    val notification = NotificationCompat.Builder(context, "tsl_events")
+        .setSmallIcon(android.R.drawable.stat_notify_sync)
+        .setContentTitle(title.take(90)).setContentText(body.take(180))
+        .setStyle(NotificationCompat.BigTextStyle().bigText(body.take(900)))
+        .setContentIntent(tradeAppPendingIntent(context)).setAutoCancel(true)
+        .setPriority(NotificationCompat.PRIORITY_HIGH).build()
+    context.getSystemService(NotificationManager::class.java)
+        .notify(7600 + (eventId.hashCode() and 0x0fffffff), notification)
 }
 
 private fun saveExportToDownloads(context: Context, bytes: ByteArray, filename: String, mimeType: String): String {
