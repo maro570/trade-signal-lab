@@ -961,6 +961,9 @@ def _sync_real_learning_history() -> dict[str, Any]:
         read_page=client.read_deals, ingest_closes=_ingest_real_closed_deals,
         max_pages=10)
     result["history_ledger"] = real_history_sync.status(client.account_id)
+    result["evidence_report"] = real_history_sync.evidence_report(client.account_id)
+    result["net_pnl_learning_enabled"] = False
+    result["real_learning_blocker"] = "verified_net_pnl_and_strategy_attribution_required"
     try:
         order_result = real_order_history_sync.sync(
             account_id=client.account_id, limits_response=limits,
@@ -991,8 +994,10 @@ def ai_supervisor_real_history_status(
             raise ValueError("Exness Real account identity did not match the saved profile")
         result = real_history_sync.status(client.account_id)
         result["order_history"] = real_order_history_sync.status(client.account_id)
+        result["evidence_report"] = real_history_sync.evidence_report(client.account_id)
         result["learning_isolated_from_demo"] = True
         result["net_pnl_learning_enabled"] = False
+        result["real_learning_blocker"] = "verified_net_pnl_and_strategy_attribution_required"
         return result
     except (ExnessConfigError, ExnessAPIError, ValueError) as exc:
         raise HTTPException(502, str(exc)) from None
