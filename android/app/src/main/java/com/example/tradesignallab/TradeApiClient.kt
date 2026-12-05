@@ -140,6 +140,31 @@ object TradeApiClient {
         checkServerHealth(baseUrl)
     }
 
+
+    fun getAppUpdateInfo(baseUrl: String, adminToken: String): JSONObject {
+        require(adminToken.isNotBlank()) { "أدخل APP_CONFIG_TOKEN لفحص تحديثات التطبيق." }
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/app-update/latest").header("X-Admin-Token", adminToken.trim()).get().build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(300)}")
+            return JSONObject(body)
+        }
+    }
+
+    fun downloadAppUpdate(baseUrl: String, adminToken: String): ByteArray {
+        require(adminToken.isNotBlank()) { "أدخل APP_CONFIG_TOKEN لتنزيل تحديث التطبيق." }
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/app-update/download").header("X-Admin-Token", adminToken.trim()).get().build()
+        http.newCall(req).execute().use { response ->
+            if (!response.isSuccessful) {
+                val body = response.body?.string().orEmpty()
+                throw IllegalStateException("HTTP ${response.code}: ${body.take(300)}")
+            }
+            return response.body?.bytes() ?: throw IllegalStateException("ملف APK فارغ.")
+        }
+    }
+
     fun getJson(baseUrl: String, path: String): JSONObject {
         requireServerReady(baseUrl)
         val req = request(baseUrl, path).get().build()
