@@ -87,13 +87,19 @@ def status() -> dict[str, Any]:
     if not _enabled():
         return {"enabled": False, "ready": False, "runtime": "llama.cpp_server_loopback",
                 "location": "backend_server_only", "reason": "local_ai_disabled",
-                "model_weights_in_android_app": False}
+                "model_weights_in_android_app": False,
+                "inference_control": {"max_parallel_requests": 1,
+                                      "busy": _LOCAL_AI_CHAT_LOCK.locked(),
+                                      "coordination_scope": "backend_process_only"}}
     try:
         base = _base_url()
     except ValueError as exc:
         return {"enabled": True, "ready": False, "runtime": "llama.cpp_server_loopback",
                 "location": "backend_server_only", "reason": str(exc),
-                "model_weights_in_android_app": False}
+                "model_weights_in_android_app": False,
+                "inference_control": {"max_parallel_requests": 1,
+                                      "busy": _LOCAL_AI_CHAT_LOCK.locked(),
+                                      "coordination_scope": "backend_process_only"}}
     model = _model_path()
     memory = _memory_snapshot()
     model_exists = model.is_file()
