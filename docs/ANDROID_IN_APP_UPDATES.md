@@ -28,6 +28,8 @@
 
 بعد حفظ الأسرار، احذف الملفات التي نزلتها من أي جهاز مشترك. لا تضع أي قيمة سرية داخل الكود أو في ChatGPT.
 
+بعد إضافة الأسرار، افتح **Actions → Trade Signal Lab Backend CI → Run workflow**، واجعل `build_android_apk=true` لتشغيل أول بناء ونشر موقّع دون انتظار commit جديد.
+
 ## 3) إضافة إعدادات الخادم
 
 في صفحة Environment Variables الخاصة بتطبيق Blitz أضف:
