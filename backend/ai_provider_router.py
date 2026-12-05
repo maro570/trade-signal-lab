@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import Iterable
 
-# Keep the original four providers first. New providers are opt-in fallbacks only.
+# Only the four approved external providers are supported.
 PROVIDER_ORDER = ("gemini", "groq", "cloudflare", "zai")
 
 
