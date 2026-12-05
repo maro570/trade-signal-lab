@@ -296,7 +296,7 @@ def _search_web(query: str) -> dict[str, Any]:
     if not isinstance(query, str) or not 3 <= len(query.strip()) <= 200:
         return {"ok": False, "error": "search_query_invalid"}
     query = query.strip()
-    if re.search(r"(?i)(api[_ -]?key|access[_ -]?token|password|secret|authorization|exness[_ -]?(login|account)|\\b\\d{8,}\\b)", query):
+    if re.search(r"(?i)(api[_ -]?key|access[_ -]?token|password|secret|authorization|exness[_ -]?(login|account)|\b\d{8,}\b)", query):
         return {"ok": False, "error": "search_query_may_contain_sensitive_data"}
     try:
         with httpx.Client(timeout=httpx.Timeout(7.0, connect=2.0), follow_redirects=False,
