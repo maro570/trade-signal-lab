@@ -597,13 +597,28 @@ def _get_latest_android_release():
         raise HTTPException(502, detail="تعذر جلب أحدث إصدار من GitHub.") from None
     assets = release.get("assets") if isinstance(release, dict) else None
     apk = next((a for a in assets or [] if isinstance(a, dict) and a.get("name") == "app-release.apk"), None)
+    checksum_asset = next((a for a in assets or [] if isinstance(a, dict) and a.get("name") == "android-apk-sha256.txt"), None)
     body = str(release.get("body") or "")
     code_match = re.search(r"TSL_VERSION_CODE=(\d+)", body)
     name_match = re.search(r"TSL_VERSION_NAME=([^\s]+)", body)
-    if not apk or not code_match or not name_match:
-        raise HTTPException(503, detail="آخر إصدار لا يحتوي على APK وبيانات إصدار صالحة.")
+    if not apk or not checksum_asset or not code_match or not name_match:
+        raise HTTPException(503, detail="آخر إصدار لا يحتوي على APK أو checksum أو بيانات إصدار صالحة.")
+    try:
+        checksum_response = httpx.get(
+            checksum_asset["url"],
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/octet-stream",
+                     "X-GitHub-Api-Version": "2022-11-28"},
+            follow_redirects=True, timeout=20.0,
+        )
+        checksum_response.raise_for_status()
+        checksum_match = re.search(r"^([a-fA-F0-9]{64})\\s+", checksum_response.text, re.MULTILINE)
+    except (httpx.HTTPError, KeyError):
+        raise HTTPException(502, detail="تعذر التحقق من بصمة APK المنشورة.") from None
+    if not checksum_match:
+        raise HTTPException(503, detail="ملف checksum غير صالح.")
     return {"release": release, "asset": apk, "version_code": int(code_match.group(1)),
-            "version_name": name_match.group(1), "release_notes": body[:1800]}
+            "version_name": name_match.group(1), "sha256": checksum_match.group(1).lower(),
+            "release_notes": body[:1800]}
 
 
 @app.get("/app-update/latest")
@@ -614,7 +629,7 @@ def app_update_latest(x_admin_token: str = Header(default="")):
     latest = _get_latest_android_release()
     return {"version_code": latest["version_code"], "version_name": latest["version_name"],
             "release_notes": latest["release_notes"], "asset_size": latest["asset"].get("size", 0),
-            "published_at": latest["release"].get("published_at"), "download_ready": True}
+            "published_at": latest["release"].get("published_at"), "download_ready": True, "sha256": latest["sha256"]}
 
 
 @app.get("/app-update/download")
@@ -639,6 +654,8 @@ def app_update_download(x_admin_token: str = Header(default="")):
         raise HTTPException(502, detail="تعذر تنزيل APK من GitHub.") from None
     if len(content) < 1024 * 1024 or not content.startswith(b"PK"):
         raise HTTPException(502, detail="ملف APK المستلم غير صالح أو غير مكتمل.")
+    if not hmac.compare_digest(hashlib.sha256(content).hexdigest(), latest["sha256"]):
+        raise HTTPException(502, detail="فشل التحقق من SHA-256 لملف APK؛ أُوقف التثبيت.")
     return Response(content=content, media_type="application/vnd.android.package-archive",
                     headers={"Content-Disposition": 'attachment; filename="trade-signal-lab-update.apk"',
                              "Cache-Control": "no-store"})
