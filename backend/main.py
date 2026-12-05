@@ -4442,6 +4442,43 @@ async def ai_supervisor_local_real_review(
             "orders_sent": False, "settings_changed": False}
 
 
+@app.post("/ai/supervisor/project-review")
+async def ai_supervisor_project_review(
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Run a local-AI, read-only review of the backend-observable project control plane."""
+    _require_supervisor_admin(x_admin_token)
+    state = await local_ai_runtime.readiness()
+    if not state.get("ready"):
+        raise HTTPException(status_code=503, detail={
+            "code": "local_ai_not_ready",
+            "reason": state.get("reason", "local_ai_unavailable"),
+            "source_code_changed": False, "settings_changed": False, "orders_sent": False,
+        })
+    result = await local_ai_runtime.chat([{"role": "user", "content": (
+        "نفّذ مراجعة شاملة للمشروع باستخدام get_project_control_plane أولًا. "
+        "راجع حالة Backend وLocal AI والاتصال الخارجي والمحركات والاستراتيجيات ومؤشرات Demo ونشاط Real ومزودي AI والأخطاء. "
+        "افصل ما تم رصده فعليًا عما لا يمكن للخادم رؤيته: لا تدّع فحص شاشة Android أو APK أو حساب Exness إذا لم يظهر دليل. "
+        "رتّب أهم المخاطر والعوائق والإجراءات التالية، واذكر لكل نقطة الدليل ودرجة اليقين. "
+        "لا تعدّل كودًا أو إعدادات أو أوزانًا أو حسابات، ولا تنفذ أوامر أو صفقات. أجب بالعربية وباختصار منظم."
+    )}], max_tokens=420)
+    summary = str(result.get("reply", "")).strip()[:1800]
+    event_id = f"local-ai-project-review:{time.time_ns()}"
+    if summary:
+        ai_supervisor.record_event(
+            event_id=event_id, account_mode="system", event_type="ai_review",
+            payload={"status": "reviewed", "component": "local_ai_project_control_plane_review",
+                     "reason": "user_requested_project_wide_review",
+                     "details": {"summary": summary, "source_code_changed": False,
+                                 "settings_changed": False, "orders_sent": False,
+                                 "android_runtime_observed": False}},
+        )
+    return {"status": "reviewed" if summary else "empty_review",
+            "event_id": event_id if summary else None, "reply": summary,
+            "provider": "local", "read_only": True,
+            "source_code_changed": False, "settings_changed": False,
+            "orders_sent": False, "android_runtime_observed": False}
+
+
 @app.post("/ai/supervisor/diagnose-errors")
 async def ai_supervisor_diagnose_errors(
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
