@@ -57,9 +57,23 @@ import org.json.JSONObject
 class MainActivity : ComponentActivity() {
     private lateinit var eventsNotificationPermissionLauncher: ActivityResultLauncher<String>
     private var navigateHomeOnNewIntent: (() -> Unit)? = null
+    private var returnedFromBackground = false
 
     fun setHomeNavigationHandler(handler: (() -> Unit)?) {
         navigateHomeOnNewIntent = handler
+    }
+
+    override fun onPause() {
+        returnedFromBackground = true
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (returnedFromBackground) {
+            returnedFromBackground = false
+            navigateHomeOnNewIntent?.invoke()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
