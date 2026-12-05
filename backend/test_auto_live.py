@@ -88,19 +88,67 @@ def test_trade_approval_defaults_to_on(tmp_path, monkeypatch):
     al.set_state(require_trade_approval="0")
     assert al.get_state()["require_trade_approval"] == "0"
 
-def test_auto_live_start_demo_is_blocked_until_ensemble_is_approved(tmp_path, monkeypatch):
+def test_demo_research_start_is_read_only_and_accepts_4h_without_live_gates(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    import main
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "research.db"))
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "r" * 40)
+    monkeypatch.delenv("LIVE_TRADING_DEMO_ENABLED", raising=False)
+    monkeypatch.delenv("LIVE_AUTO_DEMO_ENABLED", raising=False)
+    monkeypatch.delenv("LIVE_AUTO_ENGINE_ENSEMBLE_READY", raising=False)
+    monkeypatch.setattr(main, "exness_profile_status",
+                        lambda: {"demo": {"configured": True}, "real": {"configured": False}})
+    response = TestClient(main.app).post(
+        "/exness/live/auto/research/start",
+        headers={"X-Admin-Token": "r" * 40},
+        json={"account_mode": "demo", "instrument": "EURUSD", "timeframe": "4h"},
+    )
+    assert response.status_code == 200
+    state = al.get_state()
+    assert state["armed"] == "1"
+    assert state["research_only"] == "1"
+    assert state["account_mode"] == "demo"
+    assert state["timeframe"] == "4h"
+    assert state["orders_sent"] == "0"
+    client = TestClient(main.app)
+    pending = client.get("/exness/live/auto/pending")
+    assert pending.status_code == 200
+    assert pending.json()["pending"] is False
+    assert pending.json()["research_only"] is True
+    approval = client.post(
+        "/exness/live/auto/approve",
+        headers={"X-Live-Trade-Confirm": "r" * 40},
+        json={"candidate_id": "research-candidate-0001"},
+    )
+    assert approval.status_code == 423
+    assert "Research-only" in approval.json()["detail"]
+    assert al.get_state()["orders_sent"] == "0"
+
+
+def test_auto_live_start_demo_falls_back_to_read_only_when_ensemble_is_not_approved(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     import main
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "start.db"))
     monkeypatch.setenv("APP_CONFIG_TOKEN", "z" * 40)
     monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
+    monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": True}, "real": {"configured": False}})
     client = TestClient(main.app)
     response = client.post("/exness/live/auto/start", json={"account_mode": "demo"},
                            headers={"X-Live-Trade-Confirm": "z" * 40})
-    assert response.status_code == 423
-    assert "Eight-engine" in response.json()["detail"]
-    assert al.get_state()["armed"] == "0"
-def test_auto_live_start_stays_blocked_even_when_demo_flag_is_enabled(tmp_path, monkeypatch):
+    assert response.status_code == 200
+    assert response.json()["armed"] is True
+    assert response.json()["research_only"] is True
+    assert "read-only research" in response.json()["start_notice"]
+    pending = client.get("/exness/live/auto/pending")
+    assert pending.json()["pending"] is False
+    approval = client.post("/exness/live/auto/approve",
+        headers={"X-Live-Trade-Confirm": "z" * 40},
+        json={"candidate_id": "demo-research-candidate"})
+    assert approval.status_code == 423
+    assert al.get_state()["orders_sent"] == "0"
+
+
+def test_auto_live_start_demo_falls_back_to_research_when_ensemble_is_not_ready(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     import main
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "demo-start.db"))
@@ -111,9 +159,10 @@ def test_auto_live_start_stays_blocked_even_when_demo_flag_is_enabled(tmp_path, 
     response = TestClient(main.app).post("/exness/live/auto/start",
         headers={"X-Live-Trade-Confirm": "d" * 40},
         json={"account_mode": "demo", "instrument": "EURUSD", "timeframe": "5m"})
-    assert response.status_code == 423
-    assert "Eight-engine" in response.json()["detail"]
-    assert al.get_state()["armed"] == "0"
+    assert response.status_code == 200
+    assert response.json()["research_only"] is True
+    assert response.json()["armed"] is True
+    assert al.get_state()["orders_sent"] == "0"
 def test_auto_live_real_start_is_blocked_until_ensemble_is_approved(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     import main
@@ -122,6 +171,7 @@ def test_auto_live_real_start_is_blocked_until_ensemble_is_approved(tmp_path, mo
     monkeypatch.setenv("LIVE_TRADING_REAL_ENABLED", "true")
     monkeypatch.setenv("LIVE_AUTO_REAL_ENABLED", "true")
     monkeypatch.setenv("LIVE_AUTO_ENGINE_ENSEMBLE_READY", "false")
+    monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": False}, "real": {"configured": True}})
     response = TestClient(main.app).post("/exness/live/auto/start", json={"account_mode": "real"},
                            headers={"X-Live-Trade-Confirm": "z" * 40})
     assert response.status_code == 423

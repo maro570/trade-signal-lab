@@ -60,9 +60,12 @@ class MainActivity : ComponentActivity() {
         BackendKeepAliveWorker.ensureScheduled(this)
         TradeDashboardWidget.updateAll(this)
         eventsNotificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
-        // Fail-safe: every fresh app launch starts stopped; the user must press Start.
-        if (getSharedPreferences("trade_signal_settings", MODE_PRIVATE).getBoolean("live_auto_monitor_enabled", false)) {
-            TradeOpportunityService.start(this)
+        // Fail-safe on a fresh launch only; do not stop an active session during configuration recreation.
+        // A process restart requires a fresh user action before monitoring or execution resumes.
+        if (savedInstanceState == null) {
+            getSharedPreferences("trade_signal_settings", MODE_PRIVATE).edit()
+                .putBoolean("live_auto_monitor_enabled", false).apply()
+            TradeOpportunityService.stop(this)
         }
         window.statusBarColor = android.graphics.Color.rgb(7, 17, 31)
         window.navigationBarColor = android.graphics.Color.rgb(7, 17, 31)
@@ -185,12 +188,12 @@ private fun TradeDashboard() {
     var supervisorJournalText by remember { mutableStateOf("سجل التعلم لم يتم تحميله بعد.") }
     var supervisorReviewText by remember { mutableStateOf("ستظهر هنا مراجعة مزودي AI المجهزين لحالة الخادم والمحركات والتجارب.") }
     var supervisorReviewBusy by remember { mutableStateOf(false) }
-    var chatProvider by remember { mutableStateOf(prefs.getString("ai_chat_provider", "auto")?.takeIf { it in setOf("auto", "local", "gemini", "groq", "cloudflare", "zai") } ?: "auto") }
+    var chatProvider by remember { mutableStateOf(prefs.getString("ai_chat_provider", "local")?.takeIf { it in setOf("local", "gemini", "groq", "cloudflare", "zai") } ?: "local") }
     var eligibleAiProviders by remember { mutableStateOf(emptySet<String>()) }
     var aiProviderSnapshot by remember { mutableStateOf<JSONObject?>(null) }
     var chatInput by remember { mutableStateOf("") }
     var chatBusy by remember { mutableStateOf(false) }
-    var chatStatus by remember { mutableStateOf("يمكنك اختيار AI المحلي الذي يعمل على الخادم، أو أحد مزودي AI الخارجيين الأربعة. DeepSeek وFortytwo للمراجعة الفنية فقط.") }
+    var chatStatus by remember { mutableStateOf("المحادثة تبدأ بالعقل المحلي على الخادم. يمكنك اختيار مزود خارجي يدويًا عند الحاجة؛ لا يمتلك المساعد صلاحية تنفيذ الصفقات أو تغيير الإعدادات.") }
     var statsForecast by remember { mutableStateOf<JSONObject?>(null) }
     var statsRuntime by remember { mutableStateOf<JSONObject?>(null) }
     var statsProviders by remember { mutableStateOf<JSONObject?>(null) }
@@ -209,6 +212,7 @@ private fun TradeDashboard() {
     var localStrategyReviewBusy by remember { mutableStateOf(false) }
     var localStrategyReviewCompleted by remember { mutableStateOf(false) }
     var statsAiEvents by remember { mutableStateOf<JSONArray?>(null) }
+    var supervisorEvents by remember { mutableStateOf(JSONArray()) }
     var statsLoadText by remember { mutableStateOf("لم يتم تحميل تقارير الأداء بعد.") }
     var statsLoading by remember { mutableStateOf(false) }
     var statsRefreshTrigger by remember { mutableIntStateOf(0) }
@@ -237,7 +241,7 @@ private fun TradeDashboard() {
                     eligibleAiProviders = (0 until allowed.length()).mapNotNull { allowed.optString(it) }
                         .filter { it in primary && providerRows.optJSONObject(it)?.optBoolean("configured", false) == true }
                         .toSet()
-                    if (chatProvider != "auto" && chatProvider !in eligibleAiProviders) {
+                    if (chatProvider != "auto" && chatProvider != "local" && chatProvider !in eligibleAiProviders) {
                         chatProvider = "auto"
                         prefs.edit().putString("ai_chat_provider", "auto").apply()
                     }
@@ -278,6 +282,10 @@ private fun TradeDashboard() {
                         .filter { key -> chatProviders.optJSONObject(key)?.optBoolean("configured", false) == true }
                         .toSet()
                     val allProviders = payload.optJSONObject("providers") ?: JSONObject()
+                    val localProvider = allProviders.optJSONObject("local") ?: JSONObject()
+                    val localReady = localProvider.optBoolean("ready", localProvider.optBoolean("configured", false))
+                    val localEnabled = localProvider.optBoolean("enabled", false)
+                    val localReason = localProvider.optString("reason", "فحص الجاهزية لم يكتمل")
                     val hasConfiguredProvider = configuredProviders.keys().asSequence().any { key ->
                         configuredProviders.optJSONObject(key)?.optBoolean("configured", false) == true
                     }
@@ -287,11 +295,13 @@ private fun TradeDashboard() {
                     val demoSync = payload.optJSONObject("demo_history_sync") ?: JSONObject()
                     val demoSyncLabel = if (demoSync.optBoolean("enabled", false) && demoSync.optBoolean("demo_profile_configured", false)) "مزامنة سجل Demo مفعلة" else "مزامنة Demo بانتظار إعداد الحساب"
                     supervisorStatusText = when {
+                        localReady -> "العقل المحلي جاهز على الخادم • llama.cpp • مراجعة استشارية وقراءة فقط • $demoSyncLabel"
+                        localEnabled -> "العقل المحلي مفعّل لكنه غير جاهز حاليًا: $localReason • $demoSyncLabel"
                         hasConfiguredProvider && automaticReview.optBoolean("enabled", false) ->
                             "مراجعة AI بمزود واحد مع تدوير الاستخدام والبدائل • كل ${automaticReview.optInt("interval_seconds", 900) / 60} دقيقة • $demoSyncLabel"
                         hasAnyConfiguredProvider ->
-                            "مفاتيح AI موجودة، لكن لا يوجد مزود مسموح للمراجعة التلقائية حاليًا. تحقق من سياسة الحصة المجانية • $demoSyncLabel"
-                        else -> "سجل المراقبة يعمل • لم يتم إعداد أي مزود AI • $demoSyncLabel"
+                            "مزودات AI مُعدة، لكن لا يوجد مزود مسموح للمراجعة التلقائية حاليًا. تحقق من سياسة الحصة المجانية • $demoSyncLabel"
+                        else -> "سجل المراقبة يعمل • العقل المحلي غير مفعّل ولم يتم إعداد مزود AI • $demoSyncLabel"
                     }
                     supervisorJournalText = "الأحداث: ${journal.optInt("events_recorded")} • إشارات Demo المرتبطة: ${journal.optInt("demo_candidate_attributions_recorded")} • صفقات Demo المغلقة: ${journal.optInt("demo_closed_trades_recorded")} • الاستراتيجيات: ${journal.optInt("strategies_tracked")} • التخزين الدائم: ${if (journal.optBoolean("durability_confirmed")) "مؤكد" else "غير مؤكد"}"
                 }
@@ -310,10 +320,11 @@ private fun TradeDashboard() {
             }
             if (appConfigToken.isNotBlank() && supervisorStatusLoaded) {
                 val notificationBatch = withContext(Dispatchers.IO) {
-                    runCatching { TradeApiClient.aiSupervisorEvents(baseUrl, appConfigToken, "system", 80) }
+                    runCatching { TradeApiClient.aiSupervisorEvents(baseUrl, appConfigToken, "all", 80) }
                 }
                 notificationBatch.onSuccess { payload ->
                     val rows = payload.optJSONArray("items") ?: JSONArray()
+                    supervisorEvents = rows
                     val statePrefs = context.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE)
                     val previousId = statePrefs.getString("last_ai_supervisor_notification_event", "").orEmpty()
                     val newestId = if (rows.length() > 0) rows.optJSONObject(0)?.optString("event_id").orEmpty() else ""
@@ -331,15 +342,17 @@ private fun TradeDashboard() {
                             val kind = item.optString("event_type")
                             val data = item.optJSONObject("payload") ?: JSONObject()
                             val component = data.optString("component")
-                            if (kind in setOf("ai_review", "engine_health", "risk_gate", "exception", "reconciliation", "execution_status")) {
+                            if (kind in setOf("ai_review", "engine_health", "risk_gate", "exception", "reconciliation", "execution_status") ||
+                                (kind == "analysis" && data.optString("source") == "eight_engine_strategy_consensus")) {
                                 val details = data.optJSONObject("details") ?: JSONObject()
                                 val summary = details.optString("summary").ifBlank {
                                     data.optString("reason").ifBlank { data.optString("status", "حدث جديد") }
                                 }
                                 val title = when {
-                                    component == "local_ai_primary_supervisor" -> "مراجعة العقل المحلي"
+                                    component.startsWith("local_ai_") -> "مراجعة العقل المحلي"
                                     kind == "risk_gate" -> "تنبيه بوابة المخاطر"
                                     kind == "engine_health" -> "تنبيه حالة المحركات"
+                                    kind == "analysis" -> "إشارة بحثية من محركات Demo"
                                     kind == "exception" -> "تنبيه خطأ بالنظام"
                                     else -> "تحديث من مشرف Trade Signal Lab"
                                 }
@@ -738,6 +751,11 @@ private fun TradeDashboard() {
                                 Text(if (serverConnected) "متصل" else "غير متصل", color = connectionAccent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
                             }
                         }
+                        TextButton(onClick = { activeScreen = "ai_chat" }) {
+                            Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = Color(0xFF5AF0BC), modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("المساعد", color = Color(0xFFBFF5E3), fontWeight = FontWeight.SemiBold)
+                        }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedButton(onClick = { showAccountSettings = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp)) {
@@ -790,14 +808,54 @@ private fun TradeDashboard() {
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
         ) {
+            Surface(
+                shape = RoundedCornerShape(17.dp),
+                color = Color(0xFF0B1B2B),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1B4C50)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 12.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("مساحة العمل", style = MaterialTheme.typography.labelSmall, color = Color(0xFF65DDBB))
+                        Text(
+                            when (activeScreen) {
+                                "home" -> "لوحة التحكم"
+                                "trades" -> "الصفقات والسجل"
+                                "ai_chat" -> "محادثة العقل المحلي"
+                                "stats" -> "الأداء والمحركات والاستراتيجيات"
+                                "notifications" -> "مركز التنبيهات"
+                                else -> "إعدادات النظام"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (liveAccountMode == "real") Color(0xFF4A1E2A) else Color(0xFF123C35),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, if (liveAccountMode == "real") Color(0xFFFF7388) else Color(0xFF2CCB9A))
+                    ) {
+                        Text(
+                            if (liveAccountMode == "real") "REAL" else "DEMO",
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            color = if (liveAccountMode == "real") Color(0xFFFFA4B2) else Color(0xFF8EF0CB),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
             when (activeScreen) {
                 "home" -> {
             Spacer(Modifier.height(10.dp))
             Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF126052)), tonalElevation = 5.dp, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(22.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (liveArmed) "النظام يعمل" else "النظام متوقف", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                    Text(if (liveArmed && liveAccountMode == "demo") "دورة Demo البحثية تعمل" else if (liveArmed) "جلسة Real نشطة" else "النظام متوقف", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
                         color = if (liveArmed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                    Text(if (liveArmed) "مراقبة السوق نشطة" else "جاهز للتشغيل", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (liveArmed && liveAccountMode == "demo") "تحليل ومراقبة فقط • دون إرسال أوامر تداول" else if (liveArmed) "مراقبة جلسة Real وفق بوابات الأمان" else "جاهز للتشغيل بعد التحقق من الحساب", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(14.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -840,7 +898,7 @@ private fun TradeDashboard() {
                             contentColor = if (liveArmed) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary
                         )
                     ) {
-                        Text(if (liveArmed) "إيقاف البرنامج" else "تشغيل البرنامج", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(if (liveArmed && liveAccountMode == "demo") "إيقاف بحث Demo" else if (liveArmed) "إيقاف التداول" else if (liveAccountMode == "demo") "تشغيل بحث Demo" else "تشغيل Real", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     }
                     OutlinedTextField(
                         value = liveVolume,
@@ -907,28 +965,19 @@ private fun TradeDashboard() {
                                 val result = withContext(Dispatchers.IO) {
                                     runCatching {
                                         TradeApiClient.setApiToken(backendApiToken)
-                                        TradeApiClient.runAISupervisorReview(baseUrl, appConfigToken)
+                                        TradeApiClient.runLocalDemoStrategyReview(baseUrl, appConfigToken)
                                     }
                                 }
                                 result.onSuccess { payload ->
-                                    val selectedProvider = payload.optString("selected_provider", "")
-                                    val providerResult = payload.optJSONObject(selectedProvider) ?: JSONObject()
-                                    val review = providerResult.optJSONObject("review")
-                                    supervisorReviewText = if (review != null) {
-                                        val summary = review.optString("summary", "اكتملت المراجعة")
-                                        val severity = review.optString("severity", review.optString("risk_level", "info")).uppercase()
-                                        "${selectedProvider.uppercase()} • $severity: $summary\n" +
-                                            (review.optJSONArray("findings")?.let { arr -> (0 until arr.length()).joinToString(" • ") { arr.optString(it) } }
-                                                ?: review.optJSONArray("red_flags")?.let { arr -> (0 until arr.length()).joinToString(" • ") { arr.optString(it) } }.orEmpty())
-                                    } else {
-                                        "المزود المختار: ${selectedProvider.ifBlank { "لا يوجد" }} • الحالة: ${providerResult.optString("status", payload.optString("status", "غير متاحة"))} • ${providerResult.optString("message", "")}"
-                                    }
-                                }.onFailure { supervisorReviewText = "فشلت المراجعة: ${it.message ?: "خطأ اتصال"}" }
+                                    supervisorReviewText = "العقل المحلي • ${payload.optString("model", "llama.cpp")}\n" +
+                                        payload.optString("summary", "لم يُرجع العقل المحلي ملخصًا.") +
+                                        "\nتغييرات تلقائية: لا • أوامر مرسلة: لا • الحساب: Demo فقط"
+                                }.onFailure { supervisorReviewText = "تعذرت مراجعة العقل المحلي: ${it.message ?: "تحقق من جاهزية النموذج المحلي وبيانات Demo"}" }
                                 supervisorReviewBusy = false
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text(if (supervisorReviewBusy) "جارٍ فحص النظام..." else "راجع النظام الآن بواسطة مزود AI") }
+                    ) { Text(if (supervisorReviewBusy) "جارٍ فحص النظام..." else "اطلب مراجعة العقل المحلي لنتائج Demo") }
                     Text(supervisorReviewText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     
                 }
@@ -1064,7 +1113,7 @@ private fun TradeDashboard() {
                                     FilterChip(selected = chatProvider == providerId, onClick = {
                                         chatProvider = providerId
                                         prefs.edit().putString("ai_chat_provider", providerId).apply()
-                                    }, enabled = !chatBusy && ((providerId == "auto" && eligibleAiProviders.isNotEmpty()) || providerId in eligibleAiProviders), label = { Text(providerTitle) })
+                                    }, enabled = !chatBusy && (providerId == "local" || (providerId == "auto" && eligibleAiProviders.isNotEmpty()) || providerId in eligibleAiProviders), label = { Text(providerTitle) })
                                 }
                             }
                             Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp), color = Color(0xFF101F30), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF24465B)), modifier = Modifier.fillMaxWidth()) {
@@ -1077,6 +1126,7 @@ private fun TradeDashboard() {
                                     val routerRows = aiProviderSnapshot?.optJSONObject("provider_router") ?: JSONObject()
                                     val eligibleRows = aiProviderSnapshot?.optJSONObject("free_tier_policy")?.optJSONArray("eligible_providers") ?: JSONArray()
                                     val displayProviders = listOf(
+                                        "local" to "العقل المحلي • llama.cpp",
                                         "gemini" to "Gemini", "groq" to "GroqCloud",
                                         "cloudflare" to "Cloudflare AI", "zai" to "Z.AI",
                                         "fortytwo" to "FortyTwo • مراجعة فقط",
@@ -1717,8 +1767,39 @@ private fun TradeDashboard() {
                     Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("الإشعارات", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text("تنبيهات الصفقات والاتصال والموافقة على الدخول أو الرفض.", style = MaterialTheme.typography.bodyMedium)
-                            Text("لإضافة الأداة: اضغط مطولًا على الشاشة الرئيسية ← الأدوات ← Trade Signal Lab.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                            Text("تنبيهات الصفقات والاتصال وقرارات مشرف الذكاء المحلي وأخطاء المحركات.", style = MaterialTheme.typography.bodyMedium)
+                            Text(supervisorStatusText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(supervisorJournalText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                            Button(onClick = { activeScreen = "ai_chat" }, modifier = Modifier.fillMaxWidth()) { Text("فتح محادثة العقل المحلي") }
+                            Text("أحدث أحداث المشرف", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            if (supervisorEvents.length() == 0) {
+                                Text("لا توجد أحداث مشرف محفوظة حتى الآن. ستظهر هنا بعد وصولها من الخادم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                for (index in 0 until minOf(12, supervisorEvents.length())) {
+                                    val event = supervisorEvents.optJSONObject(index) ?: continue
+                                    val payload = event.optJSONObject("payload") ?: JSONObject()
+                                    val details = payload.optJSONObject("details") ?: JSONObject()
+                                    val kind = event.optString("event_type", "system")
+                                    val title = when {
+                                        payload.optString("component").startsWith("local_ai_") -> "العقل المحلي • مراجعة"
+                                        kind == "risk_gate" -> "بوابة المخاطر"
+                                        kind == "engine_health" -> "صحة المحركات"
+                                        kind == "analysis" -> "إشارة بحثية"
+                                        kind == "exception" -> "خطأ بالنظام"
+                                        else -> "حدث من المشرف"
+                                    }
+                                    val summary = details.optString("summary").ifBlank { payload.optString("reason").ifBlank { payload.optString("status", "تم تسجيل الحدث") } }
+                                    Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFF101F30), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF24465B)), modifier = Modifier.fillMaxWidth()) {
+                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                            Text("${event.optString("account_mode", "system").uppercase()} • $kind", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                                            Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                }
+                            }
+                            Divider(color = Color(0xFF24465B))
+                            Text("إذن إشعارات Android", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                             Button(onClick = { activity?.requestTradeEventNotifications() }, modifier = Modifier.fillMaxWidth()) { Text("تفعيل إذن الإشعارات") }
                             Button(onClick = { postLiveTradingNotification(context, "إشعار تجريبي", "إشعارات Trade Signal Lab تعمل على هذا الجهاز.") }, modifier = Modifier.fillMaxWidth()) { Text("إرسال إشعار تجريبي") }
                         }
@@ -1765,7 +1846,7 @@ private fun TradeDashboard() {
                 }
             }
             NavigationBar(containerColor = Color(0xFF071624), tonalElevation = 0.dp) {
-                listOf("home" to "الرئيسية", "ai_chat" to "AI", "trades" to "الصفقات", "stats" to "الأداء", "notifications" to "التنبيهات", "settings" to "الإعدادات").forEach { (key, label) ->
+                listOf("home" to "الرئيسية", "trades" to "الصفقات", "stats" to "الأداء", "notifications" to "التنبيهات", "settings" to "الإعدادات").forEach { (key, label) ->
                     val selected = activeScreen == key
                     NavigationBarItem(
                         selected = selected,
@@ -1826,7 +1907,7 @@ private fun TradeDashboard() {
                             exnessPrivateKeyInput.isNotBlank() && exnessAccountIdInput.isNotBlank() && exnessGatewayInput.isNotBlank(),
                         onClick = {
                             accountSaveBusy = true
-                            accountSaveStatus = "جارٍ حفظ واختبار ملف Exness ${exnessAccountMode.uppercase()}..."
+                            accountSaveStatus = "جارٍ حفظ ملف Exness ${exnessAccountMode.uppercase()} على الخادم..."
                             scope.launch {
                                 val result = withContext(Dispatchers.IO) {
                                     runCatching {
@@ -1834,20 +1915,15 @@ private fun TradeDashboard() {
                                             baseUrl, appConfigToken, exnessAccountMode,
                                             exnessApiKeyInput, exnessPrivateKeyInput, exnessAccountIdInput, exnessGatewayInput
                                         )
-                                        runCatching { TradeApiClient.testExnessAccountProfile(baseUrl, exnessAccountMode) }
                                     }
                                 }
-                                result.onSuccess { connectionResult ->
+                                result.onSuccess {
                                     exnessApiKeyInput = ""
                                     exnessPrivateKeyInput = ""
                                     exnessUniverseNextCursor = 0
                                     prefs.edit().remove("exness_universe_cursor_${exnessAccountMode}").apply()
                                     exnessUniverseAuditTrigger++
-                                    accountSaveStatus = if (connectionResult.isSuccess) {
-                                        "تم حفظ ملف ${if (exnessAccountMode == "demo") "Demo" else "Real"} ونجح اختبار الاتصال للقراءة فقط."
-                                    } else {
-                                        "تم حفظ ملف الحساب، لكن اختبار الاتصال لم ينجح: ${connectionResult.exceptionOrNull()?.message ?: "راجع إعدادات Exness"}"
-                                    }
+                                    accountSaveStatus = "تم حفظ ملف ${if (exnessAccountMode == "demo") "Demo" else "Real"} مشفرًا على الخادم. اختبر الاتصال من الزر المنفصل دون إعادة إدخال المفاتيح."
                                 }.onFailure { error ->
                                     accountSaveStatus = "تعذر حفظ ملف Exness: ${error.message ?: error.javaClass.simpleName}"
                                 }
@@ -1855,7 +1931,28 @@ private fun TradeDashboard() {
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("حفظ واختبار ملف Exness ${exnessAccountMode.uppercase()}") }
+                    ) { Text("حفظ ملف Exness ${exnessAccountMode.uppercase()}") }
+                    OutlinedButton(
+                        enabled = !accountSaveBusy && backendApiToken.isNotBlank(),
+                        onClick = {
+                            accountSaveBusy = true
+                            accountSaveStatus = "جارٍ إعادة اختبار اتصال Exness ${exnessAccountMode.uppercase()} دون إعادة إدخال المفاتيح..."
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        TradeApiClient.setApiToken(backendApiToken)
+                                        TradeApiClient.testExnessAccountProfile(baseUrl, exnessAccountMode)
+                                    }
+                                }
+                                accountSaveStatus = result.fold(
+                                    onSuccess = { "اتصال Exness ${exnessAccountMode.uppercase()} ناجح. قراءة الحساب تمت دون إرسال أوامر." },
+                                    onFailure = { "الملف المحفوظ لم يتغير. فشل اختبار الاتصال فقط: ${it.message ?: "تحقق من الخادم وGateway وبيانات Exness"}" }
+                                )
+                                accountSaveBusy = false
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("اختبار اتصال Exness ${exnessAccountMode.uppercase()}") }
                     Text(accountSaveStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
@@ -1994,16 +2091,31 @@ private fun TradeDashboard() {
                                 }
                                 // In all-assets mode the backend validates the selected account's first available instrument.
                                 if (!canPostTradeNotifications(context)) error("فعّل إذن إشعارات Android حتى تتمكن من قبول أو رفض فرص التداول؛ لم يتم تفعيل المحرك.")
-                                TradeApiClient.autoLiveStart(baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe, score, liveVolume, scanAllAssets = scanAllAssets, requireTradeApproval = !realAutoExecuteWithoutApproval)
+                                if (liveAccountMode == "demo") {
+                                    TradeApiClient.autoLiveResearchStart(
+                                        baseUrl, appConfigToken, liveAccountMode, liveInstrument, liveTimeframe,
+                                        scanAllAssets = scanAllAssets
+                                    )
+                                } else {
+                                    TradeApiClient.autoLiveStart(
+                                        baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe,
+                                        score, liveVolume, scanAllAssets = scanAllAssets,
+                                        requireTradeApproval = !realAutoExecuteWithoutApproval
+                                    )
+                                }
                             } }
                             result.onSuccess { status ->
                                 liveArmed = status.optBoolean("armed", false)
-                                liveStatusText = if (liveArmed)  "تم تفعيل محرك ${liveAccountMode.uppercase()}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص اليدوي مفعّل"}." else "لم يؤكد الخادم تفعيل المحرك."
+                                liveStatusText = if (liveArmed && liveAccountMode == "demo") {
+                                    "تم تشغيل دورة Demo البحثية للقراءة فقط. لا تُرسل أوامر تداول؛ تُجمع النتائج للتعلم."
+                                } else if (liveArmed) {
+                                    "تم تفعيل محرك ${liveAccountMode.uppercase()}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص اليدوي مفعّل"}."
+                                } else "لم يؤكد الخادم تفعيل المحرك."
                                 if (liveArmed) {
                                     SecureTokenStore.saveTradeConfirmation(context, liveConfirmToken)
                                     prefs.edit().putBoolean("live_auto_monitor_enabled", true).putBoolean("live_scan_all_assets", scanAllAssets).apply()
                                     TradeOpportunityService.start(context)
-                                    postLiveTradingNotification(context, "تم تفعيل محرك ${liveAccountMode.uppercase()}", "تم تفعيل جلسة الحساب المختار بعد موافقة الخادم.")
+                                    postLiveTradingNotification(context, if (liveAccountMode == "demo") "بدأت دورة Demo البحثية" else "تم تفعيل محرك Real", if (liveAccountMode == "demo") "وضع قراءة فقط للتعلم؛ لا يتم إرسال أوامر تداول." else "تم تفعيل جلسة الحساب الحقيقي بعد اجتياز موافقات الخادم.")
                                 }
                             }.onFailure { liveStatusText = "لم يتم التفعيل: ${it.message ?: "راجع إعدادات الخادم"}. لم نرسل أمر صفقة من شاشة الإعداد." }
                             liveBusy = false
@@ -2054,16 +2166,20 @@ private fun TradeDashboard() {
                                 }
                                 // In all-assets mode the backend validates the selected account's first available instrument.
                                 if (!canPostTradeNotifications(context)) error("فعّل إذن إشعارات Android حتى تتمكن من قبول أو رفض فرص التداول؛ لم يتم تفعيل المحرك.")
-                                TradeApiClient.autoLiveStart(baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe, score, liveVolume, scanAllAssets = scanAllAssets, requireTradeApproval = if (liveAccountMode == "demo") true else !realAutoExecuteWithoutApproval)
+                                if (liveAccountMode == "demo") {
+                                    TradeApiClient.autoLiveResearchStart(baseUrl, appConfigToken, liveAccountMode, liveInstrument, liveTimeframe, scanAllAssets)
+                                } else {
+                                    TradeApiClient.autoLiveStart(baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe, score, liveVolume, scanAllAssets = scanAllAssets, requireTradeApproval = !realAutoExecuteWithoutApproval)
+                                }
                             } }
                             result.onSuccess { status ->
                                 liveArmed = status.optBoolean("armed", false)
-                                liveStatusText = if (liveArmed) "تم تفعيل محرك ${liveAccountMode.uppercase()}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص اليدوي مفعّل"}." else "لم يؤكد الخادم تفعيل المحرك."
+                                liveStatusText = if (liveArmed && liveAccountMode == "demo") "تم تشغيل دورة Demo البحثية للقراءة فقط. لا تُرسل أوامر تداول؛ تُجمع النتائج للتعلم." else if (liveArmed) "تم تفعيل محرك Real. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص اليدوي مفعّل"}." else "لم يؤكد الخادم تفعيل المحرك."
                                 if (liveArmed) {
                                     SecureTokenStore.saveTradeConfirmation(context, liveConfirmToken)
                                     prefs.edit().putBoolean("live_auto_monitor_enabled", true).putBoolean("live_scan_all_assets", scanAllAssets).apply()
                                     TradeOpportunityService.start(context)
-                                    postLiveTradingNotification(context, "تم تفعيل محرك ${liveAccountMode.uppercase()}", "تم تفعيل جلسة الحساب المختار بعد موافقة الخادم.")
+                                    postLiveTradingNotification(context, if (liveAccountMode == "demo") "بدأت دورة Demo البحثية" else "تم تفعيل محرك Real", if (liveAccountMode == "demo") "وضع قراءة فقط للتعلم؛ لا يتم إرسال أوامر تداول." else "تم تفعيل جلسة الحساب الحقيقي بعد اجتياز موافقات الخادم.")
                                 }
                             }.onFailure { liveStatusText = "لم يتم التفعيل: ${it.message ?: "راجع إعدادات الخادم"}. لم نرسل أمر صفقة من شاشة الإعداد." }
                             liveBusy = false
