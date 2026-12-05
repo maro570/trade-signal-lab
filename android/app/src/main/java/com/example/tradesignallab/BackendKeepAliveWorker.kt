@@ -38,6 +38,8 @@ class BackendKeepAliveWorker(
                 .putBoolean("blitz_wake_notification_shown", false)
                 .apply()
             if (!hadState || !wasConnected) postConnectionNotification(applicationContext, true)
+            runCatching { pollSupervisorEvents(base, prefs) }
+                .onFailure { Log.w("TSLKeepAlive", "Supervisor event polling failed; dashboard will retry", it) }
             Result.success()
         } catch (error: Exception) {
             val wasConnected = prefs.getBoolean("last_server_connected", false)
@@ -58,6 +60,50 @@ class BackendKeepAliveWorker(
                 Result.retry()
             }
         }
+    }
+
+    private fun pollSupervisorEvents(baseUrl: String, prefs: android.content.SharedPreferences) {
+        val adminToken = SecureTokenStore.readAppConfigToken(applicationContext)
+        val apiToken = SecureTokenStore.readApiToken(applicationContext)
+        if (adminToken.isBlank() || apiToken.isBlank()) return
+        TradeApiClient.setApiToken(apiToken)
+        val response = TradeApiClient.aiSupervisorEvents(baseUrl, adminToken, "all", 80)
+        val rows = response.optJSONArray("items") ?: org.json.JSONArray()
+        val previousId = prefs.getString("last_ai_supervisor_notification_event", "").orEmpty()
+        val newestId = if (rows.length() > 0) rows.optJSONObject(0)?.optString("event_id").orEmpty() else ""
+        if (previousId.isBlank()) {
+            if (newestId.isNotBlank()) prefs.edit().putString("last_ai_supervisor_notification_event", newestId).apply()
+            return
+        }
+        val fresh = mutableListOf<org.json.JSONObject>()
+        for (index in 0 until rows.length()) {
+            val item = rows.optJSONObject(index) ?: continue
+            if (item.optString("event_id") == previousId) break
+            fresh.add(item)
+        }
+        fresh.asReversed().takeLast(8).forEach { item ->
+            val kind = item.optString("event_type")
+            val data = item.optJSONObject("payload") ?: org.json.JSONObject()
+            val component = data.optString("component")
+            val isResearchSignal = kind == "analysis" &&
+                data.optString("source") == "eight_engine_strategy_consensus"
+            if (kind in setOf("ai_review", "engine_health", "risk_gate", "exception", "reconciliation", "execution_status") || isResearchSignal) {
+                val details = data.optJSONObject("details") ?: org.json.JSONObject()
+                val summary = details.optString("summary").ifBlank {
+                    data.optString("reason").ifBlank { data.optString("status", "حدث جديد") }
+                }
+                val title = when {
+                    component.startsWith("local_ai_") -> "مراجعة العقل المحلي"
+                    kind == "risk_gate" -> "تنبيه بوابة المخاطر"
+                    kind == "engine_health" -> "تنبيه حالة المحركات"
+                    kind == "analysis" -> "إشارة بحثية من المحركات"
+                    kind == "exception" -> "تنبيه خطأ بالنظام"
+                    else -> "تحديث من مشرف Trade Signal Lab"
+                }
+                postAISupervisorEventNotification(applicationContext, item.optString("event_id"), title, summary)
+            }
+        }
+        if (newestId.isNotBlank()) prefs.edit().putString("last_ai_supervisor_notification_event", newestId).apply()
     }
 
     companion object {
