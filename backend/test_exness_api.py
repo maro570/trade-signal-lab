@@ -497,6 +497,7 @@ def test_http_429_preserves_bounded_retry_after(monkeypatch):
 
     class Response:
         status_code = 429
+        is_redirect = False
         headers = {"Retry-After": "120"}
 
     class Client:
