@@ -73,7 +73,7 @@ def status() -> dict[str, Any]:
     model = _model_path()
     memory = _memory_snapshot()
     model_exists = model.is_file()
-    memory_ok = memory["available_bytes"] is not None and memory["available_bytes"] >= 400 * 1024 * 1024
+    memory_ok = memory["available_bytes"] is not None and memory["available_bytes"] >= 192 * 1024 * 1024
     return {"enabled": True, "ready": False, "runtime": "llama.cpp_server_loopback",
             "location": "backend_server_only", "endpoint": base,
             "model_configured": model_exists, "memory_guard_passed": memory_ok,
