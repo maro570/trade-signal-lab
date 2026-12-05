@@ -1667,12 +1667,30 @@ private fun TradeDashboard() {
                             modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("التفاصيل الكاملة • ${selectedEvent.optString("event_type")}", fontWeight = FontWeight.Bold)
-                                Text("الحساب: ${selectedEvent.optString("account_mode")} • الوقت: ${selectedEvent.optString("event_time")}",
+                                Text("الحساب: ${selectedEvent.optString("account_mode")} • الوقت: ${selectedEvent.optString("occurred_at")}",
                                     style = MaterialTheme.typography.labelSmall, color = Color(0xFF62DDB4))
                                 Text(eventDetails.optString("summary").ifBlank {
                                     eventPayload.optString("reason").ifBlank { eventPayload.optString("status", "لا يوجد ملخص") }
                                 }, style = MaterialTheme.typography.bodyLarge)
-                                Text("تفاصيل الحدث:\n${eventPayload.toString(2)}", style = MaterialTheme.typography.bodySmall,
+                                listOf(
+                                    "component" to "المكوّن",
+                                    "request_method" to "طريقة الطلب",
+                                    "request_path" to "مسار الطلب",
+                                    "http_status" to "HTTP",
+                                    "error_type" to "نوع الاستثناء",
+                                    "reason" to "السبب المسجل",
+                                    "instrument" to "الأداة",
+                                    "timeframe" to "الفريم",
+                                    "decision" to "القرار",
+                                    "status" to "الحالة"
+                                ).forEach { (key, label) ->
+                                    val value = eventPayload.optString(key)
+                                    if (value.isNotBlank() && value != "null") {
+                                        Text("$label: $value", style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                }
+                                Text("البيانات المسجلة كاملة:\n${eventPayload.toString(2)}",
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(onClick = { selectedNotificationEventId = "" }, modifier = Modifier.weight(1f)) { Text("إغلاق") }
@@ -1710,7 +1728,11 @@ private fun TradeDashboard() {
                                         else -> "تحديث النظام"
                                     }
                                     val summary = details.optString("summary").ifBlank {
-                                        payload.optString("reason").ifBlank { payload.optString("status", "") }
+                                        payload.optString("reason").ifBlank {
+                                            payload.optString("status").ifBlank {
+                                                payload.optString("error_type").ifBlank { payload.optString("component") }
+                                            }
+                                        }
                                     }
                                     Surface(shape = RoundedCornerShape(13.dp),
                                         color = if (event.optString("event_id") == selectedNotificationEventId) Color(0xFF153B39) else Color(0xFF102238),
@@ -1720,7 +1742,7 @@ private fun TradeDashboard() {
                                                 Text(title, fontWeight = FontWeight.SemiBold)
                                                 if (summary.isNotBlank()) Text(summary, style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-                                                Text(event.optString("account_mode").uppercase() + " • " + event.optString("event_time"),
+                                                Text(event.optString("account_mode").uppercase() + " • " + event.optString("occurred_at"),
                                                     style = MaterialTheme.typography.labelSmall, color = Color(0xFF62DDB4))
                                             }
                                             Icon(Icons.Filled.ChevronRight, contentDescription = "عرض التفاصيل", tint = Color(0xFF62DDB4))
