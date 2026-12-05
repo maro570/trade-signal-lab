@@ -369,8 +369,8 @@ private fun TradeDashboard() {
                     var engineHistory = JSONArray()
                     var optimization: JSONObject? = null
                     if (appConfigToken.isNotBlank()) {
-                        runCatching { TradeApiClient.aiSupervisorStrategies(baseUrl, appConfigToken) }
-                            .onSuccess { strategies = it.optJSONArray("items") ?: JSONArray() }
+                        runCatching { TradeApiClient.aiSupervisorStrategyFamilyPerformance(baseUrl, appConfigToken) }
+                            .onSuccess { strategies = it.optJSONArray("results") ?: JSONArray() }
                         runCatching { TradeApiClient.aiSupervisorEvents(baseUrl, appConfigToken, "system", 100) }
                             .onSuccess { events = it.optJSONArray("items") ?: JSONArray() }
                         runCatching { TradeApiClient.getStrategyConfig(baseUrl, appConfigToken) }
@@ -1264,6 +1264,13 @@ private fun TradeDashboard() {
                                     for (i in 0 until statsStrategies!!.length()) {
                                         val item = statsStrategies!!.optJSONObject(i) ?: continue
                                         Text("• ${item.optString("strategy_key")} — صفقات مغلقة: ${item.optInt("closed_demo_trades")} | نجاح: ${item.opt("win_rate")?.toString() ?: "—"} | صافي: ${item.opt("net_profit")?.toString() ?: "—"} ${item.optString("currency")} | PF: ${item.opt("profit_factor")?.toString() ?: "—"} | DD: ${item.opt("max_drawdown_currency")?.toString() ?: "—"} | الحالة: ${item.optString("status")}", style = MaterialTheme.typography.bodySmall)
+                                        val segments = item.optJSONArray("by_instrument_timeframe")
+                                        if (segments != null) {
+                                            for (j in 0 until segments.length()) {
+                                                val segment = segments.optJSONObject(j) ?: continue
+                                                Text("  ${segment.optString("instrument_timeframe")} • ${segment.optInt("closed_demo_trades")} صفقة • WR ${segment.opt("win_rate") ?: "—"} • PF ${segment.opt("profit_factor") ?: "—"} • صافي ${segment.opt("net_profit") ?: "—"}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
                                     }
                                 } else {
                                     Text("لا توجد نتائج Demo مغلقة كافية بعد. نتائج Real لا تدخل التعلم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1616,6 +1623,7 @@ private fun TradeDashboard() {
                                             "groq" -> "GroqCloud"
                                             "cloudflare" -> "Cloudflare Workers AI"
                                             "zai" -> "Z.AI"
+                                            "local" -> "العقل المحلي على الخادم (llama.cpp)"
                                             "deepseek" -> "DeepSeek (مدفوع)"
                                             "fortytwo" -> "Fortytwo (مجاني/مراجعة فقط)"
                                             else -> provider
