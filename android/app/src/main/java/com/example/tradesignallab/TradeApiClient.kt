@@ -793,6 +793,19 @@ object TradeApiClient {
         }
     }
 
+    fun runLocalRealReview(baseUrl: String, adminToken: String): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لمراجعة حساب Real." }
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/ai/supervisor/local-real-review")
+            .header("X-Admin-Token", adminToken.trim())
+            .post(JSONObject().toString().toRequestBody(jsonType)).build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(400)}")
+            return JSONObject(body)
+        }
+    }
+
     fun runLocalErrorDiagnosis(baseUrl: String, adminToken: String): JSONObject {
         require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لتشخيص الأخطاء." }
         requireServerReady(baseUrl)
