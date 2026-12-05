@@ -20,7 +20,10 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     signingConfigs {
         if (System.getenv("ANDROID_KEYSTORE_PATH") != null) {
             create("release") {
