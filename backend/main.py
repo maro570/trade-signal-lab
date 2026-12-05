@@ -4350,6 +4350,64 @@ def decide_ai_learning_proposal(req: LearningProposalDecisionRequest,
         raise HTTPException(status_code=409, detail=str(exc)) from None
 
 
+@app.post("/ai/supervisor/local-real-review")
+async def ai_supervisor_local_real_review(
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Review Real reconciliation evidence separately; never use it for Demo learning."""
+    _require_supervisor_admin(x_admin_token)
+    if not exness_profile_status().get("real", {}).get("configured"):
+        raise HTTPException(status_code=409, detail="real_profile_not_configured")
+    try:
+        client = ExnessReadOnlyClient.from_profile("real")
+        account = client.read_account()
+        if str(account.get("account_id", "")) != str(client.account_id):
+            raise ValueError("Exness Real account identity did not match the saved profile")
+        report = real_history_sync.evidence_report(client.account_id)
+    except (ExnessConfigError, ExnessAPIError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+    state = await local_ai_runtime.readiness()
+    if not state.get("ready"):
+        raise HTTPException(status_code=503, detail={
+            "code": "local_ai_not_ready",
+            "reason": state.get("reason", "local_ai_unavailable"),
+            "settings_changed": False, "orders_sent": False,
+        })
+    packet = {
+        "account_mode": "real",
+        "deal_type_counts": report.get("deal_type_counts", {}),
+        "position_lifecycle_summary": report.get("position_lifecycle_summary", {}),
+        "close_cost_completeness_gaps": report.get("close_cost_completeness_gaps", {}),
+        "order_deal_linkage": report.get("order_deal_linkage", {}),
+        "gross_profit_is_not_net_pnl": True,
+        "net_pnl_learning_enabled": False,
+        "real_data_used_for_demo_learning": False,
+        "raw_identifiers_or_credentials_included": False,
+    }
+    result = await local_ai_runtime.chat([{"role": "user", "content": (
+        "راجع أدلة حساب Real وحده مراجعة مصالحة وتشغيل منفصلة عن Demo. "
+        "حدد المراكز المغلقة المطابقة، فجوات الربط والتكاليف، وما يمنع حساب صافي الربح أو التعلم. "
+        "يمكنك البحث بالإنترنت عن تعريفات أخطاء Exness العامة باستخدام المصطلحات التقنية فقط. "
+        "لا تعتبر الربح الإجمالي صافيًا، ولا تنشئ أوزانًا أو تغييرات إعدادات، ولا تنفذ أوامر. "
+        "بيانات Real المجمعة والمنزوعة للمعرّفات: "
+        + json.dumps(packet, ensure_ascii=False, separators=(",", ":"), allow_nan=False)[:5000]
+    )}], max_tokens=320)
+    summary = str(result.get("reply", "")).strip()[:1100]
+    event_id = f"local-ai-real-review:{time.time_ns()}"
+    if summary:
+        ai_supervisor.record_event(
+            event_id=event_id, account_mode="real", event_type="ai_review",
+            payload={"status": "reviewed", "component": "local_ai_real_reconciliation_review",
+                     "reason": "separate_real_account_evidence_review",
+                     "details": {"summary": summary, "net_pnl_learning_enabled": False,
+                                 "demo_data_used": False, "orders_sent": False,
+                                 "settings_changed": False}},
+        )
+    return {"status": "reviewed" if summary else "empty_review", "event_id": event_id if summary else None,
+            "account_mode": "real", "reply": summary, "provider": "local",
+            "net_pnl_learning_enabled": False, "demo_data_used": False,
+            "orders_sent": False, "settings_changed": False}
+
+
 @app.post("/ai/supervisor/diagnose-errors")
 async def ai_supervisor_diagnose_errors(
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
