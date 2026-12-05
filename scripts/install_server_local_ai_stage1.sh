@@ -21,11 +21,15 @@ MIN_DISK_MB=900
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
 
+download() {
+  python3 -c 'import sys,urllib.request; src,dst=sys.argv[1:3]; req=urllib.request.Request(src,headers={"User-Agent":"TradeSignalLab-Installer/1.0"}); r=urllib.request.urlopen(req,timeout=60); f=open(dst,"wb"); exec("while True:\\n b=r.read(1048576)\\n if not b: break\\n f.write(b)"); f.close(); r.close()' "$1" "$2"
+}
+
 [ "$(uname -s)" = "Linux" ] || fail "Linux is required."
 [ "$(uname -m)" = "x86_64" ] || fail "This pinned release requires x86_64."
 [ -d "$DATA" ] || fail "$DATA durable storage is unavailable."
 
-for cmd in curl tar sha256sum python3 df awk find grep cp chmod tr flock; do
+for cmd in tar sha256sum python3 df awk find grep cp chmod tr flock; do
   command -v "$cmd" >/dev/null 2>&1 || fail "Required command missing: $cmd"
 done
 
@@ -50,8 +54,7 @@ else
   rm -rf "$EXTRACT"
   mkdir -p "$EXTRACT"
 
-  curl --fail --location --retry 3 --connect-timeout 20 --max-time 600 \
-    "$ARCHIVE_URL" -o "$ARCHIVE_TMP"
+  download "$ARCHIVE_URL" "$ARCHIVE_TMP"
   tar -xzf "$ARCHIVE_TMP" -C "$EXTRACT"
 
   FOUND="$(find "$EXTRACT" -type f -name llama-server -print -quit || true)"
@@ -76,8 +79,7 @@ if [ -e "$MODEL" ]; then
 else
   MODEL_TMP="$TMP/model.gguf.part"
   rm -f "$MODEL_TMP"
-  curl --fail --location --retry 3 --connect-timeout 20 --max-time 1800 \
-    "$MODEL_URL" -o "$MODEL_TMP"
+  download "$MODEL_URL" "$MODEL_TMP"
   printf '%s  %s\n' "$MODEL_SHA256" "$MODEL_TMP" | sha256sum -c - || fail "Downloaded model checksum failed."
   mv "$MODEL_TMP" "$MODEL"
 fi
@@ -88,7 +90,7 @@ set -Eeuo pipefail
 umask 077
 ROOT="/app/data/tsl-ml-runtime/local-ai"
 MODEL="/app/data/models/LFM2.5-350M-Q4_K_M.gguf"
-SERVER="$ROOT/runtime-b12921/bin/llama-server"
+SERVER="$(find "$ROOT/runtime-b12921" -type f -name llama-server -print -quit)"
 PIDFILE="$ROOT/llama-server.pid"
 LOG="$ROOT/llama-server.log"
 fail(){ echo "ERROR: $*" >&2; exit 1; }
