@@ -200,13 +200,24 @@ async def _chat_unlocked(messages: list[dict[str, str]], *, max_tokens: int = 25
             # Keep the assistant tool-call message and tool replies strictly paired.
             # Malformed calls are never copied into the conversation sent back to llama.cpp.
             remaining = 3 - tool_calls_used
-            valid_calls = [
-                call for call in calls
-                if isinstance(call, dict)
-                and isinstance(call.get("id"), str) and call["id"]
-                and isinstance(call.get("function"), dict)
-                and isinstance(call["function"].get("name"), str)
-            ][:remaining]
+            allowed_tool_names = {
+                item["function"]["name"] for item in TOOL_DEFINITIONS
+                if isinstance(item, dict) and isinstance(item.get("function"), dict)
+                and isinstance(item["function"].get("name"), str)
+            }
+            valid_calls = []
+            seen_call_ids = set()
+            for call in calls[:remaining]:
+                if not isinstance(call, dict):
+                    continue
+                call_id = call.get("id")
+                function = call.get("function")
+                if (not isinstance(call_id, str) or not call_id or call_id in seen_call_ids
+                        or not isinstance(function, dict)
+                        or function.get("name") not in allowed_tool_names):
+                    continue
+                seen_call_ids.add(call_id)
+                valid_calls.append(call)
             if not valid_calls:
                 reply = message.get("content") or "تعذر تنفيذ طلب أداة مراقبة غير صالح."
                 break
