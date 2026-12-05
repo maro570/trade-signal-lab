@@ -146,7 +146,7 @@ async def _probe_internet() -> dict[str, Any]:
         available = response.status_code == 200 and bool(response.text.strip())
         return _internet_probe_payload(available, response.status_code,
                                        None if available else "search_endpoint_unavailable")
-    except httpx.HTTPError as exc:
+    except Exception as exc:
         return _internet_probe_payload(False, None, type(exc).__name__)
 
 
@@ -161,7 +161,7 @@ def _probe_internet_sync() -> dict[str, Any]:
         available = response.status_code == 200 and bool(response.text.strip())
         return _internet_probe_payload(available, response.status_code,
                                        None if available else "search_endpoint_unavailable")
-    except httpx.HTTPError as exc:
+    except Exception as exc:
         return _internet_probe_payload(False, None, type(exc).__name__)
 
 
