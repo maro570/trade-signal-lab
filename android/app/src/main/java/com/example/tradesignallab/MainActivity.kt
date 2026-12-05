@@ -306,7 +306,7 @@ private fun TradeDashboard() {
             scope.launch {
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
-                        TradeApiClient.chatWithAI(baseUrl, appConfigToken, chatProvider, updated.takeLast(16))
+                        TradeApiClient.chatWithAI(baseUrl, appConfigToken, chatProvider, JSONArray().apply { updated.takeLast(16).forEach { put(it) } })
                     }
                 }
                 result.onSuccess { payload ->
