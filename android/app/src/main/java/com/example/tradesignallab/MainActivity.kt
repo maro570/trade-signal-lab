@@ -2342,7 +2342,7 @@ private fun TradeDashboard() {
                                             result.onSuccess { info ->
                                                 appUpdateInfo = info
                                                 val available = info.optInt("version_code", 0) > BuildConfig.VERSION_CODE
-                                                appUpdateStatus = if (available) "يتوفر تحديث جديد. يمكنك تثبيته مع الاحتفاظ ببيانات التطبيق." else "أنت تستخدم أحدث إصدار منشور."
+                                                appUpdateStatus = if (available) "يتوفر تحديث جديد. سيحتفظ Android بالبيانات إذا كان توقيع الإصدار مطابقًا." else "أنت تستخدم أحدث إصدار منشور."
                                             }.onFailure { appUpdateStatus = "تعذر فحص التحديث: ${it.message ?: "خطأ اتصال"}" }
                                             appUpdateBusy = false
                                         }
