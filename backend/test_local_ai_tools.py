@@ -14,3 +14,47 @@ def test_real_activity_is_not_learning():
     assert result["account_mode"] == "real"
     assert result["learning_enabled"] is False
     assert result["execution_permission"] is False
+
+
+def test_engine_snapshot_does_not_create_or_migrate_database(monkeypatch, tmp_path):
+    path = tmp_path / "missing-engine-config.sqlite3"
+    monkeypatch.setattr(local_ai_tools.engine_config_store, "_path", lambda: path)
+    result = local_ai_tools.dispatch_tool("get_engine_configuration", {})
+    assert result["ok"] is True
+    assert result["configuration"]["revision"] == 0
+    assert result["configuration"]["snapshot_source"] == "defaults_no_existing_row"
+    assert path.exists() is False
+
+
+def test_event_tool_redacts_details_and_uses_only_allowlisted_fields(monkeypatch, tmp_path):
+    import json
+    import sqlite3
+
+    path = tmp_path / "learning.sqlite3"
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "CREATE TABLE supervisor_events(event_id TEXT,account_mode TEXT,event_type TEXT,occurred_at TEXT,payload_json TEXT)"
+        )
+        db.execute(
+            "INSERT INTO supervisor_events VALUES(?,?,?,?,?)",
+            ("e1", "real", "execution_status", "2026-12-05T00:00:00+00:00",
+             json.dumps({"instrument": "EURUSD", "direction": "buy",
+                         "details": {"account_number": "private", "balance": 1234},
+                         "authorization": "secret"}))
+        )
+    monkeypatch.setattr(local_ai_tools.ai_supervisor, "_db_path", lambda: path)
+    result = local_ai_tools.dispatch_tool("get_real_activity_summary", {})
+    payload = result["events"][0]["payload"]
+    assert payload == {"instrument": "EURUSD", "direction": "buy"}
+    assert "private" not in json.dumps(result)
+    assert "1234" not in json.dumps(result)
+
+
+def test_missing_learning_database_returns_empty_summary_without_creating_it(monkeypatch, tmp_path):
+    path = tmp_path / "missing-learning.sqlite3"
+    monkeypatch.setattr(local_ai_tools.ai_supervisor, "_db_path", lambda: path)
+    result = local_ai_tools.dispatch_tool("get_demo_learning_summary", {})
+    assert result["ok"] is True
+    assert result["strategies"] == []
+    assert result["real_account_data_used"] is False
+    assert path.exists() is False
