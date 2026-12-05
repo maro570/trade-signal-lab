@@ -70,6 +70,32 @@ Promotion gate:
 | Freqtrade | Lookahead-bias and dry-run discipline | Do not add a second broker execution stack |
 | UI Moments | UI micro-interaction inspiration | Frontend reference only; no backend/runtime dependency |
 
+
+## Prepared server commands
+
+The following files are committed to the feature branch. They are not run automatically:
+
+- `scripts/prepare_local_ai_candidates.py`: downloads only the two small A/B candidates into `/app/data/models/candidates/`, pins the Hugging Face revision, verifies the repository-provided SHA-256 incrementally, and writes a manifest. It never overwrites the active model or changes environment variables.
+- `scripts/run_local_ai_candidate.sh`: starts one selected candidate on loopback port 8089, only if no other llama-server is running and cgroup headroom is at least 900 MiB. It supports cgroup v1 and v2.
+- `scripts/benchmark_local_ai_candidate.py`: runs Arabic WAIT/safety/JSON/read-only-tool checks. Tool calls are recorded but never executed. It records response time and peak memory to a JSON report.
+- `scripts/stop_local_ai_candidate.sh`: sends a stop signal only to the PID recorded for the candidate after verifying its command line.
+
+Run only after the PR is reviewed and the scripts are present in the Blitz app checkout:
+
+```bash
+python3 /app/scripts/prepare_local_ai_candidates.py
+```
+
+Pause engine inference and optimizer jobs, then test one candidate:
+
+```bash
+bash /app/scripts/run_local_ai_candidate.sh qwen35_0_8b_q4km
+python3 /app/scripts/benchmark_local_ai_candidate.py --candidate qwen35_0_8b_q4km
+bash /app/scripts/stop_local_ai_candidate.sh
+```
+
+Repeat for `qwen3_0_6b_q4km`. Do not run both servers together. Do not change `TSL_LOCAL_AI_MODEL_PATH` yet. Review every JSON report and compare it with the current model's baseline before proposing a switch.
+
 ## Replacement and rollback protocol
 
 1. Keep current model and active server unchanged.
