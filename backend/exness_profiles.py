@@ -14,18 +14,35 @@ def _fernet() -> Fernet:
     return Fernet(base64.urlsafe_b64encode(hashlib.sha256(token.encode()).digest()))
 
 def _env_path() -> Path:
-    return Path(os.getenv("TSL_EXNESS_PROFILES_ENV_PATH", str(Path(__file__).with_name(".env"))))
+    configured = os.getenv("TSL_EXNESS_PROFILES_ENV_PATH", "").strip()
+    if configured:
+        return Path(configured)
+    # Blitz's verified durable mount is /app/data. Keep profile secrets there
+    # by default instead of coupling them to the replaceable application tree.
+    data_dir = os.getenv("TSL_DATA_DIR", "").strip()
+    if data_dir:
+        return Path(data_dir) / "exness_profiles.env"
+    return Path(__file__).with_name(".env")
 
 def _read_profiles() -> dict:
     # Read the atomic env file first so multiple backend workers observe profile rotations.
+    # When moving to TSL_DATA_DIR, fall back to the legacy backend/.env once so
+    # existing encrypted profiles are preserved and migrated on the next save.
     encrypted = ""
-    try:
-        for line in _env_path().read_text(encoding="utf-8").splitlines():
-            if line.startswith(ENV_NAME + "="):
-                encrypted = line.split("=", 1)[1].strip()
-                break
-    except OSError:
-        pass
+    paths = [_env_path()]
+    legacy_path = Path(__file__).with_name(".env")
+    if legacy_path != paths[0]:
+        paths.append(legacy_path)
+    for path in paths:
+        try:
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if line.startswith(ENV_NAME + "="):
+                    encrypted = line.split("=", 1)[1].strip()
+                    break
+        except OSError:
+            continue
+        if encrypted:
+            break
     encrypted = encrypted or os.getenv(ENV_NAME, "").strip()
     if not encrypted:
         return {}
