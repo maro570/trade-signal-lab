@@ -3089,6 +3089,103 @@ async def _ai_supervisor_start_loop():
                 raise
             except Exception as exc:
                 logging.warning("Local AI supervisor review unavailable: %s", type(exc).__name__)
+
+            # Autonomous Demo-only strategy learning cycle: analyze closed Demo evidence
+            # and publish a review event. It never writes strategy/engine/risk settings.
+            try:
+                local_state = await local_ai_runtime.readiness()
+                demo_evidence = ai_supervisor.strategy_family_metrics()
+                demo_rows = demo_evidence.get("results", [])
+                demo_trade_count = int(demo_evidence.get("total_closed_demo_trades", 0) or 0)
+                if local_state.get("ready") and demo_trade_count > 0:
+                    strategy_cfg = strategy_config_store.get_config()
+                    engine_cfg = engine_config_store.get_config()
+                    compact_rows = [{
+                        "strategy_key": row.get("strategy_key"),
+                        "closed_demo_trades": row.get("closed_demo_trades", 0),
+                        "observed_days": row.get("observed_days", 0),
+                        "expectancy_per_trade": row.get("expectancy_per_trade"),
+                        "profit_factor": row.get("profit_factor"),
+                        "win_rate": row.get("win_rate"),
+                        "eligible_for_adjustment": row.get("eligible_for_adjustment", False),
+                        "by_instrument_timeframe": [
+                            {k: segment.get(k) for k in (
+                                "instrument", "timeframe", "closed_demo_trades",
+                                "observed_days", "expectancy_per_trade", "profit_factor",
+                                "win_rate", "eligible_for_adjustment"
+                            )}
+                            for segment in row.get("by_instrument_timeframe", [])[:12]
+                        ],
+                    } for row in demo_rows]
+                    learning_packet = {
+                        "account_mode": "demo",
+                        "closed_demo_trades": demo_trade_count,
+                        "attribution_basis": demo_evidence.get("attribution_basis"),
+                        "strategies": compact_rows,
+                        "strategy_config_revision": strategy_cfg.get("revision"),
+                        "engine_config_revision": engine_cfg.get("revision"),
+                        "engine_ids": list(engine_cfg.get("engines", {}).keys()),
+                        "policy": {
+                            "minimum_closed_trades": 30,
+                            "minimum_observed_days": 7,
+                            "minimum_expectancy": "positive after verified costs",
+                            "minimum_profit_factor": 1.2,
+                            "minimum_win_rate": 0.52,
+                            "real_outcomes_excluded": True,
+                            "no_automatic_settings_changes": True,
+                            "no_order_execution": True,
+                        },
+                    }
+                    learning_prompt = (
+                        "أنت العقل المحلي المسؤول عن تحسين الاستراتيجيات في Trade Signal Lab. "
+                        "حلل نتائج الصفقات المغلقة في Demo فقط للاستراتيجيات الست. "
+                        "لكل استراتيجية حدد: زيادة وزن صغيرة أو خفض وزن صغير أو تثبيت أو بيانات غير كافية، "
+                        "مع ذكر الأرقام والسوق والإطار الزمني. لا تعتبر الارتباط سببية. "
+                        "لا تقدم اقتراح تعديل إلا بعد تحقق 30 صفقة مغلقة و7 أيام وExpectancy موجب بعد التكاليف "
+                        "وProfit Factor >= 1.2 وWin Rate >= 52%. "
+                        "اكتب بوضوح أن أي تغيير يحتاج موافقة المستخدم. لا تغير أي ملف أو إعداد، ولا تنفذ صفقات، "
+                        "ولا تستخدم نتائج Real. إذا كانت العينة غير كافية فاطلب استمرار جمع Demo. "
+                        "أعد ملخصًا عربيًا عمليًا قصيرًا. بيانات التحليل: "
+                        + json.dumps(learning_packet, ensure_ascii=False, separators=(",", ":"), allow_nan=False)[:9000]
+                    )
+                    learning_result = await local_ai_runtime.chat(
+                        [{"role": "user", "content": learning_prompt}], max_tokens=360
+                    )
+                    learning_summary = str(learning_result.get("reply", "")).strip()[:1100]
+                    if learning_summary:
+                        ai_supervisor.record_event(
+                            event_id=f"local-ai-demo-learning:{time.time_ns()}",
+                            account_mode="system", event_type="ai_review",
+                            payload={
+                                "status": "demo_evidence_reviewed",
+                                "component": "local_ai_demo_strategy_optimizer",
+                                "reason": "scheduled_demo_only_strategy_learning",
+                                "details": {
+                                    "summary": learning_summary,
+                                    "closed_demo_trades": demo_trade_count,
+                                    "strategies_reviewed": len(compact_rows),
+                                    "strategy_config_revision": strategy_cfg.get("revision"),
+                                    "engine_config_revision": engine_cfg.get("revision"),
+                                    "approval_required": True,
+                                    "automatic_changes_applied": False,
+                                    "real_outcomes_used": False,
+                                    "orders_sent": False,
+                                },
+                            },
+                        )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logging.warning("Local AI Demo strategy learning review failed: %s", type(exc).__name__)
+                try:
+                    ai_supervisor.record_event(
+                        event_id=f"local-ai-demo-learning-error:{time.time_ns()}",
+                        account_mode="system", event_type="exception",
+                        payload={"component": "local_ai_demo_strategy_optimizer",
+                                 "error_type": type(exc).__name__, "status": "review_failed"}
+                    )
+                except Exception:
+                    pass
             await asyncio.sleep(interval)
 
     _ai_supervisor_task = asyncio.create_task(loop())
