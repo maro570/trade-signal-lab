@@ -598,8 +598,8 @@ def _get_latest_android_release():
     assets = release.get("assets") if isinstance(release, dict) else None
     apk = next((a for a in assets or [] if isinstance(a, dict) and a.get("name") == "app-release.apk"), None)
     body = str(release.get("body") or "")
-    code_match = re.search(r"TSL_VERSION_CODE=(\\d+)", body)
-    name_match = re.search(r"TSL_VERSION_NAME=([^\\s]+)", body)
+    code_match = re.search(r"TSL_VERSION_CODE=(\d+)", body)
+    name_match = re.search(r"TSL_VERSION_NAME=([^\s]+)", body)
     if not apk or not code_match or not name_match:
         raise HTTPException(503, detail="آخر إصدار لا يحتوي على APK وبيانات إصدار صالحة.")
     return {"release": release, "asset": apk, "version_code": int(code_match.group(1)),
