@@ -847,7 +847,7 @@ private fun TradeDashboard() {
             Spacer(Modifier.height(10.dp))
             Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF126052)), tonalElevation = 5.dp, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(22.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (liveArmed) "النظام يعمل" else "النظام متوقف", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                    Text(if (liveArmed && liveAccountMode == "demo") "دورة Demo البحثية تعمل" else if (liveArmed) "جلسة Real نشطة" else "النظام متوقف", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
                         color = if (liveArmed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                     Text(if (liveArmed) "مراقبة السوق نشطة" else "جاهز للتشغيل", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(14.dp))
