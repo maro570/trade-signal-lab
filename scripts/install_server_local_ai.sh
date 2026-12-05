@@ -28,15 +28,34 @@ FREE_MB="$(df -Pm /app/data | awk 'NR==2 {print $4}')"
 # Avoid competing with the 8 forecasting engines or consuming their memory budget.
 python3 - <<'PY'
 from pathlib import Path
-limit = Path("/sys/fs/cgroup/memory.max")
-current = Path("/sys/fs/cgroup/memory.current")
-if limit.exists() and current.exists():
-    raw = limit.read_text().strip()
-    if raw != "max":
-        available = int(raw) - int(current.read_text().strip())
-        required = 900 * 1024 * 1024
-        if available < required:
-            raise SystemExit(f"STOP: only {available // (1024*1024)} MiB cgroup headroom; need {required // (1024*1024)} MiB before staging safely. Stop engines/jobs and retry.")
+
+candidates = (
+    (Path("/sys/fs/cgroup/memory.max"), Path("/sys/fs/cgroup/memory.current"), "v2"),
+    (Path("/sys/fs/cgroup/memory/memory.limit_in_bytes"),
+     Path("/sys/fs/cgroup/memory/memory.usage_in_bytes"), "v1"),
+)
+snapshot = None
+for limit_path, usage_path, version in candidates:
+    try:
+        if not limit_path.is_file() or not usage_path.is_file():
+            continue
+        raw = limit_path.read_text().strip()
+        if raw == "max":
+            continue
+        limit = int(raw)
+        if limit >= (1 << 60):
+            continue
+        snapshot = (limit - int(usage_path.read_text().strip()), version)
+        break
+    except (OSError, ValueError):
+        continue
+if snapshot is None:
+    raise SystemExit("STOP: cgroup v1/v2 memory readings unavailable or unlimited; candidate preparation stopped.")
+available, version = snapshot
+required = 900 * 1024 * 1024
+if available < required:
+    raise SystemExit(f"STOP: only {available // (1024*1024)} MiB headroom ({version}); need 900 MiB. Pause engine inference and optimizer jobs.")
+print(f"Memory admission passed: {available // (1024*1024)} MiB headroom ({version}).")
 PY
 
 if ! find "$ROOT/runtime" -type f -name llama-server -perm -u+x -print -quit | grep -q .; then
@@ -77,14 +96,34 @@ if [ -s "$PIDFILE" ]; then
 fi
 python3 - <<'PY'
 from pathlib import Path
-limit = Path("/sys/fs/cgroup/memory.max")
-current = Path("/sys/fs/cgroup/memory.current")
-if not limit.exists() or not current.exists() or limit.read_text().strip() == "max":
-    raise SystemExit("STOP: cgroup memory limit is unavailable; refusing to start local inference.")
-available = int(limit.read_text().strip()) - int(current.read_text().strip())
+
+candidates = (
+    (Path("/sys/fs/cgroup/memory.max"), Path("/sys/fs/cgroup/memory.current"), "v2"),
+    (Path("/sys/fs/cgroup/memory/memory.limit_in_bytes"),
+     Path("/sys/fs/cgroup/memory/memory.usage_in_bytes"), "v1"),
+)
+snapshot = None
+for limit_path, usage_path, version in candidates:
+    try:
+        if not limit_path.is_file() or not usage_path.is_file():
+            continue
+        raw = limit_path.read_text().strip()
+        if raw == "max":
+            continue
+        limit = int(raw)
+        if limit >= (1 << 60):
+            continue
+        snapshot = (limit - int(usage_path.read_text().strip()), version)
+        break
+    except (OSError, ValueError):
+        continue
+if snapshot is None:
+    raise SystemExit("STOP: cgroup v1/v2 memory readings unavailable or unlimited; local inference start refused.")
+available, version = snapshot
 required = 900 * 1024 * 1024
 if available < required:
-    raise SystemExit(f"STOP: only {available // (1024*1024)} MiB memory headroom; need {required // (1024*1024)} MiB. Pause engine jobs first.")
+    raise SystemExit(f"STOP: only {available // (1024*1024)} MiB headroom ({version}); need 900 MiB. Pause engine inference and optimizer jobs.")
+print(f"Memory admission passed: {available // (1024*1024)} MiB headroom ({version}).")
 PY
 # One request at a time; small context and CPU-only execution.
 nohup "$SERVER" --model "$MODEL" --alias tsl-local --host 127.0.0.1 --port 8088 \
