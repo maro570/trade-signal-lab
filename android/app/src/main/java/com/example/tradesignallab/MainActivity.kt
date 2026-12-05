@@ -258,6 +258,7 @@ private fun TradeDashboard() {
 
     LaunchedEffect(baseUrl, backendApiToken, appConfigToken) {
         while (true) {
+            var supervisorStatusLoaded = false
             if (appConfigToken.isBlank()) {
                 supervisorStatusText = "أدخل رمز إدارة الخادم في الإعدادات لتفعيل المراقبة."
             } else {
@@ -267,6 +268,7 @@ private fun TradeDashboard() {
                         TradeApiClient.aiSupervisorStatus(baseUrl, appConfigToken)
                     }
                 }
+                supervisorStatusLoaded = result.isSuccess
                 result.onSuccess { payload ->
                     val journal = payload.optJSONObject("supervisor") ?: JSONObject()
                     val automaticReview = payload.optJSONObject("automatic_review") ?: JSONObject()
@@ -306,7 +308,7 @@ private fun TradeDashboard() {
                     supervisorStatusText = "تعذر تحميل حالة وكيل AI: ${result.exceptionOrNull()?.message ?: "خطأ اتصال"}"
                 }
             }
-            if (appConfigToken.isNotBlank() && result.isSuccess) {
+            if (appConfigToken.isNotBlank() && supervisorStatusLoaded) {
                 val notificationBatch = withContext(Dispatchers.IO) {
                     runCatching { TradeApiClient.aiSupervisorEvents(baseUrl, appConfigToken, "system", 80) }
                 }
