@@ -66,7 +66,7 @@ jobs:
             exit 1
           fi
   android-kotlin-compile:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     needs: backend-tests
