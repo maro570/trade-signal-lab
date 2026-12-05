@@ -596,11 +596,17 @@ private fun TradeDashboard() {
                 val demo = runCatching { TradeApiClient.exnessAccountSnapshot(baseUrl, "demo") }.getOrNull()
                 val live = runCatching { TradeApiClient.autoLiveStatus(baseUrl) }.getOrNull()
                 withContext(Dispatchers.Main) {
-                    realAccountSummary = real?.let { "${it.optString("account_name", "Exness Real")} • الرصيد ${it.optString("balance")} ${it.optString("currency")} • حقوق الملكية ${it.optString("equity")} • الهامش المستخدم ${it.optString("used_margin")}" } ?: "الحساب الحقيقي غير محفوظ أو تعذر جلب الرصيد."
-                    demoAccountSummary = demo?.let { "${it.optString("account_name", "Exness Demo")} • الرصيد ${it.optString("balance")} ${it.optString("currency")} • حقوق الملكية ${it.optString("equity")}" } ?: "الحساب التجريبي غير محفوظ أو تعذر جلب الرصيد."
+                    realAccountSummary = real?.let { payload ->
+                        if (!payload.optBoolean("configured", true)) "ملف Exness Real غير مهيأ. Demo يعمل بصورة مستقلة."
+                        else "${payload.optString("account_name", "Exness Real")} • الرصيد ${payload.optString("balance")} ${payload.optString("currency")} • حقوق الملكية ${payload.optString("equity")} • الهامش المستخدم ${payload.optString("used_margin")}"
+                    } ?: "تعذر تحديث حساب Real؛ تحقق من اتصال الخادم."
+                    demoAccountSummary = demo?.let { payload ->
+                        if (!payload.optBoolean("configured", true)) "ملف Exness Demo غير مهيأ."
+                        else "${payload.optString("account_name", "Exness Demo")} • الرصيد ${payload.optString("balance")} ${payload.optString("currency")} • حقوق الملكية ${payload.optString("equity")}"
+                    } ?: "تعذر تحديث حساب Demo؛ تحقق من اتصال الخادم."
                     prefs.edit()
-                        .putString("widget_balance_demo", demo?.let { "${it.optString("balance")} ${it.optString("currency")}" } ?: "—")
-                        .putString("widget_balance_real", real?.let { "${it.optString("balance")} ${it.optString("currency")}" } ?: "—")
+                        .putString("widget_balance_demo", demo?.takeIf { it.optBoolean("configured", true) }?.let { "${it.optString("balance")} ${it.optString("currency")}" } ?: "—")
+                        .putString("widget_balance_real", real?.takeIf { it.optBoolean("configured", true) }?.let { "${it.optString("balance")} ${it.optString("currency")}" } ?: "—")
                         .apply()
                     val realCurrency = real?.optString("currency", "")?.takeIf { it.isNotBlank() }
                     val demoCurrency = demo?.optString("currency", "")?.takeIf { it.isNotBlank() }
@@ -762,18 +768,20 @@ private fun TradeDashboard() {
                 }
 
                 cycle.third?.let { accounts ->
-                    realAccountSummary = accounts.first?.let {
-                        "${it.optString("account_name", "Exness Real")} • الرصيد ${it.optString("balance")} ${it.optString("currency")} • حقوق الملكية ${it.optString("equity")} • الهامش المستخدم ${it.optString("used_margin")}"
-                    } ?: "تعذر تحديث رصيد الحساب الحقيقي."
+                    realAccountSummary = accounts.first?.let { payload ->
+                        if (!payload.optBoolean("configured", true)) "ملف Exness Real غير مهيأ. Demo يعمل بصورة مستقلة."
+                        else "${payload.optString("account_name", "Exness Real")} • الرصيد ${payload.optString("balance")} ${payload.optString("currency")} • حقوق الملكية ${payload.optString("equity")} • الهامش المستخدم ${payload.optString("used_margin")}"
+                    } ?: "تعذر تحديث حساب Real؛ تحقق من اتصال الخادم."
 
-                    demoAccountSummary = accounts.second?.let {
+                    accounts.second?.let {
                     accounts.first?.optString("currency", "")?.takeIf { it.isNotBlank() }?.let { prefs.edit().putString("real_account_currency", it).apply() }
                     accounts.second?.optString("currency", "")?.takeIf { it.isNotBlank() }?.let { prefs.edit().putString("demo_account_currency", it).apply() }
                     liveAccountCurrency = if (liveAccountMode == "real") accounts.first?.optString("currency", prefs.getString("real_account_currency", liveAccountCurrency) ?: liveAccountCurrency) ?: liveAccountCurrency
                     else accounts.second?.optString("currency", prefs.getString("demo_account_currency", liveAccountCurrency) ?: liveAccountCurrency) ?: liveAccountCurrency
                     prefs.edit().putString("live_account_currency", liveAccountCurrency).apply()
-                        "${it.optString("account_name", "Exness Demo")} • الرصيد ${it.optString("balance")} ${it.optString("currency")} • حقوق الملكية ${it.optString("equity")}"
-                    } ?: "تعذر تحديث رصيد الحساب التجريبي."
+                        demoAccountSummary = if (!it.optBoolean("configured", true)) "ملف Exness Demo غير مهيأ."
+                        else "${it.optString("account_name", "Exness Demo")} • الرصيد ${it.optString("balance")} ${it.optString("currency")} • حقوق الملكية ${it.optString("equity")}"
+                    } ?: run { demoAccountSummary = "تعذر تحديث حساب Demo؛ تحقق من اتصال الخادم." }
                 }
             }
 
