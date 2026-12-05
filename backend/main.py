@@ -2752,6 +2752,16 @@ def _auto_live_cycle() -> dict:
         return {"decision":"WAIT","reason":reason,"consensus":consensus,
                 "execution":"no_order_submitted","candidate_created":False,
                 "orders_sent":False}
+    except ExnessAPIError as exc:
+        message = str(exc)
+        if "HTTP 429" in message:
+            match = re.search(r"retry_after_seconds=(\d+)", message)
+            retry_seconds = int(match.group(1)) if match else 60
+            retry_seconds = max(60, min(900, retry_seconds))
+            auto_live.set_state(market_data_cooldown_until=str(int(time.time()) + retry_seconds))
+            return done("WAIT", f"exness_market_data_rate_limited_retry_in_{retry_seconds}s")
+        logging.warning("Exness read-only research request failed: %s", message[:160])
+        return done("WAIT", "exness_read_only_request_failed:" + message[:140])
     except Exception as exc:
         logging.exception("Unified Exness research cycle failed closed")
         return done("WAIT", "research_pipeline_blocked:" + type(exc).__name__ + ":" + str(exc)[:140])
