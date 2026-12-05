@@ -89,7 +89,7 @@ class MainActivity : ComponentActivity() {
                     surfaceVariant = Color(0xFF1B2B40),
                     onSurfaceVariant = Color(0xFFD2DFEC),
                     surfaceContainerLowest = Color(0xFF050D17),
-                    surfaceContainerLow = Color(0xFF0B1B2B),
+                    surfaceContainerLow = Color(0xFF0D2032),
                     surfaceContainer = Color(0xFF0F2033),
                     surfaceContainerHigh = Color(0xFF142840),
                     surfaceContainerHighest = Color(0xFF1B3350),
@@ -802,26 +802,14 @@ private fun TradeDashboard() {
             Modifier.fillMaxSize()
                 .background(Brush.verticalGradient(listOf(Color(0xFF061321), Color(0xFF071827), Color(0xFF050D17))))
                 .padding(padding)
-                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .padding(horizontal = 16.dp, vertical = 16.dp)
                 .verticalScroll(rememberScrollState())
                 .animateContentSize(),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
             horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
         ) {
-            Surface(
-                shape = RoundedCornerShape(17.dp),
-                color = Color(0xFF0B1B2B),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1B4C50)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 12.dp),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("مساحة العمل", style = MaterialTheme.typography.labelSmall, color = Color(0xFF65DDBB))
-                        Text(
-                            when (activeScreen) {
+            WorkspaceScreenHero(activeScreen = activeScreen, accountMode = liveAccountMode)
+            when (activeScreen) {
                                 "home" -> "لوحة التحكم"
                                 "trades" -> "الصفقات والسجل"
                                 "ai_chat" -> "محادثة العقل المحلي"
@@ -2196,6 +2184,80 @@ private fun TradeDashboard() {
     }
 
 
+}
+
+
+@Composable
+private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
+    val title = when (activeScreen) {
+        "home" -> "لوحة التحكم"
+        "trades" -> "الصفقات والسجل"
+        "ai_chat" -> "محادثة العقل المحلي"
+        "stats" -> "الأداء والمحركات"
+        "notifications" -> "مركز التنبيهات"
+        else -> "إعدادات النظام"
+    }
+    val subtitle = when (activeScreen) {
+        "home" -> "نظرة مباشرة على حالة الحساب ودورة البحث"
+        "trades" -> "متابعة الصفقات والنتائج وسجل Exness"
+        "ai_chat" -> "مراجعة محلية مساعدة • دون صلاحية تنفيذ الصفقات"
+        "stats" -> "قياس المحركات والاستراتيجيات ومزودي الذكاء الاصطناعي"
+        "notifications" -> "أحداث النظام ومراجعات المخاطر والتنبيهات"
+        else -> "إدارة الاتصال والحساب وضوابط التشغيل"
+    }
+    val icon = when (activeScreen) {
+        "home" -> Icons.Filled.Home
+        "trades" -> Icons.Filled.ShowChart
+        "ai_chat" -> Icons.Filled.AutoAwesome
+        "stats" -> Icons.Filled.QueryStats
+        "notifications" -> Icons.Filled.Notifications
+        else -> Icons.Filled.Settings
+    }
+    val accent = if (accountMode == "real") Color(0xFFFF8798) else Color(0xFF55E7B5)
+    Surface(
+        shape = RoundedCornerShape(23.dp),
+        color = Color(0xFF0B1D2D),
+        border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = .34f)),
+        shadowElevation = 7.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            Modifier.background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF102B3E), Color(0xFF0B292B), Color(0xFF0A1928))
+                )
+            ).padding(horizontal = 17.dp, vertical = 17.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(17.dp),
+                color = accent.copy(alpha = .13f),
+                border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = .45f))
+            ) {
+                Box(Modifier.size(54.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(27.dp))
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("TRADE SIGNAL LAB  /  WORKSPACE", style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF75DCC0), letterSpacing = .8.sp, fontWeight = FontWeight.Bold)
+                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold,
+                    color = Color(0xFFF3F8FC))
+                Text(subtitle, style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFB1C4D5), lineHeight = 17.sp)
+            }
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = accent.copy(alpha = .12f),
+                border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = .42f))
+            ) {
+                Text(if (accountMode == "real") "REAL" else "DEMO",
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    color = accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold)
+            }
+        }
+    }
 }
 
 
