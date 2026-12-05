@@ -65,6 +65,8 @@ def _record_server_error_event(request: Request, error_type: str, http_status: i
             account_mode=account_mode,
             event_type="exception",
             payload={"component": str(component)[:120],
+                     "request_method": str(request.method)[:12],
+                     "request_path": str(request.url.path)[:180],
                      "error_type": str(error_type)[:80],
                      "http_status": int(http_status),
                      "status": "server_error",
@@ -4616,11 +4618,12 @@ async def ai_supervisor_diagnose_errors(
         })
     result = await local_ai_runtime.chat(
         [{"role": "user", "content": (
-            "شخّص الأخطاء المسجلة حديثًا الآن. استخدم get_recent_errors أولًا، "
-            "ثم search_web للبحث عن نوع الخطأ والمكوّن فقط دون أي معرّفات أو أسرار. "
-            "لكل خطأ اذكر المكوّن، السبب المؤكد إن توفر أو الاحتمال بوضوح، الدليل، "
-            "وخطوات تحقق وإصلاح آمنة. لا تدّع أن الإصلاح تم اختباره. "
-            "إذا لم توجد أخطاء حديثة فقل ذلك. لا تغيّر إعدادات ولا تنفذ أوامر أو صفقات. أجب بالعربية."
+            "شخّص الأخطاء المسجلة حديثًا اعتمادًا فقط على نتائج get_recent_errors والحقول المسجلة حرفيًا. "
+            "ممنوع اختراع أي رمز خطأ أو اسم مكوّن أو دليل أو فريم أو سبب غير موجود في البيانات. "
+            "إذا كانت قيمة السبب ناقصة مثل كلمة واحدة أو كانت الأدلة غير كافية، قل إن البيانات غير مكتملة ولا تستنتج السبب. "
+            "ميّز بين HTTP 5xx من الخادم وHTTP 429 من Exness وبين أداة/رمز غير متاح. "
+            "لكل حدث اعرض المسار والمكوّن ورمز HTTP ونوع الاستثناء إذا كانت موجودة فعلًا، ثم خطوات تحقق آمنة. "
+            "لا تدّع أن الإصلاح تم اختباره. لا تغيّر إعدادات ولا تنفذ أوامر أو صفقات. أجب بالعربية."
         )}],
         max_tokens=320,
     )
