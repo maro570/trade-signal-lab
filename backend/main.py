@@ -611,7 +611,7 @@ def _get_latest_android_release():
             follow_redirects=True, timeout=20.0,
         )
         checksum_response.raise_for_status()
-        checksum_match = re.search(r"^([a-fA-F0-9]{64})\\s+", checksum_response.text, re.MULTILINE)
+        checksum_match = re.search(r"^([a-fA-F0-9]{64})\s+", checksum_response.text, re.MULTILINE)
     except (httpx.HTTPError, KeyError):
         raise HTTPException(502, detail="تعذر التحقق من بصمة APK المنشورة.") from None
     if not checksum_match:
