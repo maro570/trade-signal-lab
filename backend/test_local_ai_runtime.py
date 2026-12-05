@@ -329,3 +329,10 @@ def test_local_chat_rechecks_memory_after_lock(monkeypatch):
             await local_ai_runtime.chat([{"role": "user", "content": "check"}])
 
     asyncio.run(run())
+
+
+def test_local_ai_status_reports_single_flight_scope():
+    state = local_ai_runtime.status()
+    assert state["inference_control"]["max_parallel_requests"] == 1
+    assert state["inference_control"]["coordination_scope"] == "backend_process_only"
+    assert isinstance(state["inference_control"]["busy"], bool)
