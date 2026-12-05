@@ -2,7 +2,7 @@ import local_ai_tools
 def test_tool_catalog_is_read_only():
     names = {item["function"]["name"] for item in local_ai_tools.TOOL_DEFINITIONS}
     assert names == {"get_system_overview", "get_engine_configuration", "get_strategy_configuration",
-        "get_demo_learning_summary", "get_real_activity_summary", "get_ai_provider_health"}
+        "get_forward_engine_accuracy", "get_demo_learning_summary", "get_real_activity_summary", "get_ai_provider_health"}
     assert not any("set_" in name or "update_" in name or "trade" in name for name in names)
 def test_unknown_tool_rejected():
     assert local_ai_tools.dispatch_tool("execute_order", {}) == {"ok": False, "error": "tool_not_allowed"}
@@ -58,3 +58,35 @@ def test_missing_learning_database_returns_empty_summary_without_creating_it(mon
     assert result["strategies"] == []
     assert result["real_account_data_used"] is False
     assert path.exists() is False
+
+
+def test_forward_engine_accuracy_is_read_only_and_does_not_create_database(monkeypatch, tmp_path):
+    path = tmp_path / "missing-forecast.sqlite3"
+    monkeypatch.setattr(local_ai_tools.forecast_monitor, "_db_path", lambda: path)
+    result = local_ai_tools.dispatch_tool("get_forward_engine_accuracy", {})
+    assert result["ok"] is True
+    assert result["groups"] == []
+    assert result["pending_or_unresolved_included"] is False
+    assert result["automatic_engine_changes"] is False
+    assert path.exists() is False
+
+
+def test_forward_engine_accuracy_uses_only_resolved_rows(monkeypatch, tmp_path):
+    import sqlite3
+
+    path = tmp_path / "forecast.sqlite3"
+    with sqlite3.connect(path) as db:
+        db.execute("""CREATE TABLE forecast_observations (
+            symbol TEXT, timeframe TEXT, model TEXT, horizon_candles INTEGER,
+            origin_close REAL, forecast_close REAL, actual_close REAL, resolved_at INTEGER
+        )""")
+        db.executemany("INSERT INTO forecast_observations VALUES(?,?,?,?,?,?,?,?)", [
+            ("EURUSD", "5m", "chronos_2", 3, 1.0, 1.1, 1.08, 10),
+            ("EURUSD", "5m", "chronos_2", 3, 1.0, 1.1, None, None),
+        ])
+    monkeypatch.setattr(local_ai_tools.forecast_monitor, "_db_path", lambda: path)
+    result = local_ai_tools.dispatch_tool("get_forward_engine_accuracy", {})
+    assert result["ok"] is True
+    assert result["records_scanned"] == 1
+    assert result["groups"][0]["engine"] == "chronos_2"
+    assert result["groups"][0]["resolved_samples"] == 1
