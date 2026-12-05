@@ -239,7 +239,7 @@ private fun TradeDashboard() {
                     eligibleAiProviders = (0 until allowed.length()).mapNotNull { allowed.optString(it) }
                         .filter { it in primary && providerRows.optJSONObject(it)?.optBoolean("configured", false) == true }
                         .toSet()
-                    if (chatProvider != "auto" && chatProvider !in eligibleAiProviders) {
+                    if (chatProvider != "auto" && chatProvider != "local" && chatProvider !in eligibleAiProviders) {
                         chatProvider = "auto"
                         prefs.edit().putString("ai_chat_provider", "auto").apply()
                     }
