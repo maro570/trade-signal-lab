@@ -14,7 +14,30 @@ MODEL_SHA256="7e6f72643caafc9a68256686638c4d7916f2cec76d1df478d4c3ddcd95a6aed4"
 MIN_FREE_MB=900
 
 fail(){ echo "ERROR: $*" >&2; exit 1; }
-command -v curl >/dev/null 2>&1 || fail "curl is required"
+download(){
+  python3 - "$1" "$2" <<'PY'
+import shutil, sys, time, urllib.request
+url, destination = sys.argv[1:3]
+last_error = None
+for attempt in range(3):
+    try:
+        request = urllib.request.Request(url, headers={"User-Agent": "TradeSignalLab-Installer/1.0"})
+        with urllib.request.urlopen(request, timeout=90) as response, open(destination, "wb") as output:
+            shutil.copyfileobj(response, output, length=1024 * 1024)
+            output.flush()
+        break
+    except Exception as exc:
+        last_error = exc
+        try:
+            open(destination, "wb").close()
+        except OSError:
+            pass
+        if attempt < 2:
+            time.sleep(2 ** attempt)
+else:
+    raise SystemExit(f"Download failed after 3 attempts: {type(last_error).__name__}: {last_error}")
+PY
+}
 command -v tar >/dev/null 2>&1 || fail "tar is required"
 command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is required"
 command -v python3 >/dev/null 2>&1 || fail "python3 is required"
@@ -59,7 +82,7 @@ print(f"Memory admission passed: {available // (1024*1024)} MiB headroom ({versi
 PY
 
 if ! find "$ROOT/runtime" -type f -name llama-server -perm -u+x -print -quit | grep -q .; then
-  curl --fail --location --retry 3 --connect-timeout 20 "$ARCHIVE_URL" -o "$ROOT/tmp/$ARCHIVE"
+  download "$ARCHIVE_URL" "$ROOT/tmp/$ARCHIVE"
   mkdir -p "$ROOT/tmp/llama-extract"
   tar -xzf "$ROOT/tmp/$ARCHIVE" -C "$ROOT/tmp/llama-extract"
   SERVER="$(find "$ROOT/tmp/llama-extract" -type f -name llama-server -print -quit)"
@@ -70,7 +93,7 @@ if ! find "$ROOT/runtime" -type f -name llama-server -perm -u+x -print -quit | g
 fi
 
 if [ ! -s "$MODEL" ]; then
-  curl --fail --location --retry 3 --connect-timeout 20 "$MODEL_URL" -o "$ROOT/tmp/model.gguf.part"
+  download "$MODEL_URL" "$ROOT/tmp/model.gguf.part"
   printf '%s  %s\n' "$MODEL_SHA256" "$ROOT/tmp/model.gguf.part" | sha256sum -c -
   mv "$ROOT/tmp/model.gguf.part" "$MODEL"
 else
