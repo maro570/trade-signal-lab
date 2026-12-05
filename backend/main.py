@@ -2509,13 +2509,16 @@ def _auto_live_cycle() -> dict:
                 auto_live.set_state(market_data_cooldown_until=str(int(time.time()) + retry_seconds))
                 return done("WAIT", f"exness_market_data_rate_limited_retry_in_{retry_seconds}s")
             if any(code in message for code in ("HTTP 400", "HTTP 403", "HTTP 404", "HTTP 422")):
+                status_match = re.search(r"HTTP (400|403|404|422)", message)
+                status_code = status_match.group(1) if status_match else "unknown"
+                reason = "market_data_unavailable_for_instrument_http_" + status_code
                 if scan_context:
                     auto_live.set_state(scan_skipped=int(st.get("scan_skipped", "0")) + 1)
                     advance_scan()
-                    return done("SKIPPED", "market_data_unavailable_for_instrument")
+                    return done("SKIPPED", reason)
                 # A single selected instrument may be disabled, renamed, or unavailable
                 # for this account. Report a safe WAIT state instead of surfacing EXEC error.
-                return done("WAIT", "market_data_unavailable_for_instrument")
+                return done("WAIT", reason)
             raise
         except (ValueError, KeyError, TypeError) as exc:
             if scan_context:
