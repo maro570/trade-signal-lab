@@ -1727,6 +1727,8 @@ private fun TradeDashboard() {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("الإشعارات", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Text("تنبيهات الصفقات والاتصال وقرارات مشرف الذكاء المحلي وأخطاء المحركات.", style = MaterialTheme.typography.bodyMedium)
+                            Text(supervisorStatusText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(supervisorJournalText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                             Button(onClick = { activeScreen = "ai_chat" }, modifier = Modifier.fillMaxWidth()) { Text("فتح محادثة العقل المحلي") }
                             Text("أحدث أحداث المشرف", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             if (supervisorEvents.length() == 0) {
