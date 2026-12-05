@@ -10,12 +10,16 @@ ENGINE_IDS = (
 
 
 def suggest_engine_weights(records: list[dict[str, Any]], current: dict[str, Any],
-                           minimum_samples: int = 30) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+                           minimum_samples: int = 30, account_mode: str | None = None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     proposed = {"global": current["global"], "engines": {
         key: dict(value) for key, value in current["engines"].items()
     }}
     comparable: dict[tuple[str, str, int], dict[str, list[dict[str, Any]]]] = defaultdict(lambda: defaultdict(list))
+    if account_mode is not None and account_mode not in {"demo", "real"}:
+        raise ValueError("account_mode must be demo or real")
     for row in records:
+        if account_mode is not None and row.get("account_mode", "unknown") != account_mode:
+            continue
         if row.get("actual_close") is None:
             continue
         model = str(row.get("model", "")).strip().lower()
@@ -53,7 +57,7 @@ def suggest_engine_weights(records: list[dict[str, Any]], current: dict[str, Any
         rows = samples.get(engine, [])
         weight = float(current["engines"][engine]["weight"])
         if not rows:
-            action, suggested, reason = "hold_insufficient_comparable_forward_samples", weight, "At least two engines need 30 resolved forecasts each for the same symbol, timeframe and horizon."
+            action, suggested, reason = "hold_insufficient_comparable_forward_samples", weight, "At least two engines need 30 resolved forecasts each for the same symbol, timeframe and horizon, with explicit matching account provenance."
         else:
             smape = sum(x[0] for x in rows) / len(rows)
             direction = sum(x[1] for x in rows) / len(rows)
