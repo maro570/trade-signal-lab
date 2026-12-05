@@ -139,7 +139,15 @@ def test_auto_live_start_demo_falls_back_to_read_only_when_ensemble_is_not_appro
     assert response.json()["armed"] is True
     assert response.json()["research_only"] is True
     assert "read-only research" in response.json()["start_notice"]
+    pending = client.get("/exness/live/auto/pending")
+    assert pending.json()["pending"] is False
+    approval = client.post("/exness/live/auto/approve",
+        headers={"X-Live-Trade-Confirm": "z" * 40},
+        json={"candidate_id": "demo-research-candidate"})
+    assert approval.status_code == 423
     assert al.get_state()["orders_sent"] == "0"
+
+
 def test_auto_live_start_demo_falls_back_to_research_when_ensemble_is_not_ready(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     import main
