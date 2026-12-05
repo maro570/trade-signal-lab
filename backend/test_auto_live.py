@@ -110,7 +110,12 @@ def test_demo_research_start_is_read_only_and_accepts_4h_without_live_gates(tmp_
     assert state["account_mode"] == "demo"
     assert state["timeframe"] == "4h"
     assert state["orders_sent"] == "0"
-    approval = TestClient(main.app).post(
+    client = TestClient(main.app)
+    pending = client.get("/exness/live/auto/pending")
+    assert pending.status_code == 200
+    assert pending.json()["pending"] is False
+    assert pending.json()["research_only"] is True
+    approval = client.post(
         "/exness/live/auto/approve",
         headers={"X-Live-Trade-Confirm": "r" * 40},
         json={"candidate_id": "research-candidate-0001"},
