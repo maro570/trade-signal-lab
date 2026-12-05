@@ -1,7 +1,7 @@
 import local_ai_tools
 def test_tool_catalog_keeps_management_tools_read_only_and_allows_public_search():
     names = {item["function"]["name"] for item in local_ai_tools.TOOL_DEFINITIONS}
-    assert names == {"search_web", "get_system_overview", "get_engine_configuration", "get_strategy_configuration",
+    assert names == {"search_web", "get_system_overview", "get_recent_errors", "get_engine_configuration", "get_strategy_configuration",
         "get_forward_engine_accuracy", "get_demo_learning_summary", "get_real_activity_summary", "get_ai_provider_health"}
     assert not any("set_" in name or "update_" in name or "trade" in name for name in names)
     assert local_ai_tools.dispatch_tool("get_system_overview", {})["ok"] is True
@@ -93,3 +93,38 @@ def test_forward_engine_accuracy_uses_only_resolved_rows(monkeypatch, tmp_path):
     assert result["records_scanned"] == 1
     assert result["groups"][0]["engine"] == "chronos_2"
     assert result["groups"][0]["resolved_samples"] == 1
+
+
+
+def test_recent_error_tool_is_sanitized_and_spans_demo_real_and_system(monkeypatch, tmp_path):
+    import json
+    import sqlite3
+
+    path = tmp_path / "learning.sqlite3"
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "CREATE TABLE supervisor_events(event_id TEXT,account_mode TEXT,event_type TEXT,occurred_at TEXT,payload_json TEXT)"
+        )
+        db.executemany(
+            "INSERT INTO supervisor_events VALUES(?,?,?,?,?)",
+            [
+                ("e-real", "real", "exception", "2026-12-05T00:00:00+00:00",
+                 json.dumps({"component": "real_history_sync", "error_type": "TimeoutError",
+                             "status": "sync_failed", "details": {"summary": "gateway timeout",
+                             "api_key": "never-share"}})),
+                ("e-demo", "demo", "exception", "2026-12-04T00:00:00+00:00",
+                 json.dumps({"component": "demo_sync", "error_type": "HTTPStatusError",
+                             "request_body": "private"})),
+                ("e-ok", "system", "server_health", "2026-12-06T00:00:00+00:00",
+                 json.dumps({"status": "ok"})),
+            ],
+        )
+    monkeypatch.setattr(local_ai_tools.ai_supervisor, "_db_path", lambda: path)
+    result = local_ai_tools.dispatch_tool("get_recent_errors", {})
+    assert result["ok"] is True
+    assert result["count"] == 2
+    assert {item["account_mode"] for item in result["errors"]} == {"real", "demo"}
+    encoded = json.dumps(result)
+    assert "never-share" not in encoded
+    assert "private" not in encoded
+    assert result["raw_tracebacks_included"] is False
