@@ -726,6 +726,112 @@ object TradeApiClient {
         }
     }
 
+    fun createLearningProposal(baseUrl: String, adminToken: String): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لإنشاء مقترح التعلم." }
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/ai/supervisor/optimization/proposals")
+            .header("X-Admin-Token", adminToken.trim())
+            .post(JSONObject().toString().toRequestBody(jsonType)).build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(400)}")
+            return JSONObject(body)
+        }
+    }
+
+    fun pendingLearningProposals(baseUrl: String, adminToken: String): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لعرض المقترحات." }
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/ai/supervisor/optimization/proposals/pending?limit=10")
+            .header("X-Admin-Token", adminToken.trim()).get().build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(400)}")
+            return JSONObject(body)
+        }
+    }
+
+    fun decideLearningProposal(baseUrl: String, adminToken: String, proposalId: String,
+                               confirm: Boolean): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لاتخاذ القرار." }
+        require(proposalId.length == 32)
+        requireServerReady(baseUrl)
+        val body = JSONObject().put("proposal_id", proposalId).put("confirm", confirm)
+            .put("note", if (confirm) "approved_in_android_app" else "rejected_in_android_app")
+        val req = request(baseUrl, "/ai/supervisor/optimization/decision")
+            .header("X-Admin-Token", adminToken.trim())
+            .post(body.toString().toRequestBody(jsonType)).build()
+        http.newCall(req).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${text.take(400)}")
+            return JSONObject(text)
+        }
+    }
+
+    fun realHistoryStatus(baseUrl: String, adminToken: String): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لعرض سجل Real." }
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/ai/supervisor/real-history/status")
+            .header("X-Admin-Token", adminToken.trim()).get().build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(400)}")
+            return JSONObject(body)
+        }
+    }
+
+    fun syncRealHistory(baseUrl: String, adminToken: String): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لمزامنة سجل Real." }
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/ai/supervisor/real-history/sync")
+            .header("X-Admin-Token", adminToken.trim())
+            .post(JSONObject().toString().toRequestBody(jsonType)).build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(400)}")
+            return JSONObject(body)
+        }
+    }
+
+    fun runLocalProjectReview(baseUrl: String, adminToken: String): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لمراجعة المشروع بالعقل المحلي." }
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/ai/supervisor/project-review")
+            .header("X-Admin-Token", adminToken.trim())
+            .post(JSONObject().toString().toRequestBody(jsonType)).build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(400)}")
+            return JSONObject(body)
+        }
+    }
+
+    fun runLocalRealReview(baseUrl: String, adminToken: String): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لمراجعة حساب Real." }
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/ai/supervisor/local-real-review")
+            .header("X-Admin-Token", adminToken.trim())
+            .post(JSONObject().toString().toRequestBody(jsonType)).build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(400)}")
+            return JSONObject(body)
+        }
+    }
+
+    fun runLocalErrorDiagnosis(baseUrl: String, adminToken: String): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لتشخيص الأخطاء." }
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/ai/supervisor/diagnose-errors")
+            .header("X-Admin-Token", adminToken.trim())
+            .post(JSONObject().toString().toRequestBody(jsonType)).build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(400)}")
+            return JSONObject(body)
+        }
+    }
+
     fun runLocalDemoStrategyReview(baseUrl: String, adminToken: String): JSONObject {
         require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لتشغيل مراجعة العقل المحلي لنتائج Demo." }
         requireServerReady(baseUrl)

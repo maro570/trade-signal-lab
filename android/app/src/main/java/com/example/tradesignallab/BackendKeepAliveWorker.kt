@@ -67,7 +67,7 @@ class BackendKeepAliveWorker(
         val apiToken = SecureTokenStore.readApiToken(applicationContext)
         if (adminToken.isBlank() || apiToken.isBlank()) return
         TradeApiClient.setApiToken(apiToken)
-        val response = TradeApiClient.aiSupervisorEvents(baseUrl, adminToken, "all", 80)
+        val response = TradeApiClient.aiSupervisorEvents(baseUrl, adminToken, "all", 200)
         val rows = response.optJSONArray("items") ?: org.json.JSONArray()
         val previousId = prefs.getString("last_ai_supervisor_notification_event", "").orEmpty()
         val newestId = if (rows.length() > 0) rows.optJSONObject(0)?.optString("event_id").orEmpty() else ""
@@ -81,28 +81,41 @@ class BackendKeepAliveWorker(
             if (item.optString("event_id") == previousId) break
             fresh.add(item)
         }
-        fresh.asReversed().takeLast(8).forEach { item ->
-            val kind = item.optString("event_type")
-            val data = item.optJSONObject("payload") ?: org.json.JSONObject()
-            val component = data.optString("component")
-            val isResearchSignal = kind == "analysis" &&
-                data.optString("source") == "eight_engine_strategy_consensus"
-            if (kind in setOf("ai_review", "engine_health", "risk_gate", "exception", "reconciliation", "execution_status") || isResearchSignal) {
+        // Background delivery mirrors the foreground feed: every actionable event
+        // is notified; routine health heartbeats are suppressed to prevent spam.
+        fresh.asReversed().filter { it.optString("event_type") != "server_health" }
+            .takeLast(40).forEach { item ->
+                val kind = item.optString("event_type")
+                val data = item.optJSONObject("payload") ?: org.json.JSONObject()
                 val details = data.optJSONObject("details") ?: org.json.JSONObject()
+                val component = data.optString("component")
+                val account = when (item.optString("account_mode")) {
+                    "demo" -> "Demo"
+                    "real" -> "Real"
+                    else -> "النظام"
+                }
                 val summary = details.optString("summary").ifBlank {
-                    data.optString("reason").ifBlank { data.optString("status", "حدث جديد") }
+                    details.optString("findings").ifBlank {
+                        data.optString("reason").ifBlank {
+                            data.optString("status").ifBlank { "تم تسجيل حدث جديد." }
+                        }
+                    }
                 }
                 val title = when {
-                    component.startsWith("local_ai_") -> "مراجعة العقل المحلي"
-                    kind == "risk_gate" -> "تنبيه بوابة المخاطر"
-                    kind == "engine_health" -> "تنبيه حالة المحركات"
-                    kind == "analysis" -> "إشارة بحثية من المحركات"
-                    kind == "exception" -> "تنبيه خطأ بالنظام"
-                    else -> "تحديث من مشرف Trade Signal Lab"
+                    component.startsWith("local_ai_") -> "العقل المحلي • $account"
+                    kind == "risk_gate" -> "تنبيه بوابة المخاطر • $account"
+                    kind == "engine_health" -> "حالة المحركات • $account"
+                    kind == "analysis" -> "نتيجة تحليل جديدة • $account"
+                    kind == "exception" -> "خطأ يحتاج المراجعة • $account"
+                    kind == "reconciliation" -> "مراجعة سجل الصفقات • $account"
+                    kind == "execution_status" -> "تحديث حالة التشغيل • $account"
+                    kind == "ai_review" -> "مراجعة الذكاء الاصطناعي • $account"
+                    else -> "تحديث Trade Signal Lab • $account"
                 }
-                postAISupervisorEventNotification(applicationContext, item.optString("event_id"), title, summary)
+                postAISupervisorEventNotification(
+                    applicationContext, item.optString("event_id"), title, summary
+                )
             }
-        }
         if (newestId.isNotBlank()) prefs.edit().putString("last_ai_supervisor_notification_event", newestId).apply()
     }
 

@@ -54,6 +54,8 @@ def initialize_store() -> None:
             conn.execute("ALTER TABLE forecast_observations ADD COLUMN market_regime TEXT NOT NULL DEFAULT 'unknown'")
         if "source_key" not in columns:
             conn.execute("ALTER TABLE forecast_observations ADD COLUMN source_key TEXT")
+        if "account_mode" not in columns:
+            conn.execute("ALTER TABLE forecast_observations ADD COLUMN account_mode TEXT NOT NULL DEFAULT 'unknown'")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_forecast_source_key ON forecast_observations(source_key) WHERE source_key IS NOT NULL")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_forecast_lookup ON forecast_observations(symbol, timeframe, model, created_at)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_forecast_pending ON forecast_observations(actual_close, target_timestamp)")
@@ -63,15 +65,17 @@ def initialize_store() -> None:
 def record_forecast(*, symbol: str, timeframe: str, model: str,
                     horizon_candles: int, origin_close: float,
                     forecast_close: float, target_timestamp: int | None = None,
-                    market_regime: str = "unknown", source_key: str | None = None) -> dict[str, Any]:
+                    market_regime: str = "unknown", source_key: str | None = None,
+                    account_mode: str = "unknown") -> dict[str, Any]:
     initialize_store()
     with _connect() as conn:
         cur = conn.execute("""INSERT OR IGNORE INTO forecast_observations
-            (created_at,symbol,timeframe,model,horizon_candles,origin_close,forecast_close,target_timestamp,market_regime,source_key)
-            VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            (created_at,symbol,timeframe,model,horizon_candles,origin_close,forecast_close,target_timestamp,market_regime,source_key,account_mode)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
             (int(time.time()), symbol.strip().upper(), timeframe, model.strip().lower(),
              horizon_candles, origin_close, forecast_close, target_timestamp,
-             (market_regime or "unknown").strip().lower()[:32], source_key))
+             (market_regime or "unknown").strip().lower()[:32], source_key,
+             account_mode.strip().lower() if account_mode in {"demo", "real"} else "unknown"))
         row = (conn.execute("SELECT * FROM forecast_observations WHERE source_key=?", (source_key,)).fetchone()
                if source_key and cur.rowcount == 0 else
                conn.execute("SELECT * FROM forecast_observations WHERE id=?", (cur.lastrowid,)).fetchone())
@@ -167,10 +171,15 @@ def _model_diagnostics(rows: list[dict[str, Any]], *, minimum_samples: int,
 def performance_report(*, symbol: str | None = None, timeframe: str | None = None,
                        model: str | None = None, market_regime: str | None = None,
                        horizon_candles: int | None = None, limit: int = 500, minimum_samples: int = 30,
-                       recent_window: int = 20) -> dict[str, Any]:
+                       recent_window: int = 20, account_mode: str | None = None) -> dict[str, Any]:
     """Accuracy report, conservative model ranking, drift checks and UTC buckets."""
     initialize_store()
     clauses, params = ["actual_close IS NOT NULL"], []
+    if account_mode is not None:
+        if account_mode not in {"demo", "real"}:
+            raise ValueError("account_mode must be demo or real")
+        clauses.append("account_mode=?")
+        params.append(account_mode)
     for field, value in (("symbol", symbol), ("timeframe", timeframe),
                          ("model", model), ("market_regime", market_regime),
                          ("horizon_candles", horizon_candles)):

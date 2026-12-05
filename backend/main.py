@@ -26,6 +26,7 @@ import ai_provider_router
 import strategy_config_store
 import engine_config_store
 import ai_supervisor
+import learning_approval_store
 import local_ai_runtime
 import demo_history_sync
 import demo_order_history_sync
@@ -50,6 +51,40 @@ app = FastAPI(title="Trade Signal Lab API", version="1.34.20")
 from starlette.middleware.gzip import GZipMiddleware
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 install_security(app)
+
+
+def _record_server_error_event(request: Request, error_type: str, http_status: int) -> None:
+    """Persist sanitized server failures so Android can request local diagnosis."""
+    try:
+        route = request.scope.get("route")
+        component = getattr(route, "path", None) or "unmatched_route"
+        mode = request.path_params.get("account_mode") if isinstance(request.path_params, dict) else None
+        account_mode = mode if mode in {"demo", "real"} else "system"
+        ai_supervisor.record_event(
+            event_id=f"http-error:{time.time_ns()}",
+            account_mode=account_mode,
+            event_type="exception",
+            payload={"component": str(component)[:120],
+                     "error_type": str(error_type)[:80],
+                     "http_status": int(http_status),
+                     "status": "server_error",
+                     "reason": "server_returned_http_5xx"},
+        )
+    except Exception:
+        # Diagnostics must never replace or mask the original API response.
+        logging.exception("Could not persist sanitized server error event")
+
+
+@app.middleware("http")
+async def capture_server_errors(request: Request, call_next):
+    try:
+        response = await call_next(request)
+    except Exception as exc:
+        _record_server_error_event(request, type(exc).__name__, 500)
+        raise
+    if response.status_code >= 500:
+        _record_server_error_event(request, "http_5xx_response", response.status_code)
+    return response
 
 
 def _request_uses_https(request: Request) -> bool:
@@ -221,7 +256,7 @@ class VisionReconstructionRequest(BaseModel):
         if not self.capture_confirmed:
             raise ValueError("User screen-capture consent is required")
         if self.timeframe not in INTERVALS:
-            raise ValueError("Supported timeframes: 1m, 5m, 15m, 1h")
+            raise ValueError("Supported timeframes: 1m, 5m, 15m, 30m, 1h, 4h")
         return self
 
 
@@ -826,9 +861,9 @@ def exness_execution_cost_diagnostics(
         raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required for execution-cost diagnostics")
     if account_mode not in {"demo", "real"}:
         raise HTTPException(status_code=422, detail="account_mode must be demo or real")
-    timeframe_map = {"1m":"M1", "5m":"M5", "15m":"M15", "1h":"H1"}
+    timeframe_map = EXNESS_CANDLE_TIMEFRAMES
     if timeframe not in timeframe_map:
-        raise HTTPException(status_code=422, detail="timeframe must be 1m, 5m, 15m or 1h")
+        raise HTTPException(status_code=422, detail="timeframe must be one of 1m, 5m, 15m, 30m, 1h or 4h")
     if not 120 <= candle_count <= 1000 or not 1 <= deal_limit <= 200:
         raise HTTPException(status_code=422, detail="candle_count must be 120..1000 and deal_limit 1..200")
     if not from_time:
@@ -960,6 +995,9 @@ def _sync_real_learning_history() -> dict[str, Any]:
         read_page=client.read_deals, ingest_closes=_ingest_real_closed_deals,
         max_pages=10)
     result["history_ledger"] = real_history_sync.status(client.account_id)
+    result["evidence_report"] = real_history_sync.evidence_report(client.account_id)
+    result["net_pnl_learning_enabled"] = False
+    result["real_learning_blocker"] = "verified_net_pnl_and_strategy_attribution_required"
     try:
         order_result = real_order_history_sync.sync(
             account_id=client.account_id, limits_response=limits,
@@ -990,8 +1028,10 @@ def ai_supervisor_real_history_status(
             raise ValueError("Exness Real account identity did not match the saved profile")
         result = real_history_sync.status(client.account_id)
         result["order_history"] = real_order_history_sync.status(client.account_id)
+        result["evidence_report"] = real_history_sync.evidence_report(client.account_id)
         result["learning_isolated_from_demo"] = True
         result["net_pnl_learning_enabled"] = False
+        result["real_learning_blocker"] = "verified_net_pnl_and_strategy_attribution_required"
         return result
     except (ExnessConfigError, ExnessAPIError, ValueError) as exc:
         raise HTTPException(502, str(exc)) from None
@@ -2375,10 +2415,14 @@ def _auto_live_cycle() -> dict:
             message = str(exc)
             if "HTTP 429" in message:
                 return done("WAIT", "exness_market_data_rate_limited")
-            if scan_context and any(code in message for code in ("HTTP 400", "HTTP 403", "HTTP 404", "HTTP 422")):
-                auto_live.set_state(scan_skipped=int(st.get("scan_skipped", "0")) + 1)
-                advance_scan()
-                return done("SKIPPED", "market_data_unavailable_for_instrument")
+            if any(code in message for code in ("HTTP 400", "HTTP 403", "HTTP 404", "HTTP 422")):
+                if scan_context:
+                    auto_live.set_state(scan_skipped=int(st.get("scan_skipped", "0")) + 1)
+                    advance_scan()
+                    return done("SKIPPED", "market_data_unavailable_for_instrument")
+                # A single selected instrument may be disabled, renamed, or unavailable
+                # for this account. Report a safe WAIT state instead of surfacing EXEC error.
+                return done("WAIT", "market_data_unavailable_for_instrument")
             raise
         except (ValueError, KeyError, TypeError) as exc:
             if scan_context:
@@ -3212,6 +3256,8 @@ async def _ai_supervisor_start_loop():
                             "نفّذ مراجعة تشغيلية مختصرة للنظام الآن باستخدام أدوات القراءة المتاحة. "
                             "راجع صحة المحركات الثمانية، بيانات التوقعات المستقبلية، نتائج Demo المغلقة "
                             "والتكاليف، صحة مزودي الذكاء الاصطناعي، وأحداث النظام الحديثة. "
+                            "افحص get_recent_errors لكل من Demo وReal والنظام. إذا وجدت استثناءات، ابحث عبر search_web باستخدام نوع الخطأ واسم المكوّن فقط، ثم اشرح السبب المحتمل والدليل وخطوات تحقق آمنة. "
+                            "ميّز بوضوح بين السبب المؤكد والفرضية، ولا تقل إن الخطأ أُصلح إلا إذا وُجد اختبار يثبت ذلك. إذا لم توجد أخطاء حديثة، اذكر ذلك. "
                             "لا تستخدم نشاط Real للتعلم. اذكر فقط مشكلة مثبتة أو نقص دليل واضح، "
                             "وحدد شدتها وما يحتاج انتباه المستخدم. لا تقترح تنفيذ صفقة أو تغيير إعدادات. "
                             "إذا لم توجد مشكلة مهمة، قل: لا توجد مشكلة حرجة مرصودة. "
@@ -3660,13 +3706,15 @@ def _maybe_record_forecast(req, report: dict, horizon: int):
         model=str(report.get("model") or "unknown_model")[:64],
         horizon_candles=horizon, origin_close=float(req.candles[-1].close),
         forecast_close=float(predicted), target_timestamp=target_timestamp,
-        market_regime=regime)
+        market_regime=regime,
+        account_mode=getattr(req, "account_mode", "unknown"))
 
 
 class FoundationForecastRequest(AnalyzeRequest):
     model_id: str
     prediction_length: int = Field(default=3, ge=1, le=12)
     record_observation: bool = False
+    account_mode: str = Field(default="unknown", pattern="^(demo|real|unknown)$")
 
     @model_validator(mode="after")
     def validate_foundation_model(self):
@@ -3936,6 +3984,7 @@ class ForecastObservationRequest(BaseModel):
     forecast_close: float = Field(gt=0)
     target_timestamp: Optional[int] = Field(default=None, gt=0)
     market_regime: str = Field(default="unknown", max_length=32)
+    account_mode: str = Field(default="unknown", pattern="^(demo|real|unknown)$")
 
     @model_validator(mode="after")
     def validate_observation(self):
@@ -4081,7 +4130,7 @@ def _estimate_ai_tokens(value: Any, output_reserve: int = 500) -> int:
 async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] = None,
                               operational: bool = False, exclude: Optional[List[str]] = None,
                               preferred_provider: Optional[str] = None) -> dict:
-    """Use one provider at a time with atomic daily request/token reservations."""
+    """Route independent operational reviews to every eligible provider; market routing remains fallback-based."""
     configured = ai_provider_status()
     candidates = ai_provider_router.available_providers(configured)
     if operational:
@@ -4126,7 +4175,7 @@ async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] =
             retry_after_seconds=result.get("retry_after_seconds") if isinstance(result, dict) else None
         )
         attempts[provider] = result
-        if status in {"ok", "reviewed"}:
+        if status in {"ok", "reviewed"} and not operational:
             break
     return {"attempts": attempts, "selected_provider": next(
                 (name for name, value in attempts.items()
@@ -4145,6 +4194,12 @@ def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-
     providers["local"] = {"configured": bool(local_state.get("ready")),
                           "enabled": bool(local_state.get("enabled")),
                           "ready": bool(local_state.get("ready")),
+                          "reason": local_state.get("reason"),
+                          "model_configured": bool(local_state.get("model_configured", False)),
+                          "memory_guard_passed": bool(local_state.get("memory_guard_passed", False)),
+                          "internet_search_enabled": bool(local_state.get("internet_search_enabled")),
+                           "internet_search_status": local_state.get("internet_search_status", "not_checked"),
+                          "internet_search_provider": "DuckDuckGo",
                           "runtime": "llama.cpp", "location": "backend_server_only",
                           "model_weights_in_android_app": False}
     active_review_providers = {name: providers.get(name, {}) for name in ai_provider_router.available_providers(providers)
@@ -4161,7 +4216,7 @@ def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-
                 "enabled": any(item.get("configured", False) for item in active_review_providers.values()),
                 "providers": active_review_providers,
                 "interval_seconds": _ai_supervisor_interval_seconds(),
-                "mode": "zai_primary_single_provider_quota_aware_fallback",
+                "mode": "independent_all_eligible_providers_quota_aware",
                 "primary_provider": "zai"
             },
             "demo_history_sync": {
@@ -4218,6 +4273,253 @@ def ai_supervisor_demo_optimization_proposals(
             "automatic_changes_applied": False, "user_approval_required": True,
             "real_trading_enabled": False,
             "attribution_basis": evidence["attribution_basis"]}
+
+
+@app.post("/ai/supervisor/optimization/proposals")
+def create_ai_learning_proposal(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Persist a reviewable Demo-only proposal; creating it never changes live configuration."""
+    _require_supervisor_admin(x_admin_token)
+    strategy = strategy_config_store.get_config()
+    engines = engine_config_store.get_config()
+    review = ai_supervisor_demo_optimization_proposals(x_admin_token=x_admin_token)
+    proposed_strategy = review["proposed_config"]
+    # Strategy weights use closed, cost-inclusive Demo deals. Engine weights use
+    # only resolved forward forecasts, compared within identical symbol/timeframe/horizon.
+    import forecast_monitor
+    from engine_weight_learning import suggest_engine_weights
+    forward_report = forecast_monitor.performance_report(limit=5000, minimum_samples=30, account_mode="demo")
+    proposed_engines, engine_suggestions = suggest_engine_weights(
+        forward_report.get("records", []), engines, minimum_samples=30, account_mode="demo")
+    evidence = {
+        "account_mode": "demo",
+        "source": "closed_demo_cost_inclusive_outcomes_and_forward_forecasts",
+        "strategy_suggestions": review["suggestions"],
+        "engine_suggestions": engine_suggestions,
+        "forward_forecast_samples": forward_report.get("metrics", {}).get("samples", 0),
+        "qualified_comparable_engine_groups": sum(
+            1 for row in engine_suggestions if row.get("comparable_groups", 0) > 0),
+        "real_data_used": False,
+        "orders_sent": False,
+    }
+    proposal = learning_approval_store.create_proposal(
+        strategy_revision=strategy["revision"], engine_revision=engines["revision"],
+        strategy_config=proposed_strategy, engine_config=proposed_engines, evidence=evidence)
+    return {
+        "proposal_id": proposal["proposal_id"], "status": "pending",
+        "account_mode": "demo", "evidence": evidence,
+        "base_strategy_revision": strategy["revision"],
+        "base_engine_revision": engines["revision"],
+        "user_approval_required": True, "automatic_changes_applied": False,
+        "orders_sent": False, "real_trading_enabled": False,
+    }
+
+
+@app.get("/ai/supervisor/optimization/proposals/pending")
+def list_ai_learning_proposals(limit: int = 20,
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    return {"items": learning_approval_store.list_proposals(limit),
+            "execution": "approval_workflow_only", "real_trading_enabled": False}
+
+
+class LearningProposalDecisionRequest(BaseModel):
+    proposal_id: str = Field(min_length=32, max_length=32)
+    confirm: bool
+    note: str = Field(default="", max_length=240)
+
+
+@app.post("/ai/supervisor/optimization/decision")
+def decide_ai_learning_proposal(req: LearningProposalDecisionRequest,
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Apply only an explicitly approved, still-current Demo proposal; never sends orders."""
+    _require_supervisor_admin(x_admin_token)
+    try:
+        proposal = learning_approval_store.get_proposal(req.proposal_id)
+        if not req.confirm:
+            rejected = learning_approval_store.decide(req.proposal_id, "rejected", req.note or "user_rejected")
+            return {"status": rejected["status"], "settings_changed": False,
+                    "orders_sent": False, "real_trading_enabled": False}
+        strategy_now = strategy_config_store.get_config()
+        engines_now = engine_config_store.get_config()
+        if (strategy_now["revision"] != proposal["base_strategy_revision"]
+                or engines_now["revision"] != proposal["base_engine_revision"]):
+            learning_approval_store.decide(req.proposal_id, "stale", "configuration_revision_changed")
+            raise HTTPException(status_code=409, detail="proposal_stale_refresh_required")
+        strategy_saved = False
+        engine_saved = False
+        try:
+            if proposal["engine_config"] != {"global": engines_now["global"], "engines": engines_now["engines"]}:
+                engine_config_store.save_config(proposal["engine_config"],
+                    expected_revision=engines_now["revision"], reason="approved_demo_learning_proposal")
+                engine_saved = True
+            if proposal["strategy_config"] != {"global": strategy_now["global"], "strategies": strategy_now["strategies"]}:
+                strategy_config_store.save_config(proposal["strategy_config"],
+                    expected_revision=strategy_now["revision"], reason="approved_demo_learning_proposal")
+                strategy_saved = True
+        except Exception:
+            # Best-effort compensating rollback if the second config store rejects the update.
+            if engine_saved:
+                latest = engine_config_store.get_config()
+                engine_config_store.rollback(engines_now["revision"], expected_revision=latest["revision"])
+            if strategy_saved:
+                latest = strategy_config_store.get_config()
+                strategy_config_store.rollback(strategy_now["revision"], expected_revision=latest["revision"])
+            raise
+        approved = learning_approval_store.decide(req.proposal_id, "approved", req.note or "user_approved")
+        ai_supervisor.record_event(
+            event_id=f"learning-proposal-approved:{req.proposal_id}",
+            account_mode="system", event_type="ai_review",
+            payload={"status": "approved", "component": "demo_learning_approval",
+                     "reason": "explicit_user_approval",
+                     "details": {"proposal_id": req.proposal_id,
+                                 "strategy_changed": strategy_saved,
+                                 "engine_changed": engine_saved}})
+        return {"status": approved["status"], "settings_changed": strategy_saved or engine_saved,
+                "strategy_revision": strategy_config_store.get_config()["revision"],
+                "engine_revision": engine_config_store.get_config()["revision"],
+                "orders_sent": False, "real_trading_enabled": False}
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+
+
+@app.post("/ai/supervisor/local-real-review")
+async def ai_supervisor_local_real_review(
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Review Real reconciliation evidence separately; never use it for Demo learning."""
+    _require_supervisor_admin(x_admin_token)
+    if not exness_profile_status().get("real", {}).get("configured"):
+        raise HTTPException(status_code=409, detail="real_profile_not_configured")
+    try:
+        client = ExnessReadOnlyClient.from_profile("real")
+        account = client.read_account()
+        if str(account.get("account_id", "")) != str(client.account_id):
+            raise ValueError("Exness Real account identity did not match the saved profile")
+        report = real_history_sync.evidence_report(client.account_id)
+    except (ExnessConfigError, ExnessAPIError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+    state = await local_ai_runtime.readiness()
+    if not state.get("ready"):
+        raise HTTPException(status_code=503, detail={
+            "code": "local_ai_not_ready",
+            "reason": state.get("reason", "local_ai_unavailable"),
+            "settings_changed": False, "orders_sent": False,
+        })
+    packet = {
+        "account_mode": "real",
+        "deal_type_counts": report.get("deal_type_counts", {}),
+        "position_lifecycle_summary": report.get("position_lifecycle_summary", {}),
+        "close_cost_completeness_gaps": report.get("close_cost_completeness_gaps", {}),
+        "order_deal_linkage": report.get("order_deal_linkage", {}),
+        "gross_profit_is_not_net_pnl": True,
+        "net_pnl_learning_enabled": False,
+        "real_data_used_for_demo_learning": False,
+        "raw_identifiers_or_credentials_included": False,
+    }
+    result = await local_ai_runtime.chat([{"role": "user", "content": (
+        "راجع أدلة حساب Real وحده مراجعة مصالحة وتشغيل منفصلة عن Demo. "
+        "حدد المراكز المغلقة المطابقة، فجوات الربط والتكاليف، وما يمنع حساب صافي الربح أو التعلم. "
+        "يمكنك البحث بالإنترنت عن تعريفات أخطاء Exness العامة باستخدام المصطلحات التقنية فقط. "
+        "لا تعتبر الربح الإجمالي صافيًا، ولا تنشئ أوزانًا أو تغييرات إعدادات، ولا تنفذ أوامر. "
+        "بيانات Real المجمعة والمنزوعة للمعرّفات: "
+        + json.dumps(packet, ensure_ascii=False, separators=(",", ":"), allow_nan=False)[:5000]
+    )}], max_tokens=320)
+    summary = str(result.get("reply", "")).strip()[:1100]
+    event_id = f"local-ai-real-review:{time.time_ns()}"
+    if summary:
+        ai_supervisor.record_event(
+            event_id=event_id, account_mode="real", event_type="ai_review",
+            payload={"status": "reviewed", "component": "local_ai_real_reconciliation_review",
+                     "reason": "separate_real_account_evidence_review",
+                     "details": {"summary": summary, "net_pnl_learning_enabled": False,
+                                 "demo_data_used": False, "orders_sent": False,
+                                 "settings_changed": False}},
+        )
+    return {"status": "reviewed" if summary else "empty_review", "event_id": event_id if summary else None,
+            "account_mode": "real", "reply": summary, "provider": "local",
+            "net_pnl_learning_enabled": False, "demo_data_used": False,
+            "orders_sent": False, "settings_changed": False}
+
+
+@app.post("/ai/supervisor/project-review")
+async def ai_supervisor_project_review(
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Run a local-AI, read-only review of the backend-observable project control plane."""
+    _require_supervisor_admin(x_admin_token)
+    state = await local_ai_runtime.readiness()
+    if not state.get("ready"):
+        raise HTTPException(status_code=503, detail={
+            "code": "local_ai_not_ready",
+            "reason": state.get("reason", "local_ai_unavailable"),
+            "source_code_changed": False, "settings_changed": False, "orders_sent": False,
+        })
+    result = await local_ai_runtime.chat([{"role": "user", "content": (
+        "نفّذ مراجعة شاملة للمشروع باستخدام get_project_control_plane أولًا. "
+        "راجع حالة Backend وLocal AI والاتصال الخارجي والمحركات والاستراتيجيات ومؤشرات Demo ونشاط Real ومزودي AI والأخطاء. "
+        "افصل ما تم رصده فعليًا عما لا يمكن للخادم رؤيته: لا تدّع فحص شاشة Android أو APK أو حساب Exness إذا لم يظهر دليل. "
+        "رتّب أهم المخاطر والعوائق والإجراءات التالية، واذكر لكل نقطة الدليل ودرجة اليقين. "
+        "لا تعدّل كودًا أو إعدادات أو أوزانًا أو حسابات، ولا تنفذ أوامر أو صفقات. أجب بالعربية وباختصار منظم."
+    )}], max_tokens=420)
+    summary = str(result.get("reply", "")).strip()[:1800]
+    event_id = f"local-ai-project-review:{time.time_ns()}"
+    if summary:
+        ai_supervisor.record_event(
+            event_id=event_id, account_mode="system", event_type="ai_review",
+            payload={"status": "reviewed", "component": "local_ai_project_control_plane_review",
+                     "reason": "user_requested_project_wide_review",
+                     "details": {"summary": summary, "source_code_changed": False,
+                                 "settings_changed": False, "orders_sent": False,
+                                 "android_runtime_observed": False}},
+        )
+    return {"status": "reviewed" if summary else "empty_review",
+            "event_id": event_id if summary else None, "reply": summary,
+            "provider": "local", "read_only": True,
+            "source_code_changed": False, "settings_changed": False,
+            "orders_sent": False, "android_runtime_observed": False}
+
+
+@app.post("/ai/supervisor/diagnose-errors")
+async def ai_supervisor_diagnose_errors(
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Immediately diagnose newly observed exception events using local AI only."""
+    _require_supervisor_admin(x_admin_token)
+    state = await local_ai_runtime.readiness()
+    if not state.get("ready"):
+        raise HTTPException(status_code=503, detail={
+            "code": "local_ai_not_ready",
+            "reason": state.get("reason", "local_ai_unavailable"),
+            "settings_changed": False, "orders_sent": False,
+        })
+    result = await local_ai_runtime.chat(
+        [{"role": "user", "content": (
+            "شخّص الأخطاء المسجلة حديثًا الآن. استخدم get_recent_errors أولًا، "
+            "ثم search_web للبحث عن نوع الخطأ والمكوّن فقط دون أي معرّفات أو أسرار. "
+            "لكل خطأ اذكر المكوّن، السبب المؤكد إن توفر أو الاحتمال بوضوح، الدليل، "
+            "وخطوات تحقق وإصلاح آمنة. لا تدّع أن الإصلاح تم اختباره. "
+            "إذا لم توجد أخطاء حديثة فقل ذلك. لا تغيّر إعدادات ولا تنفذ أوامر أو صفقات. أجب بالعربية."
+        )}],
+        max_tokens=320,
+    )
+    summary = str(result.get("reply", "")).strip()[:1100]
+    diagnosis_event_id = f"local-ai-error-diagnosis:{time.time_ns()}"
+    if summary:
+        ai_supervisor.record_event(
+            event_id=diagnosis_event_id,
+            account_mode="system", event_type="ai_review",
+            payload={
+                "status": "diagnosed",
+                "component": "local_ai_error_diagnostics",
+                "reason": "new_exception_notification",
+                "details": {"summary": summary, "orders_sent": False,
+                            "settings_changed": False, "internet_search_status": result.get("internet_search_status", "unknown")},
+            },
+        )
+    return {"status": "diagnosed" if summary else "empty_diagnosis",
+            "event_id": diagnosis_event_id if summary else None,
+            "reply": summary, "provider": "local",
+            "orders_sent": False, "settings_changed": False,
+            "can_execute_orders": False, "can_change_settings": False}
 
 
 @app.post("/ai/supervisor/local-demo-review")
@@ -4531,6 +4833,12 @@ def ai_providers_endpoint():
     providers["local"] = {"configured": bool(local_state.get("ready")),
                           "enabled": bool(local_state.get("enabled")),
                           "ready": bool(local_state.get("ready")),
+                          "reason": local_state.get("reason"),
+                          "model_configured": bool(local_state.get("model_configured", False)),
+                          "memory_guard_passed": bool(local_state.get("memory_guard_passed", False)),
+                          "internet_search_enabled": bool(local_state.get("internet_search_enabled")),
+                           "internet_search_status": local_state.get("internet_search_status", "not_checked"),
+                          "internet_search_provider": "DuckDuckGo",
                           "runtime": "llama.cpp", "location": "backend_server_only",
                           "model_weights_in_android_app": False}
     confirmed_free_tier = [name for name in ai_provider_router.PROVIDER_ORDER
@@ -4909,7 +5217,7 @@ class SignalSafetyRequest(BaseModel):
     @model_validator(mode="after")
     def validate_signal_safety(self):
         if self.timeframe not in INTERVALS:
-            raise ValueError("Supported timeframes: 1m, 5m, 15m, 1h")
+            raise ValueError("Supported timeframes: 1m, 5m, 15m, 30m, 1h, 4h")
         if self.direction not in {"CALL", "PUT", "BUY", "SELL", "WAIT"}:
             raise ValueError("Unsupported direction")
         if self.market_class not in {"unverified", "real_market", "otc", "composite"}:

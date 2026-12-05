@@ -307,7 +307,7 @@ def test_supervisor_status_reports_both_provider_configurations(monkeypatch):
     assert result["zai"]["configured"] is True
     assert result["gemini"]["configured"] is True
     assert result["automatic_review"]["enabled"] is True
-    assert result["automatic_review"]["mode"] == "zai_primary_single_provider_quota_aware_fallback"
+    assert result["automatic_review"]["mode"] == "independent_all_eligible_providers_quota_aware"
     assert set(result["automatic_review"]["providers"]) == {"gemini", "zai"}
     assert result["real_trading_enabled_by_ai"] is False
 

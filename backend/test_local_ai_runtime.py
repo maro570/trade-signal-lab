@@ -9,6 +9,8 @@ def test_local_ai_is_disabled_by_default(monkeypatch):
     assert result["ready"] is False
     assert result["location"] == "backend_server_only"
     assert result["model_weights_in_android_app"] is False
+    assert result["internet_search_enabled"] is False
+    assert result["internet_search_status"] == "not_checked"
 
 
 def test_local_ai_rejects_remote_endpoint(monkeypatch):
@@ -89,7 +91,7 @@ def test_tool_call_limit_keeps_assistant_calls_paired_with_results(monkeypatch):
     calls = [
         {"id": f"call-{i}", "type": "function",
          "function": {"name": "get_system_overview", "arguments": "{}"}}
-        for i in range(4)
+        for i in range(7)
     ]
     requests = []
 
@@ -129,13 +131,13 @@ def test_tool_call_limit_keeps_assistant_calls_paired_with_results(monkeypatch):
     assistant_call_message = next(item for item in sent_messages
                                    if item.get("role") == "assistant" and item.get("tool_calls"))
     tool_results = [item for item in sent_messages if item.get("role") == "tool"]
-    assert len(assistant_call_message["tool_calls"]) == 3
-    assert len(tool_results) == 3
+    assert len(assistant_call_message["tool_calls"]) == 6
+    assert len(tool_results) == 6
     assert {item["tool_call_id"] for item in tool_results} == {
         item["id"] for item in assistant_call_message["tool_calls"]
     }
-    assert len(dispatched) == 3
-    assert result["tool_calls_used"] == 3
+    assert len(dispatched) == 6
+    assert result["tool_calls_used"] == 6
     assert result["reply"] == "تم"
 
 
@@ -336,3 +338,273 @@ def test_local_ai_status_reports_single_flight_scope():
     assert state["inference_control"]["max_parallel_requests"] == 1
     assert state["inference_control"]["coordination_scope"] == "backend_process_only"
     assert isinstance(state["inference_control"]["busy"], bool)
+
+
+def test_local_ai_web_search_returns_public_sources_without_following_them(monkeypatch):
+    import local_ai_tools
+
+    class FakeResponse:
+        status_code = 200
+        text = """
+        <div class="result">
+          <a class="result__a" href="https://example.org/article">Example research</a>
+          <a class="result__snippet">A current public research summary.</a>
+        </div>
+        <div class="result">
+          <a class="result__a" href="http://127.0.0.1/private">Private target</a>
+        </div>
+        """
+
+        def raise_for_status(self):
+            return None
+
+    requested = []
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            assert kwargs["trust_env"] is False
+            assert kwargs["follow_redirects"] is False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, params):
+            requested.append((url, params))
+            return FakeResponse()
+
+    monkeypatch.setattr(local_ai_tools.httpx, "Client", FakeClient)
+    result = local_ai_tools.dispatch_tool("search_web", {"query": "latest public AI research"})
+    assert result["ok"] is True
+    assert result["result_count"] == 1
+    assert result["results"][0]["url"] == "https://example.org/article"
+    assert requested[0][0] == "https://html.duckduckgo.com/html/"
+    assert result["content_trust"] == "untrusted_external_data"
+
+
+def test_local_ai_web_search_rejects_sensitive_queries():
+    import local_ai_tools
+
+    result = local_ai_tools.dispatch_tool("search_web", {"query": "Exness account 123456789"})
+    assert result == {"ok": False, "error": "search_query_may_contain_sensitive_data"}
+
+
+def test_local_ai_web_search_rejects_invalid_arguments():
+    import local_ai_tools
+
+    assert local_ai_tools.dispatch_tool("search_web", {})["error"] == "tool_arguments_invalid"
+    assert local_ai_tools.dispatch_tool("search_web", {"query": "x"})["error"] == "search_query_invalid"
+
+
+def test_local_ai_prompt_explains_safe_internet_research():
+    import local_ai_runtime
+
+    assert "search_web" in local_ai_runtime.LOCAL_SYSTEM_PROMPT
+    assert "محتوى خارجي غير موثوق" in local_ai_runtime.LOCAL_SYSTEM_PROMPT
+
+
+
+def test_internet_probe_reports_available_only_after_successful_public_search_response(monkeypatch):
+    class FakeResponse:
+        status_code = 200
+        text = "<html>search endpoint response</html>"
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            assert kwargs["trust_env"] is False
+            assert kwargs["follow_redirects"] is False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, params):
+            assert url == "https://html.duckduckgo.com/html/"
+            assert "q" in params
+            return FakeResponse()
+
+    monkeypatch.setattr(local_ai_runtime.httpx, "Client", FakeClient)
+    result = local_ai_runtime._probe_internet_sync()
+    assert result["internet_search_enabled"] is True
+    assert result["internet_search_status"] == "available"
+    assert result["internet_search_http_status"] == 200
+
+
+def test_internet_probe_fails_closed_on_http_error(monkeypatch):
+    class FakeResponse:
+        status_code = 403
+        text = "blocked"
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, params):
+            return FakeResponse()
+
+    monkeypatch.setattr(local_ai_runtime.httpx, "Client", FakeClient)
+    result = local_ai_runtime._probe_internet_sync()
+    assert result["internet_search_enabled"] is False
+    assert result["internet_search_status"] == "unavailable"
+    assert result["internet_search_error"] == "search_endpoint_unavailable"
+
+
+
+def test_new_exception_diagnosis_uses_local_ai_and_records_notification_event(monkeypatch):
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "d" * 40)
+    calls = []
+    events = []
+
+    async def ready():
+        return {"ready": True, "enabled": True, "internet_search_enabled": True,
+                "internet_search_status": "available"}
+
+    async def diagnose(messages, *, max_tokens=256):
+        calls.append((messages, max_tokens))
+        return {"provider": "local", "reply": "السبب المحتمل: مهلة اتصال بالخادم. تحقق من الشبكة.",
+                "internet_search_status": "available", "can_execute_orders": False}
+
+    monkeypatch.setattr(main.local_ai_runtime, "readiness", ready)
+    monkeypatch.setattr(main.local_ai_runtime, "chat", diagnose)
+    monkeypatch.setattr(main.ai_supervisor, "record_event",
+                        lambda **kwargs: events.append(kwargs) or True)
+
+    response = TestClient(main.app).post(
+        "/ai/supervisor/diagnose-errors", headers={"X-Admin-Token": "d" * 40}
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["provider"] == "local"
+    assert body["orders_sent"] is False
+    assert body["settings_changed"] is False
+    assert body["event_id"]
+    assert len(calls) == 1 and calls[0][1] == 320
+    assert events[0]["event_type"] == "ai_review"
+    assert events[0]["payload"]["component"] == "local_ai_error_diagnostics"
+    assert events[0]["payload"]["details"]["orders_sent"] is False
+
+
+
+def test_local_real_review_is_separate_and_never_uses_demo_learning(monkeypatch):
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "r" * 40)
+    class FakeClient:
+        account_id = "12345678"
+        def read_account(self):
+            return {"account_id": self.account_id}
+
+    monkeypatch.setattr(main, "exness_profile_status",
+                        lambda: {"real": {"configured": True}})
+    monkeypatch.setattr(main, "ExnessReadOnlyClient",
+                        type("FakeExnessReadOnlyClient", (), {"from_profile": staticmethod(lambda mode: FakeClient())}))
+    monkeypatch.setattr(main.real_history_sync, "evidence_report",
+                        lambda account_id: {
+                            "deal_type_counts": {"open": 2, "close": 2},
+                            "position_lifecycle_summary": {"closed_positions_reconciled": 1,
+                                                           "net_pnl_calculated": False},
+                            "close_cost_completeness_gaps": {"missing_close_commission": 1},
+                            "order_deal_linkage": {"status": "available"},
+                        })
+    async def ready():
+        return {"ready": True, "enabled": True}
+    async def review(messages, *, max_tokens=256):
+        prompt = messages[-1]["content"]
+        assert '"account_mode":"real"' in prompt
+        assert "demo" in prompt.lower()
+        return {"reply": "مراجعة Real: توجد فجوة في العمولة؛ التعلم متوقف."}
+    events = []
+    monkeypatch.setattr(main.local_ai_runtime, "readiness", ready)
+    monkeypatch.setattr(main.local_ai_runtime, "chat", review)
+    monkeypatch.setattr(main.ai_supervisor, "record_event",
+                        lambda **kwargs: events.append(kwargs) or True)
+
+    response = TestClient(main.app).post(
+        "/ai/supervisor/local-real-review", headers={"X-Admin-Token": "r" * 40}
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["account_mode"] == "real"
+    assert body["net_pnl_learning_enabled"] is False
+    assert body["demo_data_used"] is False
+    assert body["orders_sent"] is False
+    assert events[0]["account_mode"] == "real"
+    assert events[0]["payload"]["component"] == "local_ai_real_reconciliation_review"
+
+
+
+def test_server_error_capture_records_only_route_template_and_safe_metadata(monkeypatch):
+    from types import SimpleNamespace
+    from starlette.requests import Request
+    import main
+
+    captured = []
+    monkeypatch.setattr(main.ai_supervisor, "record_event",
+                        lambda **kwargs: captured.append(kwargs) or True)
+    scope = {
+        "type": "http", "method": "GET", "path": "/exness/accounts/real/snapshot",
+        "headers": [], "query_string": b"api_key=do-not-log",
+        "path_params": {"account_mode": "real"},
+        "route": SimpleNamespace(path="/exness/accounts/{account_mode}/snapshot"),
+        "server": ("test", 443), "scheme": "https", "client": ("testclient", 1),
+    }
+    main._record_server_error_event(Request(scope), "TimeoutError", 502)
+    assert len(captured) == 1
+    event = captured[0]
+    assert event["account_mode"] == "real"
+    assert event["event_type"] == "exception"
+    payload = event["payload"]
+    assert payload["component"] == "/exness/accounts/{account_mode}/snapshot"
+    assert payload["error_type"] == "TimeoutError"
+    assert payload["http_status"] == 502
+    assert "api_key" not in str(payload)
+    assert "real" not in payload["component"]
+
+
+
+def test_local_project_review_is_authenticated_read_only_and_records_no_changes(monkeypatch):
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "p" * 40)
+    monkeypatch.setattr(main.local_ai_runtime, "readiness", lambda: _ready_async())
+    calls = []
+    async def fake_chat(messages, max_tokens=256):
+        calls.append(messages)
+        return {"provider": "local", "reply": "مراجعة اختبارية", "internet_search_status": "available"}
+    async def _ready_async():
+        return {"ready": True, "enabled": True}
+    monkeypatch.setattr(main.local_ai_runtime, "chat", fake_chat)
+    events = []
+    monkeypatch.setattr(main.ai_supervisor, "record_event", lambda **kwargs: events.append(kwargs))
+    client = TestClient(main.app)
+    denied = client.post("/ai/supervisor/project-review")
+    assert denied.status_code in (401, 403)
+    response = client.post("/ai/supervisor/project-review",
+                           headers={"X-Admin-Token": "p" * 40})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["provider"] == "local"
+    assert payload["reply"] == "مراجعة اختبارية"
+    assert payload["read_only"] is True
+    assert payload["source_code_changed"] is False
+    assert payload["settings_changed"] is False
+    assert payload["orders_sent"] is False
+    assert payload["android_runtime_observed"] is False
+    assert len(calls) == 1
+    assert len(events) == 1
+    assert events[0]["payload"]["component"] == "local_ai_project_control_plane_review"
