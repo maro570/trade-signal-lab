@@ -205,6 +205,8 @@ private fun TradeDashboard() {
     var engineConfigBusy by remember { mutableStateOf(false) }
     var demoOptimization by remember { mutableStateOf<JSONObject?>(null) }
     var demoOptimizationStatus by remember { mutableStateOf("اقتراحات التحسين لم تُحمّل بعد.") }
+    var localStrategyReviewText by remember { mutableStateOf("لم تُشغّل مراجعة العقل المحلي لنتائج Demo بعد.") }
+    var localStrategyReviewBusy by remember { mutableStateOf(false) }
     var statsAiEvents by remember { mutableStateOf<JSONArray?>(null) }
     var statsLoadText by remember { mutableStateOf("لم يتم تحميل تقارير الأداء بعد.") }
     var statsLoading by remember { mutableStateOf(false) }
@@ -1550,6 +1552,29 @@ private fun TradeDashboard() {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("تحسين الإعدادات من نتائج Demo", fontWeight = FontWeight.Bold)
                                 Text(demoOptimizationStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                                Button(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    enabled = !localStrategyReviewBusy && appConfigToken.isNotBlank() && serverConnected,
+                                    onClick = {
+                                        localStrategyReviewBusy = true
+                                        scope.launch {
+                                            val result = withContext(Dispatchers.IO) {
+                                                runCatching {
+                                                    TradeApiClient.setApiToken(backendApiToken)
+                                                    TradeApiClient.runLocalDemoStrategyReview(baseUrl, appConfigToken)
+                                                }
+                                            }
+                                            result.onSuccess { payload ->
+                                                localStrategyReviewText = payload.optString("summary", "اكتملت المراجعة دون ملخص.")
+                                                statsRefreshTrigger++
+                                            }.onFailure { error ->
+                                                localStrategyReviewText = "تعذرت مراجعة العقل المحلي: ${error.message ?: "الخادم غير جاهز"}"
+                                            }
+                                            localStrategyReviewBusy = false
+                                        }
+                                    }
+                                ) { Text(if (localStrategyReviewBusy) "العقل المحلي يحلل نتائج Demo..." else "اطلب مراجعة العقل المحلي للاستراتيجيات الست") }
+                                Text(localStrategyReviewText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 val suggestions = demoOptimization?.optJSONArray("suggestions")
                                 if (suggestions != null && suggestions.length() > 0) {
                                     for (i in 0 until suggestions.length()) {
