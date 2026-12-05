@@ -83,6 +83,8 @@ def test_forward_engine_accuracy_uses_only_resolved_rows(monkeypatch, tmp_path):
         db.executemany("INSERT INTO forecast_observations VALUES(?,?,?,?,?,?,?,?)", [
             ("EURUSD", "5m", "chronos_2", 3, 1.0, 1.1, 1.08, 10),
             ("EURUSD", "5m", "chronos_2", 3, 1.0, 1.1, None, None),
+            ("EURUSD", "1d", "chronos_2", 3, 1.0, 1.1, 1.08, 11),
+            ("EURUSD", "5m", "unapproved_engine", 3, 1.0, 1.1, 1.08, 12),
         ])
     monkeypatch.setattr(local_ai_tools.forecast_monitor, "_db_path", lambda: path)
     result = local_ai_tools.dispatch_tool("get_forward_engine_accuracy", {})
