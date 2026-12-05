@@ -1,0 +1,54 @@
+name: Initialize persistent Android signing key
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type CREATE to generate a new permanent signing key. Run only once."
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  generate-signing-key:
+    if: inputs.confirm == 'CREATE'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Generate permanent signing key package
+        shell: bash
+        run: |
+          set -euo pipefail
+          STORE_PASSWORD="$(openssl rand -hex 32)"
+          KEY_ALIAS="trade-signal-lab"
+          KEY_PASSWORD="$STORE_PASSWORD"
+          KEYSTORE="$RUNNER_TEMP/trade-signal-lab-release.jks"
+          OUT="$RUNNER_TEMP/signing-package"
+          mkdir -p "$OUT"
+          keytool -genkeypair -noprompt -v \
+            -keystore "$KEYSTORE" -storetype JKS \
+            -alias "$KEY_ALIAS" -keyalg RSA -keysize 4096 -validity 10000 \
+            -dname "CN=Trade Signal Lab, OU=Android, O=Trade Signal Lab, L=Alexandria, ST=Alexandria, C=EG" \
+            -storepass "$STORE_PASSWORD" -keypass "$KEY_PASSWORD"
+          cp "$KEYSTORE" "$OUT/trade-signal-lab-release.jks"
+          base64 -w 0 "$KEYSTORE" > "$OUT/ANDROID_KEYSTORE_BASE64.txt"
+          {
+            echo "ANDROID_KEYSTORE_PASSWORD=$STORE_PASSWORD"
+            echo "ANDROID_KEY_ALIAS=$KEY_ALIAS"
+            echo "ANDROID_KEY_PASSWORD=$KEY_PASSWORD"
+          } > "$OUT/ANDROID_SIGNING_SECRETS.txt"
+          chmod 600 "$OUT"/*
+      - name: Upload signing package (private artifact, 1 day)
+        uses: actions/upload-artifact@v4
+        with:
+          name: trade-signal-lab-signing-bootstrap
+          path: ${{ runner.temp }}/signing-package/*
+          if-no-files-found: error
+          retention-days: 1
