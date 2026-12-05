@@ -1907,7 +1907,7 @@ private fun TradeDashboard() {
                             exnessPrivateKeyInput.isNotBlank() && exnessAccountIdInput.isNotBlank() && exnessGatewayInput.isNotBlank(),
                         onClick = {
                             accountSaveBusy = true
-                            accountSaveStatus = "جارٍ حفظ واختبار ملف Exness ${exnessAccountMode.uppercase()}..."
+                            accountSaveStatus = "جارٍ حفظ ملف Exness ${exnessAccountMode.uppercase()} على الخادم..."
                             scope.launch {
                                 val result = withContext(Dispatchers.IO) {
                                     runCatching {
@@ -1915,25 +1915,15 @@ private fun TradeDashboard() {
                                             baseUrl, appConfigToken, exnessAccountMode,
                                             exnessApiKeyInput, exnessPrivateKeyInput, exnessAccountIdInput, exnessGatewayInput
                                         )
-                                        runCatching { TradeApiClient.testExnessAccountProfile(baseUrl, exnessAccountMode) }
                                     }
                                 }
-                                result.onSuccess { connectionResult ->
+                                result.onSuccess {
                                     exnessApiKeyInput = ""
                                     exnessPrivateKeyInput = ""
                                     exnessUniverseNextCursor = 0
                                     prefs.edit().remove("exness_universe_cursor_${exnessAccountMode}").apply()
                                     exnessUniverseAuditTrigger++
-                                    accountSaveStatus = if (connectionResult.isSuccess) {
-                                        "تم حفظ ملف ${if (exnessAccountMode == "demo") "Demo" else "Real"} ونجح اختبار الاتصال للقراءة فقط."
-                                    } else {
-                                        val detail = connectionResult.exceptionOrNull()?.message.orEmpty()
-                                        if (detail.contains("HTTP 502")) {
-                                            "تم حفظ ملف ${if (exnessAccountMode == "demo") "Demo" else "Real"} بنجاح. تعذر فقط اختبار الاتصال مع Exness (502)؛ بيانات الحساب محفوظة على الخادم."
-                                        } else {
-                                            "تم حفظ ملف الحساب، لكن اختبار الاتصال لم ينجح: ${detail.ifBlank { "راجع إعدادات Exness" }}"
-                                        }
-                                    }
+                                    accountSaveStatus = "تم حفظ ملف ${if (exnessAccountMode == "demo") "Demo" else "Real"} مشفرًا على الخادم. اختبر الاتصال من الزر المنفصل دون إعادة إدخال المفاتيح."
                                 }.onFailure { error ->
                                     accountSaveStatus = "تعذر حفظ ملف Exness: ${error.message ?: error.javaClass.simpleName}"
                                 }
