@@ -114,5 +114,6 @@ Repeat for `qwen3_0_6b_q4km`. Do not run both servers together. Do not change `T
 - Qwen3.5-0.8B official base model: https://huggingface.co/Qwen/Qwen3.5-0.8B
 - Qwen3.5-0.8B GGUF conversion and quantization details: https://huggingface.co/axteam/Qwen3.5-0.8B-GGUF
 - LFM3-1.7B model card (Arabic, agentic training): https://huggingface.co/LiquidAI/LFM3-1.7B
+- LFM Open License commercial threshold: https://www.liquid.ai/lfm-license
 - LFM3-1.7B GGUF sizes/runtime: https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF
 - llama.cpp server function calling: https://github.com/ggml-org/llama.cpp/blob/master/docs/function-calling.md
