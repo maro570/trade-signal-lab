@@ -495,3 +495,52 @@ def test_new_exception_diagnosis_uses_local_ai_and_records_notification_event(mo
     assert events[0]["event_type"] == "ai_review"
     assert events[0]["payload"]["component"] == "local_ai_error_diagnostics"
     assert events[0]["payload"]["details"]["orders_sent"] is False
+
+
+
+def test_local_real_review_is_separate_and_never_uses_demo_learning(monkeypatch):
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "r" * 40)
+    class FakeClient:
+        account_id = "12345678"
+        def read_account(self):
+            return {"account_id": self.account_id}
+
+    monkeypatch.setattr(main, "exness_profile_status",
+                        lambda: {"real": {"configured": True}})
+    monkeypatch.setattr(main.ExnessReadOnlyClient, "from_profile",
+                        lambda mode: FakeClient())
+    monkeypatch.setattr(main.real_history_sync, "evidence_report",
+                        lambda account_id: {
+                            "deal_type_counts": {"open": 2, "close": 2},
+                            "position_lifecycle_summary": {"closed_positions_reconciled": 1,
+                                                           "net_pnl_calculated": False},
+                            "close_cost_completeness_gaps": {"missing_close_commission": 1},
+                            "order_deal_linkage": {"status": "available"},
+                        })
+    async def ready():
+        return {"ready": True, "enabled": True}
+    async def review(messages, *, max_tokens=256):
+        prompt = messages[-1]["content"]
+        assert '"account_mode":"real"' in prompt
+        assert "demo" in prompt.lower()
+        return {"reply": "مراجعة Real: توجد فجوة في العمولة؛ التعلم متوقف."}
+    events = []
+    monkeypatch.setattr(main.local_ai_runtime, "readiness", ready)
+    monkeypatch.setattr(main.local_ai_runtime, "chat", review)
+    monkeypatch.setattr(main.ai_supervisor, "record_event",
+                        lambda **kwargs: events.append(kwargs) or True)
+
+    response = TestClient(main.app).post(
+        "/ai/supervisor/local-real-review", headers={"X-Admin-Token": "r" * 40}
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["account_mode"] == "real"
+    assert body["net_pnl_learning_enabled"] is False
+    assert body["demo_data_used"] is False
+    assert body["orders_sent"] is False
+    assert events[0]["account_mode"] == "real"
+    assert events[0]["payload"]["component"] == "local_ai_real_reconciliation_review"
