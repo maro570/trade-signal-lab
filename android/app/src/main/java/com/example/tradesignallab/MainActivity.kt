@@ -1317,7 +1317,39 @@ private fun TradeDashboard() {
                                 }
                                 if (chatBusy) CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
                             }
-                            Text("اختيار المزود", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("حالة مزودي الذكاء الاصطناعي", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val providerRows = aiProviderSnapshot?.optJSONObject("providers") ?: JSONObject()
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                val localState = aiProviderSnapshot?.optJSONObject("local") ?: JSONObject()
+                                val localReady = localState.optBoolean("ready", localState.optBoolean("configured", false))
+                                Surface(shape = RoundedCornerShape(13.dp), color = Color(0xFF102D32),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, if (localReady) Color(0xFF25C995) else Color(0xFF596777))) {
+                                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text("العقل المحلي", fontWeight = FontWeight.SemiBold)
+                                        Text(if (localReady) "جاهز على الخادم" else "غير جاهز",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (localReady) Color(0xFF55E7B5) else Color(0xFFFFB86B))
+                                    }
+                                }
+                                listOf("gemini" to "Gemini", "groq" to "Groq", "cloudflare" to "Cloudflare", "zai" to "Z.AI")
+                                    .forEach { (id, label) ->
+                                        val configured = providerRows.optJSONObject(id)?.optBoolean("configured", false) == true
+                                        val eligible = id in eligibleAiProviders
+                                        Surface(shape = RoundedCornerShape(13.dp),
+                                            color = if (eligible) Color(0xFF102D32) else Color(0xFF172536),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp,
+                                                if (eligible) Color(0xFF25C995) else Color(0xFF596777))) {
+                                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                Text(label, fontWeight = FontWeight.SemiBold)
+                                                Text(when { eligible -> "متاح"; configured -> "مُعدّ وغير متاح حالياً"; else -> "غير مُعدّ" },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (eligible) Color(0xFF55E7B5) else MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
+                                    }
+                            }
+                            Text("اختيار المزود للمحادثة", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 FilterChip(selected = chatProvider == "auto", onClick = {
                                     chatProvider = "auto"; prefs.edit().putString("ai_chat_provider", "auto").apply()
