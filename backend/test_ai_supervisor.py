@@ -367,3 +367,32 @@ def test_local_error_diagnosis_uses_real_journal_evidence_without_fake_tool_clai
     assert "get_recent_errors" not in observed["prompt"]
     assert body["orders_sent"] is False
     assert body["settings_changed"] is False
+
+
+def test_event_journal_keeps_full_safe_diagnostic_fields(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_AI_LEARNING_DB_PATH", str(tmp_path / "diagnostics.sqlite3"))
+    summary = "تفاصيل تشخيصية " * 45
+    ai_supervisor.record_event(
+        "http-5xx-diagnostic", "system", "exception",
+        {
+            "component": "/ai/providers",
+            "request_method": "GET",
+            "request_path": "/ai/providers",
+            "error_type": "RuntimeError",
+            "http_status": 500,
+            "reason": "server_returned_http_5xx",
+            "details": {
+                "summary": summary,
+                "source_event_ids": ["event-1", "event-2"],
+                "private_key": "must-not-persist",
+            },
+        },
+    )
+    event = ai_supervisor.recent_events("system", 10)[0]
+    payload = event["payload"]
+    assert payload["request_method"] == "GET"
+    assert payload["request_path"] == "/ai/providers"
+    assert len(payload["details"]["summary"]) == len(summary)
+    assert payload["details"]["source_event_ids"] == ["event-1", "event-2"]
+    assert "private_key" not in json.dumps(payload)
+    assert "must-not-persist" not in json.dumps(payload)
