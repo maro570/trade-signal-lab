@@ -4685,7 +4685,7 @@ async def ai_supervisor_diagnose_errors(
         "سجلات الأدلة (JSON): " + evidence
     )
     result = await local_ai_runtime.chat(
-        [{"role": "user", "content": prompt}], max_tokens=420
+        [{"role": "user", "content": prompt}], max_tokens=320
     )
     summary = str(result.get("reply", "")).strip()[:1400]
     diagnosis_event_id = f"local-ai-error-diagnosis:{time.time_ns()}"
