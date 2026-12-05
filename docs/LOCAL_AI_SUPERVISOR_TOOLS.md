@@ -5,11 +5,11 @@ inference runtime, or provider secrets.
 
 ## Read-only tools
 The local chat gateway advertises a closed allowlist: system overview, engine configuration,
-strategy configuration, Demo learning metrics, sanitized Real activity, and AI provider/quota
-health. Unknown tools and non-empty arguments are rejected. No credentials, arbitrary files,
+strategy configuration, forward-only engine accuracy for the eight approved engines on 1m/5m/15m/30m/1h/4h,
+Demo learning metrics, sanitized Real activity, and AI provider/quota health. Unknown tools and non-empty arguments are rejected. No credentials, arbitrary files,
 broker clients, order execution, risk-limit changes, or configuration writes are exposed.
 
-At most three tool calls are executed per chat turn. A model/template that does not emit
+At most three tool calls are executed per chat turn. Tool names must match the closed allowlist, call IDs must be unique, and argument payloads are size-bounded. Local inference requests are serialized within one backend process and the memory guard is checked again after acquiring the lock. A model/template that does not emit
 OpenAI-style tool calls falls back to ordinary chat. llama.cpp is started with \`--jinja\`;
 compatibility must still be smoke-tested on the actual server.
 
@@ -33,5 +33,5 @@ No installer is required for this work. Keep the already-installed model and lla
 The measured ~1.5 GiB cgroup limit is fixed. The backend now blocks local-model requests
 unless at least 900 MiB of cgroup memory headroom is available. This is a guard, not a
 reservation: heavy engine inference and local-model inference must still be scheduled
-separately, and the local model must remain an intermittent assistant rather than a
+separately; the current single-flight lock serializes local chat requests only and is not a shared lock with engine or optimizer workers, and the local model must remain an intermittent assistant rather than a
 continuously running heavy supervisor. Do not install another model, runtime, framework, or dependency. Improve and benchmark only the existing local model.
