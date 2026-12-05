@@ -1921,7 +1921,12 @@ private fun TradeDashboard() {
                                     accountSaveStatus = if (connectionResult.isSuccess) {
                                         "تم حفظ ملف ${if (exnessAccountMode == "demo") "Demo" else "Real"} ونجح اختبار الاتصال للقراءة فقط."
                                     } else {
-                                        "تم حفظ ملف الحساب، لكن اختبار الاتصال لم ينجح: ${connectionResult.exceptionOrNull()?.message ?: "راجع إعدادات Exness"}"
+                                        val detail = connectionResult.exceptionOrNull()?.message.orEmpty()
+                                        if (detail.contains("HTTP 502")) {
+                                            "تم حفظ ملف ${if (exnessAccountMode == "demo") "Demo" else "Real"} بنجاح. تعذر فقط اختبار الاتصال مع Exness (502)؛ بيانات الحساب محفوظة على الخادم."
+                                        } else {
+                                            "تم حفظ ملف الحساب، لكن اختبار الاتصال لم ينجح: ${detail.ifBlank { "راجع إعدادات Exness" }}"
+                                        }
                                     }
                                 }.onFailure { error ->
                                     accountSaveStatus = "تعذر حفظ ملف Exness: ${error.message ?: error.javaClass.simpleName}"
@@ -1930,7 +1935,28 @@ private fun TradeDashboard() {
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("حفظ واختبار ملف Exness ${exnessAccountMode.uppercase()}") }
+                    ) { Text("حفظ ملف Exness ${exnessAccountMode.uppercase()}") }
+                    OutlinedButton(
+                        enabled = !accountSaveBusy && backendApiToken.isNotBlank(),
+                        onClick = {
+                            accountSaveBusy = true
+                            accountSaveStatus = "جارٍ إعادة اختبار اتصال Exness ${exnessAccountMode.uppercase()} دون إعادة إدخال المفاتيح..."
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        TradeApiClient.setApiToken(backendApiToken)
+                                        TradeApiClient.testExnessAccountProfile(baseUrl, exnessAccountMode)
+                                    }
+                                }
+                                accountSaveStatus = result.fold(
+                                    onSuccess = { "اتصال Exness ${exnessAccountMode.uppercase()} ناجح. قراءة الحساب تمت دون إرسال أوامر." },
+                                    onFailure = { "الملف المحفوظ لم يتغير. فشل اختبار الاتصال فقط: ${it.message ?: "تحقق من الخادم وGateway وبيانات Exness"}" }
+                                )
+                                accountSaveBusy = false
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("اختبار اتصال Exness ${exnessAccountMode.uppercase()}") }
                     Text(accountSaveStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
