@@ -510,8 +510,8 @@ def test_local_real_review_is_separate_and_never_uses_demo_learning(monkeypatch)
 
     monkeypatch.setattr(main, "exness_profile_status",
                         lambda: {"real": {"configured": True}})
-    monkeypatch.setattr(main.ExnessReadOnlyClient, "from_profile",
-                        lambda mode: FakeClient())
+    monkeypatch.setattr(main, "ExnessReadOnlyClient",
+                        type("FakeExnessReadOnlyClient", (), {"from_profile": staticmethod(lambda mode: FakeClient())}))
     monkeypatch.setattr(main.real_history_sync, "evidence_report",
                         lambda account_id: {
                             "deal_type_counts": {"open": 2, "close": 2},
