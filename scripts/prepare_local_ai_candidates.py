@@ -51,6 +51,14 @@ def metadata(repo: str) -> tuple[str, dict]:
     return revision, payload
 
 
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def stage(candidate: dict) -> dict:
     revision, payload = metadata(candidate["repo"])
     siblings = payload.get("siblings", [])
@@ -70,7 +78,7 @@ def stage(candidate: dict) -> dict:
     if target.exists():
         if not target.is_file() or target.stat().st_size != expected_size:
             raise RuntimeError(f"Candidate path exists but differs from pinned artifact; preserving it: {target}")
-        digest = hashlib.sha256(target.read_bytes()).hexdigest()
+        digest = file_sha256(target)
         if digest != expected_sha:
             raise RuntimeError(f"Candidate checksum mismatch; preserving existing file: {target}")
         return {**candidate, "revision": revision, "sha256": digest,
@@ -116,7 +124,6 @@ def main() -> int:
         print("STOP: /app/data durable storage is unavailable.", file=sys.stderr)
         return 2
     CANDIDATE_DIR.mkdir(parents=True, exist_ok=True)
-    required = sum(int((x.get("size") or 800_000_000)) for x in [])
     free = shutil.disk_usage(DATA).free
     minimum = 1_600_000_000
     if free < minimum:
