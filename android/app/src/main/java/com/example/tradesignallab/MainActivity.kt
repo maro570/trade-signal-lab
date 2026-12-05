@@ -229,6 +229,9 @@ private fun TradeDashboard() {
     var liveStatusText by remember { mutableStateOf("لم يتم فحص حالة التداول الحقيقي بعد.") }
     var liveJournalItems by remember { mutableStateOf(listOf<JSONObject>()) }
     var liveJournalMessage by remember { mutableStateOf("يتم تحديث سجل طلبات التنفيذ تلقائياً.") }
+    var pendingTradeCandidate by remember { mutableStateOf<JSONObject?>(null) }
+    var pendingTradeMessage by remember { mutableStateOf("لا توجد فرصة تنتظر الموافقة حالياً.") }
+    var tradeDecisionBusy by remember { mutableStateOf(false) }
     var brokerDealItems by remember { mutableStateOf(listOf<JSONObject>()) }
     var brokerDealsMessage by remember { mutableStateOf("سجل Exness التاريخي لم يتم تحميله بعد.") }
     var historyAccountMode by remember { mutableStateOf(prefs.getString("history_account_mode", "demo") ?: "demo") }
@@ -785,6 +788,19 @@ private fun TradeDashboard() {
                     Triple(status, journal, accounts)
                 }
 
+                val pendingTrade = withContext(Dispatchers.IO) {
+                    runCatching { TradeApiClient.autoLivePending(baseUrl) }
+                }
+                pendingTrade.onSuccess { payload ->
+                    pendingTradeCandidate = payload.optJSONObject("candidate")?.let { JSONObject(it.toString()) }
+                    pendingTradeMessage = when {
+                        payload.optBoolean("pending", false) && pendingTradeCandidate != null -> "فرصة جديدة تتطلب قرارك قبل انتهاء صلاحيتها."
+                        payload.optBoolean("research_only", false) -> "جلسة Demo بحثية للقراءة فقط؛ لا توجد موافقات تنفيذ."
+                        payload.optBoolean("expired", false) -> "انتهت صلاحية الفرصة؛ لم يتم إرسال أمر."
+                        else -> "لا توجد فرصة تنتظر الموافقة حالياً."
+                    }
+                }.onFailure { pendingTradeMessage = "تعذر تحديث فرصة الصفقة: ${it.message ?: "خطأ اتصال"}" }
+
                 val status = cycle.first
                 if (status != null) {
                     val orders = status.optInt("orders_sent", 0)
@@ -1151,6 +1167,78 @@ private fun TradeDashboard() {
                             historyAccountMode = "real"
                             prefs.edit().putString("history_account_mode", "real").apply()
                         }, label = { Text("Real") }, modifier = Modifier.weight(1f))
+                    }
+                    Surface(shape = RoundedCornerShape(22.dp), color = Color(0xFF0B1B2B),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, if (pendingTradeCandidate != null) Color(0xFFFFC36B) else Color(0xFF173F55)),
+                        modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("تذكرة الصفقة والموافقة", fontWeight = FontWeight.Bold)
+                                    Text(pendingTradeMessage, style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (tradeDecisionBusy) CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                            }
+                            val candidate = pendingTradeCandidate
+                            if (candidate == null) {
+                                Text("عند ظهور فرصة مؤهلة ستظهر هنا تفاصيل الدخول ووقف الخسارة والهدف، مع زري الموافقة والرفض.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                val candidateMode = candidate.optString("account_mode", "real").lowercase()
+                                val entry = candidate.optString("entry", "—")
+                                val stop = candidate.optString("stop_loss", "—")
+                                val target = candidate.optString("take_profit", "—")
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    UiMetricCard("الحساب", candidateMode.uppercase(), "Exness", if (candidateMode == "real") Color(0xFFFFC36B) else Color(0xFF6BBEFF), Modifier.weight(1f))
+                                    UiMetricCard("الاتجاه", candidate.optString("side", "—").uppercase(), candidate.optString("timeframe", "—"), Color(0xFF42DDAA), Modifier.weight(1f))
+                                    UiMetricCard("قوة الإشارة", "${candidate.optInt("score", 0)}/100", "تقييم المحرك", Color(0xFF9DADFF), Modifier.weight(1f))
+                                }
+                                Text("الأداة: ${candidate.optString("instrument", "—")} • الحجم: ${candidate.optString("volume", "—")}",
+                                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    UiMetricCard("الدخول", entry, "سعر الإشارة", Color(0xFF6BBEFF), Modifier.weight(1f))
+                                    UiMetricCard("وقف الخسارة", stop, "SL", Color(0xFFFF8B9A), Modifier.weight(1f))
+                                    UiMetricCard("الهدف", target, "TP", Color(0xFF42DDAA), Modifier.weight(1f))
+                                }
+                                Text("تنتهي صلاحية الفرصة: ${candidate.optString("expires_at", "حسب الخادم")}. سيعيد الخادم فحص الشمعة والسعر والحماية قبل التنفيذ.",
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(enabled = !tradeDecisionBusy && candidateMode == "real" && liveConfirmToken.length >= 32,
+                                        onClick = {
+                                            tradeDecisionBusy = true
+                                            scope.launch {
+                                                val result = withContext(Dispatchers.IO) { runCatching {
+                                                    TradeApiClient.setApiToken(backendApiToken)
+                                                    TradeApiClient.autoLiveApprove(baseUrl, liveConfirmToken, candidate.optString("candidate_id"))
+                                                } }
+                                                result.onSuccess { payload ->
+                                                    pendingTradeCandidate = null
+                                                    pendingTradeMessage = "تم إرسال قرار الموافقة للخادم: ${payload.optString("decision")}. تابع حالة التنفيذ في السجل."
+                                                }.onFailure { pendingTradeMessage = "لم تتم الموافقة: ${it.message ?: "فشل التحقق"}؛ لم يتم اعتبار الصفقة منفذة." }
+                                                val refreshed = withContext(Dispatchers.IO) { runCatching { TradeApiClient.autoLivePending(baseUrl) } }
+                                                refreshed.onSuccess { pendingTradeCandidate = it.optJSONObject("candidate") }
+                                                tradeDecisionBusy = false
+                                            }
+                                        }, modifier = Modifier.weight(1f)) { Text("موافقة وتنفيذ") }
+                                    OutlinedButton(enabled = !tradeDecisionBusy,
+                                        onClick = {
+                                            tradeDecisionBusy = true
+                                            scope.launch {
+                                                val result = withContext(Dispatchers.IO) { runCatching {
+                                                    TradeApiClient.setApiToken(backendApiToken)
+                                                    TradeApiClient.autoLiveReject(baseUrl, candidate.optString("candidate_id"))
+                                                } }
+                                                result.onSuccess {
+                                                    pendingTradeCandidate = null
+                                                    pendingTradeMessage = "تم رفض الفرصة؛ لم يتم إرسال أمر."
+                                                }.onFailure { pendingTradeMessage = "تعذر رفض الفرصة: ${it.message}" }
+                                                tradeDecisionBusy = false
+                                            }
+                                        }, modifier = Modifier.weight(1f)) { Text("رفض الفرصة") }
+                                }
+                            }
+                        }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         UiMetricCard("طلبات", filteredJournal.size.toString(), "سجل التطبيق", Color(0xFF6BBEFF), Modifier.weight(1f))
