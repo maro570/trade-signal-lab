@@ -3056,6 +3056,39 @@ async def _ai_supervisor_start_loop():
                         )
                     except Exception:
                         pass
+            # The server-local model is the primary continuous operations analyst.
+            # It can inspect only the explicit read-only tools exposed by local_ai_runtime.
+            try:
+                local_state = await local_ai_runtime.readiness()
+                if local_state.get("ready"):
+                    local_result = await local_ai_runtime.chat(
+                        [{"role": "user", "content": (
+                            "نفّذ مراجعة تشغيلية مختصرة للنظام الآن باستخدام أدوات القراءة المتاحة. "
+                            "راجع صحة المحركات الثمانية، بيانات التوقعات المستقبلية، نتائج Demo المغلقة "
+                            "والتكاليف، صحة مزودي الذكاء الاصطناعي، وأحداث النظام الحديثة. "
+                            "لا تستخدم نشاط Real للتعلم. اذكر فقط مشكلة مثبتة أو نقص دليل واضح، "
+                            "وحدد شدتها وما يحتاج انتباه المستخدم. لا تقترح تنفيذ صفقة أو تغيير إعدادات. "
+                            "إذا لم توجد مشكلة مهمة، قل: لا توجد مشكلة حرجة مرصودة. "
+                            "أعد النتيجة بالعربية في نقاط قصيرة."
+                        )}],
+                        max_tokens=220
+                    )
+                    local_reply = str(local_result.get("reply", "")).strip()[:900]
+                    if local_reply:
+                        ai_supervisor.record_event(
+                            event_id=f"local-ai-supervisor:{time.time_ns()}",
+                            account_mode="system", event_type="ai_review",
+                            payload={
+                                "status": "reviewed",
+                                "component": "local_ai_primary_supervisor",
+                                "reason": "scheduled_local_review",
+                                "details": {"summary": local_reply}
+                            }
+                        )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logging.warning("Local AI supervisor review unavailable: %s", type(exc).__name__)
             await asyncio.sleep(interval)
 
     _ai_supervisor_task = asyncio.create_task(loop())
