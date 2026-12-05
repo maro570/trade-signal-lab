@@ -2807,6 +2807,8 @@ def exness_live_auto_approval_mode(req: AutoLiveApprovalModeRequest,
 def exness_live_auto_pending():
     """Return the current unexpired trade candidate, if any; never sends an order."""
     st = auto_live.get_state()
+    if st.get("research_only", "0") == "1":
+        return {"pending": False, "research_only": True, "orders_sent": False}
     if not st.get("pending_candidate"):
         return {"pending": False}
     try:
