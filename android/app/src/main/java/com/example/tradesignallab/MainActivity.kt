@@ -373,7 +373,7 @@ private fun TradeDashboard() {
             }
             if (appConfigToken.isNotBlank() && supervisorStatusLoaded) {
                 val notificationBatch = withContext(Dispatchers.IO) {
-                    runCatching { TradeApiClient.aiSupervisorEvents(baseUrl, appConfigToken, "all", 80) }
+                    runCatching { TradeApiClient.aiSupervisorEvents(baseUrl, appConfigToken, "all", 200) }
                 }
                 notificationBatch.onSuccess { payload ->
                     val rows = payload.optJSONArray("items") ?: JSONArray()
@@ -406,27 +406,42 @@ private fun TradeDashboard() {
                                 }
                             }
                         }
-                        fresh.asReversed().takeLast(8).forEach { item ->
-                            val kind = item.optString("event_type")
-                            val data = item.optJSONObject("payload") ?: JSONObject()
-                            val component = data.optString("component")
-                            if (kind in setOf("ai_review", "engine_health", "risk_gate", "exception", "reconciliation", "execution_status") ||
-                                (kind == "analysis" && data.optString("source") == "eight_engine_strategy_consensus")) {
+                        // Notify for every new actionable journal event. Periodic server-health
+                        // heartbeats are intentionally excluded to avoid a notification every minute.
+                        // Deliver oldest-first and do not silently discard bursts of learning/review events.
+                        fresh.asReversed().filter { it.optString("event_type") != "server_health" }
+                            .takeLast(40).forEach { item ->
+                                val kind = item.optString("event_type")
+                                val data = item.optJSONObject("payload") ?: JSONObject()
                                 val details = data.optJSONObject("details") ?: JSONObject()
+                                val component = data.optString("component")
+                                val account = when (item.optString("account_mode")) {
+                                    "demo" -> "Demo"
+                                    "real" -> "Real"
+                                    else -> "النظام"
+                                }
                                 val summary = details.optString("summary").ifBlank {
-                                    data.optString("reason").ifBlank { data.optString("status", "حدث جديد") }
+                                    details.optString("findings").ifBlank {
+                                        data.optString("reason").ifBlank {
+                                            data.optString("status").ifBlank { "تم تسجيل حدث جديد." }
+                                        }
+                                    }
                                 }
                                 val title = when {
-                                    component.startsWith("local_ai_") -> "مراجعة العقل المحلي"
-                                    kind == "risk_gate" -> "تنبيه بوابة المخاطر"
-                                    kind == "engine_health" -> "تنبيه حالة المحركات"
-                                    kind == "analysis" -> "إشارة بحثية من محركات Demo"
-                                    kind == "exception" -> "تنبيه خطأ بالنظام"
-                                    else -> "تحديث من مشرف Trade Signal Lab"
+                                    component.startsWith("local_ai_") -> "العقل المحلي • $account"
+                                    kind == "risk_gate" -> "تنبيه بوابة المخاطر • $account"
+                                    kind == "engine_health" -> "حالة المحركات • $account"
+                                    kind == "analysis" -> "نتيجة تحليل جديدة • $account"
+                                    kind == "exception" -> "خطأ يحتاج المراجعة • $account"
+                                    kind == "reconciliation" -> "مراجعة سجل الصفقات • $account"
+                                    kind == "execution_status" -> "تحديث حالة التشغيل • $account"
+                                    kind == "ai_review" -> "مراجعة الذكاء الاصطناعي • $account"
+                                    else -> "تحديث Trade Signal Lab • $account"
                                 }
-                                postAISupervisorEventNotification(context, item.optString("event_id"), title, summary)
+                                postAISupervisorEventNotification(
+                                    context, item.optString("event_id"), title, summary
+                                )
                             }
-                        }
                         if (newestId.isNotBlank()) statePrefs.edit().putString("last_ai_supervisor_notification_event", newestId).apply()
                     }
                 }
