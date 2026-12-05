@@ -62,10 +62,10 @@ import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
     private lateinit var eventsNotificationPermissionLauncher: ActivityResultLauncher<String>
-    private var notificationNavigationHandler: ((String) -> Unit)? = null
+    private var notificationNavigationHandler: ((String, String) -> Unit)? = null
     private var returnedFromBackground = false
 
-    fun setNotificationNavigationHandler(handler: ((String) -> Unit)?) {
+    fun setNotificationNavigationHandler(handler: ((String, String) -> Unit)?) {
         notificationNavigationHandler = handler
     }
 
@@ -78,14 +78,14 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         if (returnedFromBackground) {
             returnedFromBackground = false
-            notificationNavigationHandler?.invoke(intent?.getStringExtra("open_screen") ?: "home")
+            notificationNavigationHandler?.invoke(intent?.getStringExtra("open_screen") ?: "home", intent?.getStringExtra("event_id").orEmpty())
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        notificationNavigationHandler?.invoke(intent.getStringExtra("open_screen") ?: "home")
+        notificationNavigationHandler?.invoke(intent.getStringExtra("open_screen") ?: "home", intent.getStringExtra("event_id").orEmpty())
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -203,9 +203,11 @@ private fun TradeDashboard() {
         mutableStateOf(activity?.intent?.getStringExtra("open_screen")
             ?.takeIf { it in setOf("home", "trades", "ai_chat", "stats", "notifications", "settings") } ?: "home")
     }
+    var selectedNotificationEventId by remember { mutableStateOf(activity?.intent?.getStringExtra("event_id").orEmpty()) }
     DisposableEffect(activity) {
-        activity?.setNotificationNavigationHandler { screen ->
+        activity?.setNotificationNavigationHandler { screen, eventId ->
             activeScreen = if (screen in setOf("home", "trades", "ai_chat", "stats", "notifications", "settings")) screen else "home"
+            if (eventId.isNotBlank()) selectedNotificationEventId = eventId
         }
         onDispose { activity?.setNotificationNavigationHandler(null) }
     }
@@ -2319,7 +2321,8 @@ fun postAISupervisorEventNotification(context: Context, eventId: String, title: 
         .setContentIntent(PendingIntent.getActivity(
             context, 7600 + (eventId.hashCode() and 0x0fffffff),
             Intent(context, MainActivity::class.java)
-                .putExtra("open_screen", "ai_chat")
+                .putExtra("open_screen", "notifications")
+                .putExtra("event_id", eventId)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )).setAutoCancel(true)
