@@ -51,6 +51,7 @@ jobs:
         shell: bash
         run: |
           bash -n scripts/install_server_local_ai.sh
+          bash -n backend/FINALIZE_TSL_ONCE.sh
           if find android -type f \( -name '*.gguf' -o -name 'llama-server' \) | grep -q .; then
             echo 'Local model weights or inference binary must never be packaged in Android.'
             exit 1
