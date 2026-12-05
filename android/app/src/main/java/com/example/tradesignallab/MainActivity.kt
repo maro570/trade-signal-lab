@@ -1415,8 +1415,17 @@ private fun TradeDashboard() {
                                         val item = statsStrategies!!.optJSONObject(i) ?: continue
                                         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                Text(item.optString("strategy_key"), fontWeight = FontWeight.SemiBold)
-                                                Text("${item.optInt("closed_demo_trades")} صفقة مغلقة • صافي ${item.opt("net_profit")?.toString() ?: "—"} ${item.optString("currency")}",
+                                                val strategyName = when (item.optString("strategy_key")) {
+                                                    "bollinger_rsi_mean_reversion" -> "الارتداد للمتوسط"
+                                                    "donchian_atr_breakout" -> "اختراق القنوات"
+                                                    "ema_directional_efficiency_trend" -> "اتجاه المتوسطات"
+                                                    "liquidity_sweep_reversal" -> "انعكاس السيولة"
+                                                    "macd_roc_momentum" -> "زخم السوق"
+                                                    "volatility_expansion" -> "اتساع التذبذب"
+                                                    else -> "استراتيجية"
+                                                }
+                                                Text(strategyName, fontWeight = FontWeight.SemiBold)
+                                                Text("${item.optInt("closed_demo_trades")} صفقة • صافي ${item.opt("net_profit")?.toString() ?: "—"} ${item.optString("currency")}",
                                                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
                                             val raw = item.optDouble("win_rate", 0.0)
@@ -1446,8 +1455,21 @@ private fun TradeDashboard() {
                                             Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(
                                                 if (engine.optString("status").contains("PASS", true) || engine.optString("status").contains("READY", true)) Color(0xFF42DDAA) else Color(0xFFFFC36B)))
                                             Spacer(Modifier.width(9.dp))
-                                            Text(engine.optString("id", "محرك"), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                                            Text(engine.optString("status", "—"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            val engineName = when (engine.optString("id")) {
+                                                "chronos_bolt_tiny" -> "Chronos Bolt"
+                                                "chronos_2" -> "Chronos 2"
+                                                "granite_ttm_r2" -> "Granite TTM"
+                                                "kronos_mini" -> "Kronos"
+                                                "toto_2_22m" -> "Toto 22M"
+                                                "toto_2_4m" -> "Toto 4M"
+                                                "tirex" -> "TiRex"
+                                                "sundial_base_128m" -> "Sundial"
+                                                else -> "محرك"
+                                            }
+                                            val engineReady = engine.optString("status").contains("PASS", true) || engine.optString("status").contains("READY", true)
+                                            Text(engineName, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                            Text(if (engineReady) "جاهز" else "يفحص", style = MaterialTheme.typography.labelSmall,
+                                                color = if (engineReady) Color(0xFF55E7B5) else Color(0xFFFFD27A))
                                         }
                                     }
                                 } else {
@@ -1455,10 +1477,6 @@ private fun TradeDashboard() {
                                 }
                             }
                         }
-                        Text(
-                            "الإعدادات اليدوية للمحركات والاستراتيجيات أُزيلت من هذه الشاشة. لا تُطبّق تغييرات على حساب Real إلا بعد تحقق بيانات مستقلة وبوابات المخاطر.",
-                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
                 "notifications" -> {
