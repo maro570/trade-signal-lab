@@ -393,7 +393,7 @@ def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[st
     if name == "get_project_control_plane":
         # Lazy import avoids coupling the tool catalog to local inference startup.
         import local_ai_runtime
-        local_status = local_ai_runtime.status()
+        local_status = local_ai_runtime.readiness_sync()
         engines = dispatch_tool("get_engine_configuration", {})
         strategies = dispatch_tool("get_strategy_configuration", {})
         forecasts = dispatch_tool("get_forward_engine_accuracy", {})
