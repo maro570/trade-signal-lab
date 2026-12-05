@@ -143,7 +143,16 @@ class ExnessReadOnlyClient:
         if response.is_redirect:
             raise ExnessAPIError("Exness returned a redirect; signed credentials were not forwarded")
         if response.status_code != 200:
-            # Avoid reflecting response bodies that might contain sensitive diagnostic data.
+            # Preserve only the bounded Retry-After duration; never reflect broker response bodies.
+            if response.status_code == 429:
+                retry_after = response.headers.get("Retry-After", "").strip()
+                try:
+                    retry_seconds = max(1, min(900, int(float(retry_after))))
+                except (TypeError, ValueError, OverflowError):
+                    retry_seconds = 60
+                raise ExnessAPIError(
+                    f"Exness request failed with HTTP 429 retry_after_seconds={retry_seconds}"
+                ) from None
             raise ExnessAPIError(f"Exness request failed with HTTP {response.status_code}")
         try:
             data = response.json()
