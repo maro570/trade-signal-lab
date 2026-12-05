@@ -1321,7 +1321,7 @@ private fun TradeDashboard() {
                             val providerRows = aiProviderSnapshot?.optJSONObject("providers") ?: JSONObject()
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                val localState = aiProviderSnapshot?.optJSONObject("local") ?: JSONObject()
+                                val localState = providerRows.optJSONObject("local") ?: JSONObject()
                                 val localReady = localState.optBoolean("ready", localState.optBoolean("configured", false))
                                 Surface(shape = RoundedCornerShape(13.dp), color = Color(0xFF102D32),
                                     border = androidx.compose.foundation.BorderStroke(1.dp, if (localReady) Color(0xFF25C995) else Color(0xFF596777))) {
@@ -1354,7 +1354,7 @@ private fun TradeDashboard() {
                                 FilterChip(selected = chatProvider == "auto", onClick = {
                                     chatProvider = "auto"; prefs.edit().putString("ai_chat_provider", "auto").apply()
                                 }, label = { Text("تلقائي") })
-                                if (aiProviderSnapshot?.optJSONObject("local")?.optBoolean("ready", false) == true) {
+                                if (providerRows.optJSONObject("local")?.optBoolean("ready", false) == true) {
                                     FilterChip(selected = chatProvider == "local", onClick = {
                                         chatProvider = "local"; prefs.edit().putString("ai_chat_provider", "local").apply()
                                     }, label = { Text("العقل المحلي") })
