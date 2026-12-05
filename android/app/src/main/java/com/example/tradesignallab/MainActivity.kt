@@ -1747,6 +1747,7 @@ private fun TradeDashboard() {
                                         payload.optString("component") == "local_ai_primary_supervisor" -> "العقل المحلي • مراجعة"
                                         kind == "risk_gate" -> "بوابة المخاطر"
                                         kind == "engine_health" -> "صحة المحركات"
+                                        kind == "analysis" -> "إشارة بحثية"
                                         kind == "exception" -> "خطأ بالنظام"
                                         else -> "حدث من المشرف"
                                     }
