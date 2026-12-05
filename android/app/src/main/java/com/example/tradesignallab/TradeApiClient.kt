@@ -547,10 +547,11 @@ object TradeApiClient {
 
     fun aiSupervisorEvents(baseUrl: String, adminToken: String, accountMode: String, limit: Int): JSONObject {
         require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لعرض سجل مراجعات AI." }
-        require(accountMode in setOf("system", "demo", "real"))
+        require(accountMode in setOf("all", "system", "demo", "real"))
         require(limit in 1..200)
         requireServerReady(baseUrl)
-        val req = request(baseUrl, "/ai/supervisor/events?account_mode=$accountMode&limit=$limit")
+        val filter = if (accountMode == "all") "" else "&account_mode=$accountMode"
+        val req = request(baseUrl, "/ai/supervisor/events?limit=$limit$filter")
             .header("X-Admin-Token", adminToken.trim()).get().build()
         http.newCall(req).execute().use { response ->
             val body = response.body?.string().orEmpty()
