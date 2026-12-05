@@ -1535,6 +1535,21 @@ private fun TradeDashboard() {
                                                     Text("مقترح ${item.optString("proposal_id").take(8)}", fontWeight = FontWeight.SemiBold)
                                                     Text("إصدار الاستراتيجيات ${item.optInt("base_strategy_revision")} • المحركات ${item.optInt("base_engine_revision")}",
                                                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    val evidence = item.optJSONObject("evidence") ?: JSONObject()
+                                                    Text("الصفقات/التوقعات المؤهلة: ${evidence.optInt("forward_forecast_samples")} توقعًا مستقبليًا مكتملًا",
+                                                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    val engineSuggestions = evidence.optJSONArray("engine_suggestions") ?: JSONArray()
+                                                    for (j in 0 until engineSuggestions.length()) {
+                                                        val suggestion = engineSuggestions.optJSONObject(j) ?: continue
+                                                        Text("${suggestion.optString("engine")}: ${suggestion.optString("current_weight")} ← ${suggestion.optString("suggested_weight")} • ${suggestion.optString("action")}",
+                                                            style = MaterialTheme.typography.labelSmall)
+                                                    }
+                                                    val strategySuggestions = evidence.optJSONArray("strategy_suggestions") ?: JSONArray()
+                                                    for (j in 0 until strategySuggestions.length()) {
+                                                        val suggestion = strategySuggestions.optJSONObject(j) ?: continue
+                                                        Text("${suggestion.optString("strategy_key")}: ${suggestion.optString("current_weight")} ← ${suggestion.optString("suggested_weight")} • ${suggestion.optString("action")}",
+                                                            style = MaterialTheme.typography.labelSmall)
+                                                    }
                                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                         Button(onClick = {
                                                             learningProposalBusy = true
