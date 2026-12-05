@@ -3408,6 +3408,22 @@ async def _ai_supervisor_start_loop():
                 raise
             except Exception as exc:
                 logging.warning("Local AI supervisor review unavailable: %s", type(exc).__name__)
+                try:
+                    ai_supervisor.record_event(
+                        event_id=f"local-ai-supervisor-error:{time.time_ns()}",
+                        account_mode="system", event_type="ai_review",
+                        payload={
+                            "status": "unavailable",
+                            "component": "local_ai_primary_supervisor",
+                            "reason": "local_review_failed",
+                            "details": {
+                                "error_type": type(exc).__name__,
+                                "summary": "تعذرت المراجعة التشغيلية للعقل المحلي؛ راجع جاهزية llama.cpp وسجل الأخطاء المرتبط."
+                            }
+                        }
+                    )
+                except Exception as event_exc:
+                    logging.warning("Local AI supervisor failure event write failed: %s", type(event_exc).__name__)
 
             # Autonomous Demo-only strategy learning cycle: analyze closed Demo evidence
             # and publish a review event. It never writes strategy/engine/risk settings.
