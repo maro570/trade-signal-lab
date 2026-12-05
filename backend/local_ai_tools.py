@@ -488,7 +488,8 @@ def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[st
             "recent_errors": errors.get("errors", []) if errors.get("ok") else [],
             "system_journal": system.get("journal", {}) if system.get("ok") else {},
             "authority": {
-                "source_code_read": True,\n                "source_code_read_scope": "fixed_allowlist_only",
+                "source_code_read": True,
+                "source_code_read_scope": "fixed_allowlist_only",
                 "source_code_write": False,
                 "shell_or_command_execution": False,
                 "configuration_write": False,
