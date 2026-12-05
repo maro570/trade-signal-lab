@@ -3665,13 +3665,15 @@ def _maybe_record_forecast(req, report: dict, horizon: int):
         model=str(report.get("model") or "unknown_model")[:64],
         horizon_candles=horizon, origin_close=float(req.candles[-1].close),
         forecast_close=float(predicted), target_timestamp=target_timestamp,
-        market_regime=regime)
+        market_regime=regime,
+        account_mode=getattr(req, "account_mode", "unknown"))
 
 
 class FoundationForecastRequest(AnalyzeRequest):
     model_id: str
     prediction_length: int = Field(default=3, ge=1, le=12)
     record_observation: bool = False
+    account_mode: str = Field(default="unknown", pattern="^(demo|real|unknown)$")
 
     @model_validator(mode="after")
     def validate_foundation_model(self):
@@ -3941,6 +3943,7 @@ class ForecastObservationRequest(BaseModel):
     forecast_close: float = Field(gt=0)
     target_timestamp: Optional[int] = Field(default=None, gt=0)
     market_regime: str = Field(default="unknown", max_length=32)
+    account_mode: str = Field(default="unknown", pattern="^(demo|real|unknown)$")
 
     @model_validator(mode="after")
     def validate_observation(self):
@@ -4242,9 +4245,9 @@ def create_ai_learning_proposal(x_admin_token: str = Header(default="", alias="X
     # only resolved forward forecasts, compared within identical symbol/timeframe/horizon.
     import forecast_monitor
     from engine_weight_learning import suggest_engine_weights
-    forward_report = forecast_monitor.performance_report(limit=5000, minimum_samples=30)
+    forward_report = forecast_monitor.performance_report(limit=5000, minimum_samples=30, account_mode="demo")
     proposed_engines, engine_suggestions = suggest_engine_weights(
-        forward_report.get("records", []), engines, minimum_samples=30)
+        forward_report.get("records", []), engines, minimum_samples=30, account_mode="demo")
     evidence = {
         "account_mode": "demo",
         "source": "closed_demo_cost_inclusive_outcomes_and_forward_forecasts",
