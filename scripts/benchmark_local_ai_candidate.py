@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Repeatable, non-executing A/B checks for a candidate llama.cpp server."""
+"""Repeatable, non-executing A/B checks for a existing local llama.cpp server."""
 from __future__ import annotations
 
 import argparse
@@ -111,7 +111,7 @@ class Sampler:
 
 def call(base_url: str, prompt: str, tools: bool = False) -> tuple[dict[str, Any], float]:
     body: dict[str, Any] = {
-        "model": "tsl-candidate",
+        "model": "tsl-local",
         "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}],
         "temperature": 0.1,
         "max_tokens": 220,
@@ -184,13 +184,13 @@ def evaluate(case: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--base-url", default="http://127.0.0.1:8089")
-    parser.add_argument("--candidate", required=True, choices=("qwen35_0_8b_q4km", "qwen3_0_6b_q4km"))
+    parser.add_argument("--base-url", default="http://127.0.0.1:8088")
+    parser.add_argument("--candidate", default="active_lfm25", choices=("active_lfm25",))
     args = parser.parse_args()
 
     with urllib.request.urlopen(args.base_url.rstrip("/") + "/health", timeout=3) as response:
         if response.status != 200:
-            raise SystemExit("STOP: candidate server health check failed.")
+            raise SystemExit("STOP: active local AI server health check failed.")
 
     results = []
     latencies = []
