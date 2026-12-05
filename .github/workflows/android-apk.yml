@@ -69,7 +69,7 @@ jobs:
     if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    needs: [backend-tests, android-kotlin-compile]
+    needs: backend-tests
     permissions:
       contents: read
     steps:
@@ -95,7 +95,7 @@ jobs:
     if: github.event_name == 'push' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'build-apk')) || (github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true)
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    needs: backend-tests
+    needs: [backend-tests, android-kotlin-compile]
     permissions:
       contents: read
     steps:
