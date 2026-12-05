@@ -53,6 +53,40 @@ app.add_middleware(GZipMiddleware, minimum_size=1024)
 install_security(app)
 
 
+def _record_server_error_event(request: Request, error_type: str, http_status: int) -> None:
+    """Persist sanitized server failures so Android can request local diagnosis."""
+    try:
+        route = request.scope.get("route")
+        component = getattr(route, "path", None) or "unmatched_route"
+        mode = request.path_params.get("account_mode") if isinstance(request.path_params, dict) else None
+        account_mode = mode if mode in {"demo", "real"} else "system"
+        ai_supervisor.record_event(
+            event_id=f"http-error:{time.time_ns()}",
+            account_mode=account_mode,
+            event_type="exception",
+            payload={"component": str(component)[:120],
+                     "error_type": str(error_type)[:80],
+                     "http_status": int(http_status),
+                     "status": "server_error",
+                     "reason": "server_returned_http_5xx"},
+        )
+    except Exception:
+        # Diagnostics must never replace or mask the original API response.
+        logging.exception("Could not persist sanitized server error event")
+
+
+@app.middleware("http")
+async def capture_server_errors(request: Request, call_next):
+    try:
+        response = await call_next(request)
+    except Exception as exc:
+        _record_server_error_event(request, type(exc).__name__, 500)
+        raise
+    if response.status_code >= 500:
+        _record_server_error_event(request, "http_5xx_response", response.status_code)
+    return response
+
+
 def _request_uses_https(request: Request) -> bool:
     """Honor forwarded HTTPS only when explicitly enabled for the proxy."""
     if request.url.scheme.lower() == "https":
