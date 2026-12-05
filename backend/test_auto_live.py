@@ -495,3 +495,22 @@ def test_market_data_cooldown_state_persists(tmp_path, monkeypatch):
     assert al.get_state()["market_data_cooldown_until"] == "0"
     al.set_state(market_data_cooldown_until="1790000120")
     assert al.get_state()["market_data_cooldown_until"] == "1790000120"
+
+
+def test_auto_live_waits_without_requerying_exness_during_rate_limit_cooldown(tmp_path, monkeypatch):
+    import main
+
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "rate-limit.db"))
+    now = 1_800_000_000
+    monkeypatch.setattr(main.time, "time", lambda: now)
+    al.set_state(armed="1", account_mode="demo", market_data_cooldown_until=str(now + 120))
+
+    def should_not_call_exness(*args, **kwargs):
+        raise AssertionError("Exness must not be queried during cooldown")
+
+    monkeypatch.setattr(main.ExnessReadOnlyClient, "from_profile", should_not_call_exness)
+    result = main._auto_live_cycle()
+    assert result["decision"] == "WAIT"
+    assert result["reason"] == "exness_market_data_cooldown_active"
+    assert result["retry_after_seconds"] == 120
+    assert result["orders_sent"] is False
