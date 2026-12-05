@@ -423,7 +423,7 @@ private fun TradeDashboard() {
                     val demoSync = payload.optJSONObject("demo_history_sync") ?: JSONObject()
                     val demoSyncLabel = if (demoSync.optBoolean("enabled", false) && demoSync.optBoolean("demo_profile_configured", false)) "مزامنة سجل Demo مفعلة" else "مزامنة Demo بانتظار إعداد الحساب"
                     supervisorStatusText = when {
-                        localReady -> "العقل المحلي جاهز على الخادم • llama.cpp • ${if (localWebSearch) "بحث إنترنت مباشر" else "بحث الإنترنت غير متاح"} • مراجعة استشارية وقراءة فقط • $demoSyncLabel"
+                        localReady -> "العقل المحلي جاهز على الخادم • llama.cpp • ${if (localWebSearch) "بحث إنترنت مباشر" else "بحث الإنترنت غير متاح"} • تحليل ومقترحات • التنفيذ بعد موافقتك • $demoSyncLabel"
                         localEnabled -> "العقل المحلي مفعّل لكنه غير جاهز حاليًا: $localReason • $demoSyncLabel"
                         hasConfiguredProvider && automaticReview.optBoolean("enabled", false) ->
                             "مراجعة AI بمزود واحد مع تدوير الاستخدام والبدائل • كل ${automaticReview.optInt("interval_seconds", 900) / 60} دقيقة • $demoSyncLabel"
