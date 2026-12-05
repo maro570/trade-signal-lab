@@ -216,9 +216,9 @@ private fun TradeDashboard() {
     }
     var liveInstrument by remember { mutableStateOf("EURUSD") }
     var liveTimeframe by remember { mutableStateOf("5m") }
-    var scanAllAssets by remember { mutableStateOf(prefs.getBoolean("live_scan_all_assets", true)) }
+    var scanAllAssets by remember { mutableStateOf(true) }
     var liveMinScore by remember { mutableStateOf("90") }
-    var liveVolume by remember { mutableStateOf(prefs.getString("live_position_value", "100.00") ?: "100.00") }
+    var liveVolume by remember { mutableStateOf("100.00") }
     var liveAccountCurrency by remember { mutableStateOf(prefs.getString("live_account_currency", "—") ?: "—") }
     var realAutoExecuteWithoutApproval by remember { mutableStateOf(prefs.getBoolean("real_auto_execute_without_approval", false)) }
     var liveStatusText by remember { mutableStateOf("لم يتم فحص حالة التداول الحقيقي بعد.") }
@@ -1834,21 +1834,15 @@ private fun TradeDashboard() {
                     }
                     Text(if (liveAccountMode == "real") "Real محمي بفحوص الخادم والمخاطر." else "Demo يخضع لفحوص الخادم والمخاطر.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     Surface(shape = MaterialTheme.shapes.large, color = Color(0xFF082A2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF12C995))) {
-                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            Checkbox(checked = scanAllAssets, onCheckedChange = { scanAllAssets = it; prefs.edit().putBoolean("live_scan_all_assets", it).apply() })
-                            Column(Modifier.weight(1f)) {
-                                Text("فحص جميع أصول Exness تلقائيًا", fontWeight = FontWeight.Bold, color = Color(0xFF35E6A7))
-                                Text("الفريمات: 1m • 5m • 15m • 30m • 1h • 4h", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text("المسح والتحسين التلقائي", fontWeight = FontWeight.Bold, color = Color(0xFF35E6A7))
+                            Text("كل أصول Exness • 1m، 5m، 15m، 30m، 1h، 4h", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("تُختار الإشارات والإعدادات البحثية تلقائيًا من نتائج Demo ومراجعة AI. لا توجد منزلقات أو أوزان يدوية.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    if (!scanAllAssets) {
-                        OutlinedTextField(value = liveInstrument, onValueChange = { liveInstrument = it.uppercase().filter { ch -> ch.isLetterOrDigit() || ch in "._-" }.take(11) }, label = { Text("رمز الأصل في Exness") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = liveTimeframe, onValueChange = { liveTimeframe = it }, label = { Text("الفريم: 1m / 5m / 15m / 30m / 1h / 4h") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    }
-                    OutlinedTextField(value = liveMinScore, onValueChange = { liveMinScore = it.filter(Char::isDigit).take(3) }, label = { Text("الحد الأدنى لقوة الإشارة (50–100)") }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    OutlinedTextField(value = liveVolume, onValueChange = { liveVolume = it.filter { ch -> ch.isDigit() || ch == '.' }.take(8) }, label = { Text("قيمة الصفقة المستهدفة بعملة الحساب (لا تتجاوزها قيمة التنفيذ)") }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                    Text("حدود الحماية المطبقة على الخادم: صفقة مفتوحة واحدة، 3 أوامر يوميًا كحد أقصى، سقف حجم 0.01 لوت، وقف خسارة وهدف ربح إلزاميان، وإيقاف عند تجاوز خسارة اليوم المضبوطة بالخادم. إيقاف التشغيل يمنع الصفقات الجديدة ولا يغلق الصفقات المفتوحة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("الحماية تُفرض من الخادم ولا يستطيع AI تجاوزها. إيقاف المحرك يمنع الصفقات الجديدة ولا يغلق الصفقات المفتوحة.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
                         "يستخدم التطبيق رمز إعداد الخادم المحفوظ. احفظ إعدادات الخادم أولًا إذا لم يكن الرمز محفوظًا.",
                         style = MaterialTheme.typography.bodySmall,
