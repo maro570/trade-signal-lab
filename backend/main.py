@@ -745,6 +745,12 @@ def exness_account_profile_snapshot(account_mode: str):
     """Read-only account summary for the mobile account picker/dashboard."""
     if account_mode not in {"demo", "real"}:
         raise HTTPException(422, detail="account_mode must be demo or real")
+    profile = exness_profile_status().get(account_mode, {})
+    if not profile.get("configured", False):
+        return {"broker": "Exness", "account_mode": account_mode,
+                "configured": False, "status": "not_configured",
+                "connection_verified": False, "read_only": True,
+                "execution": "no_orders_sent"}
     try:
         client = ExnessReadOnlyClient.from_profile(account_mode)
         account = client.read_account()
@@ -776,6 +782,7 @@ def exness_account_profile_snapshot(account_mode: str):
                 "state": position.get("state", "open"),
             })
         return {"broker": "Exness", "account_mode": account_mode,
+                "configured": True, "status": "connected",
                 "account_name": account.get("account_name", "Exness"),
                 "account_id_suffix": client.account_id[-4:],
                 "currency": settings.get("currency"), "leverage": settings.get("leverage"),
