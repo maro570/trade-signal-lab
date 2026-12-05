@@ -1274,7 +1274,7 @@ private fun TradeDashboard() {
                             )
                             Button(
                                 modifier = Modifier.fillMaxWidth(),
-                                enabled = !chatBusy && chatInput.isNotBlank() && appConfigToken.length >= 32 && serverConnected && chatProvider in eligibleAiProviders,
+                                enabled = !chatBusy && chatInput.isNotBlank() && appConfigToken.length >= 32 && (chatProvider == "local" || chatProvider in eligibleAiProviders),
                                 onClick = {
                                     val question = chatInput.trim()
                                     if (question.isNotEmpty()) {
