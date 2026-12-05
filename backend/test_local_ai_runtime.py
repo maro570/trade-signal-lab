@@ -216,3 +216,30 @@ def test_memory_snapshot_reads_cgroup_v1(monkeypatch, tmp_path):
     assert result["maximum_bytes"] == 1_635_778_560
     assert result["current_bytes"] == 91_152_384
     assert result["available_bytes"] == 1_544_626_176
+
+def test_local_ai_blocks_when_memory_headroom_is_below_safe_threshold(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_LOCAL_AI_ENABLED", "true")
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"test")
+    monkeypatch.setenv("TSL_LOCAL_AI_MODEL_PATH", str(model))
+    monkeypatch.setattr(local_ai_runtime, "_memory_snapshot",
+                        lambda: {"current_bytes": 700_000_000, "maximum_bytes": 1_635_778_560,
+                                 "available_bytes": 935_778_560})
+    result = local_ai_runtime.status()
+    assert result["ready"] is False
+    assert result["memory_guard_passed"] is False
+    assert result["reason"] == "insufficient_memory_headroom"
+
+
+def test_local_ai_allows_safe_headroom_boundary(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_LOCAL_AI_ENABLED", "true")
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"test")
+    monkeypatch.setenv("TSL_LOCAL_AI_MODEL_PATH", str(model))
+    threshold = local_ai_runtime.LOCAL_AI_MIN_HEADROOM_BYTES
+    monkeypatch.setattr(local_ai_runtime, "_memory_snapshot",
+                        lambda: {"current_bytes": 100, "maximum_bytes": threshold + 100,
+                                 "available_bytes": threshold})
+    result = local_ai_runtime.status()
+    assert result["memory_guard_passed"] is True
+    assert result["reason"] is None
