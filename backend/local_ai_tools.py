@@ -88,7 +88,7 @@ def _demo_metrics() -> dict[str, Any]:
     rows = _read_rows(
         ai_supervisor._db_path(),
         """SELECT strategy_key,instrument,timeframe,net_pnl,currency,closed_at
-           FROM demo_trade_outcomes WHERE execution_costs_included=1 ORDER BY closed_at ASC""",
+           FROM demo_trade_outcomes WHERE execution_costs_included=1 ORDER BY closed_at DESC LIMIT 3000""",
     )
     grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
