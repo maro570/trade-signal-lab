@@ -1,0 +1,37 @@
+# Local AI supervisor tools — staged integration
+
+The model remains on the backend loopback interface. Android contains no GGUF weights,
+inference runtime, or provider secrets.
+
+## Read-only tools
+The local chat gateway advertises a closed allowlist: system overview, engine configuration,
+strategy configuration, forward-only engine accuracy for the eight approved engines on 1m/5m/15m/30m/1h/4h,
+Demo learning metrics, sanitized Real activity, and AI provider/quota health. Unknown tools and non-empty arguments are rejected. No credentials, arbitrary files,
+broker clients, order execution, risk-limit changes, or configuration writes are exposed.
+
+At most three tool calls are executed per chat turn. Tool names must match the closed allowlist, call IDs must be unique, and argument payloads are size-bounded. Local inference requests are serialized within one backend process and the memory guard is checked again after acquiring the lock. A model/template that does not emit
+OpenAI-style tool calls falls back to ordinary chat. llama.cpp is started with \`--jinja\`;
+compatibility must still be smoke-tested on the actual server.
+
+## Automatic chat fallback
+
+When the quota-aware remote chat route has no usable provider result, `provider=auto`
+may fall back to the local loopback model. The fallback first checks local server health
+and the 900 MiB memory-headroom guard. Explicit provider selections do not silently switch
+providers. This is a chat fallback only; it does not yet make the local model an autonomous
+Demo experiment manager.
+
+## Deliberate boundary
+This is a read-only operational assistant, not unrestricted autonomous control.
+Configuration writes remain behind authenticated, revision-checked engine/strategy APIs.
+Any future AI-proposed change must be a separate proposal, validated on Demo, explicitly
+approved, versioned, and rollback-capable. Real activity is monitoring-only and excluded
+from Demo learning metrics.
+
+## Server constraints
+No installer is required for this work. Keep the already-installed model and llama.cpp runtime unchanged; do not run installation or model-download scripts.
+The measured ~1.5 GiB cgroup limit is fixed. The backend now blocks local-model requests
+unless at least 900 MiB of cgroup memory headroom is available. This is a guard, not a
+reservation: heavy engine inference and local-model inference must still be scheduled
+separately; the current single-flight lock serializes local chat requests only and is not a shared lock with engine or optimizer workers, and the local model must remain an intermittent assistant rather than a
+continuously running heavy supervisor. Do not install another model, runtime, framework, or dependency. Improve and benchmark only the existing local model.

@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "backend/**/*.py"
+      - "scripts/**/*.py"
       - ".github/workflows/backend-syntax.yml"
   workflow_dispatch:
 
@@ -21,5 +22,5 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Compile backend Python sources (no data tests)
-        run: python -m compileall -q backend
+      - name: Compile backend and maintenance-script Python sources (no data tests)
+        run: python -m compileall -q backend scripts

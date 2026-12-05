@@ -1,0 +1,260 @@
+"""Read-only, data-minimizing tools exposed to the server-local AI assistant."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections import defaultdict
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import ai_supervisor
+import engine_config_store
+import strategy_config_store
+import forecast_monitor
+from ai_advisors import provider_status
+
+TOOL_DEFINITIONS = [
+    {"type": "function", "function": {"name": "get_system_overview", "description": "Read supervisor health counts and sanitized system events.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "get_engine_configuration", "description": "Read the eight engine research configuration without changing it.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "get_strategy_configuration", "description": "Read the six strategy research configuration without changing it.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "get_forward_engine_accuracy", "description": "Read forward-only forecast accuracy for engines by instrument and timeframe; resolved observations only.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "get_demo_learning_summary", "description": "Read Demo-only closed-trade evidence and metrics; Real trades are excluded.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "get_real_activity_summary", "description": "Read minimal sanitized Real activity for monitoring only, never for learning.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "get_ai_provider_health", "description": "Read provider configuration and process metrics without secrets.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
+]
+
+# These keys are intentionally narrower than the journal's storage allowlist.
+_EVENT_KEYS = {
+    "symbol", "instrument", "timeframe", "direction", "score", "quality",
+    "regime", "decision", "status", "reason", "component", "latency_ms",
+    "http_status", "engine_count", "strategy_count", "error_type", "source",
+    "data_is_live", "event_count",
+}
+
+
+def _read_rows(path: Path, query: str, params: tuple = ()) -> list[dict[str, Any]]:
+    """Open an existing SQLite database in URI read-only mode; never create or migrate it."""
+    if not path.is_file():
+        return []
+    try:
+        uri = path.resolve().as_uri() + "?mode=ro"
+        with sqlite3.connect(uri, uri=True, timeout=1.0) as db:
+            db.row_factory = sqlite3.Row
+            return [dict(row) for row in db.execute(query, params).fetchall()]
+    except (OSError, sqlite3.Error, ValueError):
+        return []
+
+
+def _config_snapshot(path: Path, table: str, defaults: dict[str, Any]) -> dict[str, Any]:
+    rows = _read_rows(path, f"SELECT revision, config_json, updated_at FROM {table} WHERE singleton=1")
+    if not rows:
+        return {**defaults, "revision": 0, "snapshot_source": "defaults_no_existing_row"}
+    try:
+        raw = json.loads(rows[0]["config_json"])
+        if not isinstance(raw, dict):
+            raise ValueError
+        return {**raw, "revision": int(rows[0]["revision"]),
+                "updated_at": rows[0]["updated_at"], "snapshot_source": "existing_database_read_only"}
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+        return {"available": False, "reason": "stored_configuration_unreadable"}
+
+
+def _safe_events(mode: str, limit: int) -> list[dict[str, Any]]:
+    rows = _read_rows(
+        ai_supervisor._db_path(),
+        "SELECT event_id,account_mode,event_type,occurred_at,payload_json FROM supervisor_events WHERE account_mode=? ORDER BY occurred_at DESC LIMIT ?",
+        (mode, max(1, min(int(limit), 20))),
+    )
+    safe = []
+    for row in rows:
+        try:
+            payload = json.loads(row.get("payload_json") or "{}")
+        except (TypeError, ValueError):
+            payload = {}
+        if not isinstance(payload, dict):
+            payload = {}
+        safe.append({
+            "event_id": str(row.get("event_id", ""))[:80],
+            "account_mode": mode,
+            "event_type": str(row.get("event_type", ""))[:60],
+            "occurred_at": row.get("occurred_at"),
+            "payload": {key: value for key, value in payload.items() if key in _EVENT_KEYS},
+        })
+    return safe
+
+
+def _demo_metrics() -> dict[str, Any]:
+    rows = _read_rows(
+        ai_supervisor._db_path(),
+        """SELECT strategy_key,instrument,timeframe,net_pnl,currency,closed_at
+           FROM demo_trade_outcomes WHERE execution_costs_included=1 ORDER BY closed_at DESC LIMIT 3000""",
+    )
+    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in rows:
+        try:
+            pnl = float(row["net_pnl"])
+            if not (pnl == pnl and abs(pnl) != float("inf")):
+                continue
+            grouped[str(row["strategy_key"])].append({**row, "net_pnl": pnl})
+        except (KeyError, TypeError, ValueError):
+            continue
+
+    def summarize(items: list[dict[str, Any]]) -> dict[str, Any]:
+        if not items:
+            return {"closed_demo_trades": 0, "status": "insufficient_evidence", "eligible_for_adjustment": False}
+        currencies = {str(item["currency"]) for item in items}
+        pnls = [item["net_pnl"] for item in items]
+        wins = [x for x in pnls if x > 0]
+        losses = [x for x in pnls if x < 0]
+        dates = []
+        for item in items:
+            try:
+                dates.append(datetime.fromisoformat(str(item["closed_at"]).replace("Z", "+00:00")))
+            except ValueError:
+                pass
+        days = max(0.0, (max(dates) - min(dates)).total_seconds() / 86400.0) if len(dates) >= 2 else 0.0
+        gross_loss = abs(sum(losses))
+        profit_factor = sum(wins) / gross_loss if gross_loss else (999.0 if wins else None)
+        expectancy = sum(pnls) / len(pnls)
+        eligible = (len(currencies) == 1 and len(items) >= 30 and days >= 7 and expectancy > 0
+                    and profit_factor is not None and profit_factor >= 1.2
+                    and len(wins) / len(items) >= 0.52)
+        return {
+            "closed_demo_trades": len(items),
+            "currency": next(iter(currencies)) if len(currencies) == 1 else None,
+            "mixed_currency_blocked": len(currencies) != 1,
+            "observed_days": round(days, 2),
+            "win_rate": round(len(wins) / len(items), 4),
+            "net_profit": round(sum(pnls), 6),
+            "expectancy_per_trade": round(expectancy, 6),
+            "profit_factor": round(profit_factor, 4) if profit_factor is not None else None,
+            "eligible_for_adjustment_review": eligible,
+            "status": "eligible_for_adjustment_review" if eligible else "insufficient_or_weak_evidence",
+        }
+
+    result = []
+    for key, items in sorted(grouped.items()):
+        by_market: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for item in items:
+            by_market[f'{item["instrument"]}|{item["timeframe"]}'].append(item)
+        result.append({
+            "strategy_key": key,
+            **summarize(items),
+            "by_instrument_timeframe": [
+                {"instrument_timeframe": label, **summarize(cohort)}
+                for label, cohort in sorted(by_market.items())
+            ],
+        })
+    return {
+        "account_mode": "demo",
+        "source": "broker_verified_cost_inclusive_closed_demo_deals",
+        "real_account_data_used": False,
+        "strategies": result,
+        "automatic_changes_applied": False,
+        "real_approval_granted": False,
+    }
+
+
+
+def _forward_engine_metrics() -> dict[str, Any]:
+    """Read resolved forward forecasts only; never initialize or mutate the journal."""
+    rows = _read_rows(
+        forecast_monitor._db_path(),
+        """SELECT symbol,timeframe,model,horizon_candles,origin_close,forecast_close,actual_close
+           FROM forecast_observations
+           WHERE actual_close IS NOT NULL AND resolved_at IS NOT NULL
+             AND timeframe IN ('1m','5m','15m','30m','1h','4h')
+             AND model IN ('chronos_bolt_tiny','chronos_2','granite_ttm_r2','kronos_mini',
+                           'toto_2_22m','toto_2_4m','tirex','sundial_base_128m')
+           ORDER BY resolved_at DESC LIMIT 3000""",
+    )
+    grouped: dict[tuple[str, str, str, int], list[tuple[float, float, float]]] = defaultdict(list)
+    for row in rows:
+        try:
+            origin = float(row["origin_close"])
+            predicted = float(row["forecast_close"])
+            actual = float(row["actual_close"])
+            if not all(map(lambda x: x == x and abs(x) != float("inf"), (origin, predicted, actual))):
+                continue
+            key = (str(row["model"])[:80], str(row["symbol"])[:32],
+                   str(row["timeframe"])[:8], int(row["horizon_candles"]))
+            grouped[key].append((origin, predicted, actual))
+        except (KeyError, TypeError, ValueError):
+            continue
+
+    items = []
+    for (model, symbol, timeframe, horizon), samples in grouped.items():
+        errors = [abs(predicted - actual) for _, predicted, actual in samples]
+        smape = [
+            200.0 * error / (abs(predicted) + abs(actual))
+            for error, (_, predicted, actual) in zip(errors, samples)
+            if abs(predicted) + abs(actual) > 1e-15
+        ]
+        correct = sum((predicted >= origin) == (actual >= origin)
+                      for origin, predicted, actual in samples)
+        items.append({
+            "engine": model, "instrument": symbol, "timeframe": timeframe,
+            "horizon_candles": horizon, "resolved_samples": len(samples),
+            "mae": round(sum(errors) / len(errors), 10),
+            "smape_pct": round(sum(smape) / len(smape), 6) if smape else None,
+            "directional_accuracy_pct": round(100.0 * correct / len(samples), 4),
+        })
+    items.sort(key=lambda item: (-item["resolved_samples"], item["engine"], item["instrument"], item["timeframe"]))
+    return {
+        "source": "forward_only_resolved_forecast_observations",
+        "pending_or_unresolved_included": False,
+        "records_scanned": len(rows),
+        "groups": items[:100],
+        "automatic_engine_changes": False,
+        "note": "Metrics are descriptive evidence, not probabilities of profit or permission to change weights.",
+    }
+
+
+def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
+    if arguments not in (None, {}):
+        return {"ok": False, "error": "tool_takes_no_arguments"}
+    if name == "get_system_overview":
+        counts = _read_rows(
+            ai_supervisor._db_path(),
+            """SELECT COUNT(*) AS events,
+                      SUM(CASE WHEN account_mode='demo' THEN 1 ELSE 0 END) AS demo_events,
+                      SUM(CASE WHEN account_mode='real' THEN 1 ELSE 0 END) AS real_events
+               FROM supervisor_events""",
+        )
+        return {"ok": True, "journal": counts[0] if counts else {"events": 0, "demo_events": 0, "real_events": 0},
+                "recent_system_events": _safe_events("system", 12),
+                "read_only": True}
+    if name == "get_engine_configuration":
+        return {"ok": True, "configuration": _config_snapshot(
+            engine_config_store._path(), "engine_config", engine_config_store._defaults()),
+            "execution": "research_only", "write_permission": False, "read_only": True}
+    if name == "get_strategy_configuration":
+        return {"ok": True, "configuration": _config_snapshot(
+            strategy_config_store._path(), "strategy_config", strategy_config_store._defaults()),
+            "execution": "research_only", "write_permission": False, "read_only": True}
+    if name == "get_forward_engine_accuracy":
+        return {"ok": True, **_forward_engine_metrics(), "read_only": True}
+    if name == "get_demo_learning_summary":
+        return {"ok": True, **_demo_metrics(), "learning_policy": "demo_only_cost_inclusive_closed_deals",
+                "read_only": True}
+    if name == "get_real_activity_summary":
+        return {"ok": True, "account_mode": "real", "events": _safe_events("real", 20),
+                "learning_enabled": False, "configuration_write_permission": False,
+                "execution_permission": False, "read_only": True}
+    if name == "get_ai_provider_health":
+        configured = provider_status()
+        safe = {}
+        for key, value in configured.items():
+            metrics = value.get("metrics", {}) if isinstance(value, dict) else {}
+            safe[key] = {
+                "configured": bool(value.get("configured")),
+                "model": str(value.get("model", ""))[:100],
+                "status": str(metrics.get("last_status", "not_called"))[:60],
+                "requests": int(metrics.get("requests", 0) or 0),
+                "successes": int(metrics.get("successes", 0) or 0),
+                "failures": int(metrics.get("failures", 0) or 0),
+                "last_latency_ms": metrics.get("last_latency_ms"),
+            }
+        return {"ok": True, "providers": safe, "secrets_exposed": False, "read_only": True}
+    return {"ok": False, "error": "tool_not_allowed"}
