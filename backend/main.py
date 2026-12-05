@@ -861,9 +861,9 @@ def exness_execution_cost_diagnostics(
         raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required for execution-cost diagnostics")
     if account_mode not in {"demo", "real"}:
         raise HTTPException(status_code=422, detail="account_mode must be demo or real")
-    timeframe_map = {"1m":"M1", "5m":"M5", "15m":"M15", "1h":"H1"}
+    timeframe_map = EXNESS_CANDLE_TIMEFRAMES
     if timeframe not in timeframe_map:
-        raise HTTPException(status_code=422, detail="timeframe must be 1m, 5m, 15m or 1h")
+        raise HTTPException(status_code=422, detail="timeframe must be one of 1m, 5m, 15m, 30m, 1h or 4h")
     if not 120 <= candle_count <= 1000 or not 1 <= deal_limit <= 200:
         raise HTTPException(status_code=422, detail="candle_count must be 120..1000 and deal_limit 1..200")
     if not from_time:
