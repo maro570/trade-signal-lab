@@ -1518,7 +1518,7 @@ private fun TradeDashboard() {
                     }
                 }
                 else -> {
-                    UiSectionHeading("مركز الإعدادات", "تحكم واضح في الحساب والاتصال والتنبيهات")
+                    UiSectionHeading("الإعدادات", "الحساب والتحديثات والأمان")
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         UiMetricCard("حساب التداول", liveAccountMode.uppercase(),
                             if (liveAccountMode == "demo") "تجريبي" else "حقيقي",
@@ -1664,11 +1664,6 @@ private fun TradeDashboard() {
                                 Icon(Icons.Filled.Notifications, contentDescription = null)
                                 Spacer(Modifier.width(7.dp))
                                 Text("مركز التنبيهات")
-                            }
-                            OutlinedButton(onClick = { activeScreen = "ai_chat" }, modifier = Modifier.fillMaxWidth()) {
-                                Icon(Icons.Filled.AutoAwesome, contentDescription = null)
-                                Spacer(Modifier.width(7.dp))
-                                Text("محادثة الذكاء الاصطناعي")
                             }
                         }
                     }
