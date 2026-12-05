@@ -1204,7 +1204,7 @@ private fun TradeDashboard() {
                                 Text("تنتهي صلاحية الفرصة: ${candidate.optString("expires_at", "حسب الخادم")}. سيعيد الخادم فحص الشمعة والسعر والحماية قبل التنفيذ.",
                                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(enabled = !tradeDecisionBusy && candidateMode == "real" && liveConfirmToken.length >= 32,
+                                    Button(enabled = !tradeDecisionBusy && candidateMode in setOf("demo", "real") && liveConfirmToken.length >= 32,
                                         onClick = {
                                             tradeDecisionBusy = true
                                             scope.launch {
@@ -2048,23 +2048,16 @@ private fun TradeDashboard() {
                                 }
                                 // In all-assets mode the backend validates the selected account's first available instrument.
                                 if (!canPostTradeNotifications(context)) error("فعّل إذن إشعارات Android حتى تتمكن من قبول أو رفض فرص التداول؛ لم يتم تفعيل المحرك.")
-                                if (liveAccountMode == "demo") {
-                                    TradeApiClient.autoLiveResearchStart(
-                                        baseUrl, appConfigToken, liveAccountMode, liveInstrument, liveTimeframe,
-                                        scanAllAssets = scanAllAssets
-                                    )
-                                } else {
-                                    TradeApiClient.autoLiveStart(
-                                        baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe,
-                                        score, liveVolume, scanAllAssets = scanAllAssets,
-                                        requireTradeApproval = !realAutoExecuteWithoutApproval
-                                    )
-                                }
+                                TradeApiClient.autoLiveStart(
+                                    baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe,
+                                    score, liveVolume, scanAllAssets = scanAllAssets,
+                                    requireTradeApproval = if (liveAccountMode == "demo") true else !realAutoExecuteWithoutApproval
+                                )
                             } }
                             result.onSuccess { status ->
                                 liveArmed = status.optBoolean("armed", false)
                                 liveStatusText = if (liveArmed && liveAccountMode == "demo") {
-                                    "تم تشغيل دورة Demo البحثية للقراءة فقط. لا تُرسل أوامر تداول؛ تُجمع النتائج للتعلم."
+                                    "تم تم تشغيل حساب Demo. كل صفقة تحتاج موافقتك قبل إرسالها، وتُسجل نتائجها للتعلم."
                                 } else if (liveArmed) {
                                     "تم تفعيل محرك ${liveAccountMode.uppercase()}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص اليدوي مفعّل"}."
                                 } else "لم يؤكد الخادم تفعيل المحرك."
@@ -2072,7 +2065,7 @@ private fun TradeDashboard() {
                                     SecureTokenStore.saveTradeConfirmation(context, liveConfirmToken)
                                     prefs.edit().putBoolean("live_auto_monitor_enabled", true).putBoolean("live_scan_all_assets", scanAllAssets).apply()
                                     TradeOpportunityService.start(context)
-                                    postLiveTradingNotification(context, if (liveAccountMode == "demo") "بدأت دورة Demo البحثية" else "تم تفعيل محرك Real", if (liveAccountMode == "demo") "وضع قراءة فقط للتعلم؛ لا يتم إرسال أوامر تداول." else "تم تفعيل جلسة الحساب الحقيقي بعد اجتياز موافقات الخادم.")
+                                    postLiveTradingNotification(context, if (liveAccountMode == "demo") "بدأ تداول Demo بموافقة لكل صفقة" else "تم تفعيل محرك Real", if (liveAccountMode == "demo") "تداول على حساب Demo فقط؛ لا تُرسل أي صفقة قبل موافقتك." else "تم تفعيل جلسة الحساب الحقيقي بعد اجتياز موافقات الخادم.")
                                 }
                             }.onFailure { liveStatusText = "لم يتم التفعيل: ${it.message ?: "راجع إعدادات الخادم"}. لم نرسل أمر صفقة من شاشة الإعداد." }
                             liveBusy = false
@@ -2100,7 +2093,7 @@ private fun TradeDashboard() {
                         modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("حساب Exness ${liveAccountMode.uppercase()}", fontWeight = FontWeight.Bold, color = Color(0xFFFFD27A))
-                            Text(if (liveAccountMode == "demo") "تشغيل بحث Demo للقراءة والتعلم فقط." else "تشغيل Real بعد اجتياز جميع بوابات الخادم والمخاطر.",
+                            Text(if (liveAccountMode == "demo") "تشغيل حساب Demo الفعلي على وسيط Exness التجريبي مع موافقة قبل كل صفقة." else "تشغيل Real بعد اجتياز جميع بوابات الخادم والمخاطر.",
                                 style = MaterialTheme.typography.bodySmall, color = Color(0xFFD8E5F0))
                         }
                     }
@@ -2146,15 +2139,15 @@ private fun TradeDashboard() {
                                 }
                                 // In all-assets mode the backend validates the selected account's first available instrument.
                                 if (!canPostTradeNotifications(context)) error("فعّل إذن إشعارات Android حتى تتمكن من قبول أو رفض فرص التداول؛ لم يتم تفعيل المحرك.")
-                                if (liveAccountMode == "demo") {
-                                    TradeApiClient.autoLiveResearchStart(baseUrl, appConfigToken, liveAccountMode, liveInstrument, liveTimeframe, scanAllAssets)
-                                } else {
-                                    TradeApiClient.autoLiveStart(baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe, score, liveVolume, scanAllAssets = scanAllAssets, requireTradeApproval = !realAutoExecuteWithoutApproval)
-                                }
+                                TradeApiClient.autoLiveStart(
+                                    baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe,
+                                    score, liveVolume, scanAllAssets = scanAllAssets,
+                                    requireTradeApproval = if (liveAccountMode == "demo") true else !realAutoExecuteWithoutApproval
+                                )
                             } }
                             result.onSuccess { status ->
                                 liveArmed = status.optBoolean("armed", false)
-                                liveStatusText = if (liveArmed && liveAccountMode == "demo") "تم تشغيل دورة Demo البحثية للقراءة فقط. لا تُرسل أوامر تداول؛ تُجمع النتائج للتعلم." else if (liveArmed) "تم تفعيل محرك Real. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص اليدوي مفعّل"}." else "لم يؤكد الخادم تفعيل المحرك."
+                                liveStatusText = if (liveArmed && liveAccountMode == "demo") "تم تشغيل حساب Demo؛ كل صفقة تنتظر موافقتك قبل الإرسال." else if (liveArmed) "تم تفعيل محرك Real. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص اليدوي مفعّل"}." else "لم يؤكد الخادم تفعيل المحرك."
                                 if (liveArmed) {
                                     SecureTokenStore.saveTradeConfirmation(context, liveConfirmToken)
                                     prefs.edit().putBoolean("live_auto_monitor_enabled", true).putBoolean("live_scan_all_assets", scanAllAssets).apply()
