@@ -26,6 +26,7 @@ import ai_provider_router
 import strategy_config_store
 import engine_config_store
 import ai_supervisor
+import learning_approval_store
 import local_ai_runtime
 import demo_history_sync
 import demo_order_history_sync
@@ -4227,6 +4228,113 @@ def ai_supervisor_demo_optimization_proposals(
             "automatic_changes_applied": False, "user_approval_required": True,
             "real_trading_enabled": False,
             "attribution_basis": evidence["attribution_basis"]}
+
+
+@app.post("/ai/supervisor/optimization/proposals")
+def create_ai_learning_proposal(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Persist a reviewable Demo-only proposal; creating it never changes live configuration."""
+    _require_supervisor_admin(x_admin_token)
+    strategy = strategy_config_store.get_config()
+    engines = engine_config_store.get_config()
+    review = ai_supervisor_demo_optimization_proposals(x_admin_token=x_admin_token)
+    proposed_strategy = review["proposed_config"]
+    # Engine weights stay unchanged until forward-only accuracy has enough comparable,
+    # resolved observations; no fabricated engine evidence is allowed.
+    proposed_engines = {"global": engines["global"], "engines": engines["engines"]}
+    evidence = {
+        "account_mode": "demo",
+        "source": "closed_demo_cost_inclusive_outcomes",
+        "strategy_suggestions": review["suggestions"],
+        "engine_suggestions": [
+            {"engine": key, "current_weight": value["weight"],
+             "suggested_weight": value["weight"], "action": "hold_pending_forward_evidence",
+             "reason": "No qualified, comparable forward-only engine evidence is attached to this proposal."}
+            for key, value in engines["engines"].items()
+        ],
+        "real_data_used": False,
+        "orders_sent": False,
+    }
+    proposal = learning_approval_store.create_proposal(
+        strategy_revision=strategy["revision"], engine_revision=engines["revision"],
+        strategy_config=proposed_strategy, engine_config=proposed_engines, evidence=evidence)
+    return {
+        "proposal_id": proposal["proposal_id"], "status": "pending",
+        "account_mode": "demo", "evidence": evidence,
+        "base_strategy_revision": strategy["revision"],
+        "base_engine_revision": engines["revision"],
+        "user_approval_required": True, "automatic_changes_applied": False,
+        "orders_sent": False, "real_trading_enabled": False,
+    }
+
+
+@app.get("/ai/supervisor/optimization/proposals/pending")
+def list_ai_learning_proposals(limit: int = 20,
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    return {"items": learning_approval_store.list_proposals(limit),
+            "execution": "approval_workflow_only", "real_trading_enabled": False}
+
+
+class LearningProposalDecisionRequest(BaseModel):
+    proposal_id: str = Field(min_length=32, max_length=32)
+    confirm: bool
+    note: str = Field(default="", max_length=240)
+
+
+@app.post("/ai/supervisor/optimization/decision")
+def decide_ai_learning_proposal(req: LearningProposalDecisionRequest,
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Apply only an explicitly approved, still-current Demo proposal; never sends orders."""
+    _require_supervisor_admin(x_admin_token)
+    try:
+        proposal = learning_approval_store.get_proposal(req.proposal_id)
+        if not req.confirm:
+            rejected = learning_approval_store.decide(req.proposal_id, "rejected", req.note or "user_rejected")
+            return {"status": rejected["status"], "settings_changed": False,
+                    "orders_sent": False, "real_trading_enabled": False}
+        strategy_now = strategy_config_store.get_config()
+        engines_now = engine_config_store.get_config()
+        if (strategy_now["revision"] != proposal["base_strategy_revision"]
+                or engines_now["revision"] != proposal["base_engine_revision"]):
+            learning_approval_store.decide(req.proposal_id, "stale", "configuration_revision_changed")
+            raise HTTPException(status_code=409, detail="proposal_stale_refresh_required")
+        strategy_saved = False
+        engine_saved = False
+        try:
+            if proposal["engine_config"] != {"global": engines_now["global"], "engines": engines_now["engines"]}:
+                engine_config_store.save_config(proposal["engine_config"],
+                    expected_revision=engines_now["revision"], reason="approved_demo_learning_proposal")
+                engine_saved = True
+            if proposal["strategy_config"] != {"global": strategy_now["global"], "strategies": strategy_now["strategies"]}:
+                strategy_config_store.save_config(proposal["strategy_config"],
+                    expected_revision=strategy_now["revision"], reason="approved_demo_learning_proposal")
+                strategy_saved = True
+        except Exception:
+            # Best-effort compensating rollback if the second config store rejects the update.
+            if engine_saved:
+                latest = engine_config_store.get_config()
+                engine_config_store.rollback(engines_now["revision"], expected_revision=latest["revision"])
+            if strategy_saved:
+                latest = strategy_config_store.get_config()
+                strategy_config_store.rollback(strategy_now["revision"], expected_revision=latest["revision"])
+            raise
+        approved = learning_approval_store.decide(req.proposal_id, "approved", req.note or "user_approved")
+        ai_supervisor.record_event(
+            event_id=f"learning-proposal-approved:{req.proposal_id}",
+            account_mode="system", event_type="ai_review",
+            payload={"status": "approved", "component": "demo_learning_approval",
+                     "reason": "explicit_user_approval",
+                     "details": {"proposal_id": req.proposal_id,
+                                 "strategy_changed": strategy_saved,
+                                 "engine_changed": engine_saved}})
+        return {"status": approved["status"], "settings_changed": strategy_saved or engine_saved,
+                "strategy_revision": strategy_config_store.get_config()["revision"],
+                "engine_revision": engine_config_store.get_config()["revision"],
+                "orders_sent": False, "real_trading_enabled": False}
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
 
 
 @app.post("/ai/supervisor/local-demo-review")
