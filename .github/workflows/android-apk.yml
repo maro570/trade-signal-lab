@@ -91,6 +91,21 @@ jobs:
       - name: Compile Kotlin sources without packaging an APK
         working-directory: android
         run: gradle --no-daemon --stacktrace --build-cache :app:compileDebugKotlin
+      - name: Create throwaway key for release-build smoke test
+        shell: bash
+        run: |
+          PASS="$(openssl rand -hex 24)"
+          KEYSTORE="$RUNNER_TEMP/tsl-release-smoke.jks"
+          keytool -genkeypair -noprompt -keystore "$KEYSTORE" -storetype JKS \
+            -alias tsl-smoke -keyalg RSA -keysize 2048 -validity 2 \
+            -dname "CN=Trade Signal Lab CI Smoke" -storepass "$PASS" -keypass "$PASS"
+          echo "ANDROID_KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
+          echo "ANDROID_KEYSTORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_ALIAS=tsl-smoke" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_PASSWORD=$PASS" >> "$GITHUB_ENV"
+      - name: Assemble signed release APK with throwaway CI key
+        working-directory: android
+        run: gradle --no-daemon --stacktrace --build-cache :app:assembleRelease
 
   android-release:
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true)
