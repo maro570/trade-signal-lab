@@ -185,7 +185,9 @@ async def _chat_unlocked(messages: list[dict[str, str]], *, max_tokens: int = 25
             response = await client.post(base + "/v1/chat/completions", json=payload)
             response.raise_for_status()
             data = response.json()
-            choices = data.get("choices") if isinstance(data, dict) else None
+            if not isinstance(data, dict):
+                raise RuntimeError("local_ai_response_invalid")
+            choices = data.get("choices")
             message = choices[0].get("message") if isinstance(choices, list) and choices else None
             if not isinstance(message, dict):
                 break
@@ -212,8 +214,8 @@ async def _chat_unlocked(messages: list[dict[str, str]], *, max_tokens: int = 25
                     continue
                 call_id = call.get("id")
                 function = call.get("function")
-                if (not isinstance(call_id, str) or not call_id or call_id in seen_call_ids
-                        or not isinstance(function, dict)
+                if (not isinstance(call_id, str) or not call_id or len(call_id) > 128
+                        or call_id in seen_call_ids or not isinstance(function, dict)
                         or function.get("name") not in allowed_tool_names):
                     continue
                 seen_call_ids.add(call_id)
@@ -229,6 +231,8 @@ async def _chat_unlocked(messages: list[dict[str, str]], *, max_tokens: int = 25
                 name = function["name"]
                 raw_args = function.get("arguments", "{}")
                 try:
+                    if isinstance(raw_args, str) and len(raw_args) > 4096:
+                        raise ValueError("tool_arguments_too_large")
                     arguments = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
                     result = dispatch_tool(name, arguments)
                     if not isinstance(result, dict):
