@@ -12,6 +12,7 @@ import httpx
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
+import hashlib
 from typing import Any
 
 import ai_supervisor
@@ -31,6 +32,7 @@ TOOL_DEFINITIONS = [
     {"type": "function", "function": {"name": "get_real_activity_summary", "description": "Read minimal sanitized Real activity for monitoring only, never for learning.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {"name": "get_ai_provider_health", "description": "Read provider configuration and process metrics without secrets.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {"name": "get_project_control_plane", "description": "Read one sanitized project-wide control-plane snapshot covering backend, local AI, Android observability limits, engines, strategies, Demo, Real, providers and recent errors. Read-only; does not edit source code, settings, accounts or trades.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "inspect_project_source", "description": "Read a small fixed allowlist of project source files for code review. No arbitrary paths, secrets are redacted, and no writes or command execution are possible.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
 ]
 
 # These keys are intentionally narrower than the journal's storage allowlist.
@@ -351,6 +353,50 @@ def _safe_recent_errors(limit: int = 12) -> list[dict[str, Any]]:
     return result
 
 
+
+
+_PROJECT_SOURCE_ALLOWLIST = {
+    "backend/local_ai_tools.py": Path(__file__).resolve(),
+    "backend/local_ai_runtime.py": Path(__file__).resolve().with_name("local_ai_runtime.py"),
+    "backend/main.py": Path(__file__).resolve().with_name("main.py"),
+    "android/MainActivity.kt": Path(__file__).resolve().parents[1] / "android/app/src/main/java/com/example/tradesignallab/MainActivity.kt",
+    "android/TradeApiClient.kt": Path(__file__).resolve().parents[1] / "android/app/src/main/java/com/example/tradesignallab/TradeApiClient.kt",
+}
+_SOURCE_SECRET_PATTERNS = [
+    re.compile(r"(?i)(api[_-]?key|access[_-]?token|secret|password|client[_-]?secret)(\\s*[=:]\\s*)['\\\"][^'\\\"]{6,}['\\\"]"),
+    re.compile(r"(?i)(Bearer\\s+)[A-Za-z0-9._~+/-]{12,}"),
+    re.compile(r"(?i)(APP_CONFIG_TOKEN\\s*=\\s*)[^\\s#]{12,}"),
+]
+
+
+def _inspect_project_source() -> dict[str, Any]:
+    files = []
+    for label, path in _PROJECT_SOURCE_ALLOWLIST.items():
+        try:
+            resolved = path.resolve(strict=True)
+            if not resolved.is_file() or resolved.stat().st_size > 2_000_000:
+                files.append({"path": label, "status": "skipped_size_or_type"})
+                continue
+            raw = resolved.read_text(encoding="utf-8", errors="replace")
+            lines = raw.splitlines()
+            # Return a compact, bounded excerpt, preserving line numbers for review.
+            excerpt = "\\n".join(f"{i + 1}: {line}" for i, line in enumerate(lines[:90]))
+            for pattern in _SOURCE_SECRET_PATTERNS:
+                excerpt = pattern.sub(r"\\1[REDACTED]", excerpt)
+            files.append({
+                "path": label, "status": "read",
+                "sha256": hashlib.sha256(raw.encode("utf-8")).hexdigest(),
+                "line_count": len(lines), "excerpt": excerpt[:4200],
+                "truncated": len(lines) > 90 or len(excerpt) > 4200,
+            })
+        except FileNotFoundError:
+            files.append({"path": label, "status": "not_present"})
+        except (OSError, UnicodeError):
+            files.append({"path": label, "status": "read_error"})
+    return {"ok": True, "files": files, "allowlist_only": True,
+            "arbitrary_paths_allowed": False, "secrets_redacted": True,
+            "write_permission": False, "command_execution": False}
+
 def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
     if name == "search_web":
         if not isinstance(arguments, dict) or set(arguments) != {"query"}:
@@ -390,6 +436,8 @@ def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[st
         return {"ok": True, "account_mode": "real", "events": _safe_events("real", 20),
                 "learning_enabled": False, "configuration_write_permission": False,
                 "execution_permission": False, "read_only": True}
+    if name == "inspect_project_source":
+        return _inspect_project_source()
     if name == "get_project_control_plane":
         # Lazy import avoids coupling the tool catalog to local inference startup.
         import local_ai_runtime
@@ -438,7 +486,7 @@ def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[st
             "recent_errors": errors.get("errors", []) if errors.get("ok") else [],
             "system_journal": system.get("journal", {}) if system.get("ok") else {},
             "authority": {
-                "source_code_read": False,
+                "source_code_read": True,\n                "source_code_read_scope": "fixed_allowlist_only",
                 "source_code_write": False,
                 "shell_or_command_execution": False,
                 "configuration_write": False,
