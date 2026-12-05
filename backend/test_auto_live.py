@@ -171,6 +171,7 @@ def test_auto_live_real_start_is_blocked_until_ensemble_is_approved(tmp_path, mo
     monkeypatch.setenv("LIVE_TRADING_REAL_ENABLED", "true")
     monkeypatch.setenv("LIVE_AUTO_REAL_ENABLED", "true")
     monkeypatch.setenv("LIVE_AUTO_ENGINE_ENSEMBLE_READY", "false")
+    monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": False}, "real": {"configured": True}})
     response = TestClient(main.app).post("/exness/live/auto/start", json={"account_mode": "real"},
                            headers={"X-Live-Trade-Confirm": "z" * 40})
     assert response.status_code == 423
