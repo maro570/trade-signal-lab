@@ -751,6 +751,9 @@ private fun TradeDashboard() {
                                 Text(if (serverConnected) "متصل" else "غير متصل", color = connectionAccent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
                             }
                         }
+                        IconButton(onClick = { activeScreen = "settings" }) {
+                            Icon(Icons.Filled.Settings, contentDescription = "الإعدادات", tint = Color(0xFFBFF5E3))
+                        }
                         TextButton(onClick = { activeScreen = "ai_chat" }) {
                             Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = Color(0xFF5AF0BC), modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
@@ -842,7 +845,23 @@ private fun TradeDashboard() {
             WorkspaceScreenHero(activeScreen = activeScreen, accountMode = liveAccountMode)
             when (activeScreen) {
                 "home" -> {
-            Spacer(Modifier.height(10.dp))
+            UiSectionHeading("لوحة المتابعة", "ملخص مباشر لحالة الحساب والخادم والمحركات")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                UiMetricCard("الحساب", if (liveAccountMode == "demo") "DEMO" else "REAL",
+                    if (liveAccountMode == "demo") "وضع تجريبي" else "حساب حقيقي",
+                    if (liveAccountMode == "demo") Color(0xFF63B8FF) else Color(0xFFFFC36B), Modifier.weight(1f))
+                UiMetricCard("المحرك", if (liveArmed) "نشط" else "متوقف",
+                    if (liveArmed) "المراقبة تعمل" else "بانتظار التشغيل",
+                    if (liveArmed) Color(0xFF35DDA8) else Color(0xFFFFB86B), Modifier.weight(1f))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                UiMetricCard("الخادم", if (serverConnected) "متصل" else "غير متصل",
+                    serverLatencyMs?.let { "${it} ms" } ?: "لا توجد قراءة",
+                    if (serverConnected) Color(0xFF35DDA8) else Color(0xFFFF7187), Modifier.weight(1f))
+                UiMetricCard("المحركات", "${statsRuntime?.optJSONArray("active_eight_engines")?.length() ?: 0}/8",
+                    "محركات معروفة للخادم", Color(0xFF9DADFF), Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(4.dp))
             Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF126052)), tonalElevation = 5.dp, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(22.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(if (liveArmed && liveAccountMode == "demo") "دورة Demo البحثية تعمل" else if (liveArmed) "جلسة Real نشطة" else "النظام متوقف", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
@@ -977,6 +996,12 @@ private fun TradeDashboard() {
             
                             }
                 "trades" -> {
+                    UiSectionHeading("مركز الصفقات", "سجل Demo وReal مع فصل الحسابات")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        UiMetricCard("طلبات التنفيذ", liveJournalItems.size.toString(), "كل الحالات", Color(0xFF6BBEFF), Modifier.weight(1f))
+                        UiMetricCard("صفقات الوسيط", brokerDealItems.size.toString(), "سجل Exness", Color(0xFF42DDAA), Modifier.weight(1f))
+                        UiMetricCard("الحساب", historyAccountMode.uppercase(), "الفلاتر الحالية", Color(0xFFFFC36B), Modifier.weight(1f))
+                    }
                     val availableHistoryInstruments = (liveJournalItems.map { it.optString("instrument", "").uppercase() } +
                         brokerDealItems.map { (it.optJSONObject("deal") ?: JSONObject()).optString("instrument", "").uppercase() })
                         .filter { it.isNotBlank() }.distinct().sorted()
@@ -1267,6 +1292,20 @@ private fun TradeDashboard() {
                 }
                 "stats" -> {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                        UiSectionHeading("لوحة الأداء", "مؤشرات قابلة للقياس من بيانات الخادم")
+                        val headlineMetrics = statsForecast?.optJSONObject("metrics")
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            UiMetricCard("العينات", (headlineMetrics?.optInt("samples", 0) ?: 0).toString(),
+                                "توقعات مكتملة", Color(0xFF6BBEFF), Modifier.weight(1f))
+                            UiMetricCard("دقة الاتجاه", headlineMetrics?.opt("directional_accuracy_pct")?.toString()?.plus("%") ?: "—",
+                                "Rolling origin", Color(0xFF42DDAA), Modifier.weight(1f))
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            UiMetricCard("قيد التحقق", (statsForecast?.optInt("pending_observations", 0) ?: 0).toString(),
+                                "توقعات معلقة", Color(0xFFFFC36B), Modifier.weight(1f))
+                            UiMetricCard("المحركات", "${statsRuntime?.optJSONArray("active_eight_engines")?.length() ?: 0}/8",
+                                "حالة runtime", Color(0xFFB39DFF), Modifier.weight(1f))
+                        }
                         Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1774,6 +1813,12 @@ private fun TradeDashboard() {
                     }
                 }
                 "notifications" -> {
+                    UiSectionHeading("مركز التنبيهات", "متابعة أحداث النظام ومراجعات العقل المحلي")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        UiMetricCard("أحداث حديثة", supervisorEvents.length().toString(), "من الخادم", Color(0xFF6BBEFF), Modifier.weight(1f))
+                        UiMetricCard("مشرف AI", if (supervisorReviewBusy) "يفحص" else "مراقبة",
+                            if (supervisorReviewBusy) "جارٍ التحليل" else "حالة المشرف", Color(0xFF42DDAA), Modifier.weight(1f))
+                    }
                     Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("الإشعارات", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -1855,38 +1900,6 @@ private fun TradeDashboard() {
                     }
                 }
             }
-            NavigationBar(containerColor = Color(0xFF071624), tonalElevation = 0.dp) {
-                listOf("home" to "الرئيسية", "trades" to "الصفقات", "stats" to "الأداء", "notifications" to "التنبيهات", "settings" to "الإعدادات").forEach { (key, label) ->
-                    val selected = activeScreen == key
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = { activeScreen = key },
-                        icon = {
-                            Icon(
-                                imageVector = when (key) {
-                                    "home" -> Icons.Filled.Home
-                                    "ai_chat" -> Icons.Filled.AutoAwesome
-                                    "trades" -> Icons.Filled.ShowChart
-                                    "stats" -> Icons.Filled.QueryStats
-                                    "notifications" -> Icons.Filled.Notifications
-                                    else -> Icons.Filled.Settings
-                                },
-                                contentDescription = label,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        },
-                        label = { Text(label, fontSize = 9.sp, maxLines = 1, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Color(0xFF06271E),
-                            selectedTextColor = Color(0xFF53E5B4),
-                            indicatorColor = Color(0xFF36D9A2).copy(alpha = .18f),
-                            unselectedIconColor = Color(0xFF8EA6B8),
-                            unselectedTextColor = Color(0xFF8EA6B8)
-                        )
-                    )
-                }
-            }
-
         }
     }
 
@@ -2394,3 +2407,26 @@ private fun saveExportToDownloads(context: Context, bytes: ByteArray, filename: 
 }
 
 private fun JSONArray.joinStrings(): String = (0 until length()).joinToString("، ") { optString(it) }
+
+@Composable
+private fun UiSectionHeading(title: String, subtitle: String) {
+    Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF1F7FC))
+        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color(0xFF9DB4C9))
+    }
+}
+
+@Composable
+private fun UiMetricCard(label: String, value: String, detail: String, accent: Color, modifier: Modifier = Modifier) {
+    Surface(modifier = modifier, shape = RoundedCornerShape(18.dp), color = Color(0xFF0D2032),
+        border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = .34f)), tonalElevation = 2.dp) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(accent))
+                Text(label, style = MaterialTheme.typography.labelSmall, color = Color(0xFFAAC0D2), maxLines = 1)
+            }
+            Text(value, style = MaterialTheme.typography.titleLarge, color = accent, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+            Text(detail, style = MaterialTheme.typography.labelSmall, color = Color(0xFF91A9BD), maxLines = 2)
+        }
+    }
+}
