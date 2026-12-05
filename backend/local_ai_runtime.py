@@ -48,15 +48,28 @@ def _model_path() -> Path:
 
 
 def _memory_snapshot() -> dict[str, int | None]:
-    current = maximum = None
-    try:
-        current = int(Path("/sys/fs/cgroup/memory.current").read_text().strip())
-        raw_max = Path("/sys/fs/cgroup/memory.max").read_text().strip()
-        maximum = int(raw_max) if raw_max != "max" else None
-    except (OSError, ValueError):
-        pass
-    return {"current_bytes": current, "maximum_bytes": maximum,
-            "available_bytes": max(0, maximum - current) if maximum is not None and current is not None else None}
+    """Read cgroup v2 or v1 memory limits; fail closed if neither is readable."""
+    candidates = (
+        (Path("/sys/fs/cgroup/memory.max"), Path("/sys/fs/cgroup/memory.current"), "v2"),
+        (Path("/sys/fs/cgroup/memory/memory.limit_in_bytes"),
+         Path("/sys/fs/cgroup/memory/memory.usage_in_bytes"), "v1"),
+    )
+    for limit_path, usage_path, _version in candidates:
+        try:
+            if not limit_path.is_file() or not usage_path.is_file():
+                continue
+            raw_limit = limit_path.read_text().strip()
+            usage = int(usage_path.read_text().strip())
+            # cgroup v1 represents an unlimited limit with a very large sentinel.
+            maximum = None if raw_limit == "max" else int(raw_limit)
+            if maximum is not None and maximum >= (1 << 60):
+                maximum = None
+            available = max(0, maximum - usage) if maximum is not None else None
+            return {"current_bytes": usage, "maximum_bytes": maximum,
+                    "available_bytes": available}
+        except (OSError, ValueError):
+            continue
+    return {"current_bytes": None, "maximum_bytes": None, "available_bytes": None}
 
 
 def status() -> dict[str, Any]:
