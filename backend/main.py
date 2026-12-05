@@ -3096,7 +3096,10 @@ async def _ai_supervisor_start_loop():
                 local_state = await local_ai_runtime.readiness()
                 demo_evidence = ai_supervisor.strategy_family_metrics()
                 demo_rows = demo_evidence.get("results", [])
-                demo_trade_count = int(demo_evidence.get("total_closed_demo_trades", 0) or 0)
+                demo_trade_count = sum(
+                    int(row.get("closed_demo_trades", 0) or 0)
+                    for row in demo_rows if isinstance(row, dict)
+                )
                 if local_state.get("ready") and demo_trade_count > 0:
                     strategy_cfg = strategy_config_store.get_config()
                     engine_cfg = engine_config_store.get_config()
@@ -3109,11 +3112,15 @@ async def _ai_supervisor_start_loop():
                         "win_rate": row.get("win_rate"),
                         "eligible_for_adjustment": row.get("eligible_for_adjustment", False),
                         "by_instrument_timeframe": [
-                            {k: segment.get(k) for k in (
-                                "instrument", "timeframe", "closed_demo_trades",
-                                "observed_days", "expectancy_per_trade", "profit_factor",
-                                "win_rate", "eligible_for_adjustment"
-                            )}
+                            {
+                                "instrument_timeframe": segment.get("instrument_timeframe"),
+                                "closed_demo_trades": segment.get("closed_demo_trades", 0),
+                                "observed_days": segment.get("observed_days", 0),
+                                "expectancy_per_trade": segment.get("expectancy_per_trade"),
+                                "profit_factor": segment.get("profit_factor"),
+                                "win_rate": segment.get("win_rate"),
+                                "eligible_for_adjustment": segment.get("eligible_for_adjustment", False),
+                            }
                             for segment in row.get("by_instrument_timeframe", [])[:12]
                         ],
                     } for row in demo_rows]
