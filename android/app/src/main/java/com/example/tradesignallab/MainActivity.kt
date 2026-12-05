@@ -2019,7 +2019,7 @@ private fun TradeDashboard() {
                                     SecureTokenStore.saveTradeConfirmation(context, liveConfirmToken)
                                     prefs.edit().putBoolean("live_auto_monitor_enabled", true).putBoolean("live_scan_all_assets", scanAllAssets).apply()
                                     TradeOpportunityService.start(context)
-                                    postLiveTradingNotification(context, "تم تفعيل محرك ${liveAccountMode.uppercase()}", "تم تفعيل جلسة الحساب المختار بعد موافقة الخادم.")
+                                    postLiveTradingNotification(context, if (liveAccountMode == "demo") "بدأت دورة Demo البحثية" else "تم تفعيل محرك Real", if (liveAccountMode == "demo") "وضع قراءة فقط للتعلم؛ لا يتم إرسال أوامر تداول." else "تم تفعيل جلسة الحساب الحقيقي بعد اجتياز موافقات الخادم.")
                                 }
                             }.onFailure { liveStatusText = "لم يتم التفعيل: ${it.message ?: "راجع إعدادات الخادم"}. لم نرسل أمر صفقة من شاشة الإعداد." }
                             liveBusy = false
@@ -2079,7 +2079,7 @@ private fun TradeDashboard() {
                                     SecureTokenStore.saveTradeConfirmation(context, liveConfirmToken)
                                     prefs.edit().putBoolean("live_auto_monitor_enabled", true).putBoolean("live_scan_all_assets", scanAllAssets).apply()
                                     TradeOpportunityService.start(context)
-                                    postLiveTradingNotification(context, "تم تفعيل محرك ${liveAccountMode.uppercase()}", "تم تفعيل جلسة الحساب المختار بعد موافقة الخادم.")
+                                    postLiveTradingNotification(context, if (liveAccountMode == "demo") "بدأت دورة Demo البحثية" else "تم تفعيل محرك Real", if (liveAccountMode == "demo") "وضع قراءة فقط للتعلم؛ لا يتم إرسال أوامر تداول." else "تم تفعيل جلسة الحساب الحقيقي بعد اجتياز موافقات الخادم.")
                                 }
                             }.onFailure { liveStatusText = "لم يتم التفعيل: ${it.message ?: "راجع إعدادات الخادم"}. لم نرسل أمر صفقة من شاشة الإعداد." }
                             liveBusy = false
