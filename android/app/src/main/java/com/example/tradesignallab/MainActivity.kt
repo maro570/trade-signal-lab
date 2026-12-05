@@ -1731,6 +1731,52 @@ private fun TradeDashboard() {
                             }
                         }
                     }
+                    if (learningProposalItems.length() > 0) {
+                        Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF102238),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFFC36B)),
+                            modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                Text("قرارات مطلوبة • مقترحات تعديل الإعدادات", fontWeight = FontWeight.Bold)
+                                for (index in 0 until minOf(learningProposalItems.length(), 10)) {
+                                    val proposal = learningProposalItems.optJSONObject(index) ?: continue
+                                    val evidence = proposal.optJSONObject("evidence") ?: JSONObject()
+                                    Text("اقتراح Demo: " + proposal.optString("proposal_id", "—"), fontWeight = FontWeight.SemiBold)
+                                    Text("عينات التقييم: " + evidence.optInt("forward_forecast_samples") +
+                                        " • مجموعات مؤهلة: " + evidence.optInt("qualified_comparable_engine_groups"),
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(enabled = !learningProposalBusy, onClick = {
+                                            learningProposalBusy = true
+                                            scope.launch {
+                                                val result = withContext(Dispatchers.IO) { runCatching {
+                                                    TradeApiClient.decideLearningProposal(baseUrl, appConfigToken, proposal.optString("proposal_id"), true)
+                                                } }
+                                                result.onSuccess { learningProposalStatus = "تم اعتماد التعديل بعد موافقتك." }
+                                                    .onFailure { learningProposalStatus = "تعذرت الموافقة: " + it.message }
+                                                val pending = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) } }
+                                                pending.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
+                                                learningProposalBusy = false
+                                            }
+                                        }, modifier = Modifier.weight(1f)) { Text("موافقة على التعديل") }
+                                        OutlinedButton(enabled = !learningProposalBusy, onClick = {
+                                            learningProposalBusy = true
+                                            scope.launch {
+                                                val result = withContext(Dispatchers.IO) { runCatching {
+                                                    TradeApiClient.decideLearningProposal(baseUrl, appConfigToken, proposal.optString("proposal_id"), false)
+                                                } }
+                                                result.onSuccess { learningProposalStatus = "تم رفض التعديل دون تغيير الإعدادات." }
+                                                    .onFailure { learningProposalStatus = "تعذر الرفض: " + it.message }
+                                                val pending = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) } }
+                                                pending.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
+                                                learningProposalBusy = false
+                                            }
+                                        }, modifier = Modifier.weight(1f)) { Text("رفض التعديل") }
+                                    }
+                                    if (index < learningProposalItems.length() - 1) HorizontalDivider()
+                                }
+                            }
+                        }
+                    }
                     Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B),
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
