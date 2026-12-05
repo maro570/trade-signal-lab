@@ -1,22 +1,32 @@
-# Android in-app update setup
+# Android signing and in-app update setup
 
-The updater intentionally fails closed until these secrets are configured.
+## One-time signing key bootstrap
 
-## GitHub repository secrets
+If you do not already have the exact signing key used by the installed APK, run **Actions → Initialize persistent Android signing key → Run workflow** and enter `CREATE`. The workflow creates a permanent keystore and uploads a private Actions artifact named `trade-signal-lab-signing-bootstrap` for one day only.
 
-- `ANDROID_KEYSTORE_BASE64`: base64 of the persistent JKS/PKCS12 signing keystore.
-- `ANDROID_KEYSTORE_PASSWORD`
-- `ANDROID_KEY_ALIAS`
-- `ANDROID_KEY_PASSWORD`
+Download that artifact immediately. It contains the keystore and its credentials. Treat it like a password vault: do not share it, do not commit it, and delete the downloaded copy from shared devices after adding the secrets.
 
-The signing key MUST be the same certificate used for the APK currently installed on devices. A new key cannot update existing installs in place. Never commit the keystore or passwords.
+Add these repository Actions secrets:
+- `ANDROID_KEYSTORE_BASE64`: full contents of `ANDROID_KEYSTORE_BASE64.txt`
+- `ANDROID_KEYSTORE_PASSWORD`: value from `ANDROID_SIGNING_SECRETS.txt`
+- `ANDROID_KEY_ALIAS`: value from `ANDROID_SIGNING_SECRETS.txt`
+- `ANDROID_KEY_PASSWORD`: value from `ANDROID_SIGNING_SECRETS.txt`
+
+**Run bootstrap only once.** Losing this keystore means future APKs cannot update installations signed with it.
 
 ## Blitz backend environment
 
-- `APP_UPDATE_GITHUB_TOKEN`: fine-grained GitHub token with read-only Contents access to this private repository (releases).
+Set:
+- `APP_UPDATE_GITHUB_TOKEN`: a fine-grained GitHub token with read-only Contents access to this private repository.
 - `APP_UPDATE_REPOSITORY=maro570/trade-signal-lab`
-- Existing `APP_CONFIG_TOKEN` must remain configured; the Android app sends it only in the authenticated update request.
+- Keep the existing `APP_CONFIG_TOKEN` unchanged.
 
-After secrets are configured, each successful push to main publishes a signed APK release. Settings > Update checks the latest release and downloads it through the authenticated backend proxy. Android still asks the user to confirm installation.
+Do not paste any password, keystore, base64 value, or GitHub token into ChatGPT or source code.
 
-**Important:** before replacing the signing key, confirm that it matches the certificate of the APK already installed on target phones. If it does not, an in-place update is impossible; the user must uninstall/reinstall, which can erase local app data.
+## Existing installed APK warning
+
+Android permits in-place updates only when the new APK has the same application ID, a compatible version code, and the same signing certificate. Previous CI debug APKs may have been signed with an ephemeral runner key. If the installed APK certificate differs from the new permanent key, Android will refuse the update; the first move to the permanent key then requires a one-time uninstall/reinstall, which can erase app-local data. Do not uninstall until any local-only data has been exported or confirmed recoverable. Subsequent updates signed with the permanent key can be installed in place.
+
+## How the updater works
+
+After the secrets and Blitz environment values are configured, pushes to `main` publish a signed release APK and checksum. Settings → Update checks the private release through the authenticated backend proxy, downloads the APK, verifies SHA-256 on both server and device, then opens Android's installer. Android still requires the user to approve installation.
