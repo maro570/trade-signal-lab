@@ -22,5 +22,9 @@ from Demo learning metrics.
 
 ## Server constraints
 The installer remains opt-in and does not start the model or enable the backend feature.
-The previously measured ~1.5 GiB cgroup limit makes concurrent local-model and heavy-engine
-inference unsafe without measured headroom. Serialize workloads or upgrade server memory.
+The measured ~1.5 GiB cgroup limit is fixed. The backend now blocks local-model requests
+unless at least 900 MiB of cgroup memory headroom is available. This is a guard, not a
+reservation: heavy engine inference and local-model inference must still be scheduled
+separately, and the local model must remain an intermittent assistant rather than a
+continuously running heavy supervisor. Do not upgrade the server or install a larger model
+until the project is profitable and resource measurements justify it.
