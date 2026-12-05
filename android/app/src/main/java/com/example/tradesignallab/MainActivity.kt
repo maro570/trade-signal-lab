@@ -210,6 +210,7 @@ private fun TradeDashboard() {
     var localStrategyReviewBusy by remember { mutableStateOf(false) }
     var localStrategyReviewCompleted by remember { mutableStateOf(false) }
     var statsAiEvents by remember { mutableStateOf<JSONArray?>(null) }
+    var supervisorEvents by remember { mutableStateOf(JSONArray()) }
     var statsLoadText by remember { mutableStateOf("لم يتم تحميل تقارير الأداء بعد.") }
     var statsLoading by remember { mutableStateOf(false) }
     var statsRefreshTrigger by remember { mutableIntStateOf(0) }
