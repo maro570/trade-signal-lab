@@ -362,6 +362,14 @@ _PROJECT_SOURCE_ALLOWLIST = {
     "android/MainActivity.kt": Path(__file__).resolve().parents[1] / "android/app/src/main/java/com/example/tradesignallab/MainActivity.kt",
     "android/TradeApiClient.kt": Path(__file__).resolve().parents[1] / "android/app/src/main/java/com/example/tradesignallab/TradeApiClient.kt",
 }
+_SOURCE_REVIEW_NEEDLES = {
+    "backend/local_ai_tools.py": ("TOOL_DEFINITIONS", "def _inspect_project_source", "def dispatch_tool"),
+    "backend/local_ai_runtime.py": ("LOCAL_SYSTEM_PROMPT", "def readiness", "async def chat"),
+    "backend/main.py": ("/ai/supervisor/project-review", "def _require_supervisor_admin"),
+    "android/MainActivity.kt": ("localProjectReviewText", "runLocalProjectReview"),
+    "android/TradeApiClient.kt": ("fun runLocalProjectReview", "fun runLocalRealReview"),
+}
+
 _SOURCE_SECRET_PATTERNS = [
     re.compile(r'(?i)(api[_-]?key|access[_-]?token|secret|password|client[_-]?secret)(\\s*[=:]\\s*)\\S{6,}'),
     re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._~+/-]{12,}"),
@@ -379,8 +387,15 @@ def _inspect_project_source() -> dict[str, Any]:
                 continue
             raw = resolved.read_text(encoding="utf-8", errors="replace")
             lines = raw.splitlines()
-            # Return a compact, bounded excerpt, preserving line numbers for review.
-            excerpt = "\n".join(f"{i + 1}: {line}" for i, line in enumerate(lines[:90]))
+            # Select relevant code sections rather than imports at the top of large files.
+            selected = set()
+            for needle in _SOURCE_REVIEW_NEEDLES.get(label, ()): 
+                for index, line in enumerate(lines):
+                    if needle in line:
+                        selected.update(range(max(0, index - 8), min(len(lines), index + 13)))
+            if not selected:
+                selected.update(range(min(30, len(lines))))
+            excerpt = "\\n".join(f"{i + 1}: {lines[i]}" for i in sorted(selected)[:90])
             for pattern in _SOURCE_SECRET_PATTERNS:
                 excerpt = pattern.sub(r"\1[REDACTED]", excerpt)
             files.append({
