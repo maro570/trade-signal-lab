@@ -267,6 +267,7 @@ def test_routed_review_prefers_gemini_for_market_and_zai_for_supervision(monkeyp
     assert "lead technical market analyst" in calls[0][1]
     assert calls[1][0] == "zai"
     assert "lead read-only production supervisor" in calls[1][1]
+    assert {provider for provider, _prompt in calls[1:]} == {"zai", "gemini", "groq", "cloudflare"}
 
 
 def test_auto_chat_falls_back_after_rate_limit(monkeypatch, tmp_path):
