@@ -2363,7 +2363,7 @@ private fun TradeDashboard() {
                                                 require(bytes.size > 1024 * 1024) { "ملف التحديث غير مكتمل." }
                                                 val expectedHash = info.optString("sha256").lowercase()
                                                 val actualHash = MessageDigest.getInstance("SHA-256").digest(bytes)
-                                                    .joinToString("") { "%02x".format(it) }
+                                                    .joinToString("") { "%02x".format(it.toInt() and 0xff) }
                                                 require(expectedHash.length == 64 && actualHash == expectedHash) { "فشل التحقق من SHA-256؛ لن يتم فتح ملف التثبيت." }
                                                 val file = File(context.cacheDir, "updates/trade-signal-lab-update.apk")
                                                 file.parentFile?.mkdirs()
