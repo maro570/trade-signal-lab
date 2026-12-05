@@ -1726,8 +1726,36 @@ private fun TradeDashboard() {
                     Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("الإشعارات", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text("تنبيهات الصفقات والاتصال والموافقة على الدخول أو الرفض.", style = MaterialTheme.typography.bodyMedium)
-                            Text("لإضافة الأداة: اضغط مطولًا على الشاشة الرئيسية ← الأدوات ← Trade Signal Lab.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                            Text("تنبيهات الصفقات والاتصال وقرارات مشرف الذكاء المحلي وأخطاء المحركات.", style = MaterialTheme.typography.bodyMedium)
+                            Button(onClick = { activeScreen = "ai_chat" }, modifier = Modifier.fillMaxWidth()) { Text("فتح محادثة العقل المحلي") }
+                            Text("أحدث أحداث المشرف", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            if (supervisorEvents.length() == 0) {
+                                Text("لا توجد أحداث مشرف محفوظة حتى الآن. ستظهر هنا بعد وصولها من الخادم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                for (index in 0 until minOf(12, supervisorEvents.length())) {
+                                    val event = supervisorEvents.optJSONObject(index) ?: continue
+                                    val payload = event.optJSONObject("payload") ?: JSONObject()
+                                    val details = payload.optJSONObject("details") ?: JSONObject()
+                                    val kind = event.optString("event_type", "system")
+                                    val title = when {
+                                        payload.optString("component") == "local_ai_primary_supervisor" -> "العقل المحلي • مراجعة"
+                                        kind == "risk_gate" -> "بوابة المخاطر"
+                                        kind == "engine_health" -> "صحة المحركات"
+                                        kind == "exception" -> "خطأ بالنظام"
+                                        else -> "حدث من المشرف"
+                                    }
+                                    val summary = details.optString("summary").ifBlank { payload.optString("reason").ifBlank { payload.optString("status", "تم تسجيل الحدث") } }
+                                    Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFF101F30), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF24465B)), modifier = Modifier.fillMaxWidth()) {
+                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                            Text("${event.optString("account_mode", "system").uppercase()} • $kind", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                                            Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                }
+                            }
+                            Divider(color = Color(0xFF24465B))
+                            Text("إذن إشعارات Android", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                             Button(onClick = { activity?.requestTradeEventNotifications() }, modifier = Modifier.fillMaxWidth()) { Text("تفعيل إذن الإشعارات") }
                             Button(onClick = { postLiveTradingNotification(context, "إشعار تجريبي", "إشعارات Trade Signal Lab تعمل على هذا الجهاز.") }, modifier = Modifier.fillMaxWidth()) { Text("إرسال إشعار تجريبي") }
                         }
