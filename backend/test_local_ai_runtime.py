@@ -243,3 +243,33 @@ def test_local_ai_allows_safe_headroom_boundary(monkeypatch, tmp_path):
     result = local_ai_runtime.status()
     assert result["memory_guard_passed"] is True
     assert result["reason"] is None
+
+def test_auto_chat_uses_local_ai_when_remote_providers_are_unavailable(monkeypatch):
+    from fastapi.testclient import TestClient
+    import asyncio
+    import main
+
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "a" * 40)
+
+    async def no_remote(messages, provider):
+        return {"result": None, "attempted_providers": ["gemini", "groq"],
+                "fallback_exhausted": True, "candidates": []}
+
+    async def local_ready():
+        return {"ready": True, "enabled": True}
+
+    async def local_chat(messages):
+        return {"provider": "local", "model": "small-local", "reply": "إجابة محلية",
+                "advisory_only": True, "can_execute_orders": False,
+                "can_change_settings": False, "can_enable_real_trading": False}
+
+    monkeypatch.setattr(main, "_run_routed_ai_chat", no_remote)
+    monkeypatch.setattr(main.local_ai_runtime, "readiness", local_ready)
+    monkeypatch.setattr(main.local_ai_runtime, "chat", local_chat)
+    client = TestClient(main.app)
+    response = client.post("/ai/chat", headers={"X-Admin-Token": "a" * 40},
+                           json={"provider": "auto", "messages": [{"role": "user", "content": "لخص الحالة"}]})
+    assert response.status_code == 200
+    assert response.json()["provider"] == "local"
+    assert response.json()["fallback_reason"] == "remote_provider_unavailable"
+    assert response.json()["can_execute_orders"] is False
