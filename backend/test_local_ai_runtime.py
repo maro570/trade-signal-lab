@@ -71,3 +71,124 @@ def test_local_ai_fails_closed_when_cgroup_memory_is_unknown(monkeypatch, tmp_pa
     assert result["ready"] is False
     assert result["memory_guard_passed"] is False
     assert result["reason"] == "cgroup_memory_unavailable"
+
+
+
+def test_tool_call_limit_keeps_assistant_calls_paired_with_results(monkeypatch):
+    import asyncio
+    import local_ai_tools
+
+    monkeypatch.setattr(local_ai_runtime, "status", lambda: {
+        "enabled": True, "model_configured": True, "memory_guard_passed": True
+    })
+    monkeypatch.setattr(local_ai_runtime, "_base_url", lambda: "http://127.0.0.1:8088")
+    dispatched = []
+    monkeypatch.setattr(local_ai_tools, "dispatch_tool",
+                        lambda name, args: dispatched.append(name) or {"ok": True, "name": name})
+
+    calls = [
+        {"id": f"call-{i}", "type": "function",
+         "function": {"name": "get_system_overview", "arguments": "{}"}}
+        for i in range(4)
+    ]
+    requests = []
+
+    class FakeResponse:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self.payload
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, json):
+            requests.append(json)
+            if len(requests) == 1:
+                return FakeResponse({"model": "test", "choices": [{
+                    "message": {"role": "assistant", "content": None, "tool_calls": calls}
+                }]})
+            return FakeResponse({"model": "test", "usage": {},
+                                 "choices": [{"message": {"role": "assistant", "content": "تم"}}]})
+
+    monkeypatch.setattr(local_ai_runtime.httpx, "AsyncClient", FakeClient)
+    result = asyncio.run(local_ai_runtime.chat([{"role": "user", "content": "افحص الحالة"}]))
+
+    sent_messages = requests[1]["messages"]
+    assistant_call_message = next(item for item in sent_messages
+                                   if item.get("role") == "assistant" and item.get("tool_calls"))
+    tool_results = [item for item in sent_messages if item.get("role") == "tool"]
+    assert len(assistant_call_message["tool_calls"]) == 3
+    assert len(tool_results) == 3
+    assert {item["tool_call_id"] for item in tool_results} == {
+        item["id"] for item in assistant_call_message["tool_calls"]
+    }
+    assert len(dispatched) == 3
+    assert result["tool_calls_used"] == 3
+    assert result["reply"] == "تم"
+
+
+def test_tool_call_dispatch_failure_is_sanitized(monkeypatch):
+    import asyncio
+    import local_ai_tools
+
+    monkeypatch.setattr(local_ai_runtime, "status", lambda: {
+        "enabled": True, "model_configured": True, "memory_guard_passed": True
+    })
+    monkeypatch.setattr(local_ai_runtime, "_base_url", lambda: "http://127.0.0.1:8088")
+
+    def broken_tool(name, args):
+        raise RuntimeError("sensitive database path /secret")
+
+    monkeypatch.setattr(local_ai_tools, "dispatch_tool", broken_tool)
+    requests = []
+
+    class FakeResponse:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self.payload
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, json):
+            requests.append(json)
+            if len(requests) == 1:
+                return FakeResponse({"model": "test", "choices": [{
+                    "message": {"role": "assistant", "tool_calls": [{
+                        "id": "call-safe", "type": "function",
+                        "function": {"name": "get_system_overview", "arguments": "{}"}
+                    }]}
+                }]})
+            return FakeResponse({"model": "test", "usage": {},
+                                 "choices": [{"message": {"role": "assistant", "content": "تعذر جلب الحالة"}}]})
+
+    monkeypatch.setattr(local_ai_runtime.httpx, "AsyncClient", FakeClient)
+    result = asyncio.run(local_ai_runtime.chat([{"role": "user", "content": "الحالة"}]))
+    tool_result = next(item for item in requests[1]["messages"] if item.get("role") == "tool")
+    assert tool_result["content"] == '{"ok": false, "error": "tool_unavailable"}'
+    assert "sensitive" not in tool_result["content"]
+    assert result["reply"] == "تعذر جلب الحالة"
