@@ -29,6 +29,8 @@ import ai_supervisor
 import local_ai_runtime
 import demo_history_sync
 import demo_order_history_sync
+import real_history_sync
+import real_order_history_sync
 import research_evidence_store
 from model_registry import model_registry
 from ai_integration_audit import ai_integration_audit
@@ -909,6 +911,101 @@ def _ingest_demo_closed_deals(items: list[dict[str, Any]]) -> dict[str, Any]:
         "net_pnl_enabled": False,
         "blocker": "broker_cost_sign_and_currency_semantics_unverified",
     }
+
+
+def _ingest_real_closed_deals(items: list[dict[str, Any]]) -> dict[str, Any]:
+    """Record Real close observations in the Real event stream only; never mix with Demo learning."""
+    observed = skipped = 0
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        deal = item.get("deal")
+        if not isinstance(deal, dict) or str(deal.get("type", "")).lower() != "close":
+            continue
+        observed += 1
+        deal_id = str(deal.get("deal_id", "")).strip()
+        if not deal_id:
+            skipped += 1
+            continue
+        ai_supervisor.record_event(
+            event_id="real-close-deal:" + deal_id,
+            account_mode="real",
+            event_type="execution_status",
+            payload={
+                "instrument": str(deal.get("instrument", ""))[:32],
+                "status": "real_close_observed_cost_semantics_unverified",
+                "reason": "Real account close is isolated for monitoring; net PnL and strategy learning remain blocked until commissions, fees, swaps, currency conversion and position matching are verified.",
+            },
+        )
+        skipped += 1
+    return {"closed_deals_observed": observed, "outcomes_imported": 0,
+            "outcomes_skipped": skipped, "net_pnl_enabled": False,
+            "blocker": "real_broker_cost_and_position_semantics_unverified",
+            "account_mode": "real"}
+
+
+def _sync_real_learning_history() -> dict[str, Any]:
+    """Read-only, separately persisted Real history; never writes to Demo evidence tables."""
+    if os.getenv("TSL_AI_REAL_HISTORY_SYNC_ENABLED", "true").strip().lower() in {"0", "false", "no", "off"}:
+        return {"status": "disabled", "account_mode": "real", "pages_read": 0}
+    if not exness_profile_status().get("real", {}).get("configured"):
+        return {"status": "skipped_no_real_profile", "account_mode": "real", "pages_read": 0}
+    client = ExnessReadOnlyClient.from_profile("real")
+    account = client.read_account()
+    if str(account.get("account_id", "")) != str(client.account_id):
+        raise ValueError("Exness Real account identity did not match the saved profile")
+    limits = client.read_limits()
+    result = real_history_sync.sync(
+        account_id=client.account_id, limits_response=limits,
+        read_page=client.read_deals, ingest_closes=_ingest_real_closed_deals,
+        max_pages=10)
+    result["history_ledger"] = real_history_sync.status(client.account_id)
+    try:
+        order_result = real_order_history_sync.sync(
+            account_id=client.account_id, limits_response=limits,
+            read_page=client.read_orders, max_pages=10)
+    except (ExnessConfigError, ExnessAPIError, ValueError, OSError) as exc:
+        order_result = {"status": "unavailable_or_limits_not_published",
+                        "error_type": type(exc).__name__, "completed": False,
+                        "execution": "read_only_no_orders_sent"}
+    result["order_history"] = order_result
+    result["order_ledger"] = real_order_history_sync.status(client.account_id)
+    result["account_mode"] = "real"
+    result["learning_isolated_from_demo"] = True
+    return result
+
+
+@app.get("/ai/supervisor/real-history/status")
+def ai_supervisor_real_history_status(
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Show separately stored Real history coverage; never submits or modifies orders."""
+    _require_supervisor_admin(x_admin_token)
+    if not exness_profile_status().get("real", {}).get("configured"):
+        return {"status": "skipped_no_real_profile", "account_mode": "real",
+                "api_allowed_window_complete": False, "account_lifetime_complete": False}
+    try:
+        client = ExnessReadOnlyClient.from_profile("real")
+        account = client.read_account()
+        if str(account.get("account_id", "")) != str(client.account_id):
+            raise ValueError("Exness Real account identity did not match the saved profile")
+        result = real_history_sync.status(client.account_id)
+        result["order_history"] = real_order_history_sync.status(client.account_id)
+        result["learning_isolated_from_demo"] = True
+        result["net_pnl_learning_enabled"] = False
+        return result
+    except (ExnessConfigError, ExnessAPIError, ValueError) as exc:
+        raise HTTPException(502, str(exc)) from None
+
+
+@app.post("/ai/supervisor/real-history/sync")
+async def ai_supervisor_real_history_sync(
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Advance one bounded, read-only Real history batch in its own database."""
+    _require_supervisor_admin(x_admin_token)
+    try:
+        return await asyncio.to_thread(_sync_real_learning_history)
+    except (ExnessConfigError, ExnessAPIError, ValueError, OSError) as exc:
+        raise HTTPException(502, str(exc)) from None
 
 
 def _sync_demo_learning_history() -> dict[str, Any]:
