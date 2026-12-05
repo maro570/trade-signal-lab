@@ -2742,7 +2742,7 @@ def exness_live_auto_research_start(
     if req.account_mode not in {"demo", "real"}:
         raise HTTPException(422, "Select the saved Exness Demo or Real profile")
     if req.timeframe not in auto_live.INTERVALS:
-        raise HTTPException(422, "Supported timeframes: 1m, 5m, 15m, 1h")
+        raise HTTPException(422, "Supported timeframes: 1m, 5m, 15m, 30m, 1h, 4h")
     if not exness_profile_status().get(req.account_mode, {}).get("configured"):
         raise HTTPException(422, f"{req.account_mode} Exness profile is not configured")
     auto_live.set_state(
