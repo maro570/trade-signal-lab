@@ -1864,7 +1864,6 @@ private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
     val title = when (activeScreen) {
         "home" -> "لوحة التحكم"
         "trades" -> "الصفقات والسجل"
-        "ai_chat" -> "محادثة العقل المحلي"
         "stats" -> "الأداء والمحركات"
         "notifications" -> "مركز التنبيهات"
         else -> "إعدادات النظام"
@@ -1872,7 +1871,6 @@ private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
     val subtitle = when (activeScreen) {
         "home" -> "حالة حساب Exness المحدد"
         "trades" -> "متابعة الصفقات والنتائج وسجل Exness"
-        "ai_chat" -> "مراجعة محلية مساعدة • دون صلاحية تنفيذ الصفقات"
         "stats" -> "ملخص النتائج والتعلّم الآلي"
         "notifications" -> "أحداث النظام ومراجعات المخاطر والتنبيهات"
         else -> "إدارة الاتصال والحساب وضوابط التشغيل"
@@ -1880,7 +1878,6 @@ private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
     val icon = when (activeScreen) {
         "home" -> Icons.Filled.Home
         "trades" -> Icons.Filled.ShowChart
-        "ai_chat" -> Icons.Filled.AutoAwesome
         "stats" -> Icons.Filled.QueryStats
         "notifications" -> Icons.Filled.Notifications
         else -> Icons.Filled.Settings
