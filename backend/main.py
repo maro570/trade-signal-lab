@@ -3970,6 +3970,82 @@ def ai_supervisor_demo_optimization_proposals(
             "attribution_basis": evidence["attribution_basis"]}
 
 
+@app.post("/ai/supervisor/local-demo-review")
+async def ai_supervisor_local_demo_review(
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Use the server-local model to review Demo-only strategy evidence; never mutate config."""
+    _require_supervisor_admin(x_admin_token)
+    state = await local_ai_runtime.readiness()
+    if not state.get("ready"):
+        raise HTTPException(status_code=503, detail={
+            "code": "local_ai_not_ready",
+            "reason": state.get("reason", "local_ai_unavailable"),
+            "settings_changed": False, "orders_sent": False,
+        })
+    evidence = ai_supervisor.strategy_family_metrics()
+    current = strategy_config_store.get_config()
+    deterministic = ai_supervisor_demo_optimization_proposals.__wrapped__() if hasattr(
+        ai_supervisor_demo_optimization_proposals, "__wrapped__") else None
+    # Build a compact, sanitized evidence packet; no broker IDs, credentials, or Real outcomes.
+    packet = {
+        "account_mode": "demo",
+        "strategy_performance": evidence,
+        "current_strategy_config": {
+            "revision": current["revision"],
+            "global": current["global"],
+            "strategies": {
+                key: {"enabled": value.get("enabled"), "weight": value.get("weight"),
+                      "minimum_strength": value.get("minimum_strength")}
+                for key, value in current["strategies"].items()
+            },
+        },
+        "policy": {
+            "only_closed_demo_trades_with_verified_execution_costs": True,
+            "real_data_excluded": True,
+            "strategy_attribution_is_not_causal_proof": True,
+            "minimum_evidence_gate": "30 closed trades over at least 7 days, positive expectancy, PF >= 1.2 and win rate >= 52%",
+            "no_automatic_config_changes": True,
+            "no_orders_or_real_trading_permissions": True,
+        },
+    }
+    prompt = (
+        "أنت العقل المحلي المشرف على Trade Signal Lab. حلل بيانات Demo المرفقة فقط، "
+        "واستخدم أدوات القراءة المتاحة للتحقق من إعدادات الاستراتيجيات وملخص Demo والمحركات ومزودي AI. "
+        "راجع الاستراتيجيات الست كل واحدة على حدة، واذكر لكل واحدة: الحالة (زيادة وزن صغيرة/خفض وزن صغير/تثبيت/بيانات غير كافية)، "
+        "الدليل الرقمي، الأسواق والأطر التي يظهر فيها الدليل، والمخاطر أو فجوات العينة. "
+        "لا تستنتج السببية من مطابقة الإشارة، ولا تخترع نتائج أو تكاليف. "
+        "لا تقترح تغييرًا إذا لم تجتز العينة بوابة 30 صفقة و7 أيام وExpectancy موجب وPF لا يقل عن 1.2 وWin rate لا يقل عن 52%. "
+        "قارن اقتراحات القواعد الحسابية مع رأيك، وبيّن أي اختلاف دون تجاوزها. "
+        "أخرج ملخصًا عربيًا موجزًا بعناوين واضحة. "
+        "هذه مراجعة استشارية فقط: ممنوع تعديل أي إعداد أو وزن، ممنوع تنفيذ أوامر، وممنوع تفعيل Real. "
+        "بيانات Demo المجمعة: " + json.dumps(packet, ensure_ascii=False, separators=(",", ":"), allow_nan=False)[:10000]
+    )
+    try:
+        result = await local_ai_runtime.chat([{"role": "user", "content": prompt}], max_tokens=420)
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=503, detail={"code": str(exc)[:100], "settings_changed": False}) from None
+    except httpx.HTTPError:
+        raise HTTPException(status_code=503, detail={"code": "local_ai_server_unavailable", "settings_changed": False}) from None
+    summary = str(result.get("reply", "")).strip()[:2400]
+    if summary:
+        ai_supervisor.record_event(
+            event_id=f"local-demo-strategy-review:{time.time_ns()}",
+            account_mode="system", event_type="ai_review",
+            payload={"status": "reviewed", "component": "local_ai_demo_strategy_advisor",
+                     "reason": "demo_only_strategy_evidence_review",
+                     "details": {"summary": summary[:900], "strategy_revision": current["revision"]}}
+        )
+    return {
+        "status": "reviewed", "provider": "local", "model": result.get("model"),
+        "summary": summary, "account_mode": "demo",
+        "strategy_performance": evidence,
+        "current_config_revision": current["revision"],
+        "automatic_changes_applied": False, "user_approval_required": True,
+        "orders_sent": False, "real_trading_enabled": False,
+        "advisory_only": True, "tool_permissions": "read_only",
+    }
+
+
 @app.get("/ai/supervisor/events")
 def ai_supervisor_events(account_mode: Optional[str] = None, limit: int = 50,
                          x_admin_token: str = Header(default="", alias="X-Admin-Token")):
