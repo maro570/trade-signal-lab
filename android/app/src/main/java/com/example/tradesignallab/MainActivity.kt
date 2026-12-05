@@ -14,6 +14,7 @@ import java.io.File
 import androidx.activity.ComponentActivity
 import androidx.core.app.NotificationCompat
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -165,6 +166,16 @@ private fun TradeDashboard() {
     var liveAccountMode by remember { mutableStateOf(prefs.getString("live_account_mode", "demo") ?: "demo") }
     var liveConfirmToken by remember { mutableStateOf(SecureTokenStore.readAppConfigToken(context).ifBlank { SecureTokenStore.readTradeConfirmation(context) }) }
     var activeScreen by remember { mutableStateOf("home") }
+    BackHandler(
+        enabled = activeScreen != "home" || showAccountSettings || showLiveTradingSettings || showLiveActivationConfirm
+    ) {
+        when {
+            showLiveActivationConfirm -> showLiveActivationConfirm = false
+            showLiveTradingSettings -> showLiveTradingSettings = false
+            showAccountSettings -> showAccountSettings = false
+            activeScreen != "home" -> activeScreen = "home"
+        }
+    }
     var liveInstrument by remember { mutableStateOf("EURUSD") }
     var liveTimeframe by remember { mutableStateOf("5m") }
     var scanAllAssets by remember { mutableStateOf(prefs.getBoolean("live_scan_all_assets", true)) }
