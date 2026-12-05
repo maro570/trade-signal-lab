@@ -11,12 +11,14 @@ from typing import Any
 import ai_supervisor
 import engine_config_store
 import strategy_config_store
+import forecast_monitor
 from ai_advisors import provider_status
 
 TOOL_DEFINITIONS = [
     {"type": "function", "function": {"name": "get_system_overview", "description": "Read supervisor health counts and sanitized system events.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {"name": "get_engine_configuration", "description": "Read the eight engine research configuration without changing it.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {"name": "get_strategy_configuration", "description": "Read the six strategy research configuration without changing it.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "get_forward_engine_accuracy", "description": "Read forward-only forecast accuracy for engines by instrument and timeframe; resolved observations only.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {"name": "get_demo_learning_summary", "description": "Read Demo-only closed-trade evidence and metrics; Real trades are excluded.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {"name": "get_real_activity_summary", "description": "Read minimal sanitized Real activity for monitoring only, never for learning.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {"name": "get_ai_provider_health", "description": "Read provider configuration and process metrics without secrets.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
@@ -154,6 +156,57 @@ def _demo_metrics() -> dict[str, Any]:
     }
 
 
+
+def _forward_engine_metrics() -> dict[str, Any]:
+    """Read resolved forward forecasts only; never initialize or mutate the journal."""
+    rows = _read_rows(
+        forecast_monitor._db_path(),
+        """SELECT symbol,timeframe,model,horizon_candles,origin_close,forecast_close,actual_close
+           FROM forecast_observations WHERE actual_close IS NOT NULL
+           ORDER BY resolved_at DESC LIMIT 3000""",
+    )
+    grouped: dict[tuple[str, str, str, int], list[tuple[float, float, float]]] = defaultdict(list)
+    for row in rows:
+        try:
+            origin = float(row["origin_close"])
+            predicted = float(row["forecast_close"])
+            actual = float(row["actual_close"])
+            if not all(map(lambda x: x == x and abs(x) != float("inf"), (origin, predicted, actual))):
+                continue
+            key = (str(row["model"])[:80], str(row["symbol"])[:32],
+                   str(row["timeframe"])[:8], int(row["horizon_candles"]))
+            grouped[key].append((origin, predicted, actual))
+        except (KeyError, TypeError, ValueError):
+            continue
+
+    items = []
+    for (model, symbol, timeframe, horizon), samples in grouped.items():
+        errors = [abs(predicted - actual) for _, predicted, actual in samples]
+        smape = [
+            200.0 * error / (abs(predicted) + abs(actual))
+            for error, (_, predicted, actual) in zip(errors, samples)
+            if abs(predicted) + abs(actual) > 1e-15
+        ]
+        correct = sum((predicted >= origin) == (actual >= origin)
+                      for origin, predicted, actual in samples)
+        items.append({
+            "engine": model, "instrument": symbol, "timeframe": timeframe,
+            "horizon_candles": horizon, "resolved_samples": len(samples),
+            "mae": round(sum(errors) / len(errors), 10),
+            "smape_pct": round(sum(smape) / len(smape), 6) if smape else None,
+            "directional_accuracy_pct": round(100.0 * correct / len(samples), 4),
+        })
+    items.sort(key=lambda item: (-item["resolved_samples"], item["engine"], item["instrument"], item["timeframe"]))
+    return {
+        "source": "forward_only_resolved_forecast_observations",
+        "pending_or_unresolved_included": False,
+        "records_scanned": len(rows),
+        "groups": items[:100],
+        "automatic_engine_changes": False,
+        "note": "Metrics are descriptive evidence, not probabilities of profit or permission to change weights.",
+    }
+
+
 def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
     if arguments not in (None, {}):
         return {"ok": False, "error": "tool_takes_no_arguments"}
@@ -176,6 +229,8 @@ def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[st
         return {"ok": True, "configuration": _config_snapshot(
             strategy_config_store._path(), "strategy_config", strategy_config_store._defaults()),
             "execution": "research_only", "write_permission": False, "read_only": True}
+    if name == "get_forward_engine_accuracy":
+        return {"ok": True, **_forward_engine_metrics(), "read_only": True}
     if name == "get_demo_learning_summary":
         return {"ok": True, **_demo_metrics(), "learning_policy": "demo_only_cost_inclusive_closed_deals",
                 "read_only": True}
