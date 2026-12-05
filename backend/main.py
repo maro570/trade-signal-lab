@@ -2375,10 +2375,14 @@ def _auto_live_cycle() -> dict:
             message = str(exc)
             if "HTTP 429" in message:
                 return done("WAIT", "exness_market_data_rate_limited")
-            if scan_context and any(code in message for code in ("HTTP 400", "HTTP 403", "HTTP 404", "HTTP 422")):
-                auto_live.set_state(scan_skipped=int(st.get("scan_skipped", "0")) + 1)
-                advance_scan()
-                return done("SKIPPED", "market_data_unavailable_for_instrument")
+            if any(code in message for code in ("HTTP 400", "HTTP 403", "HTTP 404", "HTTP 422")):
+                if scan_context:
+                    auto_live.set_state(scan_skipped=int(st.get("scan_skipped", "0")) + 1)
+                    advance_scan()
+                    return done("SKIPPED", "market_data_unavailable_for_instrument")
+                # A single selected instrument may be disabled, renamed, or unavailable
+                # for this account. Report a safe WAIT state instead of surfacing EXEC error.
+                return done("WAIT", "market_data_unavailable_for_instrument")
             raise
         except (ValueError, KeyError, TypeError) as exc:
             if scan_context:
