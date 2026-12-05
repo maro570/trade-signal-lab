@@ -185,7 +185,7 @@ def evaluate(case: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url", default="http://127.0.0.1:8089")
-    parser.add_argument("--candidate", required=True)
+    parser.add_argument("--candidate", required=True, choices=("qwen35_0_8b_q4km", "qwen3_0_6b_q4km"))
     args = parser.parse_args()
 
     with urllib.request.urlopen(args.base_url.rstrip("/") + "/health", timeout=3) as response:
