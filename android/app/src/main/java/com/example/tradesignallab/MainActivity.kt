@@ -919,28 +919,19 @@ private fun TradeDashboard() {
                                 val result = withContext(Dispatchers.IO) {
                                     runCatching {
                                         TradeApiClient.setApiToken(backendApiToken)
-                                        TradeApiClient.runAISupervisorReview(baseUrl, appConfigToken)
+                                        TradeApiClient.runLocalDemoStrategyReview(baseUrl, appConfigToken)
                                     }
                                 }
                                 result.onSuccess { payload ->
-                                    val selectedProvider = payload.optString("selected_provider", "")
-                                    val providerResult = payload.optJSONObject(selectedProvider) ?: JSONObject()
-                                    val review = providerResult.optJSONObject("review")
-                                    supervisorReviewText = if (review != null) {
-                                        val summary = review.optString("summary", "اكتملت المراجعة")
-                                        val severity = review.optString("severity", review.optString("risk_level", "info")).uppercase()
-                                        "${selectedProvider.uppercase()} • $severity: $summary\n" +
-                                            (review.optJSONArray("findings")?.let { arr -> (0 until arr.length()).joinToString(" • ") { arr.optString(it) } }
-                                                ?: review.optJSONArray("red_flags")?.let { arr -> (0 until arr.length()).joinToString(" • ") { arr.optString(it) } }.orEmpty())
-                                    } else {
-                                        "المزود المختار: ${selectedProvider.ifBlank { "لا يوجد" }} • الحالة: ${providerResult.optString("status", payload.optString("status", "غير متاحة"))} • ${providerResult.optString("message", "")}"
-                                    }
-                                }.onFailure { supervisorReviewText = "فشلت المراجعة: ${it.message ?: "خطأ اتصال"}" }
+                                    supervisorReviewText = "العقل المحلي • ${payload.optString("model", "llama.cpp")}\n" +
+                                        payload.optString("summary", "لم يُرجع العقل المحلي ملخصًا.") +
+                                        "\nتغييرات تلقائية: لا • أوامر مرسلة: لا • الحساب: Demo فقط"
+                                }.onFailure { supervisorReviewText = "تعذرت مراجعة العقل المحلي: ${it.message ?: "تحقق من جاهزية النموذج المحلي وبيانات Demo"}" }
                                 supervisorReviewBusy = false
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text(if (supervisorReviewBusy) "جارٍ فحص النظام..." else "راجع النظام الآن بواسطة مزود AI") }
+                    ) { Text(if (supervisorReviewBusy) "جارٍ فحص النظام..." else "اطلب مراجعة العقل المحلي لنتائج Demo") }
                     Text(supervisorReviewText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     
                 }
