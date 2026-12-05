@@ -253,6 +253,9 @@ private fun TradeDashboard() {
     var learningProposalItems by remember { mutableStateOf(JSONArray()) }
     var learningProposalBusy by remember { mutableStateOf(false) }
     var learningProposalStatus by remember { mutableStateOf("لم يتم تحميل مقترحات التعلم بعد.") }
+    var realHistorySnapshot by remember { mutableStateOf<JSONObject?>(null) }
+    var realHistoryStatusText by remember { mutableStateOf("سجل Real لم يُفحص بعد.") }
+    var realHistoryBusy by remember { mutableStateOf(false) }
     var localStrategyReviewText by remember { mutableStateOf("لم تُشغّل مراجعة العقل المحلي لنتائج Demo بعد.") }
     var localStrategyReviewBusy by remember { mutableStateOf(false) }
     var localStrategyReviewCompleted by remember { mutableStateOf(false) }
@@ -430,6 +433,7 @@ private fun TradeDashboard() {
                     var engines: JSONObject? = null
                     var engineHistory = JSONArray()
                     var optimization: JSONObject? = null
+                    var realHistory: JSONObject? = null
                     if (appConfigToken.isNotBlank()) {
                         runCatching { TradeApiClient.aiSupervisorStrategyFamilyPerformance(baseUrl, appConfigToken) }
                             .onSuccess { strategies = it.optJSONArray("results") ?: JSONArray() }
@@ -444,12 +448,15 @@ private fun TradeDashboard() {
                         runCatching { TradeApiClient.getEngineConfigHistory(baseUrl, appConfigToken) }
                             .onSuccess { engineHistory = it.optJSONArray("items") ?: JSONArray() }
                         runCatching { TradeApiClient.getDemoOptimizationProposals(baseUrl, appConfigToken) }
+                            .onSuccess { optimization = it }
                         runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) }
                             .onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
-                            .onFailure { learningProposalStatus = "تعذر تحميل المقترحات: ${it.message}" }
-                            .onSuccess { optimization = it }
+                            .onFailure { learningProposalStatus = "تعذر تحميل مقترحات Demo: ${it.message}" }
+                        runCatching { TradeApiClient.realHistoryStatus(baseUrl, appConfigToken) }
+                            .onSuccess { realHistory = it }
+                            .onFailure { realHistoryStatusText = "تعذر تحميل سجل Real: ${it.message}" }
                     }
-                    arrayOf(forecast, runtime, providers, strategies, events, controls, controlHistory, engines, engineHistory, optimization)
+                    arrayOf(forecast, runtime, providers, strategies, events, controls, controlHistory, engines, engineHistory, optimization, realHistory)
                 }
             }
             result.onSuccess { values ->
@@ -465,6 +472,8 @@ private fun TradeDashboard() {
                 engineConfigHistory = values[8] as? JSONArray ?: JSONArray()
                 engineConfigStatus = if (engineConfig != null) "تم تحميل إعدادات المحركات • الإصدار ${engineConfig?.optInt("revision", 0)}" else "تعذر تحميل إعدادات المحركات؛ تحقق من APP_CONFIG_TOKEN."
                 demoOptimization = values[9] as? JSONObject
+                realHistorySnapshot = values[10] as? JSONObject
+                if (realHistorySnapshot != null) realHistoryStatusText = if (realHistorySnapshot?.optString("status") == "skipped_no_real_profile") "حساب Real غير مربوط بعد." else "تم تحميل سجل Real المنفصل؛ المزامنة للقراءة فقط."
                 demoOptimizationStatus = if (demoOptimization != null) "اقتراحات مبنية على صفقات Demo المغلقة فقط • لا تغييرات تلقائية" else "لا توجد بيانات كافية أو تعذر تحميل الاقتراحات."
                 statsLoadText = if (appConfigToken.isBlank()) {
                     "تم تحميل أداء المحركات ومزودي AI. أدخل APP_CONFIG_TOKEN لعرض نتائج الاستراتيجيات وسجل مراجعات AI."
@@ -1588,6 +1597,48 @@ private fun TradeDashboard() {
                                 }
                                 Text("أوزان المحركات لا تتغير دون بيانات توقعات مستقبلية مؤهلة. لا يمكن اعتماد مقترح قديم بعد تغير الإعدادات.",
                                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+                            }
+                        }
+                        Surface(shape = RoundedCornerShape(22.dp), color = Color(0xFF0B1B2B),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF8A6330)),
+                            modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                Text("حساب Real • سجل ومراجعة منفصلان", fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.titleMedium, color = Color(0xFFFFD27A))
+                                Text(realHistoryStatusText, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val realReport = realHistorySnapshot?.optJSONObject("evidence_report") ?: JSONObject()
+                                val lifecycle = realReport.optJSONObject("position_lifecycle_summary") ?: JSONObject()
+                                val gaps = realReport.optJSONObject("close_cost_completeness_gaps") ?: JSONObject()
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    UiMetricCard("مراكز مغلقة ومطابقة", lifecycle.optInt("closed_positions_reconciled").toString(),
+                                        "Real فقط", Color(0xFFFFD27A), Modifier.weight(1f))
+                                    UiMetricCard("مراكز غير مكتملة", lifecycle.optInt("unmatched_or_partial_positions").toString(),
+                                        "تحتاج مصالحة", Color(0xFFFF9B71), Modifier.weight(1f))
+                                }
+                                Text("فجوات التكاليف: ${gaps.toString().take(500)}",
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("تعلم Real وصافي الربح غير مفعّلين حتى التحقق من عملة العمولة وإشارات الرسوم وربط الاستراتيجية. لا تُستخدم بيانات Real في Demo.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                                Button(onClick = {
+                                    if (!realHistoryBusy && appConfigToken.length >= 32) {
+                                        realHistoryBusy = true
+                                        scope.launch {
+                                            val result = withContext(Dispatchers.IO) { runCatching {
+                                                TradeApiClient.setApiToken(backendApiToken)
+                                                TradeApiClient.syncRealHistory(baseUrl, appConfigToken)
+                                            } }
+                                            result.onSuccess {
+                                                realHistorySnapshot = it
+                                                realHistoryStatusText = "اكتملت دفعة مزامنة Real للقراءة فقط • ${it.optInt("pages_read")} صفحات • ${it.optInt("items_scanned")} أحداث"
+                                            }.onFailure { realHistoryStatusText = "فشلت مزامنة Real: ${it.message}" }
+                                            realHistoryBusy = false
+                                        }
+                                    }
+                                }, enabled = !realHistoryBusy && appConfigToken.length >= 32,
+                                    modifier = Modifier.fillMaxWidth()) {
+                                    Text(if (realHistoryBusy) "جارٍ مزامنة سجل Real…" else "مزامنة سجل صفقات Real المغلقة")
+                                }
                             }
                         }
                         Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
