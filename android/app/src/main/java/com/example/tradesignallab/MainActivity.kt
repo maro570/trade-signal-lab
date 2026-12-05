@@ -199,7 +199,10 @@ private fun TradeDashboard() {
     var showLiveActivationConfirm by remember { mutableStateOf(false) }
     var liveAccountMode by remember { mutableStateOf(prefs.getString("live_account_mode", "demo") ?: "demo") }
     var liveConfirmToken by remember { mutableStateOf(SecureTokenStore.readAppConfigToken(context).ifBlank { SecureTokenStore.readTradeConfirmation(context) }) }
-    var activeScreen by remember { mutableStateOf("home") }
+    var activeScreen by remember {
+        mutableStateOf(activity?.intent?.getStringExtra("open_screen")
+            ?.takeIf { it in setOf("home", "trades", "ai_chat", "stats", "notifications", "settings") } ?: "home")
+    }
     DisposableEffect(activity) {
         activity?.setNotificationNavigationHandler { screen ->
             activeScreen = if (screen in setOf("home", "trades", "ai_chat", "stats", "notifications", "settings")) screen else "home"
