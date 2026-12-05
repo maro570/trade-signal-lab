@@ -1766,7 +1766,7 @@ private fun TradeDashboard() {
                 }
             }
             NavigationBar(containerColor = Color(0xFF071624), tonalElevation = 0.dp) {
-                listOf("home" to "الرئيسية", "ai_chat" to "AI", "trades" to "الصفقات", "stats" to "الأداء", "notifications" to "التنبيهات", "settings" to "الإعدادات").forEach { (key, label) ->
+                listOf("home" to "الرئيسية", "trades" to "الصفقات", "stats" to "الأداء", "notifications" to "التنبيهات", "settings" to "الإعدادات").forEach { (key, label) ->
                     val selected = activeScreen == key
                     NavigationBarItem(
                         selected = selected,
