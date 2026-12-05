@@ -387,6 +387,20 @@ private fun TradeDashboard() {
                             if (item.optString("event_id") == previousId) { reachedPrevious = true; break }
                             fresh.add(item)
                         }
+                        if (fresh.any { it.optString("event_type") == "exception" } && appConfigToken.length >= 32) {
+                            val diagnosis = withContext(Dispatchers.IO) {
+                                runCatching { TradeApiClient.runLocalErrorDiagnosis(baseUrl, appConfigToken) }
+                            }
+                            diagnosis.onSuccess { result ->
+                                val reply = result.optString("reply").take(900)
+                                if (reply.isNotBlank()) {
+                                    postAISupervisorEventNotification(
+                                        context, "local-ai-error-diagnosis:$newestId",
+                                        "تشخيص خطأ بواسطة العقل المحلي", reply
+                                    )
+                                }
+                            }
+                        }
                         fresh.asReversed().takeLast(8).forEach { item ->
                             val kind = item.optString("event_type")
                             val data = item.optJSONObject("payload") ?: JSONObject()
