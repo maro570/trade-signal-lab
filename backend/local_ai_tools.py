@@ -363,9 +363,9 @@ _PROJECT_SOURCE_ALLOWLIST = {
     "android/TradeApiClient.kt": Path(__file__).resolve().parents[1] / "android/app/src/main/java/com/example/tradesignallab/TradeApiClient.kt",
 }
 _SOURCE_SECRET_PATTERNS = [
-    re.compile(r"(?i)(api[_-]?key|access[_-]?token|secret|password|client[_-]?secret)(\\s*[=:]\\s*)['\\\"][^'\\\"]{6,}['\\\"]"),
-    re.compile(r"(?i)(Bearer\\s+)[A-Za-z0-9._~+/-]{12,}"),
-    re.compile(r"(?i)(APP_CONFIG_TOKEN\\s*=\\s*)[^\\s#]{12,}"),
+    re.compile(r"(?i)(api[_-]?key|access[_-]?token|secret|password|client[_-]?secret)(\s*[=:]\s*)['"][^'"]{6,}['"]"),
+    re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._~+/-]{12,}"),
+    re.compile(r"(?i)(APP_CONFIG_TOKEN\s*=\s*)[^\s#]{12,}"),
 ]
 
 
@@ -380,9 +380,9 @@ def _inspect_project_source() -> dict[str, Any]:
             raw = resolved.read_text(encoding="utf-8", errors="replace")
             lines = raw.splitlines()
             # Return a compact, bounded excerpt, preserving line numbers for review.
-            excerpt = "\\n".join(f"{i + 1}: {line}" for i, line in enumerate(lines[:90]))
+            excerpt = "\n".join(f"{i + 1}: {line}" for i, line in enumerate(lines[:90]))
             for pattern in _SOURCE_SECRET_PATTERNS:
-                excerpt = pattern.sub(r"\\1[REDACTED]", excerpt)
+                excerpt = pattern.sub(r"\1[REDACTED]", excerpt)
             files.append({
                 "path": label, "status": "read",
                 "sha256": hashlib.sha256(raw.encode("utf-8")).hexdigest(),
