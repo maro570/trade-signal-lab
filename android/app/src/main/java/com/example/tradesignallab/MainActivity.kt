@@ -207,6 +207,7 @@ private fun TradeDashboard() {
     var demoOptimizationStatus by remember { mutableStateOf("اقتراحات التحسين لم تُحمّل بعد.") }
     var localStrategyReviewText by remember { mutableStateOf("لم تُشغّل مراجعة العقل المحلي لنتائج Demo بعد.") }
     var localStrategyReviewBusy by remember { mutableStateOf(false) }
+    var localStrategyReviewCompleted by remember { mutableStateOf(false) }
     var statsAiEvents by remember { mutableStateOf<JSONArray?>(null) }
     var statsLoadText by remember { mutableStateOf("لم يتم تحميل تقارير الأداء بعد.") }
     var statsLoading by remember { mutableStateOf(false) }
@@ -1573,15 +1574,48 @@ private fun TradeDashboard() {
                                             }
                                             result.onSuccess { payload ->
                                                 localStrategyReviewText = payload.optString("summary", "اكتملت المراجعة دون ملخص.")
+                                                localStrategyReviewCompleted = payload.optBoolean("advisory_only", false) && payload.optBoolean("automatic_changes_applied", false).not()
                                                 statsRefreshTrigger++
                                             }.onFailure { error ->
                                                 localStrategyReviewText = "تعذرت مراجعة العقل المحلي: ${error.message ?: "الخادم غير جاهز"}"
+                                                localStrategyReviewCompleted = false
                                             }
                                             localStrategyReviewBusy = false
                                         }
                                     }
                                 ) { Text(if (localStrategyReviewBusy) "العقل المحلي يحلل نتائج Demo..." else "اطلب مراجعة العقل المحلي للاستراتيجيات الست") }
                                 Text(localStrategyReviewText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedButton(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    enabled = localStrategyReviewCompleted && !strategyConfigBusy &&
+                                        appConfigToken.isNotBlank() && serverConnected &&
+                                        strategyConfig != null && demoOptimization?.optJSONObject("proposed_config") != null,
+                                    onClick = {
+                                        val current = strategyConfig ?: return@OutlinedButton
+                                        val proposed = demoOptimization?.optJSONObject("proposed_config") ?: return@OutlinedButton
+                                        strategyConfigBusy = true
+                                        scope.launch {
+                                            val result = withContext(Dispatchers.IO) {
+                                                runCatching {
+                                                    TradeApiClient.saveStrategyConfig(
+                                                        baseUrl, appConfigToken, proposed,
+                                                        current.optInt("revision", 0),
+                                                        "demo_evidence_local_ai_review_user_approved"
+                                                    )
+                                                }
+                                            }
+                                            result.onSuccess {
+                                                strategyConfig = it
+                                                strategyConfigStatus = "تم اعتماد الأوزان المقترحة من دليل Demo بقرارك • الإصدار ${it.optInt("revision")}."
+                                                localStrategyReviewCompleted = false
+                                                statsRefreshTrigger++
+                                            }.onFailure { error ->
+                                                strategyConfigStatus = "لم تُحفظ توصيات Demo: ${error.message ?: "تعارض إصدار أو خطأ اتصال"}"
+                                            }
+                                            strategyConfigBusy = false
+                                        }
+                                    }
+                                ) { Text("اعتماد أوزان Demo المقترحة بعد مراجعة العقل المحلي") }
                                 val suggestions = demoOptimization?.optJSONArray("suggestions")
                                 if (suggestions != null && suggestions.length() > 0) {
                                     for (i in 0 until suggestions.length()) {
