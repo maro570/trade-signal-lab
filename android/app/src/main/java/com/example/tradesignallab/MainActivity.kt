@@ -1085,6 +1085,7 @@ private fun TradeDashboard() {
                                     val routerRows = aiProviderSnapshot?.optJSONObject("provider_router") ?: JSONObject()
                                     val eligibleRows = aiProviderSnapshot?.optJSONObject("free_tier_policy")?.optJSONArray("eligible_providers") ?: JSONArray()
                                     val displayProviders = listOf(
+                                        "local" to "العقل المحلي • llama.cpp",
                                         "gemini" to "Gemini", "groq" to "GroqCloud",
                                         "cloudflare" to "Cloudflare AI", "zai" to "Z.AI",
                                         "fortytwo" to "FortyTwo • مراجعة فقط",
