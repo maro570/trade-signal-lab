@@ -170,18 +170,43 @@ async def chat(messages: list[dict[str, str]], *, max_tokens: int = 256) -> dict
             if tool_calls_used >= 3:
                 reply = "وصلت إلى حد أدوات المراقبة لهذه الرسالة. أعد صياغة سؤالك لطلب ملخص واحد."
                 break
-            payload["messages"].append(message)
-            for call in calls[:3 - tool_calls_used]:
-                function = call.get("function", {}) if isinstance(call, dict) else {}
-                name = function.get("name")
+
+            # Keep the assistant tool-call message and tool replies strictly paired.
+            # Malformed calls are never copied into the conversation sent back to llama.cpp.
+            remaining = 3 - tool_calls_used
+            valid_calls = [
+                call for call in calls
+                if isinstance(call, dict)
+                and isinstance(call.get("id"), str) and call["id"]
+                and isinstance(call.get("function"), dict)
+                and isinstance(call["function"].get("name"), str)
+            ][:remaining]
+            if not valid_calls:
+                reply = message.get("content") or "تعذر تنفيذ طلب أداة مراقبة غير صالح."
+                break
+            assistant_tool_message = dict(message)
+            assistant_tool_message["tool_calls"] = valid_calls
+            payload["messages"].append(assistant_tool_message)
+            for call in valid_calls:
+                function = call["function"]
+                name = function["name"]
                 raw_args = function.get("arguments", "{}")
                 try:
                     arguments = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
                     result = dispatch_tool(name, arguments)
-                except (ValueError, TypeError):
+                    if not isinstance(result, dict):
+                        result = {"ok": False, "error": "invalid_tool_result"}
+                except (ValueError, TypeError, json.JSONDecodeError):
                     result = {"ok": False, "error": "invalid_tool_arguments"}
-                payload["messages"].append({"role": "tool", "tool_call_id": call.get("id", ""),
-                    "content": json.dumps(result, ensure_ascii=False, allow_nan=False)[:6000]})
+                except Exception:
+                    # Tool failures are isolated; do not expose exception text or internals.
+                    result = {"ok": False, "error": "tool_unavailable"}
+                try:
+                    content = json.dumps(result, ensure_ascii=False, allow_nan=False)[:6000]
+                except (TypeError, ValueError):
+                    content = '{"ok":false,"error":"tool_result_not_serializable"}'
+                payload["messages"].append({"role": "tool", "tool_call_id": call["id"],
+                    "content": content})
                 tool_calls_used += 1
     if not isinstance(reply, str) or not reply.strip():
         raise RuntimeError("local_ai_empty_response")
