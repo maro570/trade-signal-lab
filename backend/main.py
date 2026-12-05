@@ -2665,11 +2665,29 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
     confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
     if len(confirmation) < 32 or not hmac.compare_digest(x_live_trade_confirm, confirmation):
         raise HTTPException(403, "Explicit live-trade confirmation is required")
+    if not exness_profile_status().get(req.account_mode, {}).get("configured"):
+        raise HTTPException(422, f"{req.account_mode} Exness profile is not configured")
     blocked = _auto_live_flags(req.account_mode)
-    if blocked: raise HTTPException(423, f"Auto-trading refused: {blocked}. Nothing was started.")
+    if blocked:
+        if req.account_mode == "demo":
+            # Preserve the external start contract while safely degrading to read-only research.
+            auto_live.set_state(
+                armed="1", research_only="1", account_mode="demo",
+                instrument=req.instrument.upper(), timeframe=req.timeframe,
+                last_candle_ts="0", failures=0, halted_reason="",
+                pending_candidate="", pending_expires_at="0", pending_candidate_id="",
+                last_decision="", last_reason="read_only_research_fallback:" + blocked[:160],
+                scan_all="1" if req.scan_all_assets else "0", scan_cursor=0, scan_total=0,
+                scan_processed=0, scan_skipped=0, scan_last_instrument="", scan_last_timeframe="",
+                scan_candle_cursors="{}", scan_recent_candidates="[]",
+                require_trade_approval="1",
+            )
+            status = exness_live_auto_status()
+            status["start_notice"] = "Demo execution gates are not ready; started read-only research instead. No orders were sent."
+            status["execution_blocker"] = blocked
+            return status
+        raise HTTPException(423, f"Auto-trading refused: {blocked}. Nothing was started.")
     try:
-        if not exness_profile_status().get(req.account_mode, {}).get("configured"):
-            raise HTTPException(422, f"{req.account_mode} Exness profile is not configured")
         from decimal import Decimal, InvalidOperation
         try:
             requested_value = Decimal(req.position_value)
