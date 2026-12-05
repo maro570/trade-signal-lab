@@ -268,6 +268,26 @@ def test_account_snapshot_endpoint_returns_only_safe_account_summary(monkeypatch
     assert "api_key" not in payload and "private_key" not in payload
 
 
+def test_missing_profile_snapshot_returns_unconfigured_without_broker_call(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(main, "exness_profile_status", lambda: {
+        "demo": {"configured": True}, "real": {"configured": False}
+    })
+
+    class NoBrokerCall:
+        @classmethod
+        def from_profile(cls, mode):
+            raise AssertionError("unconfigured profile must not call Exness")
+
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", NoBrokerCall)
+    response = TestClient(main.app).get("/exness/accounts/real/snapshot")
+    assert response.status_code == 200
+    assert response.json()["configured"] is False
+    assert response.json()["status"] == "not_configured"
+
+
 def test_transaction_event_records_all_correlated_deals_from_payload_array(monkeypatch):
     import main
     fills = []
