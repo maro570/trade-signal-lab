@@ -2400,6 +2400,11 @@ def _auto_live_cycle() -> dict:
     if st["armed"] != "1":
         return {"decision": "IDLE"}
     mode, instrument, timeframe = st["account_mode"], st["instrument"], st["timeframe"]
+    cooldown_until = int(st.get("market_data_cooldown_until", "0") or 0)
+    if cooldown_until > int(time.time()):
+        return {"decision": "WAIT", "reason": "exness_market_data_cooldown_active",
+                "retry_after_seconds": cooldown_until - int(time.time()),
+                "orders_sent": False}
     # Keep an existing opportunity available until it is accepted, rejected, or expires.
     if st.get("pending_candidate"):
         try:
@@ -2496,7 +2501,11 @@ def _auto_live_cycle() -> dict:
         except ExnessAPIError as exc:
             message = str(exc)
             if "HTTP 429" in message:
-                return done("WAIT", "exness_market_data_rate_limited")
+                match = re.search(r"retry_after_seconds=(\\d+)", message)
+                retry_seconds = int(match.group(1)) if match else 60
+                retry_seconds = max(60, min(900, retry_seconds))
+                auto_live.set_state(market_data_cooldown_until=str(int(time.time()) + retry_seconds))
+                return done("WAIT", f"exness_market_data_rate_limited_retry_in_{retry_seconds}s")
             if any(code in message for code in ("HTTP 400", "HTTP 403", "HTTP 404", "HTTP 422")):
                 if scan_context:
                     auto_live.set_state(scan_skipped=int(st.get("scan_skipped", "0")) + 1)
