@@ -389,13 +389,13 @@ def _inspect_project_source() -> dict[str, Any]:
             lines = raw.splitlines()
             # Select relevant code sections rather than imports at the top of large files.
             selected = set()
-            for needle in _SOURCE_REVIEW_NEEDLES.get(label, ()): 
+            for needle in _SOURCE_REVIEW_NEEDLES.get(label, ()):
                 for index, line in enumerate(lines):
                     if needle in line:
                         selected.update(range(max(0, index - 8), min(len(lines), index + 13)))
             if not selected:
                 selected.update(range(min(30, len(lines))))
-            excerpt = "\\n".join(f"{i + 1}: {lines[i]}" for i in sorted(selected)[:90])
+            excerpt = "\n".join(f"{i + 1}: {lines[i]}" for i in sorted(selected)[:90])
             for pattern in _SOURCE_SECRET_PATTERNS:
                 excerpt = pattern.sub(r"\1[REDACTED]", excerpt)
             files.append({
