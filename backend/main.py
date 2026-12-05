@@ -4620,7 +4620,7 @@ async def ai_supervisor_project_review(
 @app.post("/ai/supervisor/diagnose-errors")
 async def ai_supervisor_diagnose_errors(
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    """Immediately diagnose newly observed exception events using local AI only."""
+    """Diagnose only real, sanitized events already stored by the server."""
     _require_supervisor_admin(x_admin_token)
     state = await local_ai_runtime.readiness()
     if not state.get("ready"):
@@ -4629,18 +4629,46 @@ async def ai_supervisor_diagnose_errors(
             "reason": state.get("reason", "local_ai_unavailable"),
             "settings_changed": False, "orders_sent": False,
         })
-    result = await local_ai_runtime.chat(
-        [{"role": "user", "content": (
-            "شخّص الأخطاء المسجلة حديثًا اعتمادًا فقط على نتائج get_recent_errors والحقول المسجلة حرفيًا. "
-            "ممنوع اختراع أي رمز خطأ أو اسم مكوّن أو دليل أو فريم أو سبب غير موجود في البيانات. "
-            "إذا كانت قيمة السبب ناقصة مثل كلمة واحدة أو كانت الأدلة غير كافية، قل إن البيانات غير مكتملة ولا تستنتج السبب. "
-            "ميّز بين HTTP 5xx من الخادم وHTTP 429 من Exness وبين أداة/رمز غير متاح. "
-            "لكل حدث اعرض المسار والمكوّن ورمز HTTP ونوع الاستثناء إذا كانت موجودة فعلًا، ثم خطوات تحقق آمنة. "
-            "لا تدّع أن الإصلاح تم اختباره. لا تغيّر إعدادات ولا تنفذ أوامر أو صفقات. أجب بالعربية."
-        )}],
-        max_tokens=320,
+
+    # The local llama.cpp chat endpoint has no tools. Supply actual sanitized
+    # journal records directly; never ask the model to pretend it called tools.
+    journal = ai_supervisor.recent_events(limit=100)
+    source_events = []
+    for event in journal:
+        if event.get("event_type") not in {"exception", "risk_gate"}:
+            continue
+        payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
+        source_events.append({
+            "event_id": event.get("event_id"),
+            "account_mode": event.get("account_mode"),
+            "event_type": event.get("event_type"),
+            "occurred_at": event.get("occurred_at"),
+            "payload": payload,
+        })
+        if len(source_events) >= 12:
+            break
+
+    if not source_events:
+        return {"status": "no_recent_errors", "event_id": None,
+                "reply": "لا توجد أخطاء أو بوابات مخاطر حديثة مسجلة في سجل الخادم.",
+                "source_events": [], "provider": "local",
+                "orders_sent": False, "settings_changed": False,
+                "can_execute_orders": False, "can_change_settings": False}
+
+    evidence = json.dumps(source_events, ensure_ascii=False, sort_keys=True)
+    prompt = (
+        "حلل سجلات الخادم الفعلية التالية فقط. هذه هي الأدلة المتاحة لك، ولا توجد أدوات بحث أو استدعاء أدوات في هذه الجلسة. "
+        "ممنوع اختراع رموز أخطاء أو أسماء مكونات أو أدلة أو فريمات أو أسباب. انسخ المعرّفات والقيم كما هي فقط. "
+        "ميّز بين خطأ خادم HTTP 5xx وبين تحديد معدل Exness HTTP 429 وبين أداة/فريم غير متاح. "
+        "إذا لم يثبت السجل السبب الجذري فقل صراحة: السبب الجذري غير محسوم من السجل، وحدد البيانات الناقصة. "
+        "اعرض لكل حدث: الحدث والحساب والمكوّن والمسار ورمز HTTP والسبب المسجل، ثم خطوة تحقق آمنة. "
+        "لا تدّع إصلاح أي شيء ولا تغيّر إعدادات أو تنفذ أوامر أو صفقات. أجب بالعربية وباختصار.\n"
+        "سجلات الأدلة (JSON): " + evidence
     )
-    summary = str(result.get("reply", "")).strip()[:1100]
+    result = await local_ai_runtime.chat(
+        [{"role": "user", "content": prompt}], max_tokens=420
+    )
+    summary = str(result.get("reply", "")).strip()[:1400]
     diagnosis_event_id = f"local-ai-error-diagnosis:{time.time_ns()}"
     if summary:
         ai_supervisor.record_event(
@@ -4649,16 +4677,21 @@ async def ai_supervisor_diagnose_errors(
             payload={
                 "status": "diagnosed",
                 "component": "local_ai_error_diagnostics",
-                "reason": "new_exception_notification",
-                "details": {"summary": summary, "orders_sent": False,
-                            "settings_changed": False, "internet_search_status": result.get("internet_search_status", "unknown")},
+                "reason": "evidence_linked_error_diagnosis",
+                "details": {
+                    "summary": summary,
+                    "source_event_ids": [item["event_id"] for item in source_events],
+                    "orders_sent": False, "settings_changed": False,
+                    "internet_search_status": "not_used_no_local_search_tool",
+                },
             },
         )
     return {"status": "diagnosed" if summary else "empty_diagnosis",
             "event_id": diagnosis_event_id if summary else None,
-            "reply": summary, "provider": "local",
-            "orders_sent": False, "settings_changed": False,
-            "can_execute_orders": False, "can_change_settings": False}
+            "reply": summary, "source_events": source_events,
+            "provider": "local", "orders_sent": False,
+            "settings_changed": False, "can_execute_orders": False,
+            "can_change_settings": False}
 
 
 @app.post("/ai/supervisor/local-demo-review")
