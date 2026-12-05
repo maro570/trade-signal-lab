@@ -89,7 +89,7 @@ PY
 # One request at a time; small context and CPU-only execution.
 nohup "$SERVER" --model "$MODEL" --alias tsl-local --host 127.0.0.1 --port 8088 \
   --ctx-size 1024 --parallel 1 --threads 2 --batch-size 64 --ubatch-size 32 \
-  --n-gpu-layers 0 --no-webui > "$ROOT/llama-server.log" 2>&1 &
+  --n-gpu-layers 0 --jinja --no-webui > "$ROOT/llama-server.log" 2>&1 &
 echo $! > "$ROOT/llama-server.pid"
 echo "Started loopback-only llama.cpp server. Check /health and $ROOT/llama-server.log."
 START
