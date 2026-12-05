@@ -10,8 +10,8 @@ Use a deterministic Python supervisor as the always-on brain and an intermittent
 
 - llama.cpp (https://github.com/ggml-org/llama.cpp): KEEP. CPU/quantized runtime and loopback OpenAI-compatible server fit this host. Keep --jinja only with a verified tool-use template; validate every tool call in Python.
 - Current LFM2.5-350M-Q4_K_M: KEEP temporarily and do not delete. Prior prompt checks showed weak Arabic/operational reasoning; smoke-test fallback only, not a qualified supervisor brain.
-- Qwen3-0.6B GGUF (https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF): candidate for offline A/B testing only. Q4 file is roughly 429 MB; multilingual/tool-use claims do not prove reliable tool execution.
-- iromu Qwen3-0.6B-tools GGUF (https://huggingface.co/iromu/Qwen3-0.6B-tools-GGUF): interesting specialized candidate, but published held-out exact-argument rates are only 18% for Q4_K_M (9/50) and 44% for Q5_K_M (22/50). Not safe for autonomous control.
+- No additional model is to be downloaded or installed. The current LFM2.5 model remains the only local model; improve its prompts, read-only context, tool validation, and regression tests.
+- Specialized small-model tool fine-tunes were reviewed but are not part of this deployment; no model downloads or swaps are planned.
 - Qwen3.5 4B/9B: reject for this host's current RAM. Do not download.
 - Hermes Agent (https://github.com/NousResearch/hermes-agent): borrow skill/memory/scheduling/audit concepts only. Do not install full daemon; broad terminal/browser tools and subagents are inappropriate beside broker integration.
 - FortyTwo Engine (https://engine.fortytwo.network/): optional external reviewer only after explicit key and privacy policy. Its free tier says prompts/responses may be used to improve services; send no credentials or confidential account/journal data.
@@ -36,13 +36,13 @@ Use a deterministic Python supervisor as the always-on brain and an intermittent
 3. Local LLM: intermittent, loopback only, one request at a time, short context/output, strict tool allowlist, JSON schema validation, output caps, timeouts, and no arbitrary shell/files/secrets/broker APIs.
 4. Provider council: task-specific routing, not broadcast to every provider. Normalize provider answers into direction/confidence/evidence/invalidations/timestamp/provider/model/usage. Use one independent reviewer only for high-impact disagreements and only within quota.
 5. Demo learning: use closed Demo trades only. Join each outcome to the exact decision snapshot, engine/strategy revisions, symbol, timeframe, timestamp, fees/spread/slippage and provider advice available at decision time.
-6. Candidate workflow: propose -> deterministic validation -> chronological walk-forward/out-of-sample test -> compare to unchanged baseline -> explicit user approval -> Demo promotion -> versioned rollback. No direct writes from model output.
+6. Demo improvement workflow: propose -> deterministic validation -> chronological walk-forward/out-of-sample test -> compare to unchanged baseline -> explicit user approval -> Demo-only promotion -> versioned rollback. No direct writes from model output.
 7. Real account: monitoring/reconciliation only. Never train or auto-adjust from Real results; never auto-execute or modify Real risk.
 8. Deterministic trade gate: all eight engines must succeed with at least 512 candles; stale/missing/conflicting/invalid data, risk failure or any engine failure means WAIT. AI consensus cannot override WAIT.
 
 ## Resource and model policy
 
-- Keep current LFM model until a replacement wins a reproducible A/B test and rollback is verified.
+- Keep the current LFM model. The user has explicitly ruled out downloading or installing another model; benchmark and improve this model only.
 - Benchmark only one candidate at a time, during idle periods. Measure Arabic correctness, factuality, JSON validity, exact tool arguments, latency, peak RSS, cgroup headroom and effect on engine readiness.
 - The current 900 MiB headroom guard is admission control, not a guarantee. Run local LLM only when engine inference is idle; otherwise return deferred/unavailable rather than risking OOM.
 - No Hermes daemon, LangGraph server, LiteLLM proxy, Docker sidecars, parallel Optuna workers, or multiple model servers.
@@ -53,7 +53,7 @@ Use a deterministic Python supervisor as the always-on brain and an intermittent
 Phase 0: finish PR CI and review imports/signatures, security, local fallback, and mocked tool calls. Keep PR draft; do not merge/deploy yet.
 Phase 1: SQLite supervisor ledger, durable single-flight queue, task checkpoints, crash recovery, idempotency and memory admission.
 Phase 2: Demo-only outcome joins, per-engine/per-strategy scorecards, provider disagreement metrics, sequential experiment runner, sample-size/fees/slippage/drawdown/leakage gates.
-Phase 3: local model A/B benchmark and structured proposal generation with evidence IDs. Promote candidate model only if it improves measured task accuracy and fits RAM.
+Phase 3: benchmark the existing local model, improve prompt/tool descriptions against regression failures, and generate evidence-linked structured proposals. No model replacement.
 Phase 4: Arabic dark navy/black + emerald dashboard/widget with status, last task, model/provider health, pending proposals and WAIT reason. Approval notification opens proposal details; never executes a trade.
 Phase 5: Real monitoring only; reconcile fills, fees, slippage and operational errors without learning or automatic edits.
 
