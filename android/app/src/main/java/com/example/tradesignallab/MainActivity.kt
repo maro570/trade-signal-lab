@@ -1248,8 +1248,6 @@ private fun TradeDashboard() {
                                 label = { Text("اكتب سؤالك للذكاء الاصطناعي") })
                             Button(onClick = { sendAiMessage() }, enabled = chatInput.isNotBlank() && !chatBusy &&
                                 appConfigToken.isNotBlank() && serverConnected, modifier = Modifier.fillMaxWidth()) {
-                                Icon(Icons.Filled.Send, contentDescription = null)
-                                Spacer(Modifier.width(7.dp))
                                 Text(if (chatBusy) "جارٍ الرد..." else "إرسال")
                             }
                             Text("المساعد استشاري: لا يرسل أوامر تداول ولا يفعّل Real من المحادثة.",
