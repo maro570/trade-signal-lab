@@ -4096,7 +4096,7 @@ def _estimate_ai_tokens(value: Any, output_reserve: int = 500) -> int:
 async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] = None,
                               operational: bool = False, exclude: Optional[List[str]] = None,
                               preferred_provider: Optional[str] = None) -> dict:
-    """Use one provider at a time with atomic daily request/token reservations."""
+    """Route independent operational reviews to every eligible provider; market routing remains fallback-based."""
     configured = ai_provider_status()
     candidates = ai_provider_router.available_providers(configured)
     if operational:
@@ -4141,7 +4141,7 @@ async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] =
             retry_after_seconds=result.get("retry_after_seconds") if isinstance(result, dict) else None
         )
         attempts[provider] = result
-        if status in {"ok", "reviewed"}:
+        if status in {"ok", "reviewed"} and not operational:
             break
     return {"attempts": attempts, "selected_provider": next(
                 (name for name, value in attempts.items()
@@ -4182,7 +4182,7 @@ def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-
                 "enabled": any(item.get("configured", False) for item in active_review_providers.values()),
                 "providers": active_review_providers,
                 "interval_seconds": _ai_supervisor_interval_seconds(),
-                "mode": "zai_primary_single_provider_quota_aware_fallback",
+                "mode": "independent_all_eligible_providers_quota_aware",
                 "primary_provider": "zai"
             },
             "demo_history_sync": {
