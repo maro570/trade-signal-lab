@@ -373,7 +373,7 @@ object TradeApiClient {
             .post(payload.toString().toRequestBody(jsonType)).build()
         http.newCall(req).execute().use { response ->
             val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IllegalStateException("HTTP \${response.code}: \${body.take(400)}")
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(400)}")
             return JSONObject(body)
         }
     }
