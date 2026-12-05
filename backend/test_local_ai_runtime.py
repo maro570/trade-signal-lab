@@ -544,3 +544,32 @@ def test_local_real_review_is_separate_and_never_uses_demo_learning(monkeypatch)
     assert body["orders_sent"] is False
     assert events[0]["account_mode"] == "real"
     assert events[0]["payload"]["component"] == "local_ai_real_reconciliation_review"
+
+
+
+def test_server_error_capture_records_only_route_template_and_safe_metadata(monkeypatch):
+    from types import SimpleNamespace
+    from starlette.requests import Request
+    import main
+
+    captured = []
+    monkeypatch.setattr(main.ai_supervisor, "record_event",
+                        lambda **kwargs: captured.append(kwargs) or True)
+    scope = {
+        "type": "http", "method": "GET", "path": "/exness/accounts/real/snapshot",
+        "headers": [], "query_string": b"api_key=do-not-log",
+        "path_params": {"account_mode": "real"},
+        "route": SimpleNamespace(path="/exness/accounts/{account_mode}/snapshot"),
+        "server": ("test", 443), "scheme": "https", "client": ("testclient", 1),
+    }
+    main._record_server_error_event(Request(scope), "TimeoutError", 502)
+    assert len(captured) == 1
+    event = captured[0]
+    assert event["account_mode"] == "real"
+    assert event["event_type"] == "exception"
+    payload = event["payload"]
+    assert payload["component"] == "/exness/accounts/{account_mode}/snapshot"
+    assert payload["error_type"] == "TimeoutError"
+    assert payload["http_status"] == 502
+    assert "api_key" not in str(payload)
+    assert "real" not in payload["component"]
