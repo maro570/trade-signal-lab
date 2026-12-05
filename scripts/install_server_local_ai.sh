@@ -14,30 +14,7 @@ MODEL_SHA256="7e6f72643caafc9a68256686638c4d7916f2cec76d1df478d4c3ddcd95a6aed4"
 MIN_FREE_MB=900
 
 fail(){ echo "ERROR: $*" >&2; exit 1; }
-download(){
-  python3 - "$1" "$2" <<'PY'
-import shutil, sys, time, urllib.request
-url, destination = sys.argv[1:3]
-last_error = None
-for attempt in range(3):
-    try:
-        request = urllib.request.Request(url, headers={"User-Agent": "TradeSignalLab-Installer/1.0"})
-        with urllib.request.urlopen(request, timeout=90) as response, open(destination, "wb") as output:
-            shutil.copyfileobj(response, output, length=1024 * 1024)
-            output.flush()
-        break
-    except Exception as exc:
-        last_error = exc
-        try:
-            open(destination, "wb").close()
-        except OSError:
-            pass
-        if attempt < 2:
-            time.sleep(2 ** attempt)
-else:
-    raise SystemExit(f"Download failed after 3 attempts: {type(last_error).__name__}: {last_error}")
-PY
-}
+command -v curl >/dev/null 2>&1 || fail "curl is required"
 command -v tar >/dev/null 2>&1 || fail "tar is required"
 command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is required"
 command -v python3 >/dev/null 2>&1 || fail "python3 is required"
@@ -51,38 +28,19 @@ FREE_MB="$(df -Pm /app/data | awk 'NR==2 {print $4}')"
 # Avoid competing with the 8 forecasting engines or consuming their memory budget.
 python3 - <<'PY'
 from pathlib import Path
-
-candidates = (
-    (Path("/sys/fs/cgroup/memory.max"), Path("/sys/fs/cgroup/memory.current"), "v2"),
-    (Path("/sys/fs/cgroup/memory/memory.limit_in_bytes"),
-     Path("/sys/fs/cgroup/memory/memory.usage_in_bytes"), "v1"),
-)
-snapshot = None
-for limit_path, usage_path, version in candidates:
-    try:
-        if not limit_path.is_file() or not usage_path.is_file():
-            continue
-        raw = limit_path.read_text().strip()
-        if raw == "max":
-            continue
-        limit = int(raw)
-        if limit >= (1 << 60):
-            continue
-        snapshot = (limit - int(usage_path.read_text().strip()), version)
-        break
-    except (OSError, ValueError):
-        continue
-if snapshot is None:
-    raise SystemExit("STOP: cgroup v1/v2 memory readings unavailable or unlimited; candidate preparation stopped.")
-available, version = snapshot
-required = 900 * 1024 * 1024
-if available < required:
-    raise SystemExit(f"STOP: only {available // (1024*1024)} MiB headroom ({version}); need 900 MiB. Pause engine inference and optimizer jobs.")
-print(f"Memory admission passed: {available // (1024*1024)} MiB headroom ({version}).")
+limit = Path("/sys/fs/cgroup/memory.max")
+current = Path("/sys/fs/cgroup/memory.current")
+if limit.exists() and current.exists():
+    raw = limit.read_text().strip()
+    if raw != "max":
+        available = int(raw) - int(current.read_text().strip())
+        required = 900 * 1024 * 1024
+        if available < required:
+            raise SystemExit(f"STOP: only {available // (1024*1024)} MiB cgroup headroom; need {required // (1024*1024)} MiB before staging safely. Stop engines/jobs and retry.")
 PY
 
 if ! find "$ROOT/runtime" -type f -name llama-server -perm -u+x -print -quit | grep -q .; then
-  download "$ARCHIVE_URL" "$ROOT/tmp/$ARCHIVE"
+  curl --fail --location --retry 3 --connect-timeout 20 "$ARCHIVE_URL" -o "$ROOT/tmp/$ARCHIVE"
   mkdir -p "$ROOT/tmp/llama-extract"
   tar -xzf "$ROOT/tmp/$ARCHIVE" -C "$ROOT/tmp/llama-extract"
   SERVER="$(find "$ROOT/tmp/llama-extract" -type f -name llama-server -print -quit)"
@@ -93,7 +51,7 @@ if ! find "$ROOT/runtime" -type f -name llama-server -perm -u+x -print -quit | g
 fi
 
 if [ ! -s "$MODEL" ]; then
-  download "$MODEL_URL" "$ROOT/tmp/model.gguf.part"
+  curl --fail --location --retry 3 --connect-timeout 20 "$MODEL_URL" -o "$ROOT/tmp/model.gguf.part"
   printf '%s  %s\n' "$MODEL_SHA256" "$ROOT/tmp/model.gguf.part" | sha256sum -c -
   mv "$ROOT/tmp/model.gguf.part" "$MODEL"
 else
@@ -119,39 +77,19 @@ if [ -s "$PIDFILE" ]; then
 fi
 python3 - <<'PY'
 from pathlib import Path
-
-candidates = (
-    (Path("/sys/fs/cgroup/memory.max"), Path("/sys/fs/cgroup/memory.current"), "v2"),
-    (Path("/sys/fs/cgroup/memory/memory.limit_in_bytes"),
-     Path("/sys/fs/cgroup/memory/memory.usage_in_bytes"), "v1"),
-)
-snapshot = None
-for limit_path, usage_path, version in candidates:
-    try:
-        if not limit_path.is_file() or not usage_path.is_file():
-            continue
-        raw = limit_path.read_text().strip()
-        if raw == "max":
-            continue
-        limit = int(raw)
-        if limit >= (1 << 60):
-            continue
-        snapshot = (limit - int(usage_path.read_text().strip()), version)
-        break
-    except (OSError, ValueError):
-        continue
-if snapshot is None:
-    raise SystemExit("STOP: cgroup v1/v2 memory readings unavailable or unlimited; local inference start refused.")
-available, version = snapshot
+limit = Path("/sys/fs/cgroup/memory.max")
+current = Path("/sys/fs/cgroup/memory.current")
+if not limit.exists() or not current.exists() or limit.read_text().strip() == "max":
+    raise SystemExit("STOP: cgroup memory limit is unavailable; refusing to start local inference.")
+available = int(limit.read_text().strip()) - int(current.read_text().strip())
 required = 900 * 1024 * 1024
 if available < required:
-    raise SystemExit(f"STOP: only {available // (1024*1024)} MiB headroom ({version}); need 900 MiB. Pause engine inference and optimizer jobs.")
-print(f"Memory admission passed: {available // (1024*1024)} MiB headroom ({version}).")
+    raise SystemExit(f"STOP: only {available // (1024*1024)} MiB memory headroom; need {required // (1024*1024)} MiB. Pause engine jobs first.")
 PY
 # One request at a time; small context and CPU-only execution.
 nohup "$SERVER" --model "$MODEL" --alias tsl-local --host 127.0.0.1 --port 8088 \
   --ctx-size 1024 --parallel 1 --threads 2 --batch-size 64 --ubatch-size 32 \
-  --n-gpu-layers 0 --jinja --no-webui > "$ROOT/llama-server.log" 2>&1 &
+  --n-gpu-layers 0 --no-webui > "$ROOT/llama-server.log" 2>&1 &
 echo $! > "$ROOT/llama-server.pid"
 echo "Started loopback-only llama.cpp server. Check /health and $ROOT/llama-server.log."
 START
@@ -180,14 +118,4 @@ echo "Binary: $(find "$ROOT/runtime" -type f -name llama-server -print -quit)"
 echo "Model: $MODEL"
 echo "Start only after stopping heavy engine jobs: $ROOT/start-local-ai.sh"
 echo "Stop: $ROOT/stop-local-ai.sh"
-echo
-echo "After reviewing the staged files, add these non-secret variables in the Blitz app environment:"
-echo "TSL_LOCAL_AI_ENABLED=true"
-echo "TSL_LOCAL_AI_BASE_URL=http://127.0.0.1:8088"
-echo "TSL_LOCAL_AI_MODEL_PATH=$MODEL"
-echo "TSL_LOCAL_AI_MODEL_ALIAS=tsl-local"
-echo
-echo "Then start llama.cpp only while engine inference jobs are paused."
-echo "Verify GET http://127.0.0.1:8088/health from the server."
-echo "Verify the authenticated app endpoint GET /ai/local/status before using the AI screen."
 echo "This installer did not start inference or enable the backend feature."
