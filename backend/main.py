@@ -4373,9 +4373,10 @@ async def ai_supervisor_diagnose_errors(
         max_tokens=320,
     )
     summary = str(result.get("reply", "")).strip()[:1100]
+    diagnosis_event_id = f"local-ai-error-diagnosis:{time.time_ns()}"
     if summary:
         ai_supervisor.record_event(
-            event_id=f"local-ai-error-diagnosis:{time.time_ns()}",
+            event_id=diagnosis_event_id,
             account_mode="system", event_type="ai_review",
             payload={
                 "status": "diagnosed",
@@ -4386,6 +4387,7 @@ async def ai_supervisor_diagnose_errors(
             },
         )
     return {"status": "diagnosed" if summary else "empty_diagnosis",
+            "event_id": diagnosis_event_id if summary else None,
             "reply": summary, "provider": "local",
             "orders_sent": False, "settings_changed": False,
             "can_execute_orders": False, "can_change_settings": False}
