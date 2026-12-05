@@ -504,6 +504,18 @@ object TradeApiClient {
     fun modelRuntimeStatus(baseUrl: String): JSONObject =
         getJson(baseUrl, "/research/model-runtime/status")
 
+    fun aiSupervisorStrategyFamilyPerformance(baseUrl: String, adminToken: String): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لعرض أداء عائلات الاستراتيجيات." }
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/ai/supervisor/strategy-family-performance")
+            .header("X-Admin-Token", adminToken.trim()).get().build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(300)}")
+            return JSONObject(body)
+        }
+    }
+
     fun aiSupervisorStrategies(baseUrl: String, adminToken: String): JSONObject {
         require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لعرض أداء الاستراتيجيات." }
         requireServerReady(baseUrl)
