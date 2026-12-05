@@ -442,6 +442,7 @@ def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[st
         # Lazy import avoids coupling the tool catalog to local inference startup.
         import local_ai_runtime
         local_status = local_ai_runtime.readiness_sync()
+        source_audit = dispatch_tool("inspect_project_source", {})
         engines = dispatch_tool("get_engine_configuration", {})
         strategies = dispatch_tool("get_strategy_configuration", {})
         forecasts = dispatch_tool("get_forward_engine_accuracy", {})
@@ -473,6 +474,7 @@ def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[st
                     "observation_limit": "no credentials, account identifiers, balances, or order permissions are exposed to this tool"
                 }
             },
+            "source_audit": source_audit if source_audit.get("ok") else {"status": "unavailable"},
             "research_configuration": {
                 "engines": engines.get("configuration") if engines.get("ok") else {"status": "unavailable"},
                 "strategies": strategies.get("configuration") if strategies.get("ok") else {"status": "unavailable"}
