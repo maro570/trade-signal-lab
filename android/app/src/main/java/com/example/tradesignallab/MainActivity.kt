@@ -780,6 +780,11 @@ private fun TradeDashboard() {
                                 Text(if (serverConnected) "متصل" else "غير متصل", color = connectionAccent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
                             }
                         }
+                        if (activeScreen != "home") {
+                            IconButton(onClick = { activeScreen = "home" }) {
+                                Icon(Icons.Filled.Home, contentDescription = "العودة للرئيسية", tint = Color(0xFFBFF5E3))
+                            }
+                        }
                         IconButton(onClick = { activeScreen = "settings" }) {
                             Icon(Icons.Filled.Settings, contentDescription = "الإعدادات", tint = Color(0xFFBFF5E3))
                         }
@@ -2262,7 +2267,10 @@ private fun TradeDashboard() {
             onDismissRequest = { if (!liveBusy) showLiveActivationConfirm = false },
             title = { Text("تأكيد تفعيل حساب Exness ${liveAccountMode.uppercase()}") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                Column(
+                    Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(11.dp)
+                ) {
                     UiSectionHeading("مراجعة قبل التشغيل", "لن يتم إرسال صفقة بمجرد تأكيد هذه النافذة")
                     Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFF102238),
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFFC36B)),
