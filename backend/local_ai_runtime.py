@@ -88,6 +88,7 @@ def status() -> dict[str, Any]:
     if not _enabled():
         return {"enabled": False, "ready": False, "runtime": "llama.cpp_server_loopback",
                 "location": "backend_server_only", "reason": "local_ai_disabled",
+                "internet_search_enabled": False, "internet_search_provider": "DuckDuckGo",
                 "model_weights_in_android_app": False,
                 "inference_control": {"max_parallel_requests": 1,
                                       "busy": _LOCAL_AI_CHAT_LOCK.locked(),
@@ -97,6 +98,7 @@ def status() -> dict[str, Any]:
     except ValueError as exc:
         return {"enabled": True, "ready": False, "runtime": "llama.cpp_server_loopback",
                 "location": "backend_server_only", "reason": str(exc),
+                "internet_search_enabled": True, "internet_search_provider": "DuckDuckGo",
                 "model_weights_in_android_app": False,
                 "inference_control": {"max_parallel_requests": 1,
                                       "busy": _LOCAL_AI_CHAT_LOCK.locked(),
@@ -108,6 +110,7 @@ def status() -> dict[str, Any]:
                   memory["available_bytes"] >= LOCAL_AI_MIN_HEADROOM_BYTES)
     return {"enabled": True, "ready": False, "runtime": "llama.cpp_server_loopback",
             "location": "backend_server_only", "endpoint": base,
+            "internet_search_enabled": True, "internet_search_provider": "DuckDuckGo",
             "model_configured": model_exists, "memory_guard_passed": memory_ok,
             "memory": memory, "minimum_headroom_bytes": LOCAL_AI_MIN_HEADROOM_BYTES,
             "reason": None if model_exists and memory_ok else
