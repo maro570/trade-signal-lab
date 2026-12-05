@@ -256,6 +256,8 @@ private fun TradeDashboard() {
     var realHistorySnapshot by remember { mutableStateOf<JSONObject?>(null) }
     var realHistoryStatusText by remember { mutableStateOf("سجل Real لم يُفحص بعد.") }
     var realHistoryBusy by remember { mutableStateOf(false) }
+    var localRealReviewText by remember { mutableStateOf("لم تُشغّل مراجعة Real بالعقل المحلي بعد.") }
+    var localRealReviewBusy by remember { mutableStateOf(false) }
     var localStrategyReviewText by remember { mutableStateOf("لم تُشغّل مراجعة العقل المحلي لنتائج Demo بعد.") }
     var localStrategyReviewBusy by remember { mutableStateOf(false) }
     var localStrategyReviewCompleted by remember { mutableStateOf(false) }
@@ -1654,6 +1656,26 @@ private fun TradeDashboard() {
                                     modifier = Modifier.fillMaxWidth()) {
                                     Text(if (realHistoryBusy) "جارٍ مزامنة سجل Real…" else "مزامنة سجل صفقات Real المغلقة")
                                 }
+                                Button(onClick = {
+                                    if (!localRealReviewBusy && appConfigToken.length >= 32) {
+                                        localRealReviewBusy = true
+                                        scope.launch {
+                                            val review = withContext(Dispatchers.IO) { runCatching {
+                                                TradeApiClient.setApiToken(backendApiToken)
+                                                TradeApiClient.runLocalRealReview(baseUrl, appConfigToken)
+                                            } }
+                                            review.onSuccess {
+                                                localRealReviewText = it.optString("reply").ifBlank { "لم يُنتج العقل المحلي ملخص مراجعة." }
+                                            }.onFailure { localRealReviewText = "تعذرت مراجعة Real: ${it.message}" }
+                                            localRealReviewBusy = false
+                                        }
+                                    }
+                                }, enabled = !localRealReviewBusy && appConfigToken.length >= 32,
+                                    modifier = Modifier.fillMaxWidth()) {
+                                    Text(if (localRealReviewBusy) "العقل المحلي يراجع Real…" else "مراجعة حساب Real بالعقل المحلي")
+                                }
+                                Text(localRealReviewText, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
