@@ -133,7 +133,7 @@ async def chat(messages: list[dict[str, str]], *, max_tokens: int = 256) -> dict
     clean: list[dict[str, str]] = [{"role": "system", "content": LOCAL_SYSTEM_PROMPT}]
     total = len(LOCAL_SYSTEM_PROMPT)
     for item in messages:
-        if not isinstance(item, dict) or item.get("role") not in {"system", "user", "assistant"}:
+        if not isinstance(item, dict) or item.get("role") not in {"user", "assistant"}:
             raise ValueError("local_ai_message_invalid")
         content = item.get("content")
         if not isinstance(content, str) or not content.strip():
