@@ -4432,6 +4432,13 @@ def create_ai_learning_proposal(x_admin_token: str = Header(default="", alias="X
     proposal = learning_approval_store.create_proposal(
         strategy_revision=strategy["revision"], engine_revision=engines["revision"],
         strategy_config=proposed_strategy, engine_config=proposed_engines, evidence=evidence)
+    ai_supervisor.record_event(
+        event_id=f"learning-proposal-pending:{proposal['proposal_id']}",
+        account_mode="demo", event_type="ai_review",
+        payload={"status": "pending", "component": "demo_learning_approval",
+                 "reason": "demo_evidence_proposal_created",
+                 "details": {"proposal_id": proposal["proposal_id"],
+                             "summary": "اقتراح تحسين جديد مبني على أدلة Demo؛ يحتاج موافقتك قبل حفظ أي إعدادات."}})
     return {
         "proposal_id": proposal["proposal_id"], "status": "pending",
         "account_mode": "demo", "evidence": evidence,
@@ -4465,6 +4472,13 @@ def decide_ai_learning_proposal(req: LearningProposalDecisionRequest,
         proposal = learning_approval_store.get_proposal(req.proposal_id)
         if not req.confirm:
             rejected = learning_approval_store.decide(req.proposal_id, "rejected", req.note or "user_rejected")
+            ai_supervisor.record_event(
+                event_id=f"learning-proposal-rejected:{req.proposal_id}",
+                account_mode="system", event_type="ai_review",
+                payload={"status": "rejected", "component": "demo_learning_approval",
+                         "reason": "explicit_user_rejection",
+                         "details": {"proposal_id": req.proposal_id,
+                                     "summary": "تم رفض اقتراح التعلم؛ لم تتغير إعدادات المحركات أو الاستراتيجيات."}})
             return {"status": rejected["status"], "settings_changed": False,
                     "orders_sent": False, "real_trading_enabled": False}
         strategy_now = strategy_config_store.get_config()
