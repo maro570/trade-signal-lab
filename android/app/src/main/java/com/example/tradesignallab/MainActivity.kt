@@ -282,6 +282,10 @@ private fun TradeDashboard() {
                         .filter { key -> chatProviders.optJSONObject(key)?.optBoolean("configured", false) == true }
                         .toSet()
                     val allProviders = payload.optJSONObject("providers") ?: JSONObject()
+                    val localProvider = allProviders.optJSONObject("local") ?: JSONObject()
+                    val localReady = localProvider.optBoolean("ready", localProvider.optBoolean("configured", false))
+                    val localEnabled = localProvider.optBoolean("enabled", false)
+                    val localReason = localProvider.optString("reason", "فحص الجاهزية لم يكتمل")
                     val hasConfiguredProvider = configuredProviders.keys().asSequence().any { key ->
                         configuredProviders.optJSONObject(key)?.optBoolean("configured", false) == true
                     }
@@ -291,11 +295,13 @@ private fun TradeDashboard() {
                     val demoSync = payload.optJSONObject("demo_history_sync") ?: JSONObject()
                     val demoSyncLabel = if (demoSync.optBoolean("enabled", false) && demoSync.optBoolean("demo_profile_configured", false)) "مزامنة سجل Demo مفعلة" else "مزامنة Demo بانتظار إعداد الحساب"
                     supervisorStatusText = when {
+                        localReady -> "العقل المحلي جاهز على الخادم • llama.cpp • مراجعة استشارية وقراءة فقط • $demoSyncLabel"
+                        localEnabled -> "العقل المحلي مفعّل لكنه غير جاهز حاليًا: $localReason • $demoSyncLabel"
                         hasConfiguredProvider && automaticReview.optBoolean("enabled", false) ->
                             "مراجعة AI بمزود واحد مع تدوير الاستخدام والبدائل • كل ${automaticReview.optInt("interval_seconds", 900) / 60} دقيقة • $demoSyncLabel"
                         hasAnyConfiguredProvider ->
-                            "مفاتيح AI موجودة، لكن لا يوجد مزود مسموح للمراجعة التلقائية حاليًا. تحقق من سياسة الحصة المجانية • $demoSyncLabel"
-                        else -> "سجل المراقبة يعمل • لم يتم إعداد أي مزود AI • $demoSyncLabel"
+                            "مزودات AI مُعدة، لكن لا يوجد مزود مسموح للمراجعة التلقائية حاليًا. تحقق من سياسة الحصة المجانية • $demoSyncLabel"
+                        else -> "سجل المراقبة يعمل • العقل المحلي غير مفعّل ولم يتم إعداد مزود AI • $demoSyncLabel"
                     }
                     supervisorJournalText = "الأحداث: ${journal.optInt("events_recorded")} • إشارات Demo المرتبطة: ${journal.optInt("demo_candidate_attributions_recorded")} • صفقات Demo المغلقة: ${journal.optInt("demo_closed_trades_recorded")} • الاستراتيجيات: ${journal.optInt("strategies_tracked")} • التخزين الدائم: ${if (journal.optBoolean("durability_confirmed")) "مؤكد" else "غير مؤكد"}"
                 }
