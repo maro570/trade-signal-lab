@@ -4152,7 +4152,7 @@ def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-
                           "reason": local_state.get("reason"),
                           "model_configured": bool(local_state.get("model_configured", False)),
                           "memory_guard_passed": bool(local_state.get("memory_guard_passed", False)),
-                          "internet_search_enabled": True,
+                          "internet_search_enabled": bool(local_state.get("enabled")),
                           "internet_search_provider": "DuckDuckGo",
                           "runtime": "llama.cpp", "location": "backend_server_only",
                           "model_weights_in_android_app": False}
