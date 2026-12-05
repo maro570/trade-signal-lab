@@ -106,7 +106,14 @@ def list_proposals(limit: int = 20) -> list[dict[str, Any]]:
     cap = max(1, min(int(limit), 50))
     db = _connect()
     try:
-        rows = db.execute("SELECT proposal_id,created_at,status,base_strategy_revision,base_engine_revision,decision_at,decision_note FROM learning_proposals ORDER BY created_at DESC LIMIT ?", (cap,)).fetchall()
-        return [dict(row) for row in rows]
+        rows = db.execute("SELECT proposal_id,created_at,status,base_strategy_revision,base_engine_revision,decision_at,decision_note,evidence_json,strategy_config_json,engine_config_json FROM learning_proposals ORDER BY created_at DESC LIMIT ?", (cap,)).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            item["evidence"] = json.loads(item.pop("evidence_json"))
+            item["strategy_config"] = json.loads(item.pop("strategy_config_json"))
+            item["engine_config"] = json.loads(item.pop("engine_config_json"))
+            result.append(item)
+        return result
     finally:
         db.close()
