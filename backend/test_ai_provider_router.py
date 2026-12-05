@@ -3,24 +3,15 @@ import time
 import ai_provider_router as router
 
 
-def test_core_and_fortytwo_providers_require_explicit_free_tier_and_privacy_allowlist(monkeypatch, tmp_path):
+def test_only_four_approved_external_providers_are_routable(monkeypatch, tmp_path):
     monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
-    configured = {name: {"configured": True} for name in ("gemini", "groq", "cloudflare", "zai", "fortytwo", "deepseek")}
+    configured = {name: {"configured": True} for name in ("gemini", "groq", "cloudflare", "zai")}
     monkeypatch.delenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", raising=False)
-    monkeypatch.delenv("TSL_AI_PAID_USAGE_CONFIRMED_PROVIDERS", raising=False)
-    monkeypatch.delenv("TSL_AI_FORTYTWO_FREE_DATA_SHARING_ACCEPTED", raising=False)
     assert router.available_providers(configured) == []
-    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "cloudflare,groq,zai,gemini,fortytwo")
-    assert router.provider_api_allowed("fortytwo") is False
-    monkeypatch.setenv("TSL_AI_FORTYTWO_FREE_DATA_SHARING_ACCEPTED", "true")
-    assert router.provider_api_allowed("fortytwo") is True
-    assert router.provider_api_allowed("deepseek") is False
-    monkeypatch.setenv("TSL_AI_PAID_USAGE_CONFIRMED_PROVIDERS", "deepseek")
-    assert router.provider_api_allowed("deepseek") is False
-    monkeypatch.setenv("TSL_AI_DEEPSEEK_DAILY_REQUEST_CAP", "20")
-    monkeypatch.setenv("TSL_AI_DEEPSEEK_DAILY_TOKEN_CAP", "50000")
-    assert router.provider_api_allowed("deepseek") is True
-    assert router.available_providers(configured) == ["gemini", "groq", "cloudflare", "zai", "fortytwo", "deepseek"]
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "cloudflare,groq,zai,gemini")
+    assert router.available_providers(configured) == ["gemini", "groq", "cloudflare", "zai"]
+    assert router.provider_api_allowed("gemini") is True
+    assert router.provider_api_allowed("zai") is True
 
 
 def test_provider_rotation_uses_persistent_usage_counts(monkeypatch, tmp_path):
@@ -222,15 +213,13 @@ def test_gemini_is_primary_and_groq_is_fallback_when_both_free_confirmed(monkeyp
 def test_provider_roles_are_distinct_and_zai_leads_supervision():
     from ai_advisors import PROVIDER_ROLES, provider_system_prompt
 
-    assert set(PROVIDER_ROLES) == {"gemini", "groq", "cloudflare", "zai", "deepseek", "fortytwo"}
-    assert len(set(PROVIDER_ROLES.values())) == 6
+    assert set(PROVIDER_ROLES) == {"gemini", "groq", "cloudflare", "zai"}
+    assert len(set(PROVIDER_ROLES.values())) == 4
     assert "lead technical market analyst" in provider_system_prompt("gemini")
     assert "rapid independent signal checker" in provider_system_prompt("groq")
     assert "second independent market reviewer" in provider_system_prompt("cloudflare")
     assert "senior critical reviewer" in provider_system_prompt("zai")
     assert "lead read-only production supervisor" in provider_system_prompt("zai", operational=True)
-    assert "additional independent technical reviewer" in provider_system_prompt("deepseek")
-    assert "experimental independent technical reviewer" in provider_system_prompt("fortytwo")
     assert "backup operations auditor" in provider_system_prompt("gemini", operational=True)
 
 
@@ -305,16 +294,15 @@ def test_auto_chat_falls_back_after_rate_limit(monkeypatch, tmp_path):
     assert routed["fallback_exhausted"] is False
 
 
-def test_auto_chat_only_uses_primary_chat_providers(monkeypatch, tmp_path):
+def test_auto_chat_uses_only_the_four_approved_providers(monkeypatch, tmp_path):
     import asyncio
     import main
 
     monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
-    configured = {name: {"configured": True} for name in
-                  ("gemini", "groq", "cloudflare", "zai", "fortytwo", "deepseek")}
+    configured = {name: {"configured": True} for name in ("gemini", "groq", "cloudflare", "zai")}
     monkeypatch.setattr(main, "ai_provider_status", lambda: configured)
     monkeypatch.setattr(main.ai_provider_router, "available_providers",
-                        lambda _configured: ["gemini", "groq", "cloudflare", "zai", "fortytwo", "deepseek"])
+                        lambda _configured: ["gemini", "groq", "cloudflare", "zai"])
     monkeypatch.setattr(main.ai_provider_router, "select_provider",
                         lambda providers: providers[0] if providers else None)
     monkeypatch.setattr(main.ai_provider_router, "reserve_request", lambda *_args: True)
@@ -332,7 +320,6 @@ def test_auto_chat_only_uses_primary_chat_providers(monkeypatch, tmp_path):
     ))
     assert routed["selected_provider"] == "gemini"
     assert calls == ["gemini"]
-    assert "fortytwo" not in calls and "deepseek" not in calls
 
 
 def test_primary_free_providers_have_finite_local_default_caps(monkeypatch):
@@ -348,11 +335,3 @@ def test_primary_free_providers_have_finite_local_default_caps(monkeypatch):
     monkeypatch.setenv("TSL_AI_GEMINI_DAILY_REQUEST_CAP", "7")
     assert router._cap("gemini", "request") == 7
 
-
-def test_deepseek_never_gets_implicit_paid_caps(monkeypatch):
-    import ai_provider_router as router
-
-    monkeypatch.delenv("TSL_AI_DEEPSEEK_DAILY_REQUEST_CAP", raising=False)
-    monkeypatch.delenv("TSL_AI_DEEPSEEK_DAILY_TOKEN_CAP", raising=False)
-    assert router._cap("deepseek", "request") == 0
-    assert router._cap("deepseek", "token") == 0
