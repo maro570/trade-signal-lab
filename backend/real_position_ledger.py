@@ -94,7 +94,6 @@ def build_position_ledger(events: list[dict[str, Any]]) -> dict[str, Any]:
         if len(currencies) > 1:
             gaps["mixed_position_profit_currencies"] += 1
         positions.append({
-            "position_id": position_id,
             "open_deals": len(opens),
             "close_deals": len(closes),
             "fee_events": len(fees),
