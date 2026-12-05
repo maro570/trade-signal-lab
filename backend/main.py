@@ -2992,6 +2992,24 @@ def _reconcile_live_lifecycle(account_mode: Optional[str] = None, force: bool = 
     if not force and not account_rows and not account_armed and not (st.get("account_mode") == account_mode and int(st.get("lifecycle_positions_count", "0")) > 0):
         return {"status": "idle", "unresolved": 0, "positions": None, "account_mode": account_mode}
 
+    profile_state = exness_profile_status().get(account_mode, {})
+    if not profile_state.get("configured", False):
+        if account_armed:
+            auto_live.halt(account_mode + "_profile_not_configured")
+        checked_at = datetime.now(timezone.utc).isoformat()
+        fields = {
+            f"lifecycle_{account_mode}_last_check_at": checked_at,
+            f"lifecycle_{account_mode}_status": "not_configured",
+            f"lifecycle_{account_mode}_last_error": "",
+        }
+        if st.get("account_mode") == account_mode or account_armed:
+            fields.update({"lifecycle_status": "not_configured",
+                           "lifecycle_last_error": ""})
+        auto_live.set_state(**fields)
+        return {"status": "not_configured", "unresolved": len(account_rows),
+                "positions": None, "account_mode": account_mode,
+                "execution": "no_orders_sent"}
+
     try:
         client = ExnessReadOnlyClient.from_profile(account_mode)
         reconciled = 0
