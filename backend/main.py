@@ -3349,11 +3349,14 @@ async def _ai_supervisor_start_loop():
                             payload={
                                 "status": result.get("status", "unknown"),
                                 "component": f"{provider}_supervisor",
-                                "reason": review.get("severity", review.get("risk_level", "unavailable")),
+                                "reason": review.get("severity", review.get("risk_level", result.get("status", "unknown"))),
                                 "details": {
-                                    "summary": str(review.get("summary", ""))[:160],
+                                    "summary": str(review.get("summary", result.get("message", "")))[:240],
                                     "findings": " | ".join(review.get("findings", review.get("red_flags", []))[:5])[:220],
-                                    "recommended_checks": " | ".join(review.get("recommended_checks", review.get("missing_data", []))[:5])[:220]
+                                    "recommended_checks": " | ".join(review.get("recommended_checks", review.get("missing_data", []))[:5])[:220],
+                                    "error_type": str(result.get("error_type", ""))[:80],
+                                    "http_status": result.get("http_status"),
+                                    "retry_after_seconds": result.get("retry_after_seconds")
                                 }
                             }
                         )
@@ -3380,7 +3383,7 @@ async def _ai_supervisor_start_loop():
                             "نفّذ مراجعة تشغيلية مختصرة للنظام الآن باستخدام أدوات القراءة المتاحة. "
                             "راجع صحة المحركات الثمانية، بيانات التوقعات المستقبلية، نتائج Demo المغلقة "
                             "والتكاليف، صحة مزودي الذكاء الاصطناعي، وأحداث النظام الحديثة. "
-                            "افحص get_recent_errors لكل من Demo وReal والنظام. إذا وجدت استثناءات، ابحث عبر search_web باستخدام نوع الخطأ واسم المكوّن فقط، ثم اشرح السبب المحتمل والدليل وخطوات تحقق آمنة. "
+                            "استخدم get_recent_errors وget_system_overview وget_ai_provider_health لجمع الأدلة الفعلية. استخدم search_web فقط إذا أظهرت حالة الإنترنت أنه متاح؛ إذا كان البحث غير متاح أو فشل، اذكر ذلك صراحة ولا تدّع أنك بحثت. لا تقل إن أداة غير موجودة إذا كانت متاحة في قائمة الأدوات، ولا تخمّن طريقة استخدامها. ابحث بنوع الخطأ واسم المكوّن فقط دون بيانات حساب أو أسرار. "
                             "ميّز بوضوح بين السبب المؤكد والفرضية، ولا تقل إن الخطأ أُصلح إلا إذا وُجد اختبار يثبت ذلك. إذا لم توجد أخطاء حديثة، اذكر ذلك. "
                             "لا تستخدم نشاط Real للتعلم. اذكر فقط مشكلة مثبتة أو نقص دليل واضح، "
                             "وحدد شدتها وما يحتاج انتباه المستخدم. لا تقترح تنفيذ صفقة أو تغيير إعدادات. "
