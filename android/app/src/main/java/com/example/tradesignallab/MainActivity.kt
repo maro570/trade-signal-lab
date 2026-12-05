@@ -62,11 +62,11 @@ import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
     private lateinit var eventsNotificationPermissionLauncher: ActivityResultLauncher<String>
-    private var navigateHomeOnNewIntent: (() -> Unit)? = null
+    private var notificationNavigationHandler: ((String) -> Unit)? = null
     private var returnedFromBackground = false
 
-    fun setHomeNavigationHandler(handler: (() -> Unit)?) {
-        navigateHomeOnNewIntent = handler
+    fun setNotificationNavigationHandler(handler: ((String) -> Unit)?) {
+        notificationNavigationHandler = handler
     }
 
     override fun onPause() {
@@ -78,14 +78,14 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         if (returnedFromBackground) {
             returnedFromBackground = false
-            navigateHomeOnNewIntent?.invoke()
+            notificationNavigationHandler?.invoke(intent?.getStringExtra("open_screen") ?: "home")
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        navigateHomeOnNewIntent?.invoke()
+        notificationNavigationHandler?.invoke(intent.getStringExtra("open_screen") ?: "home")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -201,8 +201,10 @@ private fun TradeDashboard() {
     var liveConfirmToken by remember { mutableStateOf(SecureTokenStore.readAppConfigToken(context).ifBlank { SecureTokenStore.readTradeConfirmation(context) }) }
     var activeScreen by remember { mutableStateOf("home") }
     DisposableEffect(activity) {
-        activity?.setHomeNavigationHandler { activeScreen = "home" }
-        onDispose { activity?.setHomeNavigationHandler(null) }
+        activity?.setNotificationNavigationHandler { screen ->
+            activeScreen = if (screen in setOf("home", "trades", "ai_chat", "stats", "notifications", "settings")) screen else "home"
+        }
+        onDispose { activity?.setNotificationNavigationHandler(null) }
     }
     BackHandler(
         enabled = activeScreen != "home" || showAccountSettings || showLiveTradingSettings || showLiveActivationConfirm
@@ -2209,7 +2211,13 @@ fun postAISupervisorEventNotification(context: Context, eventId: String, title: 
         .setSmallIcon(android.R.drawable.stat_notify_sync)
         .setContentTitle(title.take(90)).setContentText(body.take(180))
         .setStyle(NotificationCompat.BigTextStyle().bigText(body.take(900)))
-        .setContentIntent(tradeAppPendingIntent(context)).setAutoCancel(true)
+        .setContentIntent(PendingIntent.getActivity(
+            context, 7600 + (eventId.hashCode() and 0x0fffffff),
+            Intent(context, MainActivity::class.java)
+                .putExtra("open_screen", "ai_chat")
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )).setAutoCancel(true)
         .setPriority(NotificationCompat.PRIORITY_HIGH).build()
     context.getSystemService(NotificationManager::class.java)
         .notify(7600 + (eventId.hashCode() and 0x0fffffff), notification)
