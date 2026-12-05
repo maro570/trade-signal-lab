@@ -3984,8 +3984,6 @@ async def ai_supervisor_local_demo_review(
         })
     evidence = ai_supervisor.strategy_family_metrics()
     current = strategy_config_store.get_config()
-    deterministic = ai_supervisor_demo_optimization_proposals.__wrapped__() if hasattr(
-        ai_supervisor_demo_optimization_proposals, "__wrapped__") else None
     # Build a compact, sanitized evidence packet; no broker IDs, credentials, or Real outcomes.
     packet = {
         "account_mode": "demo",
