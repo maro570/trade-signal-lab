@@ -376,7 +376,7 @@ private fun TradeDashboard() {
                     supervisorEvents = rows
                     val statePrefs = context.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE)
                     val previousId = statePrefs.getString("last_ai_supervisor_notification_event", "").orEmpty()
-                    val newestId = if (rows.length() > 0) rows.optJSONObject(0)?.optString("event_id").orEmpty() else ""
+                    var newestId = if (rows.length() > 0) rows.optJSONObject(0)?.optString("event_id").orEmpty() else ""
                     if (previousId.isBlank()) {
                         if (newestId.isNotBlank()) statePrefs.edit().putString("last_ai_supervisor_notification_event", newestId).apply()
                     } else {
@@ -392,6 +392,7 @@ private fun TradeDashboard() {
                                 runCatching { TradeApiClient.runLocalErrorDiagnosis(baseUrl, appConfigToken) }
                             }
                             diagnosis.onSuccess { result ->
+                                newestId = result.optString("event_id").ifBlank { newestId }
                                 val reply = result.optString("reply").take(900)
                                 if (reply.isNotBlank()) {
                                     postAISupervisorEventNotification(
