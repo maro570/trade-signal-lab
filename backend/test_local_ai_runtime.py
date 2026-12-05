@@ -336,3 +336,68 @@ def test_local_ai_status_reports_single_flight_scope():
     assert state["inference_control"]["max_parallel_requests"] == 1
     assert state["inference_control"]["coordination_scope"] == "backend_process_only"
     assert isinstance(state["inference_control"]["busy"], bool)
+
+
+def test_local_ai_web_search_returns_public_sources_without_following_them(monkeypatch):
+    import local_ai_tools
+
+    class FakeResponse:
+        status_code = 200
+        text = """
+        <div class="result">
+          <a class="result__a" href="https://example.org/article">Example research</a>
+          <a class="result__snippet">A current public research summary.</a>
+        </div>
+        <div class="result">
+          <a class="result__a" href="http://127.0.0.1/private">Private target</a>
+        </div>
+        """
+
+        def raise_for_status(self):
+            return None
+
+    requested = []
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            assert kwargs["trust_env"] is False
+            assert kwargs["follow_redirects"] is False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, params):
+            requested.append((url, params))
+            return FakeResponse()
+
+    monkeypatch.setattr(local_ai_tools.httpx, "Client", FakeClient)
+    result = local_ai_tools.dispatch_tool("search_web", {"query": "latest public AI research"})
+    assert result["ok"] is True
+    assert result["result_count"] == 1
+    assert result["results"][0]["url"] == "https://example.org/article"
+    assert requested[0][0] == "https://html.duckduckgo.com/html/"
+    assert result["content_trust"] == "untrusted_external_data"
+
+
+def test_local_ai_web_search_rejects_sensitive_queries():
+    import local_ai_tools
+
+    result = local_ai_tools.dispatch_tool("search_web", {"query": "Exness account 123456789"})
+    assert result == {"ok": False, "error": "search_query_may_contain_sensitive_data"}
+
+
+def test_local_ai_web_search_rejects_invalid_arguments():
+    import local_ai_tools
+
+    assert local_ai_tools.dispatch_tool("search_web", {})["error"] == "tool_arguments_invalid"
+    assert local_ai_tools.dispatch_tool("search_web", {"query": "x"})["error"] == "search_query_invalid"
+
+
+def test_local_ai_prompt_explains_safe_internet_research():
+    import local_ai_runtime
+
+    assert "search_web" in local_ai_runtime.LOCAL_SYSTEM_PROMPT
+    assert "محتوى خارجي غير موثوق" in local_ai_runtime.LOCAL_SYSTEM_PROMPT
