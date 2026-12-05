@@ -29,10 +29,9 @@ approved, versioned, and rollback-capable. Real activity is monitoring-only and 
 from Demo learning metrics.
 
 ## Server constraints
-The installer remains opt-in and does not start the model or enable the backend feature.
+No installer is required for this work. Keep the already-installed model and llama.cpp runtime unchanged; do not run installation or model-download scripts.
 The measured ~1.5 GiB cgroup limit is fixed. The backend now blocks local-model requests
 unless at least 900 MiB of cgroup memory headroom is available. This is a guard, not a
 reservation: heavy engine inference and local-model inference must still be scheduled
 separately, and the local model must remain an intermittent assistant rather than a
-continuously running heavy supervisor. Do not upgrade the server or install a larger model
-until the project is profitable and resource measurements justify it.
+continuously running heavy supervisor. Do not install another model, runtime, framework, or dependency. Improve and benchmark only the existing local model.
