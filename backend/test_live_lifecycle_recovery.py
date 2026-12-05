@@ -2,6 +2,47 @@ import auto_live
 import main
 
 
+def test_lifecycle_skips_unconfigured_profile_without_broker_request(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto.db"))
+    auto_live.set_state(armed="0", account_mode="real")
+    monkeypatch.setattr(main, "unresolved_requests", lambda limit=100: [])
+    monkeypatch.setattr(main, "exness_profile_status", lambda: {
+        "demo": {"configured": True}, "real": {"configured": False}
+    })
+
+    class NoBrokerCall:
+        @classmethod
+        def from_profile(cls, mode):
+            raise AssertionError("unconfigured profile must not contact Exness")
+
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", NoBrokerCall)
+    result = main._reconcile_live_lifecycle(force=True)
+    assert result["status"] == "not_configured"
+    assert result["positions"] is None
+    assert auto_live.get_state()["lifecycle_real_status"] == "not_configured"
+
+
+def test_lifecycle_halts_armed_unconfigured_profile_without_broker_request(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto.db"))
+    auto_live.set_state(armed="1", account_mode="real")
+    monkeypatch.setattr(main, "unresolved_requests", lambda limit=100: [])
+    monkeypatch.setattr(main, "exness_profile_status", lambda: {
+        "demo": {"configured": True}, "real": {"configured": False}
+    })
+
+    class NoBrokerCall:
+        @classmethod
+        def from_profile(cls, mode):
+            raise AssertionError("unconfigured profile must not contact Exness")
+
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", NoBrokerCall)
+    result = main._reconcile_live_lifecycle(force=True)
+    assert result["status"] == "not_configured"
+    state = auto_live.get_state()
+    assert state["armed"] == "0"
+    assert state["lifecycle_real_status"] == "not_configured"
+
+
 def test_lifecycle_recovers_pending_real_operation_and_snapshots_positions(tmp_path, monkeypatch):
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto.db"))
     auto_live.set_state(armed="1", account_mode="real")
