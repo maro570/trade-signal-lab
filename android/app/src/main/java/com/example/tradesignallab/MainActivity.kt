@@ -861,11 +861,6 @@ private fun TradeDashboard() {
                         IconButton(onClick = { activeScreen = "settings" }) {
                             Icon(Icons.Filled.Settings, contentDescription = "الإعدادات", tint = Color(0xFFBFF5E3))
                         }
-                        TextButton(onClick = { activeScreen = "ai_chat" }) {
-                            Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = Color(0xFF5AF0BC), modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("المساعد", color = Color(0xFFBFF5E3), fontWeight = FontWeight.SemiBold)
-                        }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedButton(onClick = { showAccountSettings = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp)) {
@@ -916,7 +911,6 @@ private fun TradeDashboard() {
                 val destinations = listOf(
                     Triple("home", "الرئيسية", Icons.Filled.Home),
                     Triple("trades", "الصفقات", Icons.Filled.ShowChart),
-                    Triple("ai_chat", "محادثة AI", Icons.Filled.AutoAwesome),
                     Triple("stats", "الأداء", Icons.Filled.QueryStats),
                     Triple("notifications", "الإشعارات", Icons.Filled.Notifications)
                 )
@@ -1521,50 +1515,58 @@ private fun TradeDashboard() {
                     }
                 }
                 "notifications" -> {
-                    UiSectionHeading("مركز التنبيهات", "متابعة أحداث النظام ومراجعات العقل المحلي")
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        UiMetricCard("أحداث حديثة", supervisorEvents.length().toString(), "من الخادم", Color(0xFF6BBEFF), Modifier.weight(1f))
-                        UiMetricCard("مشرف AI", if (supervisorReviewBusy) "يفحص" else "مراقبة",
-                            if (supervisorReviewBusy) "جارٍ التحليل" else "حالة المشرف", Color(0xFF42DDAA), Modifier.weight(1f))
-                    }
-                    Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), color = Color(0xFF0B1B2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("الإشعارات", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text("تنبيهات الصفقات والاتصال وقرارات مشرف الذكاء المحلي وأخطاء المحركات.", style = MaterialTheme.typography.bodyMedium)
-                            Text(supervisorStatusText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(supervisorJournalText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
-                            Button(onClick = { activeScreen = "ai_chat" }, modifier = Modifier.fillMaxWidth()) { Text("فتح محادثة العقل المحلي") }
-                            Text("أحدث أحداث المشرف", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    UiSectionHeading("التنبيهات", "الأحداث المهمة فقط")
+                    Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(if (supervisorReviewBusy) "المشرف يفحص النظام" else "مراقبة النظام", fontWeight = FontWeight.Bold)
+                                    Text(supervisorStatusText.ifBlank { "لا توجد مشكلة حالية مسجلة." }, style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                                }
+                                Text(supervisorEvents.length().toString(), color = Color(0xFF55E7B5), fontWeight = FontWeight.Bold)
+                            }
                             if (supervisorEvents.length() == 0) {
-                                Text("لا توجد أحداث مشرف محفوظة حتى الآن. ستظهر هنا بعد وصولها من الخادم.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("ستظهر التنبيهات عند حدوث تغيير مهم.", style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else {
-                                for (index in 0 until minOf(12, supervisorEvents.length())) {
-                                    val event = supervisorEvents.optJSONObject(index) ?: continue
+                                for (i in 0 until minOf(supervisorEvents.length(), 25)) {
+                                    val event = supervisorEvents.optJSONObject(i) ?: continue
                                     val payload = event.optJSONObject("payload") ?: JSONObject()
                                     val details = payload.optJSONObject("details") ?: JSONObject()
                                     val kind = event.optString("event_type", "system")
                                     val title = when {
-                                        payload.optString("component").startsWith("local_ai_") -> "العقل المحلي • مراجعة"
-                                        kind == "risk_gate" -> "بوابة المخاطر"
-                                        kind == "engine_health" -> "صحة المحركات"
-                                        kind == "analysis" -> "إشارة بحثية"
+                                        payload.optString("component").startsWith("local_ai_") -> "مراجعة الذكاء الاصطناعي"
+                                        kind == "risk_gate" -> "تنبيه مخاطر"
+                                        kind == "engine_health" -> "حالة المحركات"
                                         kind == "exception" -> "خطأ بالنظام"
-                                        else -> "حدث من المشرف"
+                                        else -> "تحديث النظام"
                                     }
-                                    val summary = details.optString("summary").ifBlank { payload.optString("reason").ifBlank { payload.optString("status", "تم تسجيل الحدث") } }
-                                    Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFF101F30), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF24465B)), modifier = Modifier.fillMaxWidth()) {
-                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Text(title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                            Text("${event.optString("account_mode", "system").uppercase()} • $kind", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
-                                            Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    val summary = details.optString("summary").ifBlank {
+                                        payload.optString("reason").ifBlank { payload.optString("status", "") }
+                                    }
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.Top) {
+                                        Box(Modifier.padding(top = 5.dp).size(7.dp).clip(RoundedCornerShape(50)).background(Color(0xFF55E7B5)))
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(title, fontWeight = FontWeight.SemiBold)
+                                            if (summary.isNotBlank()) Text(summary, style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
                                         }
                                     }
+                                    if (i < minOf(supervisorEvents.length(), 25) - 1) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                 }
                             }
-                            Divider(color = Color(0xFF24465B))
-                            Text("إذن إشعارات Android", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Button(onClick = { activity?.requestTradeEventNotifications() }, modifier = Modifier.fillMaxWidth()) { Text("تفعيل إذن الإشعارات") }
-                            Button(onClick = { postLiveTradingNotification(context, "إشعار تجريبي", "إشعارات Trade Signal Lab تعمل على هذا الجهاز.") }, modifier = Modifier.fillMaxWidth()) { Text("إرسال إشعار تجريبي") }
+                        }
+                    }
+                    Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("إشعارات الهاتف", fontWeight = FontWeight.Bold)
+                            Button(onClick = { activity?.requestTradeEventNotifications() }, modifier = Modifier.fillMaxWidth()) {
+                                Text("تفعيل الإشعارات")
+                            }
                         }
                     }
                 }
