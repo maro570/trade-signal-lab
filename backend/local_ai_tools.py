@@ -357,7 +357,8 @@ def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[st
     if arguments not in (None, {}):
         return {"ok": False, "error": "tool_takes_no_arguments"}
     if name == "get_recent_errors":
-        return {"ok": True, "errors": _safe_recent_errors(), "count": len(_safe_recent_errors()),
+        errors = _safe_recent_errors()
+        return {"ok": True, "errors": errors, "count": len(errors),
                 "read_only": True, "raw_tracebacks_included": False}
     if name == "get_system_overview":
         counts = _read_rows(
