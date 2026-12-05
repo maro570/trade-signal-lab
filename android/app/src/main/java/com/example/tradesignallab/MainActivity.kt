@@ -2213,9 +2213,29 @@ private fun TradeDashboard() {
             onDismissRequest = { if (!liveBusy) showLiveActivationConfirm = false },
             title = { Text("تأكيد تفعيل حساب Exness ${liveAccountMode.uppercase()}") },
             text = {
-                Text(
-                    "أنت على وشك تفعيل محرك حساب Exness ${liveAccountMode.uppercase()}. لن يبدأ أي تنفيذ إلا بعد تحقق الخادم من الحساب وبيانات السوق والمحركات والمخاطر. لا يتم فتح صفقة بمجرد ظهور هذه النافذة."
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                    UiSectionHeading("مراجعة قبل التشغيل", "لن يتم إرسال صفقة بمجرد تأكيد هذه النافذة")
+                    Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFF102238),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFFC36B)),
+                        modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("حساب Exness ${liveAccountMode.uppercase()}", fontWeight = FontWeight.Bold, color = Color(0xFFFFD27A))
+                            Text(if (liveAccountMode == "demo") "تشغيل بحث Demo للقراءة والتعلم فقط." else "تشغيل Real بعد اجتياز جميع بوابات الخادم والمخاطر.",
+                                style = MaterialTheme.typography.bodySmall, color = Color(0xFFD8E5F0))
+                        }
+                    }
+                    listOf(
+                        "التحقق من اتصال الحساب وبيانات السوق",
+                        "التأكد من جاهزية المحركات والاستراتيجيات",
+                        "اجتياز بوابات المخاطر والموافقة",
+                        "عدم فتح أي صفقة من نافذة التأكيد نفسها"
+                    ).forEach { item ->
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Color(0xFF42DDAA), modifier = Modifier.size(17.dp))
+                            Text(item, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
             },
             confirmButton = {
                 Button(enabled = !liveBusy, onClick = {
