@@ -320,3 +320,50 @@ def test_demo_trade_learning_accepts_all_supported_timeframes(tmp_path, monkeypa
             "buy", 1.0, "USD", f"2026-01-01T00:0{index}:00Z", True
         )
         assert result["recorded"] is True
+
+
+def test_local_error_diagnosis_uses_real_journal_evidence_without_fake_tool_claims(monkeypatch):
+    import asyncio
+    import main
+    from fastapi.testclient import TestClient
+
+    token = "diagnosis-test-token-" + ("x" * 32)
+    monkeypatch.setenv("APP_CONFIG_TOKEN", token)
+    observed = {}
+    events = [{
+        "event_id": "test-event-429",
+        "account_mode": "demo",
+        "event_type": "risk_gate",
+        "occurred_at": "2026-12-05T20:00:00Z",
+        "payload": {
+            "component": "auto_live_cycle",
+            "reason": "exness_market_data_rate_limited_retry_in_120s",
+            "instrument": "EURUSD",
+            "timeframe": "5m",
+        },
+    }]
+
+    async def ready():
+        return {"ready": True}
+
+    async def chat(messages, max_tokens=256):
+        observed["prompt"] = messages[-1]["content"]
+        return {"reply": "Exness returned HTTP 429; the journal does not prove a deeper cause."}
+
+    monkeypatch.setattr(main.ai_supervisor, "recent_events", lambda limit=50: events)
+    monkeypatch.setattr(main.ai_supervisor, "record_event", lambda **kwargs: True)
+    monkeypatch.setattr(main.local_ai_runtime, "readiness", ready)
+    monkeypatch.setattr(main.local_ai_runtime, "chat", chat)
+
+    response = TestClient(main.app).post(
+        "/ai/supervisor/diagnose-errors",
+        headers={"X-Admin-Token": token},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["source_events"][0]["event_id"] == "test-event-429"
+    assert "exness_market_data_rate_limited_retry_in_120s" in observed["prompt"]
+    assert "لا توجد أدوات بحث أو استدعاء أدوات" in observed["prompt"]
+    assert "get_recent_errors" not in observed["prompt"]
+    assert body["orders_sent"] is False
+    assert body["settings_changed"] is False
