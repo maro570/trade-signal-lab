@@ -24,6 +24,7 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.draw.clip
@@ -1764,7 +1765,7 @@ private fun TradeDashboard() {
                                                 Text(event.optString("account_mode").uppercase() + " • " + event.optString("occurred_at"),
                                                     style = MaterialTheme.typography.labelSmall, color = Color(0xFF62DDB4))
                                             }
-                                            Icon(Icons.Filled.ChevronRight, contentDescription = "عرض التفاصيل", tint = Color(0xFF62DDB4))
+                                            Text("›", style = MaterialTheme.typography.titleLarge, color = Color(0xFF62DDB4))
                                         }
                                     }
                                     if (i < minOf(supervisorEvents.length(), 25) - 1) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
