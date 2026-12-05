@@ -266,7 +266,13 @@ async def readiness() -> dict[str, Any]:
 def readiness_sync() -> dict[str, Any]:
     """Synchronous loopback health probe for synchronous FastAPI status handlers."""
     state = status()
-    state.update(_probe_internet_sync())
+    # Synchronous status/tool callers must not make outbound network requests.
+    # The async supervisor readiness path performs the actual internet probe.
+    state.update({
+        "internet_search_enabled": False,
+        "internet_search_status": "not_checked",
+        "internet_search_provider": "DuckDuckGo",
+    })
     if not state.get("enabled") or not state.get("model_configured") or not state.get("memory_guard_passed"):
         return state
     # Synchronous status/tool callers must never block for server startup.
