@@ -1072,11 +1072,26 @@ private fun TradeDashboard() {
                                         "reserved" -> "محجوزة"
                                         else -> "الحالة غير معروفة"
                                     }
-                                    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text("${item.optString("instrument", "—")} • ${item.optString("side", "—").uppercase()}", fontWeight = FontWeight.Bold)
+                                    Surface(shape = RoundedCornerShape(15.dp), color = Color(0xFF102238),
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF24465B)),
+                                        modifier = Modifier.fillMaxWidth()) {
+                                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                            Text("${item.optString("instrument", "—")} • ${item.optString("side", "—").uppercase()}", fontWeight = FontWeight.Bold)
+                                            Surface(shape = RoundedCornerShape(50), color = when (status) {
+                                                "confirmed", "closed" -> Color(0xFF123F35)
+                                                "failed", "rejected" -> Color(0xFF4A202B)
+                                                else -> Color(0xFF3A321E)
+                                            }) {
+                                                Text(statusArabic, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = when (status) { "confirmed", "closed" -> Color(0xFF5AE6B7); "failed", "rejected" -> Color(0xFFFF8B9A); else -> Color(0xFFFFD27A) })
+                                            }
+                                        }
                                         Text("الحساب: $account • الفريم: ${item.optString("timeframe", item.optString("time_frame", "غير مسجل"))} • الحالة: $statusArabic", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Text("الحجم: ${item.optString("volume", "—")} • رقم العملية: ${item.optString("operation_id", "—")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Text(item.optString("detail", ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                     }
                                     HorizontalDivider()
                                 }
@@ -1094,12 +1109,16 @@ private fun TradeDashboard() {
                                     val eventTime = event.optString("event_time", "—")
                                     val profit = deal.optJSONObject("profit")
                                     val profitText = if (profit != null) "${profit.optString("amount", "—")} ${profit.optString("currency", "")}".trim() else "غير متاح"
-                                    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Surface(shape = RoundedCornerShape(15.dp), color = Color(0xFF102238),
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF24465B)),
+                                        modifier = Modifier.fillMaxWidth()) {
+                                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                         Text(if (instrument.isNotBlank()) "$instrument • ${direction.uppercase()} • $dealType" else "حدث حساب • $dealType", fontWeight = FontWeight.Bold)
                                         Text("الوقت: $eventTime • الفريم: ${deal.optString("timeframe", deal.optString("time_frame", "غير متاح من الوسيط"))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Text("الحجم: ${deal.optString("volume", "—")} • السعر: ${deal.optString("price", "—")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Text("الربح/الخسارة حسب Exness: $profitText • العمولة: ${deal.optString("commission", "—")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Text("Deal ID: ${deal.optString("deal_id", "—")} • Position ID: ${deal.optString("position_id", "—")}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                     }
                                     HorizontalDivider()
                                 }
