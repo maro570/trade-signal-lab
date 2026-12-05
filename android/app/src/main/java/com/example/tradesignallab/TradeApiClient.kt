@@ -771,6 +771,19 @@ object TradeApiClient {
         }
     }
 
+    fun runAISupervisorReview(baseUrl: String, adminToken: String): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لمراجعة الذكاء الاصطناعي." }
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/ai/supervisor/review")
+            .header("X-Admin-Token", adminToken.trim())
+            .post(JSONObject().toString().toRequestBody(jsonType)).build()
+        http.newCall(req).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${text.take(500)}")
+            return JSONObject(text)
+        }
+    }
+
     fun createLearningProposal(baseUrl: String, adminToken: String): JSONObject {
         require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لإنشاء مقترح التعلم." }
         requireServerReady(baseUrl)
