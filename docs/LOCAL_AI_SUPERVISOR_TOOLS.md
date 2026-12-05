@@ -13,6 +13,14 @@ At most three tool calls are executed per chat turn. A model/template that does 
 OpenAI-style tool calls falls back to ordinary chat. llama.cpp is started with \`--jinja\`;
 compatibility must still be smoke-tested on the actual server.
 
+## Automatic chat fallback
+
+When the quota-aware remote chat route has no usable provider result, `provider=auto`
+may fall back to the local loopback model. The fallback first checks local server health
+and the 900 MiB memory-headroom guard. Explicit provider selections do not silently switch
+providers. This is a chat fallback only; it does not yet make the local model an autonomous
+Demo experiment manager.
+
 ## Deliberate boundary
 This is a read-only operational assistant, not unrestricted autonomous control.
 Configuration writes remain behind authenticated, revision-checked engine/strategy APIs.
