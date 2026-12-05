@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -833,6 +834,7 @@ private fun TradeDashboard() {
             }
         },
     ) { padding ->
+        SelectionContainer {
         Column(
             Modifier.fillMaxSize()
                 .background(Brush.verticalGradient(listOf(Color(0xFF061321), Color(0xFF071827), Color(0xFF050D17))))
@@ -1948,6 +1950,7 @@ private fun TradeDashboard() {
                     }
                 }
             }
+        }
         }
     }
 
