@@ -9,6 +9,8 @@ import os
 import json
 import asyncio
 import time
+import subprocess
+import threading
 from pathlib import Path
 from urllib.parse import urlparse
 from typing import Any
@@ -23,6 +25,79 @@ MAX_MESSAGES = 17
 # Keep the local model idle when the server is under memory pressure.
 # This matches the conservative 900 MiB headroom required by the launcher.
 LOCAL_AI_MIN_HEADROOM_BYTES = 900 * 1024 * 1024
+
+_LOCAL_AI_RECOVERY_LOCK = threading.Lock()
+_LAST_LOCAL_AI_START_ATTEMPT = 0.0
+_LOCAL_AI_START_COOLDOWN_SECONDS = 30.0
+_LOCAL_AI_ROOT = Path("/app/data/tsl-ml-runtime/local-ai")
+
+
+def _try_start_local_server() -> dict[str, Any]:
+    """Safely recover the already-installed local server; never downloads or replaces files."""
+    global _LAST_LOCAL_AI_START_ATTEMPT
+    if not _enabled():
+        return {"started": False, "reason": "local_ai_disabled"}
+    state = status()
+    if not state.get("model_configured") or not state.get("memory_guard_passed"):
+        return {"started": False, "reason": state.get("reason") or "local_ai_preflight_blocked"}
+    script = _LOCAL_AI_ROOT / "start-local-ai.sh"
+    if not script.is_file():
+        return {"started": False, "reason": "local_ai_start_script_missing"}
+    now = time.monotonic()
+    if not _RECOVERY_THREAD_LOCK.acquire(blocking=False):
+        return {"started": False, "reason": "local_ai_recovery_in_progress"}
+    try:
+        if now - _LAST_LOCAL_AI_START_ATTEMPT < _LOCAL_AI_START_COOLDOWN_SECONDS:
+            return {"started": False, "reason": "local_ai_recovery_cooldown"}
+        _LAST_LOCAL_AI_START_ATTEMPT = now
+        try:
+            import fcntl
+            lock_path = _LOCAL_AI_ROOT / "recovery.lock"
+            lock_path.parent.mkdir(parents=True, exist_ok=True)
+            with lock_path.open("a+") as lock_file:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                result = subprocess.run(
+                    ["bash", str(script)], cwd=str(_LOCAL_AI_ROOT),
+                    capture_output=True, text=True, timeout=20, check=False,
+                )
+                output = (result.stdout or "")[-800:]
+                if result.returncode != 0:
+                    return {"started": False, "reason": "local_ai_start_command_failed",
+                            "exit_code": result.returncode, "diagnostic": output}
+        except BlockingIOError:
+            return {"started": False, "reason": "local_ai_recovery_in_progress"}
+        except (OSError, subprocess.SubprocessError) as exc:
+            return {"started": False, "reason": type(exc).__name__}
+        return {"started": True, "reason": "start_command_accepted"}
+    finally:
+        _RECOVERY_THREAD_LOCK.release()
+
+
+_RECOVERY_THREAD_LOCK = threading.Lock()
+
+
+async def _probe_local_health() -> bool:
+    try:
+        base = _base_url()
+        async with httpx.AsyncClient(timeout=httpx.Timeout(2.0, connect=0.5),
+                                     trust_env=False) as client:
+            response = await client.get(base + "/health")
+        return response.status_code == 200
+    except (httpx.HTTPError, ValueError):
+        return False
+
+
+def _probe_local_health_sync() -> bool:
+    try:
+        base = _base_url()
+        with httpx.Client(timeout=httpx.Timeout(2.0, connect=0.5),
+                          trust_env=False) as client:
+            response = client.get(base + "/health")
+        return response.status_code == 200
+    except (httpx.HTTPError, ValueError):
+        return False
+
+
 # Serialize local inference inside this backend process; no parallel local generations.
 _LOCAL_AI_CHAT_LOCK = asyncio.Lock()
 LOCAL_SYSTEM_PROMPT = (
@@ -172,16 +247,20 @@ async def readiness() -> dict[str, Any]:
     state.update(await _probe_internet())
     if not state.get("enabled") or not state.get("model_configured") or not state.get("memory_guard_passed"):
         return state
-    try:
-        base = _base_url()
-        async with httpx.AsyncClient(timeout=httpx.Timeout(2.0, connect=0.5), trust_env=False) as client:
-            response = await client.get(base + "/health")
-        state["ready"] = response.status_code == 200
-        if not state["ready"]:
-            state["reason"] = "local_ai_server_health_check_failed"
-    except (httpx.HTTPError, ValueError):
-        state["ready"] = False
+    state["ready"] = await _probe_local_health()
+    if not state["ready"]:
+        recovery = await asyncio.to_thread(_try_start_local_server)
+        # Allow the already-installed launcher a short bounded startup window.
+        for _ in range(8):
+            await asyncio.sleep(1)
+            if await _probe_local_health():
+                state["ready"] = True
+                break
+        state["recovery"] = recovery
+    if not state["ready"]:
         state["reason"] = "local_ai_server_unreachable"
+    else:
+        state["reason"] = None
     return state
 
 
@@ -191,16 +270,20 @@ def readiness_sync() -> dict[str, Any]:
     state.update(_probe_internet_sync())
     if not state.get("enabled") or not state.get("model_configured") or not state.get("memory_guard_passed"):
         return state
-    try:
-        base = _base_url()
-        with httpx.Client(timeout=httpx.Timeout(2.0, connect=0.5), trust_env=False) as client:
-            response = client.get(base + "/health")
-        state["ready"] = response.status_code == 200
-        if not state["ready"]:
-            state["reason"] = "local_ai_server_health_check_failed"
-    except (httpx.HTTPError, ValueError):
-        state["ready"] = False
+    state["ready"] = _probe_local_health_sync()
+    if not state["ready"]:
+        recovery = _try_start_local_server()
+        import time as _time
+        for _ in range(8):
+            _time.sleep(1)
+            if _probe_local_health_sync():
+                state["ready"] = True
+                break
+        state["recovery"] = recovery
+    if not state["ready"]:
         state["reason"] = "local_ai_server_unreachable"
+    else:
+        state["reason"] = None
     return state
 
 

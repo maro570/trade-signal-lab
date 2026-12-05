@@ -263,3 +263,35 @@ def test_current_demo_snapshot_is_summarized_without_ids_or_balances():
     assert summary["account_balances_or_equity_sent_to_ai"] is False
     assert "9001" not in encoded and "8001" not in encoded
     assert "500.00" not in encoded and "501.00" not in encoded
+
+
+def test_cost_blocked_close_events_remain_pending_for_future_reprocessing(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_DEMO_HISTORY_DB_PATH", str(tmp_path / "history.sqlite3"))
+    page = {"items": [{"event_time": "2026-01-01T00:01:00Z",
+                       "deal": {"deal_id": "8801", "type": "close"}}],
+            "has_more": False}
+    calls = []
+
+    def deferred(items):
+        calls.append("deferred")
+        return {"closed_deals_observed": len(items), "outcomes_imported": 0,
+                "outcomes_skipped": len(items), "deferred": True}
+
+    first = demo_history_sync.sync("880088", _limits(age=1, span=1),
+                                   lambda **kwargs: page, deferred, max_pages=1)
+    assert first["learning_deferred"] is True
+    assert demo_history_sync.status("880088")["close_deals_pending_learning"] == 1
+    assert calls == ["deferred"]
+
+    def resolved(items):
+        calls.append("resolved")
+        return {"closed_deals_observed": len(items), "outcomes_imported": len(items),
+                "outcomes_skipped": 0}
+
+    second = demo_history_sync.sync("880088", _limits(age=1, span=1),
+                                    lambda **kwargs: {"items": [], "has_more": False},
+                                    resolved, max_pages=1)
+    assert second["outcomes_imported"] == 1
+    assert second["learning_deferred"] is False
+    assert demo_history_sync.status("880088")["close_deals_pending_learning"] == 0
+    assert calls == ["deferred", "resolved"]

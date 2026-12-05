@@ -1042,6 +1042,7 @@ def _ingest_demo_closed_deals(items: list[dict[str, Any]]) -> dict[str, Any]:
         "closed_deals_observed": observed,
         "outcomes_imported": 0,
         "outcomes_skipped": skipped,
+        "deferred": True,
         "net_pnl_enabled": False,
         "blocker": "broker_cost_sign_and_currency_semantics_unverified",
     }
