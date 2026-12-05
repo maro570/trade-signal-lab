@@ -256,7 +256,7 @@ class VisionReconstructionRequest(BaseModel):
         if not self.capture_confirmed:
             raise ValueError("User screen-capture consent is required")
         if self.timeframe not in INTERVALS:
-            raise ValueError("Supported timeframes: 1m, 5m, 15m, 1h")
+            raise ValueError("Supported timeframes: 1m, 5m, 15m, 30m, 1h, 4h")
         return self
 
 
@@ -5217,7 +5217,7 @@ class SignalSafetyRequest(BaseModel):
     @model_validator(mode="after")
     def validate_signal_safety(self):
         if self.timeframe not in INTERVALS:
-            raise ValueError("Supported timeframes: 1m, 5m, 15m, 1h")
+            raise ValueError("Supported timeframes: 1m, 5m, 15m, 30m, 1h, 4h")
         if self.direction not in {"CALL", "PUT", "BUY", "SELL", "WAIT"}:
             raise ValueError("Unsupported direction")
         if self.market_class not in {"unverified", "real_market", "otc", "composite"}:
