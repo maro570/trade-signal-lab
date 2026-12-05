@@ -892,7 +892,7 @@ private fun TradeDashboard() {
                             contentColor = if (liveArmed) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary
                         )
                     ) {
-                        Text(if (liveArmed) "إيقاف البرنامج" else "تشغيل البرنامج", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(if (liveArmed && liveAccountMode == "demo") "إيقاف بحث Demo" else if (liveArmed) "إيقاف التداول" else if (liveAccountMode == "demo") "تشغيل بحث Demo" else "تشغيل Real", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     }
                     OutlinedTextField(
                         value = liveVolume,
