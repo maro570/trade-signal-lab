@@ -18,6 +18,9 @@ DEFAULT_BASE_URL = "http://127.0.0.1:8088"
 DEFAULT_MODEL_ALIAS = "tsl-local"
 MAX_PROMPT_CHARS = 14000
 MAX_MESSAGES = 17
+# Keep the local model idle when the server is under memory pressure.
+# This matches the conservative 900 MiB headroom required by the launcher.
+LOCAL_AI_MIN_HEADROOM_BYTES = 900 * 1024 * 1024
 LOCAL_SYSTEM_PROMPT = (
     "You are Trade Signal Lab's cautious, Arabic-friendly market assistant. Answer clearly and honestly. "
     "You may use supplied read-only status tools for engines, strategies, providers, and sanitized account events. "
@@ -86,11 +89,13 @@ def status() -> dict[str, Any]:
     model = _model_path()
     memory = _memory_snapshot()
     model_exists = model.is_file()
-    memory_ok = memory["available_bytes"] is not None and memory["available_bytes"] >= 192 * 1024 * 1024
+    memory_ok = (memory["available_bytes"] is not None and
+                  memory["available_bytes"] >= LOCAL_AI_MIN_HEADROOM_BYTES)
     return {"enabled": True, "ready": False, "runtime": "llama.cpp_server_loopback",
             "location": "backend_server_only", "endpoint": base,
             "model_configured": model_exists, "memory_guard_passed": memory_ok,
-            "memory": memory, "reason": None if model_exists and memory_ok else
+            "memory": memory, "minimum_headroom_bytes": LOCAL_AI_MIN_HEADROOM_BYTES,
+            "reason": None if model_exists and memory_ok else
             ("model_file_missing" if not model_exists else
              "cgroup_memory_unavailable" if memory["available_bytes"] is None else
              "insufficient_memory_headroom"),
