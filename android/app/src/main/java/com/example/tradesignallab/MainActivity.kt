@@ -2106,7 +2106,11 @@ private fun TradeDashboard() {
                                 }
                                 // In all-assets mode the backend validates the selected account's first available instrument.
                                 if (!canPostTradeNotifications(context)) error("فعّل إذن إشعارات Android حتى تتمكن من قبول أو رفض فرص التداول؛ لم يتم تفعيل المحرك.")
-                                TradeApiClient.autoLiveStart(baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe, score, liveVolume, scanAllAssets = scanAllAssets, requireTradeApproval = if (liveAccountMode == "demo") true else !realAutoExecuteWithoutApproval)
+                                if (liveAccountMode == "demo") {
+                                    TradeApiClient.autoLiveResearchStart(baseUrl, appConfigToken, liveAccountMode, liveInstrument, liveTimeframe, scanAllAssets)
+                                } else {
+                                    TradeApiClient.autoLiveStart(baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe, score, liveVolume, scanAllAssets = scanAllAssets, requireTradeApproval = !realAutoExecuteWithoutApproval)
+                                }
                             } }
                             result.onSuccess { status ->
                                 liveArmed = status.optBoolean("armed", false)
