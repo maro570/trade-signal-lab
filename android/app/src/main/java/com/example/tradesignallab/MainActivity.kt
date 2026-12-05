@@ -797,6 +797,37 @@ private fun TradeDashboard() {
                 }
             }
         }
+        bottomBar = {
+            NavigationBar(
+                containerColor = Color(0xFF081827),
+                contentColor = Color(0xFFEAF5F4),
+                tonalElevation = 8.dp
+            ) {
+                val destinations = listOf(
+                    Triple("home", "الرئيسية", Icons.Filled.Home),
+                    Triple("trades", "الصفقات", Icons.Filled.ShowChart),
+                    Triple("ai_chat", "محادثة AI", Icons.Filled.AutoAwesome),
+                    Triple("stats", "الأداء", Icons.Filled.QueryStats),
+                    Triple("notifications", "الإشعارات", Icons.Filled.Notifications)
+                )
+                destinations.forEach { (route, label, destinationIcon) ->
+                    NavigationBarItem(
+                        selected = activeScreen == route,
+                        onClick = { activeScreen = route },
+                        icon = { Icon(destinationIcon, contentDescription = label) },
+                        label = { Text(label, maxLines = 1, fontSize = 10.sp) },
+                        alwaysShowLabel = true,
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Color(0xFF06251E),
+                            selectedTextColor = Color(0xFF55E7B8),
+                            indicatorColor = Color(0xFF39DDAA),
+                            unselectedIconColor = Color(0xFF9BB2C7),
+                            unselectedTextColor = Color(0xFF9BB2C7)
+                        )
+                    )
+                }
+            }
+        },
     ) { padding ->
         Column(
             Modifier.fillMaxSize()
@@ -1156,6 +1187,24 @@ private fun TradeDashboard() {
                                 }
                             }
                             if (chatStatus.isNotBlank()) Text(chatStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("ابدأ بسؤال سريع", style = MaterialTheme.typography.labelMedium, color = Color(0xFF73DDBD), fontWeight = FontWeight.Bold)
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(
+                                    "ما سبب آخر قرار WAIT؟",
+                                    "راجع أداء المحركات الثمانية",
+                                    "حلل نتائج Demo",
+                                    "اشرح حالة بيانات Exness"
+                                ).forEach { prompt ->
+                                    SuggestionChip(
+                                        onClick = { if (!chatBusy) chatInput = prompt },
+                                        label = { Text(prompt, fontSize = 11.sp) },
+                                        enabled = !chatBusy
+                                    )
+                                }
+                            }
                             OutlinedTextField(
                                 value = chatInput,
                                 onValueChange = { chatInput = it.take(4000) },
