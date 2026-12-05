@@ -2501,7 +2501,7 @@ def _auto_live_cycle() -> dict:
         except ExnessAPIError as exc:
             message = str(exc)
             if "HTTP 429" in message:
-                match = re.search(r"retry_after_seconds=(\\d+)", message)
+                match = re.search(r"retry_after_seconds=(\d+)", message)
                 retry_seconds = int(match.group(1)) if match else 60
                 retry_seconds = max(60, min(900, retry_seconds))
                 auto_live.set_state(market_data_cooldown_until=str(int(time.time()) + retry_seconds))
