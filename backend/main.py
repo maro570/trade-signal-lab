@@ -270,7 +270,7 @@ class AIReviewRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_providers(self):
-        allowed={"gemini", "groq", "cloudflare", "zai", "deepseek", "fortytwo"}
+        allowed={"gemini", "groq", "cloudflare", "zai"}
         if len(set(self.providers)) != len(self.providers) or any(p not in allowed for p in self.providers):
             raise ValueError("providers must be a unique list of supported AI providers; an empty list uses the quota-aware router")
         return self
@@ -288,7 +288,7 @@ class AIChatRequest(BaseModel):
     @model_validator(mode="after")
     def validate_chat(self):
         if self.provider not in {"auto", "local", "gemini", "groq", "cloudflare", "zai"}:
-            raise ValueError("chat supports local server AI, automatic routing, or one of the four primary providers; DeepSeek and Fortytwo are review-only")
+            raise ValueError("unsupported AI chat provider")
         if any(item.role not in {"user", "assistant"} for item in self.messages):
             raise ValueError("chat roles must be user or assistant")
         if self.messages[-1].role != "user":
@@ -314,7 +314,7 @@ class AIProviderTestRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_provider(self):
-        if self.provider not in {"gemini", "groq", "cloudflare", "zai", "deepseek", "fortytwo"}:
+        if self.provider not in {"gemini", "groq", "cloudflare", "zai"}:
             raise ValueError("provider must be one of the six supported AI reviewers")
         return self
 
@@ -1331,25 +1331,6 @@ def ai_supervisor_demo_history_report(
         raise HTTPException(502, str(exc)) from None
 
 
-_DEEPSEEK_DEMO_PRIVATE_KEYS = {
-    "account_id", "account_fingerprint", "deal_id", "order_id", "position_id",
-    "login", "email", "phone", "api_key", "password", "access_token",
-    "raw_deals", "raw_orders", "credentials",
-}
-
-
-def _deepseek_demo_evidence_snapshot(value: Any) -> Any:
-    """Remove account/broker identifiers and raw records before optional paid DeepSeek review."""
-    if isinstance(value, dict):
-        return {str(key): _deepseek_demo_evidence_snapshot(item)
-                for key, item in value.items() if str(key).lower() not in _DEEPSEEK_DEMO_PRIVATE_KEYS}
-    if isinstance(value, list):
-        return [_deepseek_demo_evidence_snapshot(item) for item in value]
-    if isinstance(value, tuple):
-        return [_deepseek_demo_evidence_snapshot(item) for item in value]
-    return value
-
-
 @app.post("/ai/supervisor/demo-history/review")
 async def ai_supervisor_demo_history_review(
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
@@ -1404,11 +1385,6 @@ async def ai_supervisor_demo_history_review(
         run_id = str(time.time_ns())
         reviewers = {}
         review_provider_order = ["gemini", "groq", "cloudflare", "zai"]
-        deepseek_demo_review_accepted = os.getenv("TSL_AI_DEEPSEEK_DEMO_REVIEW_ACCEPTED", "false").strip().lower() in {"1", "true", "yes", "on"}
-        if deepseek_demo_review_accepted and "deepseek" in eligible:
-            # DeepSeek direct API may receive only this Demo-only aggregated evidence snapshot
-            # after a separate privacy opt-in; no real-account history or broker identifiers are included.
-            review_provider_order.append("deepseek")
         for provider in review_provider_order:
             if not configured.get(provider, {}).get("configured"):
                 reviewers[provider] = {"status": "skipped_not_configured"}
@@ -1427,9 +1403,7 @@ async def ai_supervisor_demo_history_review(
                     "testable recommendations. Never invent net PnL when costs are incomplete. "
                     "Do not authorize or execute Real trading. Return the required review JSON."
                 )
-                provider_snapshot = (_deepseek_demo_evidence_snapshot(snapshot)
-                                     if provider == "deepseek" else snapshot)
-                result = await review_with_provider(provider, provider_snapshot, system_prompt=prompt)
+                result = await review_with_provider(provider, snapshot, system_prompt=prompt)
             except Exception as exc:
                 result = {"provider": provider, "status": "review_failed",
                           "error_type": type(exc).__name__, "execution": "advisory_only"}
@@ -1459,8 +1433,6 @@ async def ai_supervisor_demo_history_review(
             "status": "reviewed" if successful else "no_successful_reviewer",
             "reviewers": reviewers, "successful_reviewers": successful,
             "all_four_reviewers_succeeded": all(name in successful for name in ("gemini", "groq", "cloudflare", "zai")),
-            "deepseek_demo_review_enabled": deepseek_demo_review_accepted,
-            "deepseek_demo_review_attempted": "deepseek" in reviewers,
             "provider_router": ai_provider_router.status(),
             "raw_deals_or_identifiers_sent_to_ai": False,
             "settings_changed": False, "settings_recommendations_require_manual_review": True,
@@ -4263,7 +4235,7 @@ async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] =
     candidates = ai_provider_router.available_providers(configured)
     if operational:
         # Never send operational journals, account history or system internals to newly added providers.
-        candidates = [name for name in candidates if name not in {"deepseek", "fortytwo"}]
+        candidates = [name for name in candidates if name in ai_provider_router.PROVIDER_ORDER]
     if requested:
         requested_set = set(requested)
         candidates = [name for name in candidates if name in requested_set]
@@ -4331,14 +4303,14 @@ def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-
                           "runtime": "llama.cpp", "location": "backend_server_only",
                           "model_weights_in_android_app": False}
     active_review_providers = {name: providers.get(name, {}) for name in ai_provider_router.available_providers(providers)
-                               if name not in {"deepseek", "fortytwo"}}
+                               if name in ai_provider_router.PROVIDER_ORDER}
     return {"supervisor": ai_supervisor.status(),
             "gemini": providers.get("gemini", {}), "zai": providers.get("zai", {}),
             "providers": providers,
             "provider_roles": PROVIDER_ROLES,
             "provider_router": ai_provider_router.status(),
             "chat_providers": ({name: providers.get(name, {}) for name in ai_provider_router.available_providers(providers)
-                                if name not in {"deepseek", "fortytwo"}}
+                                if name in ai_provider_router.PROVIDER_ORDER}
                                | ({"local": providers["local"]} if local_state.get("ready") else {})),
             "automatic_review": {
                 "enabled": any(item.get("configured", False) for item in active_review_providers.values()),
@@ -4809,7 +4781,7 @@ async def ai_supervisor_review(x_admin_token: str = Header(default="", alias="X-
     _require_supervisor_admin(x_admin_token)
     configured = ai_provider_status()
     provider_names = [name for name in ai_provider_router.available_providers(configured)
-                      if name not in {"deepseek", "fortytwo"}]
+                      if name in ai_provider_router.PROVIDER_ORDER]
     if not provider_names:
         return {"status": "skipped_no_eligible_provider", "execution": "advisory_only",
                 "provider_router": ai_provider_router.status(),
@@ -4984,32 +4956,27 @@ def ai_providers_endpoint():
                           "runtime": "llama.cpp", "location": "backend_server_only",
                           "model_weights_in_android_app": False}
     confirmed_free_tier = [name for name in ai_provider_router.PROVIDER_ORDER
-                           if name != "deepseek" and ai_provider_router.provider_api_allowed(name)]
-    confirmed_paid_usage = [name for name in ai_provider_router.PROVIDER_ORDER
-                            if name == "deepseek" and ai_provider_router.provider_api_allowed(name)]
+                           if ai_provider_router.provider_api_allowed(name)]
+    eligible = ai_provider_router.available_providers(providers)
+    if local_state.get("ready"):
+        eligible = ["local"] + eligible
     return {"providers": providers,
             "provider_roles": PROVIDER_ROLES,
             "provider_router": ai_provider_router.status(),
             "free_tier_policy": {
                 "confirmed_providers": confirmed_free_tier,
-                "eligible_providers": [name for name in ai_provider_router.available_providers(providers) if name != "deepseek"] + (["local"] if local_state.get("ready") else []),
+                "eligible_providers": eligible,
                 "paid_usage_allowed_by_default": False
             },
             "provider_usage_policy": {
                 "confirmed_free_tier_providers": confirmed_free_tier,
-                "confirmed_paid_usage_providers": confirmed_paid_usage,
                 "eligible_providers": ai_provider_router.available_providers(providers),
-                "paid_usage_allowed_by_default": False,
-                "fortytwo_free_model_requires_explicit_data_sharing_acknowledgement": True,
-                "fortytwo_free_model_data_policy": "requests are collected and used to improve Fortytwo services; never send personal, confidential or secret data",
-                "deepseek_api_is_paid_and_requires_explicit_paid_usage_opt_in": True,
-                "deepseek_demo_review_requires_separate_opt_in": True,
-                "deepseek_demo_review_opt_in": os.getenv("TSL_AI_DEEPSEEK_DEMO_REVIEW_ACCEPTED", "false").strip().lower() in {"1", "true", "yes", "on"}
+                "paid_usage_allowed_by_default": False
             },
             "role": "independent_advisory_review_only",
             "keys_location": "backend/.env", "keys_exposed": False,
             "configuration_available": len(os.getenv("APP_CONFIG_TOKEN", "").strip()) >= 32,
-            "note": "LLM reviews cannot create, modify, or override a trading signal. Fortytwo is limited to de-identified technical reviews; DeepSeek API is paid and opt-in."}
+            "note": "AI reviews are advisory only and cannot create, modify, or override a trading signal."}
 
 
 @app.post("/ai/configure")
