@@ -258,6 +258,8 @@ private fun TradeDashboard() {
     var realHistoryBusy by remember { mutableStateOf(false) }
     var localRealReviewText by remember { mutableStateOf("لم تُشغّل مراجعة Real بالعقل المحلي بعد.") }
     var localRealReviewBusy by remember { mutableStateOf(false) }
+    var localProjectReviewText by remember { mutableStateOf("لم تُشغّل مراجعة المشروع الشاملة بعد.") }
+    var localProjectReviewBusy by remember { mutableStateOf(false) }
     var localStrategyReviewText by remember { mutableStateOf("لم تُشغّل مراجعة العقل المحلي لنتائج Demo بعد.") }
     var localStrategyReviewBusy by remember { mutableStateOf(false) }
     var localStrategyReviewCompleted by remember { mutableStateOf(false) }
@@ -1675,6 +1677,26 @@ private fun TradeDashboard() {
                                     Text(if (localRealReviewBusy) "العقل المحلي يراجع Real…" else "مراجعة حساب Real بالعقل المحلي")
                                 }
                                 Text(localRealReviewText, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Button(onClick = {
+                                    if (!localProjectReviewBusy && appConfigToken.length >= 32) {
+                                        localProjectReviewBusy = true
+                                        scope.launch {
+                                            val review = withContext(Dispatchers.IO) { runCatching {
+                                                TradeApiClient.setApiToken(backendApiToken)
+                                                TradeApiClient.runLocalProjectReview(baseUrl, appConfigToken)
+                                            } }
+                                            review.onSuccess {
+                                                localProjectReviewText = it.optString("reply").ifBlank { "لم يُنتج العقل المحلي ملخصًا للمراجعة." }
+                                            }.onFailure { localProjectReviewText = "تعذرت مراجعة المشروع: ${it.message}" }
+                                            localProjectReviewBusy = false
+                                        }
+                                    }
+                                }, enabled = !localProjectReviewBusy && appConfigToken.length >= 32,
+                                    modifier = Modifier.fillMaxWidth()) {
+                                    Text(if (localProjectReviewBusy) "العقل المحلي يفحص المشروع كله…" else "مراجعة المشروع بالكامل بالعقل المحلي")
+                                }
+                                Text(localProjectReviewText, style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
