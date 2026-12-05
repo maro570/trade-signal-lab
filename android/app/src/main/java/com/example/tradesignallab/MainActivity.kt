@@ -11,6 +11,7 @@ import android.net.Uri
 import android.provider.Settings as AndroidSettings
 import androidx.core.content.FileProvider
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import android.os.Environment
 import android.content.ContentValues
 import android.provider.MediaStore
@@ -2360,6 +2361,10 @@ private fun TradeDashboard() {
                                                 val info = appUpdateInfo ?: error("افحص التحديث أولاً.")
                                                 val bytes = TradeApiClient.downloadAppUpdate(baseUrl, appConfigToken)
                                                 require(bytes.size > 1024 * 1024) { "ملف التحديث غير مكتمل." }
+                                                val expectedHash = info.optString("sha256").lowercase()
+                                                val actualHash = MessageDigest.getInstance("SHA-256").digest(bytes)
+                                                    .joinToString("") { "%02x".format(it) }
+                                                require(expectedHash.length == 64 && actualHash == expectedHash) { "فشل التحقق من SHA-256؛ لن يتم فتح ملف التثبيت." }
                                                 val file = File(context.cacheDir, "updates/trade-signal-lab-update.apk")
                                                 file.parentFile?.mkdirs()
                                                 FileOutputStream(file).use { it.write(bytes); it.fd.sync() }
