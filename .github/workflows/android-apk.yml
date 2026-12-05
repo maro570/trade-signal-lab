@@ -165,7 +165,7 @@ jobs:
         if: env.ANDROID_KEYSTORE_BASE64 != ''
         shell: bash
         run: |
-          VERSION_CODE="$(sed -n 's/^[[:space:]]*versionCode = \\([0-9][0-9]*\\).*/\\1/p' android/app/build.gradle.kts | head -n 1)"
+          VERSION_CODE="$(sed -n 's/^[[:space:]]*versionCode = \([0-9][0-9]*\).*/\1/p' android/app/build.gradle.kts | head -n 1)"
           VERSION_NAME="$(sed -n 's/^[[:space:]]*versionName = "\\([^"]*\\)".*/\\1/p' android/app/build.gradle.kts | head -n 1)"
           test -n "$VERSION_CODE"
           test -n "$VERSION_NAME"
