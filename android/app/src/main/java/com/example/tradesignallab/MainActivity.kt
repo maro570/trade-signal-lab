@@ -284,6 +284,41 @@ private fun TradeDashboard() {
         }.getOrDefault(emptyList()))
     }
 
+    val sendAiMessage = {
+        val question = chatInput.trim()
+        if (question.isNotEmpty() && !chatBusy) {
+            val updated = (chatMessages + JSONObject().put("role", "user").put("content", question)).takeLast(30)
+            chatMessages = updated
+            val saved = JSONArray()
+            updated.forEach { saved.put(it) }
+            prefs.edit().putString("ai_chat_messages", saved.toString()).apply()
+            chatInput = ""
+            chatBusy = true
+            chatStatus = "جارٍ إرسال سؤالك إلى الذكاء الاصطناعي..."
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        TradeApiClient.chatWithAI(baseUrl, appConfigToken, chatProvider, updated.takeLast(16))
+                    }
+                }
+                result.onSuccess { payload ->
+                    val reply = payload.optString("reply").ifBlank { "وصل رد غير مكتمل من مزود الذكاء الاصطناعي." }
+                    chatMessages = (chatMessages + JSONObject().put("role", "assistant").put("content", reply)
+                        .put("provider", payload.optString("provider", chatProvider))).takeLast(30)
+                    val persisted = JSONArray()
+                    chatMessages.forEach { persisted.put(it) }
+                    prefs.edit().putString("ai_chat_messages", persisted.toString()).apply()
+                    chatStatus = "الرد من ${payload.optString("provider", chatProvider)} • استشاري فقط؛ لا ينفذ صفقات ولا يغير الإعدادات."
+                }.onFailure { error ->
+                    chatStatus = "تعذر الحصول على رد: ${error.message ?: "تحقق من إعداد مزود AI ورمز الخادم."}"
+                    chatMessages = (chatMessages + JSONObject().put("role", "assistant")
+                        .put("content", chatStatus)).takeLast(30)
+                }
+                chatBusy = false
+            }
+        }
+    }
+
     LaunchedEffect(activeScreen, baseUrl, backendApiToken) {
         if (activeScreen == "ai_chat") {
             while (true) {
@@ -911,6 +946,7 @@ private fun TradeDashboard() {
                 val destinations = listOf(
                     Triple("home", "الرئيسية", Icons.Filled.Home),
                     Triple("trades", "الصفقات", Icons.Filled.ShowChart),
+                    Triple("ai_chat", "مركز AI", Icons.Filled.AutoAwesome),
                     Triple("stats", "الأداء", Icons.Filled.QueryStats),
                     Triple("notifications", "الإشعارات", Icons.Filled.Notifications)
                 )
@@ -1152,7 +1188,179 @@ private fun TradeDashboard() {
                         }
                     }
                 }
-                "ai_chat" -> { activeScreen = "stats" }
+                "ai_chat" -> {
+                    UiSectionHeading("مركز الذكاء الاصطناعي", "اسأله بالعربي وتابع المراجعات والموافقات")
+                    Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("المساعد الذكي", fontWeight = FontWeight.Bold)
+                                    Text(chatStatus, style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (chatBusy) CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                            }
+                            Text("اختيار المزود", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(selected = chatProvider == "auto", onClick = {
+                                    chatProvider = "auto"; prefs.edit().putString("ai_chat_provider", "auto").apply()
+                                }, label = { Text("تلقائي") })
+                                if (aiProviderSnapshot?.optJSONObject("local")?.optBoolean("ready", false) == true) {
+                                    FilterChip(selected = chatProvider == "local", onClick = {
+                                        chatProvider = "local"; prefs.edit().putString("ai_chat_provider", "local").apply()
+                                    }, label = { Text("العقل المحلي") })
+                                }
+                                listOf("gemini" to "Gemini", "groq" to "Groq", "cloudflare" to "Cloudflare", "zai" to "Z.AI")
+                                    .filter { it.first in eligibleAiProviders }.forEach { (id, label) ->
+                                        FilterChip(selected = chatProvider == id, onClick = {
+                                            chatProvider = id; prefs.edit().putString("ai_chat_provider", id).apply()
+                                        }, label = { Text(label) })
+                                    }
+                            }
+                            if (chatMessages.isEmpty()) {
+                                Text("ابدأ بسؤال مثل: إيه اللي عملته النهارده؟ أو راجع حالة المحركات والاستراتيجيات.",
+                                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    chatMessages.takeLast(24).forEach { message ->
+                                        val userMessage = message.optString("role") == "user"
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = if (userMessage) Arrangement.End else Arrangement.Start) {
+                                            Surface(
+                                                shape = RoundedCornerShape(16.dp),
+                                                color = if (userMessage) Color(0xFF103B35) else Color(0xFF12283B),
+                                                modifier = Modifier.fillMaxWidth(.92f)
+                                            ) {
+                                                Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                    Text(if (userMessage) "أنت" else "Trade Signal AI",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (userMessage) Color(0xFF70E8C0) else Color(0xFF8BC5FF))
+                                                    Text(message.optString("content"), style = MaterialTheme.typography.bodyMedium)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            OutlinedTextField(value = chatInput, onValueChange = { chatInput = it },
+                                modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4,
+                                label = { Text("اكتب سؤالك للذكاء الاصطناعي") })
+                            Button(onClick = { sendAiMessage() }, enabled = chatInput.isNotBlank() && !chatBusy &&
+                                appConfigToken.isNotBlank() && serverConnected, modifier = Modifier.fillMaxWidth()) {
+                                Icon(Icons.Filled.Send, contentDescription = null)
+                                Spacer(Modifier.width(7.dp))
+                                Text(if (chatBusy) "جارٍ الرد..." else "إرسال")
+                            }
+                            Text("المساعد استشاري: لا يرسل أوامر تداول ولا يفعّل Real من المحادثة.",
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Text("أعمال ومراجعات AI", fontWeight = FontWeight.Bold)
+                            Text(supervisorStatusText, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(enabled = !supervisorReviewBusy && appConfigToken.isNotBlank() && serverConnected,
+                                    onClick = {
+                                        supervisorReviewBusy = true
+                                        supervisorReviewText = "جارٍ مراجعة النظام والمحركات ونتائج Demo وReal..."
+                                        scope.launch {
+                                            val result = withContext(Dispatchers.IO) { runCatching {
+                                                TradeApiClient.runAISupervisorReview(baseUrl, appConfigToken)
+                                            } }
+                                            result.onSuccess { payload ->
+                                                supervisorReviewText = "اكتملت المراجعة • المزود: ${payload.optString("selected_provider", "متعدد")} • راجع سجل التنبيهات لمعرفة التفاصيل."
+                                                statsRefreshTrigger++
+                                            }.onFailure { supervisorReviewText = "تعذرت المراجعة: ${it.message}" }
+                                            supervisorReviewBusy = false
+                                        }
+                                    }, modifier = Modifier.weight(1f)) {
+                                    Text(if (supervisorReviewBusy) "يفحص..." else "راجع النظام")
+                                }
+                                Button(enabled = !learningProposalBusy && appConfigToken.isNotBlank() && serverConnected,
+                                    onClick = {
+                                        learningProposalBusy = true
+                                        learningProposalStatus = "جارٍ إنشاء اقتراح من نتائج Demo والتحقق من المحركات..."
+                                        scope.launch {
+                                            val result = withContext(Dispatchers.IO) { runCatching {
+                                                TradeApiClient.createLearningProposal(baseUrl, appConfigToken)
+                                            } }
+                                            result.onSuccess { proposal ->
+                                                learningProposalStatus = "اقتراح جديد بانتظار موافقتك • ${proposal.optString("proposal_id")}"
+                                                val pending = withContext(Dispatchers.IO) { runCatching {
+                                                    TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken)
+                                                } }
+                                                pending.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
+                                            }.onFailure { learningProposalStatus = "تعذر إنشاء الاقتراح: ${it.message}" }
+                                            learningProposalBusy = false
+                                        }
+                                    }, modifier = Modifier.weight(1f)) {
+                                    Text(if (learningProposalBusy) "يجهز..." else "اقتراح تحسين")
+                                }
+                            }
+                            if (supervisorReviewText.isNotBlank()) Text(supervisorReviewText, style = MaterialTheme.typography.bodySmall)
+                            Text(learningProposalStatus, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (learningProposalItems.length() == 0) {
+                                Text("لا توجد موافقات تعلم معلقة حالياً.", style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                for (index in 0 until minOf(learningProposalItems.length(), 10)) {
+                                    val proposal = learningProposalItems.optJSONObject(index) ?: continue
+                                    val evidence = proposal.optJSONObject("evidence") ?: JSONObject()
+                                    Surface(shape = RoundedCornerShape(15.dp), color = Color(0xFF102238),
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF34506C)),
+                                        modifier = Modifier.fillMaxWidth()) {
+                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                            Text("اقتراح تحسين • Demo", fontWeight = FontWeight.SemiBold)
+                                            Text("معرّف: ${proposal.optString("proposal_id", "—")} • الحالة: ${proposal.optString("status", "pending")}",
+                                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("عينات التوقعات: ${evidence.optInt("forward_forecast_samples", 0)} • مجموعات محركات مؤهلة: ${evidence.optInt("qualified_comparable_engine_groups", 0)}",
+                                                style = MaterialTheme.typography.bodySmall)
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Button(enabled = !learningProposalBusy, onClick = {
+                                                    learningProposalBusy = true
+                                                    scope.launch {
+                                                        val decision = withContext(Dispatchers.IO) { runCatching {
+                                                            TradeApiClient.decideLearningProposal(baseUrl, appConfigToken,
+                                                                proposal.optString("proposal_id"), true)
+                                                        } }
+                                                        decision.onSuccess { learningProposalStatus = "تم اعتماد الاقتراح وحفظ الإعدادات الجديدة. لم يتم إرسال أي صفقة." }
+                                                            .onFailure { learningProposalStatus = "تعذر اعتماد الاقتراح: ${it.message}" }
+                                                        val pending = withContext(Dispatchers.IO) { runCatching {
+                                                            TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken)
+                                                        } }
+                                                        pending.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
+                                                        learningProposalBusy = false
+                                                    }
+                                                }, modifier = Modifier.weight(1f)) { Text("موافقة") }
+                                                OutlinedButton(enabled = !learningProposalBusy, onClick = {
+                                                    learningProposalBusy = true
+                                                    scope.launch {
+                                                        val decision = withContext(Dispatchers.IO) { runCatching {
+                                                            TradeApiClient.decideLearningProposal(baseUrl, appConfigToken,
+                                                                proposal.optString("proposal_id"), false)
+                                                        } }
+                                                        decision.onSuccess { learningProposalStatus = "تم رفض الاقتراح؛ الإعدادات لم تتغير." }
+                                                            .onFailure { learningProposalStatus = "تعذر رفض الاقتراح: ${it.message}" }
+                                                        val pending = withContext(Dispatchers.IO) { runCatching {
+                                                            TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken)
+                                                        } }
+                                                        pending.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
+                                                        learningProposalBusy = false
+                                                    }
+                                                }, modifier = Modifier.weight(1f)) { Text("رفض") }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 "stats" -> {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                         val headline = statsForecast?.optJSONObject("metrics")
