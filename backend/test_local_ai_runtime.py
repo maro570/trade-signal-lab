@@ -192,3 +192,27 @@ def test_tool_call_dispatch_failure_is_sanitized(monkeypatch):
     assert tool_result["content"] == '{"ok": false, "error": "tool_unavailable"}'
     assert "sensitive" not in tool_result["content"]
     assert result["reply"] == "تعذر جلب الحالة"
+
+
+def test_memory_snapshot_reads_cgroup_v1(monkeypatch, tmp_path):
+    from pathlib import Path as RealPath
+
+    limit = tmp_path / "memory.limit_in_bytes"
+    usage = tmp_path / "memory.usage_in_bytes"
+    limit.write_text(str(1_635_778_560))
+    usage.write_text(str(91_152_384))
+    mapped = {
+        "/sys/fs/cgroup/memory.max": tmp_path / "missing.max",
+        "/sys/fs/cgroup/memory.current": tmp_path / "missing.current",
+        "/sys/fs/cgroup/memory/memory.limit_in_bytes": limit,
+        "/sys/fs/cgroup/memory/memory.usage_in_bytes": usage,
+    }
+
+    def mapped_path(value):
+        return mapped.get(str(value), RealPath(value))
+
+    monkeypatch.setattr(local_ai_runtime, "Path", mapped_path)
+    result = local_ai_runtime._memory_snapshot()
+    assert result["maximum_bytes"] == 1_635_778_560
+    assert result["current_bytes"] == 91_152_384
+    assert result["available_bytes"] == 1_544_626_176
