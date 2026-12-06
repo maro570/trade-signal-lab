@@ -210,6 +210,7 @@ private fun TradeDashboard() {
     var exnessDataConnected by remember { mutableStateOf(false) }
     var exnessStreamStatusText by remember { mutableStateOf("بث Exness غير متصل.") }
     var latestExnessTick by remember { mutableStateOf("") }
+    var exnessStreamReconnectTrigger by remember { mutableIntStateOf(0) }
     var startStopMessage by remember { mutableStateOf("جاهز. اضغط تشغيل لتهيئة محرك التداول.") }
     var showAccountSettings by remember { mutableStateOf(false) }
     var showLiveTradingSettings by remember { mutableStateOf(false) }
@@ -244,7 +245,7 @@ private fun TradeDashboard() {
     var liveTimeframe by remember { mutableStateOf("5m") }
 
     // Keep the read-only Exness live feeds tied to the visible dashboard lifecycle.
-    DisposableEffect(serverConnected, baseUrl, backendApiToken, liveInstrument, liveAccountMode, activeScreen) {
+    DisposableEffect(serverConnected, baseUrl, backendApiToken, liveInstrument, liveAccountMode, activeScreen, exnessStreamReconnectTrigger) {
         if (!serverConnected || backendApiToken.isBlank() || activeScreen != "home") {
             exnessStreamStatusText = "بث Exness متوقف حتى اتصال الخادم وفتح الشاشة الرئيسية."
             onDispose { }
@@ -260,10 +261,12 @@ private fun TradeDashboard() {
                         latestExnessTick = text.take(1200)
                     }
                     override fun onFailure(webSocket: okhttp3.WebSocket, t: Throwable, response: okhttp3.Response?) {
-                        exnessStreamStatusText = "تعذر بث الأسعار: ${t.javaClass.simpleName}"
+                        exnessStreamStatusText = "تعذر بث الأسعار: ${t.javaClass.simpleName}؛ إعادة المحاولة بعد 5 ثوانٍ."
+                        scope.launch { delay(5_000); exnessStreamReconnectTrigger++ }
                     }
                     override fun onClosed(webSocket: okhttp3.WebSocket, code: Int, reason: String) {
-                        exnessStreamStatusText = "انقطع بث الأسعار؛ أعد فتح الشاشة لإعادة الاتصال."
+                        exnessStreamStatusText = "انقطع بث الأسعار؛ إعادة الاتصال تلقائيًا."
+                        scope.launch { delay(5_000); exnessStreamReconnectTrigger++ }
                     }
                 }
             )
@@ -274,7 +277,8 @@ private fun TradeDashboard() {
                         exnessStreamStatusText = "بث Exness للأسعار والأحداث متصل (${liveAccountMode.uppercase()})."
                     }
                     override fun onFailure(webSocket: okhttp3.WebSocket, t: Throwable, response: okhttp3.Response?) {
-                        exnessStreamStatusText = "تعذر بث أحداث Exness: ${t.javaClass.simpleName}"
+                        exnessStreamStatusText = "تعذر بث أحداث Exness: ${t.javaClass.simpleName}؛ إعادة المحاولة بعد 5 ثوانٍ."
+                        scope.launch { delay(5_000); exnessStreamReconnectTrigger++ }
                     }
                 }
             )
@@ -1072,6 +1076,10 @@ private fun TradeDashboard() {
                                     style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
                                     color = Color(0xFFEAF5FC)
                                 )
+                                Text(exnessStreamStatusText, style = MaterialTheme.typography.bodySmall, color = Color(0xFF9CB6C9))
+                                if (latestExnessTick.isNotBlank()) {
+                                    Text("آخر تحديث لحظي: ${latestExnessTick.take(180)}", style = MaterialTheme.typography.labelSmall, color = Color(0xFF55E7B5))
+                                }
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     FilterChip(
                                         selected = liveAccountMode == "demo",
