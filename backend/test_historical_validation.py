@@ -46,9 +46,9 @@ def test_walk_forward_requires_explicit_cost_instead_of_assuming_a_spread():
 
 def test_walk_forward_reports_interval_gaps_without_calling_them_verified_missing_ticks():
     rows = candles()
-    rows[90]["timestamp"] += 600
+    rows[90]["timestamp"] += 300
     for index in range(91, len(rows)):
-        rows[index]["timestamp"] += 600
+        rows[index]["timestamp"] += 300
     result = walk_forward_evaluate(rows, "EURUSD", "5m", round_trip_cost_bps=2.5)
     assert result["data_quality"]["gap_count"] == 1
     assert result["data_quality"]["estimated_missing_intervals"] == 1
