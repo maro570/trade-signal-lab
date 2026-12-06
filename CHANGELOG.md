@@ -1,3 +1,10 @@
+## Android 1.34.27
+- Restore Home as the default launch destination; notification deep links still open their requested destination.
+- Expand the existing Performance window by default and refresh its server-backed metrics every 60 seconds while it is open.
+- Improve notification center with dedicated filters for engines, analysis, system, AI, trade, and risk/error events.
+- Replace swipe-only notification paging with explicit newer/older controls and add previous/next navigation inside event details.
+- Keep broker execution, Demo-only learning, and Real-account safeguards unchanged.
+
 ## Android 1.34.26
 - Open the existing Performance window on app launch; no duplicate performance screen was added.
 - Add a live status panel for the eight configured engines, four external AI providers, and the server-to-trade execution path.
