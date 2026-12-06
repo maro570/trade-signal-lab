@@ -169,9 +169,12 @@ def test_exness_api_analyze_feeds_historical_candles_into_engine(monkeypatch):
             captured.update(instrument=instrument, timeframe=timeframe, count=count, price_type=price_type)
             base = 1.10
             candles = []
+            from datetime import datetime, timedelta, timezone
+            start_time = datetime(2026, 1, 1, tzinfo=timezone.utc)
             for i in range(100):
                 close = base + i * 0.0001
-                candles.append({"time": f"2026-01-01T00:{i:02d}:00Z" if i < 60 else f"2026-01-01T01:{i-60:02d}:00Z",
+                stamp = (start_time + timedelta(minutes=5 * i)).isoformat().replace("+00:00", "Z")
+                candles.append({"time": stamp,
                                 "open": close - 0.00005, "high": close + 0.0001,
                                 "low": close - 0.0001, "close": close, "volume": 10})
             return {"candles": candles}
@@ -539,3 +542,39 @@ def test_http_429_preserves_bounded_retry_after(monkeypatch):
     client.access_point = "https://ap-test.exness.com"
     with pytest.raises(exness_api.ExnessAPIError, match=r"HTTP 429 retry_after_seconds=120"):
         client._get_json(client.access_point, "/v1/market-data/test")
+
+
+def test_exness_candle_history_rejects_timezone_naive_start():
+    client = _test_client()
+    with pytest.raises(ExnessConfigError, match="timezone"):
+        client.read_candles("EURUSD", "M5", "2026-01-01T00:00:00", 100, "bid")
+
+
+def test_exness_api_analyze_supports_bid_ask_midpoint_candles(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+    from datetime import datetime, timedelta, timezone
+    class FakeClient:
+        @classmethod
+        def from_env(cls): return cls()
+        def read_candles(self, instrument, timeframe, start, count, price_type):
+            start_time = datetime(2026, 1, 1, tzinfo=timezone.utc)
+            candles = []
+            for i in range(100):
+                mid = 1.1 + i * 0.00001
+                candles.append({
+                    "time": (start_time + timedelta(minutes=5 * i)).isoformat().replace("+00:00", "Z"),
+                    "bid": {"open": mid - 0.00005, "high": mid + 0.00005, "low": mid - 0.00015, "close": mid - 0.00005},
+                    "ask": {"open": mid + 0.00005, "high": mid + 0.00015, "low": mid - 0.00005, "close": mid + 0.00005},
+                    "volume": 10,
+                })
+            return {"candles": candles}
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeClient)
+    response = TestClient(main.app).get("/exness/api/analyze", params={
+        "instrument": "EURUSD", "timeframe": "5m", "start": "2026-01-01T00:00:00Z",
+        "count": 100, "price_type": "both"})
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["price_type"] == "mid"
+    assert data["data_quality"]["completed_candles_only"] is True
+    assert data["data_quality"]["spread_observations"] == 100
