@@ -5,6 +5,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from exness_api import (
+    ExnessAPIError,
     ExnessConfigError,
     ExnessReadOnlyClient,
     _load_private_key,
