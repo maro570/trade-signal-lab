@@ -5,6 +5,7 @@
 - Replace swipe-only notification paging with explicit newer/older controls and add previous/next navigation inside event details.
 - Keep broker execution, Demo-only learning, and Real-account safeguards unchanged.
 - Exness deal-history requests without a cursor now default to a bounded 30-day window; an empty Demo history remains a successful empty result and never fabricates trades.
+- Exclude Real-account event details from both manual and scheduled third-party AI supervision; all four eligible providers still receive independent advisory reviews.
 
 ## Android 1.34.26
 - Open the existing Performance window on app launch; no duplicate performance screen was added.
