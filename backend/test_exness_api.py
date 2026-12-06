@@ -395,7 +395,7 @@ def test_exness_account_deals_route_is_profile_scoped_and_read_only(monkeypatch)
 
         @classmethod
         def from_profile(cls, mode):
-            assert mode == "demo"
+            assert mode == account_mode
             return cls()
 
         def read_account(self):
@@ -690,15 +690,16 @@ def test_http_429_is_not_retried(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("error_message", "expected_status", "expected_retry_after"),
+    ("error_message", "expected_status", "expected_retry_after", "account_mode"),
     [
-        ("Exness upstream HTTP 429 retry_after_seconds=45", 429, "45"),
-        ("Exness HTTP 429 cooldown active retry_after_seconds=60", 429, "60"),
-        ("Exness upstream HTTP 502", 502, None),
+        ("Exness upstream HTTP 429 retry_after_seconds=45", 429, "45", "demo"),
+        ("Exness HTTP 429 cooldown active retry_after_seconds=60", 429, "60", "real"),
+        ("Exness upstream HTTP 502", 502, None, "demo"),
+        ("Exness upstream HTTP 502", 502, None, "real"),
     ],
 )
-def test_exness_deals_route_maps_rate_limit_without_masking_upstream_5xx(
-    monkeypatch, error_message, expected_status, expected_retry_after
+def test_exness_deals_route_maps_rate_limit_for_both_accounts_without_masking_5xx(
+    monkeypatch, error_message, expected_status, expected_retry_after, account_mode
 ):
     import main
     from fastapi.testclient import TestClient
@@ -719,7 +720,7 @@ def test_exness_deals_route_maps_rate_limit_without_masking_upstream_5xx(
         lambda: {"demo": {"configured": True}, "real": {"configured": True}},
     )
     monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeClient)
-    response = TestClient(main.app).get("/exness/accounts/demo/deals")
+    response = TestClient(main.app).get(f"/exness/accounts/{account_mode}/deals")
 
     assert response.status_code == expected_status, response.text
     if expected_retry_after:
