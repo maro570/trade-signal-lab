@@ -825,3 +825,19 @@ def test_ai_review_uses_one_provider_when_primary_agrees_and_risk_is_low(monkeyp
     assert len(result["ai_reviews"]) == 1
     assert result["ai_provider_routing"]["escalation_reason"] is None
     assert result["ai_consensus"]["advisory_stop"] is False
+
+
+def test_strategy_and_engine_config_edits_require_learning_approval(monkeypatch):
+    from fastapi.testclient import TestClient
+    from main import app
+
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "approval-gate-token-" + "x" * 32)
+    headers = {"X-Admin-Token": "approval-gate-token-" + "x" * 32}
+    client = TestClient(app)
+
+    strategy = client.put("/research/strategy-config", headers=headers, json={})
+    engines = client.put("/research/engine-config", headers=headers, json={})
+    assert strategy.status_code == 409
+    assert engines.status_code == 409
+    assert "explicit_approval" in strategy.text
+    assert "explicit_approval" in engines.text
