@@ -2339,9 +2339,15 @@ def _auto_scan_universe(client, account_mode: str) -> list[str]:
         elif isinstance(value, list):
             for item in value: visit(item)
     visit(raw)
-    universe = sorted(set(found))
+    # Avoid wasting scan cycles on stock/share and unclassified ticker symbols
+    # (e.g. ABBV). Exness Trader API market-data support is not implied by the
+    # account instrument list; only recognized supported market families enter
+    # the scan. Candle availability is still checked per instrument/timeframe.
+    from exness_universe import is_market_data_scan_candidate
+    universe = sorted(symbol for symbol in set(found)
+                      if is_market_data_scan_candidate(symbol))
     if not universe:
-        raise ValueError("Exness returned no supported instrument symbols for this account")
+        raise ValueError("Exness returned no recognized supported market instruments for this account")
     _AUTO_SCAN_UNIVERSE_CACHE[cache_key] = (time.time(), universe)
     return universe
 
