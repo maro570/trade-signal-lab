@@ -2961,7 +2961,7 @@ def exness_live_auto_approval_mode(req: AutoLiveApprovalModeRequest,
         raise HTTPException(403, "Explicit settings confirmation is required")
     st = auto_live.get_state()
     if st.get("armed") != "1":
-        raise HTTPException(423, "Start the Real auto-trading engine before changing its live confirmation policy")
+        raise HTTPException(423, "Start the selected account auto-trading engine before changing its trade confirmation policy")
     if not req.require_trade_approval:
         mode = st.get("account_mode")
         if mode not in {"demo", "real"}:
@@ -4665,7 +4665,7 @@ async def ai_supervisor_diagnose_errors(
     journal = ai_supervisor.recent_events(limit=100)
     source_events = []
     for event in journal:
-        if event.get("event_type") not in {"exception", "risk_gate"}:
+        if event.get("event_type") not in {"exception", "risk_gate", "ai_review"}:
             continue
         payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
         source_events.append({
@@ -4708,7 +4708,7 @@ async def ai_supervisor_diagnose_errors(
                 "next_step": "مطابقة المسار وبصمة الاستدعاء مع سجل تشغيل Blitz في نفس وقت الحدث؛ لا يمكن الجزم بالإصلاح قبل ذلك.",
             })
         elif "rate_limited" in reason or "HTTP 429" in reason:
-            match = re.search(r"(?:retry_in_|retry_after_seconds=)(\\d+)", reason)
+            match = re.search(r"(?:retry_in_|retry_after_seconds=)(\d+)", reason)
             retry = int(match.group(1)) if match else details.get("retry_after_seconds")
             diagnoses.append({
                 "event_id": event.get("event_id"),
