@@ -52,3 +52,19 @@ def test_engine_config_api_rejects_disabling_required_engine(tmp_path, monkeypat
     unchanged = client.get("/research/engine-config", headers=headers).json()
     assert unchanged["revision"] == 0
     assert unchanged["engines"]["chronos_2"]["enabled"] is True
+
+
+def test_engine_config_api_rejects_zero_weight_for_required_engine(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_ENGINE_CONFIG_DB_PATH", str(tmp_path / "engines-zero-weight.sqlite3"))
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "z" * 40)
+    client = TestClient(main.app)
+    headers = {"X-Admin-Token": "z" * 40}
+    config = client.get("/research/engine-config", headers=headers).json()
+    payload = {"global": config["global"], "engines": config["engines"]}
+    payload["engines"]["chronos_2"]["weight"] = 0.0
+    saved = client.put("/research/engine-config", headers=headers,
+        json={**payload, "expected_revision": 0})
+    assert saved.status_code == 422
+    unchanged = client.get("/research/engine-config", headers=headers).json()
+    assert unchanged["revision"] == 0
+    assert unchanged["engines"]["chronos_2"]["weight"] == 1.0
