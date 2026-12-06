@@ -1,3 +1,16 @@
+## Android 1.34.29 — Strategy and account control completion
+- Add editable six-strategy center for enablement, weights, market classes, market regimes, minimum signal strength, and all six supported timeframes.
+- Add revisioned save/history/rollback for explicit user strategy settings; changes remain research-only and cannot enable broker execution.
+- Add eight-engine weight and timeframe controls while preserving the all-eight-required safety invariant.
+- Show AI provider request, success/failure, and latest-latency telemetry; show Demo strategy outcomes by instrument/timeframe.
+- Complete Android Exness candle mapping for 30m (M30) and 4h (H4), alongside 1m/5m/15m/1h.
+- Remove the legacy AI chat destination from the Android navigation.
+- Keep Demo/Real account selection, balances, approval mode, and broker deal/execution journals in their existing dedicated areas.
+
+## Backend control API
+- Allow authenticated, revision-checked user saves for research-only strategy and engine configurations.
+- Preserve validation, revision conflict protection, rollback history, and the eight-engine mandatory ensemble; no AI provider can directly alter settings.
+
 ## Alert Center and supervisor diagnostics
 - Stop emitting repeated Real history poll events when the optional Real profile is not configured; Demo monitoring remains independent.
 - Preserve sanitized source traceback fingerprints for routed AI review failures and local Demo optimizer failures.
