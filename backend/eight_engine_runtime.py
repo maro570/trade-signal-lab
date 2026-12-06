@@ -26,6 +26,19 @@ ENGINE_SPECS = (
     ("sundial_base_128m", "sundial", "sundial-base-128m"),
 )
 ENGINE_IDS = tuple(row[0] for row in ENGINE_SPECS)
+# Peak RSS observed in the user's isolated inference validation. Unknown engines
+# inherit the largest observed peak until measured. The reserve protects the API,
+# SQLite journals and the OS inside the same cgroup.
+ENGINE_PEAK_RSS_MB = {
+    "chronos_bolt_tiny": 821,
+    "chronos_2": 1252,
+    "granite_ttm_r2": 920,
+    "kronos_mini": 635,
+    "toto_2_22m": 995,
+    "toto_2_4m": 842,
+    "tirex": 1252,
+    "sundial_base_128m": 1252,
+}
 _ENSEMBLE_LOCK = threading.Lock()
 
 def _validated_candles(candles: list[Any]) -> list[dict[str, Any]]:
@@ -62,6 +75,16 @@ def run_engine_forecast(engine_id: str, candles: list[Any], timeframe: str,
     if timeframe not in TIMEFRAMES:
         raise ValueError("unsupported_timeframe")
     rows = _validated_candles(candles)
+    reserve_mb = max(128, int(os.getenv("TSL_ENGINE_MEMORY_RESERVE_MB", "200")))
+    required_mb = ENGINE_PEAK_RSS_MB[engine_id] + reserve_mb
+    available_mb = memory_headroom_mb()
+    if available_mb is None:
+        raise RuntimeError(engine_id + ": memory_headroom_unavailable_fail_closed")
+    if available_mb < required_mb:
+        raise RuntimeError(
+            f"{engine_id}: memory_budget_blocked:{available_mb}MB_available:"
+            f"{required_mb}MB_required_including_reserve"
+        )
     spec = next(item for item in ENGINE_SPECS if item[0] == engine_id)
     python = ENV_ROOT / spec[1] / "bin" / "python"
     checkpoint = MODEL_ROOT / spec[2]
