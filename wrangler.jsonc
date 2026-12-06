@@ -5,6 +5,14 @@
   "compatibility_date": "2026-12-06",
   "workers_dev": true,
   "observability": {
-    "enabled": true
+    "enabled": true,
+    "headSamplingRate": 1,
+    "redactQueryString": true,
+    "logs": {
+      "enabled": true,
+      "invocationLogs": true,
+      "headSamplingRate": 1,
+      "persist": true
+    }
   }
 }
