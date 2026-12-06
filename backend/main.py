@@ -4701,9 +4701,13 @@ async def ai_supervisor_diagnose_errors(
     journal = ai_supervisor.recent_events(limit=100)
     source_events = []
     for event in journal:
-        if event.get("event_type") not in {"exception", "risk_gate", "ai_review"}:
-            continue
+        event_type = str(event.get("event_type", event.get("type", "")))
         payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
+        # Skip prior diagnostic summaries; include normalized 5xx events as first-class sources.
+        if payload.get("component") == "local_ai_error_diagnostics":
+            continue
+        if event_type not in {"exception", "risk_gate", "ai_review", "server_5xx"}:
+            continue
         source_events.append({
             "event_id": event.get("event_id"),
             "account_mode": event.get("account_mode"),
@@ -4728,18 +4732,21 @@ async def ai_supervisor_diagnose_errors(
         payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
         details = payload.get("details") if isinstance(payload.get("details"), dict) else {}
         reason = str(payload.get("reason", ""))
-        status = payload.get("http_status", details.get("http_status"))
-        if reason == "server_returned_http_5xx" or (isinstance(status, int) and status >= 500):
+        evidence = payload.get("evidence") if isinstance(payload.get("evidence"), dict) else {}
+        status = payload.get("http_status", details.get("http_status", evidence.get("http_status")))
+        event_kind = str(event.get("event_type", event.get("type", "")))
+        if (event_kind == "server_5xx" or reason == "server_returned_http_5xx"
+                or (isinstance(status, int) and status >= 500)):
             diagnoses.append({
                 "event_id": event.get("event_id"),
                 "type": "server_5xx",
                 "message": "الخادم أعاد خطأ HTTP 5xx. السبب الجذري غير محسوم من سجل التنبيه وحده.",
                 "evidence": {
-                    "method": payload.get("request_method"),
-                    "path": payload.get("request_path"),
+                    "method": payload.get("request_method", evidence.get("method")),
+                    "path": payload.get("request_path", evidence.get("path")),
                     "http_status": status,
-                    "error_type": payload.get("error_type"),
-                    "stack_signature": payload.get("stack_signature"),
+                    "error_type": payload.get("error_type", evidence.get("error_type")),
+                    "stack_signature": payload.get("stack_signature", evidence.get("stack_signature")),
                 },
                 "next_step": "مطابقة المسار وبصمة الاستدعاء مع سجل تشغيل Blitz في نفس وقت الحدث؛ لا يمكن الجزم بالإصلاح قبل ذلك.",
             })
@@ -4777,6 +4784,14 @@ async def ai_supervisor_diagnose_errors(
                              "error_type": payload.get("error_type")},
                 "next_step": "جمع سجل الخادم المرتبط بالحدث قبل اقتراح إصلاح.",
             })
+    if source_events and not diagnoses:
+        diagnoses.append({
+            "event_id": source_events[0].get("event_id"),
+            "type": "unclassified_source_event",
+            "message": "تم العثور على أحداث مصدرية، لكن بنيتها لا تحتوي حقول تشخيص قابلة للتصنيف.",
+            "evidence": {"source_event_count": len(source_events)},
+            "next_step": "فحص مخطط الحدث المسجل وتوحيد حقول payload قبل تحديد السبب الجذري.",
+        })
     summary = json.dumps(diagnoses[:12], ensure_ascii=False, separators=(",", ":"))[:1400]
     diagnosis_event_id = f"local-ai-error-diagnosis:{time.time_ns()}"
     ai_supervisor.record_event(
