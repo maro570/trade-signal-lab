@@ -70,3 +70,19 @@ def test_condition_category_aliases_are_normalized():
     assert infer_category("XAUUSD", {"category": "Precious Metals"}) == ("metals", "exness_conditions")
     assert infer_category("BTCUSD", {"category": "Cryptocurrencies"}) == ("crypto", "exness_conditions")
     assert infer_category("USOIL", {"category": "Energies"}) == ("energies", "exness_conditions")
+
+
+def test_market_data_scan_filter_skips_stock_like_and_unknown_symbols():
+    from exness_universe import is_market_data_scan_candidate
+    assert is_market_data_scan_candidate("EURUSD") is True
+    assert is_market_data_scan_candidate("XAUUSD") is True
+    assert is_market_data_scan_candidate("BTCUSD") is True
+    assert is_market_data_scan_candidate("ABBV") is False
+    assert is_market_data_scan_candidate("AAPL") is False
+    assert is_market_data_scan_candidate("ZZZZZZ") is False
+
+
+def test_market_data_scan_filter_respects_authoritative_exness_category():
+    from exness_universe import is_market_data_scan_candidate
+    assert is_market_data_scan_candidate("ABBV", {"category": "stocks"}) is False
+    assert is_market_data_scan_candidate("ABC", {"category": "forex"}) is True
