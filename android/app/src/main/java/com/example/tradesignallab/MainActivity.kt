@@ -161,7 +161,7 @@ private fun TradeDashboard() {
     val activity = context as? MainActivity
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE) }
-    var baseUrl by remember { mutableStateOf(prefs.getString("backend_url", null)?.trim()?.takeIf { it.isNotEmpty() } ?: "https://bakar.prod.page") }
+    var baseUrl by remember { mutableStateOf(prefs.getString("backend_url", null)?.trim()?.takeIf { it.isNotEmpty() } ?: "https://trade-signal-lab.maroahmed570.workers.dev") }
     var backendApiToken by remember { mutableStateOf(SecureTokenStore.readApiToken(context)) }
     var backendStatus by remember { mutableStateOf("لم يتم الاتصال بالمحرك بعد") }
     var serverStatusTitle by remember { mutableStateOf("لم يتم فحص الخادم") }
@@ -2246,7 +2246,7 @@ private fun TradeDashboard() {
                         FilterChip(selected = exnessAccountMode == "real", onClick = { exnessAccountMode = "real"; exnessUniverseNextCursor = prefs.getInt("exness_universe_cursor_real", 0); exnessUniverseAuditTrigger++ }, label = { Text("حقيقي") })
                     }
                     Text("الخادم الافتراضي: bakar.prod.page", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                    OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it; prefs.edit().putString("backend_url", it.trim()).apply() }, label = { Text("رابط خادم Blitz") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it; prefs.edit().putString("backend_url", it.trim()).apply() }, label = { Text("رابط خادم API") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = backendApiToken, onValueChange = { backendApiToken = it; SecureTokenStore.saveApiToken(context, it); TradeApiClient.setApiToken(it) }, label = { Text("TSL_API_TOKEN") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     Divider()
                     Text("بيانات Exness API", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
