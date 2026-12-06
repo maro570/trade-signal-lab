@@ -615,6 +615,15 @@ private fun TradeDashboard() {
         }
     }
 
+    LaunchedEffect(activeScreen) {
+        if (activeScreen == "stats") {
+            while (true) {
+                delay(60_000L)
+                statsRefreshTrigger++
+            }
+        }
+    }
+
     LaunchedEffect(baseUrl, backendApiToken, exnessAccountMode, exnessUniverseAuditTrigger) {
         TradeApiClient.setApiToken(backendApiToken)
         var cursor = prefs.getInt("exness_universe_cursor_$exnessAccountMode", 0)
@@ -1716,7 +1725,7 @@ private fun TradeDashboard() {
                                     style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD))
                             }
                         }
-                        var showPerformanceDetails by remember { mutableStateOf(false) }
+                        var showPerformanceDetails by remember { mutableStateOf(true) }
                         OutlinedButton(onClick = { showPerformanceDetails = !showPerformanceDetails },
                             modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                             Text(if (showPerformanceDetails) "إخفاء التفاصيل" else "عرض التفاصيل والتحليلات")
