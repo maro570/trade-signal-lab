@@ -474,5 +474,5 @@ def configuration_status() -> dict[str, Any]:
         "missing_settings": ([] if configured else ["at least one encrypted Exness account profile or legacy EXN_* settings"]),
         "scope_expected": "Trading Read-only for data access; one Trading Full key per trading account is required for order execution",
         "execution": "disabled", "connection_verified": False,
-        "note": "Configuration presence is not proof of authentication. Test each Demo/Real profile independently before use.",
+        "note": "Configuration presence is not proof of authentication. Verify each Demo/Real profile independently before use.",
     }
