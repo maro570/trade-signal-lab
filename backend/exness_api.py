@@ -90,6 +90,21 @@ def _base_url(value: str, label: str) -> str:
     return f"https://{parsed.netloc}"
 
 
+def _discovery_gateway_url(value: str) -> str:
+    """Validate the account's Gateway copied from Exness Key Management DNS widget."""
+    gateway = _base_url(value, "EXN_DISCOVERY_BASE_URL")
+    host = (urlsplit(gateway).hostname or "").lower()
+    if host in {"api.exness.com", "api.exness-api.com"}:
+        raise ExnessConfigError(
+            "The entered host is a documentation example, not the Trader API Gateway. "
+            "Copy the Gateway host from Exness Key Management DNS widget."
+        )
+    if not (host == "exness.com" or host.endswith(".exness.com")
+            or host == "exness-api.com" or host.endswith(".exness-api.com")):
+        raise ExnessConfigError("EXN_DISCOVERY_BASE_URL must be the official Exness Gateway host")
+    return gateway
+
+
 def _load_private_key(value: str) -> Ed25519PrivateKey:
     value = value.strip()
     if value.startswith("-----BEGIN PRIVATE KEY-----"):
@@ -141,7 +156,7 @@ class ExnessReadOnlyClient:
         self.api_key = api_key.strip()
         self.account_id = account_id
         self.private_key = _load_private_key(private_key_text)
-        self.gateway = _base_url(discovery_base_url, "EXN_DISCOVERY_BASE_URL")
+        self.gateway = _discovery_gateway_url(discovery_base_url)
         self.timeout = timeout
         self._state_key = _client_state_key(self.api_key, self.account_id, self.gateway)
         self.access_point: str | None = _cached_access_point(self._state_key)
@@ -196,6 +211,8 @@ class ExnessReadOnlyClient:
             # Every signed request, including a retry, gets a fresh timestamp/signature.
             response_host = host
             headers = signed_get_headers(self.api_key, self.private_key, path)
+            headers["User-Agent"] = "TradeSignalLab/1.34.27"
+            headers["Accept"] = "application/json"
             try:
                 with httpx.Client(timeout=self.timeout, follow_redirects=False) as client:
                     response = client.get(host + path, headers=headers)
