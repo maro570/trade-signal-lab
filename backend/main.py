@@ -78,11 +78,16 @@ def _record_server_error_event(request: Request, error_type: str, http_status: i
                      "error_type": str(error_type)[:80],
                      "http_status": int(http_status),
                      "stack_signature": stack_signature,
+                     **({"edge_request_id": str(request.headers.get("x-tsl-request-id", ""))[:100]}
+                        if request.headers.get("x-tsl-request-id") else {}),
                      **({"diagnostic_summary": str(diagnostic_summary)[:360]}
                         if diagnostic_summary else {}),
                      "status": "server_error",
                      "reason": "server_returned_http_5xx"},
         )
+        # Mark the request only after the detailed event was persisted. The
+        # middleware must not append a second, context-free 5xx event.
+        request.state.server_error_event_recorded = True
     except Exception:
         # Diagnostics must never replace or mask the original API response.
         logging.exception("Could not persist sanitized server error event")
@@ -95,7 +100,7 @@ async def capture_server_errors(request: Request, call_next):
     except Exception as exc:
         _record_server_error_event(request, type(exc).__name__, 500, exc)
         raise
-    if response.status_code >= 500:
+    if response.status_code >= 500 and not getattr(request.state, "server_error_event_recorded", False):
         _record_server_error_event(request, "http_5xx_response", response.status_code)
     return response
 
@@ -2703,7 +2708,11 @@ def _auto_live_cycle() -> dict:
             if scan_context:
                 auto_live.set_state(scan_skipped=int(st.get("scan_skipped", "0")) + 1)
                 advance_scan()
-                return done("SKIPPED", "invalid_market_candle_payload:" + type(exc).__name__)
+                # Preserve the validator's bounded, non-secret reason so a
+                # skipped symbol/timeframe can be diagnosed from the event log.
+                reason_detail = re.sub(r"[^A-Za-z0-9_.:-]+", "_", str(exc))[:120]
+                return done("SKIPPED", "invalid_market_candle_payload:"
+                            + type(exc).__name__ + ":" + reason_detail)
             raise
         interval = auto_live.INTERVALS[timeframe]
         now_epoch = int(time.time())
