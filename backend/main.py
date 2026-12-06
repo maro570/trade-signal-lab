@@ -2200,26 +2200,54 @@ def _auto_live_flags(account_mode: str) -> Optional[str]:
 
 
 def _auto_live_candles(client, instrument: str, timeframe: str, count: int = 512):
+    """Fetch only closed, correctly spaced, fresh Exness candles for live evaluation."""
+    if timeframe not in EXNESS_CANDLE_TIMEFRAMES or not isinstance(count, int) or not 60 <= count <= 999:
+        raise ValueError("invalid_live_candle_request")
     tf = EXNESS_CANDLE_TIMEFRAMES[timeframe]
-    seconds = auto_live.INTERVALS[timeframe]
-    start = (datetime.now(timezone.utc) - timedelta(seconds=seconds * (count + 1))).isoformat()
-    raw = client.read_candles(instrument, tf, start, count, "bid")
+    seconds = TIMEFRAME_SECONDS[timeframe]
+    now_ts = int(datetime.now(timezone.utc).timestamp())
+    start = (datetime.fromtimestamp(now_ts, timezone.utc) - timedelta(seconds=seconds * (count + 3))).isoformat()
+    # Request one extra bar because Exness may include the currently forming candle.
+    raw = client.read_candles(instrument, tf, start, count + 1, "bid")
     out = []
+    forming_excluded = 0
     for item in raw.get("candles", []):
+        if not isinstance(item, dict):
+            raise ValueError("invalid_exness_candle_item")
         stamp = item.get("timestamp", item.get("time", item.get("datetime")))
         if isinstance(stamp, str):
             parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
-            if parsed.tzinfo is None: parsed = parsed.replace(tzinfo=timezone.utc)
+            if parsed.tzinfo is None:
+                raise ValueError("exness_candle_timezone_missing")
             stamp = int(parsed.timestamp())
-        elif isinstance(stamp, (int, float)):
+        elif isinstance(stamp, (int, float)) and not isinstance(stamp, bool) and math.isfinite(stamp) and stamp > 0:
             stamp = int(stamp / 1000) if stamp > 10_000_000_000 else int(stamp)
         else:
-            raise ValueError("Exness candle is missing a supported time field")
+            raise ValueError("exness_candle_timestamp_invalid")
+        if stamp > now_ts + 5:
+            raise ValueError("exness_candle_timestamp_in_future")
+        if stamp + seconds > now_ts:
+            forming_excluded += 1
+            continue
         out.append(Candle(timestamp=int(stamp), open=float(item["open"]), high=float(item["high"]),
                           low=float(item["low"]), close=float(item["close"]),
                           volume=float(item["volume"]) if item.get("volume") is not None else None))
     _validate_request_candles(out)
-    return out
+    if len(out) < count:
+        raise ValueError("insufficient_completed_exness_candles")
+    recent = out[-3:]
+    for previous, current in zip(recent, recent[1:]):
+        delta = current.timestamp - previous.timestamp
+        if delta < seconds * 0.9:
+            raise ValueError("exness_candle_timeframe_mismatch")
+        if delta > seconds * 1.5:
+            raise ValueError("exness_recent_candle_gap_detected")
+    age_after_close = now_ts - (out[-1].timestamp + seconds)
+    if age_after_close < -5 or age_after_close > seconds * 2:
+        raise ValueError("exness_latest_closed_candle_is_stale")
+    # Keep the exclusion count available to diagnostics without mutating candle records.
+    setattr(client, "_tsl_forming_candles_excluded", forming_excluded)
+    return out[-count:]
 
 
 def _auto_scan_universe(client, account_mode: str) -> list[str]:
