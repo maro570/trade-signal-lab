@@ -55,7 +55,8 @@ install_security(app)
 
 
 def _record_server_error_event(request: Request, error_type: str, http_status: int,
-                              exc: Exception | None = None) -> None:
+                              exc: Exception | None = None,
+                              diagnostic_summary: str | None = None) -> None:
     """Persist sanitized, actionable server failure metadata without secrets or query strings."""
     try:
         route = request.scope.get("route")
@@ -77,6 +78,8 @@ def _record_server_error_event(request: Request, error_type: str, http_status: i
                      "error_type": str(error_type)[:80],
                      "http_status": int(http_status),
                      "stack_signature": stack_signature,
+                     **({"diagnostic_summary": str(diagnostic_summary)[:360]}
+                        if diagnostic_summary else {}),
                      "status": "server_error",
                      "reason": "server_returned_http_5xx"},
         )
@@ -1481,8 +1484,9 @@ async def ai_supervisor_demo_history_review(
 
 
 @app.get("/exness/accounts/{account_mode}/deals")
-def exness_account_deals(account_mode: str, from_time: Optional[str] = None,
-                         to_time: Optional[str] = None, cursor: Optional[str] = None,
+def exness_account_deals(request: Request, account_mode: str,
+                         from_time: Optional[str] = None, to_time: Optional[str] = None,
+                         cursor: Optional[str] = None,
                          limit: int = 100, deal_type: Optional[str] = None,
                          instrument: Optional[str] = None):
     """Read historical deals for exactly one saved Exness profile. No orders are sent."""
@@ -1533,6 +1537,12 @@ def exness_account_deals(account_mode: str, from_time: Optional[str] = None,
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
     except ExnessAPIError as exc:
+        # Preserve the sanitized Exness stage, upstream host and route in the
+        # event itself; the generic HTTP middleware only sees the final 502.
+        _record_server_error_event(
+            request, "exness_upstream_error", 502, exc,
+            diagnostic_summary=str(exc),
+        )
         _raise_exness_api_http_error(exc)
 
 
