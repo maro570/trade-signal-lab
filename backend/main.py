@@ -5186,7 +5186,9 @@ async def ai_supervisor_review(x_admin_token: str = Header(default="", alias="X-
         "strategies": ai_supervisor.list_strategies(),
         "recent_system_events": ai_supervisor.recent_events("system", 30),
         "recent_demo_events": ai_supervisor.recent_events("demo", 30),
-        "recent_real_events": ai_supervisor.recent_events("real", 30),
+        # Real-account event details remain visible only in the authenticated app
+        # and are never forwarded to external AI review providers.
+        "real_account_event_details_shared": False,
         "providers": configured
     }
     routed = await _run_routed_ai_review(snapshot, operational=True, preferred_provider="zai")
