@@ -171,6 +171,7 @@ private fun TradeDashboard() {
         label = "connection-accent"
     )
     var serverProbeTrigger by remember { mutableIntStateOf(0) }
+    var manualRefreshTrigger by remember { mutableIntStateOf(0) }
     var analysisText by remember { mutableStateOf("لا توجد نتيجة تحليل بعد") }
     var aiReviewText by remember { mutableStateOf("يختار الخادم مزود AI واحدًا للمراجعة، مع تدوير الاستخدام والانتقال إلى بديل عند نفاد الحصة أو فشل الاتصال.") }
     var appConfigToken by remember { mutableStateOf(SecureTokenStore.readAppConfigToken(context)) }
@@ -338,7 +339,7 @@ private fun TradeDashboard() {
         }
     }
 
-    LaunchedEffect(activeScreen, baseUrl, backendApiToken) {
+    LaunchedEffect(activeScreen, baseUrl, backendApiToken, manualRefreshTrigger) {
         if (activeScreen == "ai_chat") {
             while (true) {
                 val snapshot = withContext(Dispatchers.IO) {
@@ -366,7 +367,7 @@ private fun TradeDashboard() {
         }
     }
 
-    LaunchedEffect(activeScreen, baseUrl, appConfigToken) {
+    LaunchedEffect(activeScreen, baseUrl, appConfigToken, manualRefreshTrigger) {
         if (activeScreen in setOf("ai_chat", "notifications") && appConfigToken.isNotBlank()) {
             while (true) {
                 val pending = withContext(Dispatchers.IO) {
@@ -396,7 +397,7 @@ private fun TradeDashboard() {
         TradeDashboardWidget.updateAll(context)
     }
 
-    LaunchedEffect(baseUrl, backendApiToken, appConfigToken) {
+    LaunchedEffect(baseUrl, backendApiToken, appConfigToken, manualRefreshTrigger) {
         while (true) {
             var supervisorStatusLoaded = false
             if (appConfigToken.isBlank()) {
@@ -672,7 +673,7 @@ private fun TradeDashboard() {
 
     LaunchedEffect(Unit) { activity?.requestTradeEventNotifications() }
 
-    LaunchedEffect(serverConnected, baseUrl, backendApiToken) {
+    LaunchedEffect(serverConnected, baseUrl, backendApiToken, manualRefreshTrigger) {
         if (serverConnected && backendApiToken.isNotBlank()) {
             TradeApiClient.setApiToken(backendApiToken)
             withContext(Dispatchers.IO) {
@@ -890,7 +891,7 @@ private fun TradeDashboard() {
 
     // Historical broker deals are fetched separately for the currently selected
     // account profile. This is not the execution-request journal.
-    LaunchedEffect(serverConnected, baseUrl, backendApiToken, historyAccountMode) {
+    LaunchedEffect(serverConnected, baseUrl, backendApiToken, historyAccountMode, manualRefreshTrigger) {
         while (true) {
             if (serverConnected && baseUrl.isNotBlank() && backendApiToken.isNotBlank()) {
                 val mode = if (historyAccountMode == "real") "real" else "demo"
@@ -940,6 +941,13 @@ private fun TradeDashboard() {
                                 Box(Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(connectionAccent))
                                 Text(if (serverConnected) "متصل" else "غير متصل", color = connectionAccent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
                             }
+                        }
+                        IconButton(onClick = {
+                            manualRefreshTrigger++
+                            serverProbeTrigger++
+                            statsRefreshTrigger++
+                        }) {
+                            Icon(Icons.Filled.Refresh, contentDescription = "تحديث جميع البيانات", tint = Color(0xFFBFF5E3))
                         }
                         if (activeScreen != "home") {
                             IconButton(onClick = { activeScreen = "home" }) {
