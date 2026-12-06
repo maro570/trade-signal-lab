@@ -16,6 +16,7 @@ export default {
         headers.delete("host");
         headers.delete("cf-connecting-ip");
         headers.delete("cf-ray");
+        headers.set("x-tsl-request-id", edgeRequestId);
         const upstreamRequest = new Request(target.toString(), {
           method: "GET",
           headers,
@@ -72,6 +73,7 @@ export default {
     headers.delete("host");
     headers.delete("cf-connecting-ip");
     headers.delete("cf-ray");
+    headers.set("x-tsl-request-id", edgeRequestId);
     for (const name of [
       "connection", "keep-alive", "proxy-authenticate",
       "proxy-authorization", "te", "trailer",
