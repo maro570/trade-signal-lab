@@ -570,7 +570,9 @@ def test_retry_generates_a_fresh_signature_for_each_signed_request(monkeypatch):
 
     result = client._get_json(client.gateway, "/v1/history/accounts/123456/deals?limit=10")
     assert result == {"ok": True}
-    assert requests == [{"EXN-TIMESTAMP": "100"}, {"EXN-TIMESTAMP": "200"}]
+    assert [item["EXN-TIMESTAMP"] for item in requests] == ["100", "200"]
+    assert all(item["User-Agent"].startswith("TradeSignalLab/") for item in requests)
+    assert all(item["Accept"] == "application/json" for item in requests)
 
 
 def test_read_orders_builds_account_scoped_signed_history_path(monkeypatch):
@@ -689,7 +691,7 @@ def test_access_point_discovery_is_cached_across_client_instances(monkeypatch):
     exness_api._RATE_LIMIT_UNTIL.clear()
     first, second = _test_client(), _test_client()
     calls = []
-    monkeypatch.setattr(first, "_get_json", lambda host, path: calls.append(path) or {"access_point": "https://ap-test.exness.com"})
+    monkeypatch.setattr(first, "_get_json", lambda host, path: calls.append(path) or {"account_id": first.account_id, "access_point": "https://ap-test.exness.com"})
     monkeypatch.setattr(second, "_get_json", lambda *args: (_ for _ in ()).throw(AssertionError("duplicate discovery")))
     assert first.discover_access_point() == "https://ap-test.exness.com"
     assert second.discover_access_point() == "https://ap-test.exness.com"
@@ -744,10 +746,12 @@ def test_transient_upstream_502_is_retried_once_then_succeeds(monkeypatch):
             return self
         def __exit__(self, *args):
             return False
-        def get(self, *args, **kwargs):
+        def get(self, url, *args, **kwargs):
             Client.calls += 1
             if Client.calls == 1:
                 return Response(502)
+            if "/v1/trading/access-point?" in url:
+                return Response(200, {"account_id": "123456", "access_point": "https://ap-test.exness.com"})
             return Response(200, {"ok": True})
 
     monkeypatch.setattr(exness_api.httpx, "Client", Client)
@@ -865,8 +869,8 @@ def test_cached_access_point_is_refreshed_after_repeated_gateway_failure(monkeyp
             self.calls.append(url)
             if "ap-old.exness.com" in url:
                 return Response(502)
-            if "api.exness.com/v1/trading/access-point" in url:
-                return Response(200, {"access_point": "https://ap-new.exness.com"})
+            if "gateway-test.exness.com/v1/trading/access-point" in url:
+                return Response(200, {"account_id": "123456", "access_point": "https://ap-new.exness.com"})
             if "ap-new.exness.com" in url:
                 return Response(200, {"ok": True})
             raise AssertionError("unexpected Exness URL")
@@ -879,7 +883,7 @@ def test_cached_access_point_is_refreshed_after_repeated_gateway_failure(monkeyp
     assert client._get_json(client.access_point, "/v1/trading/test") == {"ok": True}
     assert len(Client.calls) == 3
     assert "ap-old.exness.com" in Client.calls[0]
-    assert "api.exness.com/v1/trading/access-point" in Client.calls[1]
+    assert "gateway-test.exness.com/v1/trading/access-point" in Client.calls[1]
     assert "ap-new.exness.com" in Client.calls[2]
     assert client.access_point == "https://ap-new.exness.com"
 
