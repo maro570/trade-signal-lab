@@ -88,7 +88,7 @@ def _safe_payload(value: dict[str, Any]) -> dict[str, Any]:
         "symbol", "instrument", "timeframe", "direction", "score", "quality",
         "regime", "decision", "status", "reason", "component", "latency_ms",
         "http_status", "request_method", "request_path", "engine_count", "strategy_count", "error_type",
-        "source", "data_is_live", "event_count", "stack_signature", "diagnostic_summary", "details"
+        "source", "data_is_live", "event_count", "stack_signature", "diagnostic_summary", "edge_request_id", "details"
     }
     result: dict[str, Any] = {}
     for key, item in value.items():
