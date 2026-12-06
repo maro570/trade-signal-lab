@@ -134,6 +134,11 @@ class MainActivity : ComponentActivity() {
                     onErrorContainer = Color(0xFFFFD9DF),
                     outline = Color(0xFF8CA3BA),
                     outlineVariant = Color(0xFF34506C)
+                ),
+                shapes = Shapes(
+                    small = RoundedCornerShape(12.dp),
+                    medium = RoundedCornerShape(18.dp),
+                    large = RoundedCornerShape(24.dp)
                 )
             ) { TradeDashboard() }
         }
@@ -323,7 +328,10 @@ private fun TradeDashboard() {
                 }.onFailure { error ->
                     chatStatus = "تعذر الحصول على رد: ${error.message ?: "تحقق من إعداد مزود AI ورمز الخادم."}"
                     chatMessages = (chatMessages + JSONObject().put("role", "assistant")
-                        .put("content", chatStatus)).takeLast(30)
+                        .put("content", chatStatus).put("provider", chatProvider)).takeLast(30)
+                    val persisted = JSONArray()
+                    chatMessages.forEach { persisted.put(it) }
+                    prefs.edit().putString("ai_chat_messages", persisted.toString()).apply()
                 }
                 chatBusy = false
             }
@@ -1313,7 +1321,35 @@ private fun TradeDashboard() {
                     }
                 }
                 "ai_chat" -> {
-                    UiSectionHeading("مركز الذكاء الاصطناعي", "اسأله بالعربي وتابع المراجعات والموافقات")
+                    UiSectionHeading("مساعد Trade Signal AI", "محادثة عربية لمراجعة السوق والمحركات والاستراتيجيات")
+                    Surface(shape = RoundedCornerShape(24.dp), color = Color(0xFF0B1B2B),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1B4A55)),
+                        modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Surface(shape = RoundedCornerShape(14.dp), color = Color(0xFF123C37), modifier = Modifier.size(44.dp)) {
+                                    Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                        Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = Color(0xFF65E7BA))
+                                    }
+                                }
+                                Spacer(Modifier.width(11.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text("Trade Signal AI", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text(if (serverConnected) "متصل بالخادم • استشاري فقط" else "الخادم غير متصل",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (serverConnected) Color(0xFF55E7B5) else Color(0xFFFFB86B))
+                                }
+                                if (chatMessages.isNotEmpty()) {
+                                    TextButton(onClick = {
+                                        chatMessages = emptyList()
+                                        prefs.edit().remove("ai_chat_messages").apply()
+                                    }) { Text("محادثة جديدة") }
+                                }
+                            }
+                            Text(chatStatus, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B),
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1375,8 +1411,27 @@ private fun TradeDashboard() {
                                     }
                             }
                             if (chatMessages.isEmpty()) {
-                                Text("ابدأ بسؤال مثل: إيه اللي عملته النهارده؟ أو راجع حالة المحركات والاستراتيجيات.",
-                                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Surface(shape = RoundedCornerShape(18.dp), color = Color(0xFF102238),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF294B63)),
+                                    modifier = Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("أهلاً بك في مساحة التحليل", fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.titleSmall)
+                                        Text("اسأل عن جودة بيانات Exness أو سبب إشارة WAIT أو أداء المحركات والاستراتيجيات. سيعرض المساعد حدود البيانات ولا يحوّل التخمين إلى توصية.",
+                                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("ابدأ بسؤال", style = MaterialTheme.typography.labelMedium,
+                                            color = Color(0xFF70E8C0))
+                                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                            AssistChip(onClick = { chatInput = "راجع جودة بيانات Exness وآخر تحديث للشموع" },
+                                                label = { Text("جودة البيانات") })
+                                            AssistChip(onClick = { chatInput = "اشرح لي لماذا كانت آخر إشارة WAIT" },
+                                                label = { Text("سبب WAIT") })
+                                            AssistChip(onClick = { chatInput = "قيّم أداء المحركات الثمانية والاستراتيجيات الست" },
+                                                label = { Text("أداء المحركات") })
+                                        }
+                                    }
+                                }
                             } else {
                                 Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1389,7 +1444,7 @@ private fun TradeDashboard() {
                                                 modifier = Modifier.fillMaxWidth(.92f)
                                             ) {
                                                 Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                    Text(if (userMessage) "أنت" else "Trade Signal AI",
+                                                    Text(if (userMessage) "أنت" else "Trade Signal AI • ${message.optString("provider", "المساعد")}",
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = if (userMessage) Color(0xFF70E8C0) else Color(0xFF8BC5FF))
                                                     Text(message.optString("content"), style = MaterialTheme.typography.bodyMedium)
@@ -1399,12 +1454,18 @@ private fun TradeDashboard() {
                                     }
                                 }
                             }
-                            OutlinedTextField(value = chatInput, onValueChange = { chatInput = it },
-                                modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4,
-                                label = { Text("اكتب سؤالك للذكاء الاصطناعي") })
-                            Button(onClick = { sendAiMessage() }, enabled = chatInput.isNotBlank() && !chatBusy &&
-                                appConfigToken.isNotBlank() && serverConnected, modifier = Modifier.fillMaxWidth()) {
-                                Text(if (chatBusy) "جارٍ الرد..." else "إرسال")
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.Bottom,
+                                horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                OutlinedTextField(value = chatInput, onValueChange = { chatInput = it },
+                                    modifier = Modifier.weight(1f), minLines = 1, maxLines = 4,
+                                    label = { Text("اكتب رسالتك...") },
+                                    supportingText = { Text("اكتب سؤالك بالعربية أو الإنجليزية") })
+                                Button(onClick = { sendAiMessage() }, enabled = chatInput.isNotBlank() && !chatBusy &&
+                                    appConfigToken.isNotBlank() && serverConnected,
+                                    modifier = Modifier.height(56.dp), contentPadding = PaddingValues(horizontal = 15.dp)) {
+                                    if (chatBusy) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    else Text("إرسال")
+                                }
                             }
                             Text("المساعد استشاري: لا يرسل أوامر تداول ولا يفعّل Real من المحادثة.",
                                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
