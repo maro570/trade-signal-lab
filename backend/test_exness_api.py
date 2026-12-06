@@ -395,7 +395,7 @@ def test_exness_account_deals_route_is_profile_scoped_and_read_only(monkeypatch)
 
         @classmethod
         def from_profile(cls, mode):
-            assert mode == account_mode
+            assert mode == "demo"
             return cls()
 
         def read_account(self):
