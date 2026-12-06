@@ -2,6 +2,8 @@ const ORIGIN = "https://bakar.prod.page";
 
 export default {
   async fetch(request) {
+    const startedAt = Date.now();
+    const edgeRequestId = request.headers.get("cf-ray") || crypto.randomUUID();
     const incoming = new URL(request.url);
 
     // Keep the upstream fixed: never derive an origin from user input.
@@ -13,6 +15,21 @@ export default {
     headers.delete("host");
     headers.delete("cf-connecting-ip");
     headers.delete("cf-ray");
+
+    // Strip hop-by-hop headers; the fetch runtime manages the upstream
+    // connection independently from the incoming client connection.
+    for (const name of [
+      "connection",
+      "keep-alive",
+      "proxy-authenticate",
+      "proxy-authorization",
+      "te",
+      "trailer",
+      "transfer-encoding",
+      "upgrade",
+    ]) {
+      headers.delete(name);
+    }
 
     const upstreamRequest = new Request(target.toString(), {
       method: request.method,
@@ -27,16 +44,45 @@ export default {
       });
       const responseHeaders = new Headers(upstream.headers);
       responseHeaders.set("x-tsl-edge-gateway", "cloudflare");
+      responseHeaders.set("x-tsl-request-id", edgeRequestId);
       responseHeaders.set("cache-control", "no-store");
+
+      console.log(JSON.stringify({
+        event: "upstream_response",
+        request_id: edgeRequestId,
+        method: request.method,
+        status: upstream.status,
+        duration_ms: Date.now() - startedAt,
+      }));
+
       return new Response(upstream.body, {
         status: upstream.status,
         statusText: upstream.statusText,
         headers: responseHeaders,
       });
-    } catch {
+    } catch (error) {
+      console.error(JSON.stringify({
+        event: "upstream_fetch_error",
+        request_id: edgeRequestId,
+        method: request.method,
+        error_name: error instanceof Error ? error.name : "UnknownError",
+        duration_ms: Date.now() - startedAt,
+      }));
       return Response.json(
-        { status: "unavailable", component: "upstream_api", gateway: "cloudflare" },
-        { status: 502, headers: { "cache-control": "no-store" } },
+        {
+          status: "unavailable",
+          component: "upstream_api",
+          gateway: "cloudflare",
+          request_id: edgeRequestId,
+        },
+        {
+          status: 502,
+          headers: {
+            "cache-control": "no-store",
+            "x-tsl-edge-gateway": "cloudflare",
+            "x-tsl-request-id": edgeRequestId,
+          },
+        },
       );
     }
   },
