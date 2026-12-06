@@ -11,7 +11,7 @@ def _client():
     key = Ed25519PrivateKey.generate()
     seed = key.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
     public = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
-    client = ExnessReadOnlyClient("exnsk-test", (seed + public).hex(), "123456", "https://api.exness.com")
+    client = ExnessReadOnlyClient("exnsk-test", (seed + public).hex(), "123456", "https://gateway-test.exness.com")
     client.access_point = "https://ap-123.exness.com"
     return client
 
