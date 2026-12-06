@@ -1386,7 +1386,7 @@ private fun TradeDashboard() {
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             UiMetricCard("مزودو AI", "$configuredProviders/4",
-                                "جاهزون للمراجعة", Color(0xFF6BBEFF), Modifier.weight(1f),
+                                "مهيأون", Color(0xFF6BBEFF), Modifier.weight(1f),
                                 progress = configuredProviders / 4f)
                             UiMetricCard("توقعات معلقة", (statsForecast?.optInt("pending_observations", 0) ?: 0).toString(),
                                 "تنتظر التحقق", Color(0xFFFFC36B), Modifier.weight(1f))
@@ -1430,11 +1430,12 @@ private fun TradeDashboard() {
                                             Text(engineEvidence, style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD), maxLines = 1)
                                             Text(engineError, style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD), maxLines = 1)
                                         }
-                                        Text(if (isActive) "نشط" else "غير ظاهر",
+                                        Text(if (isActive) "ضمن المجموعة" else "غير ظاهر",
                                             color = if (isActive) Color(0xFF42DDAA) else Color(0xFFFFB86B),
                                             style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                     }
                                 }
+                                Text("معايرة المحركات مبنية على توقعات سُجلت ثم قورنت بشموع لاحقة؛ لا تعني ربحية أو ضمانًا للأداء.", style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD))
                                 HorizontalDivider(color = Color(0xFF254457))
                                 Text("مزودو الذكاء الاصطناعي", fontWeight = FontWeight.Bold)
                                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
