@@ -38,6 +38,7 @@ def test_single_engine_uses_its_own_process_and_local_checkpoint(tmp_path, monke
     monkeypatch.setattr(runtime, "ENV_ROOT", engine_root)
     monkeypatch.setattr(runtime, "MODEL_ROOT", model_root)
     monkeypatch.setattr(runtime, "WORKER", worker)
+    monkeypatch.setattr(runtime, "memory_headroom_mb", lambda: 4096)
     captured = {}
 
     def fake_run(command, **kwargs):
@@ -166,3 +167,19 @@ def test_engine_controls_reject_disabling_an_engine_or_lowering_minimum(tmp_path
     assert result["complete"] is False
     assert result["live_eligible"] is False
     assert "minimum_active_engine_count_not_met" in result["live_blockers"]
+
+
+def test_each_engine_requires_its_measured_peak_plus_reserved_headroom(monkeypatch):
+    calls = []
+    monkeypatch.setattr(runtime, "memory_headroom_mb", lambda: 1400)
+    monkeypatch.setattr(runtime.subprocess, "run", lambda *a, **k: calls.append(a))
+    with pytest.raises(RuntimeError, match="chronos_2: memory_budget_blocked"):
+        runtime.run_engine_forecast("chronos_2", candles(), "1m")
+    assert calls == []
+
+    monkeypatch.setattr(runtime, "memory_headroom_mb", lambda: 1452)
+    monkeypatch.setattr(runtime.subprocess, "run", lambda *a, **k: calls.append(a))
+    # Resource gate passes; missing local paths are checked next, before model loading.
+    with pytest.raises(RuntimeError, match="dedicated_model_python_missing"):
+        runtime.run_engine_forecast("chronos_2", candles(), "1m")
+    assert calls == []
