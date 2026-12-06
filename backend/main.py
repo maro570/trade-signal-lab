@@ -3552,7 +3552,9 @@ async def _ai_supervisor_start_loop():
                         "strategies": ai_supervisor.list_strategies(),
                         "recent_system_events": ai_supervisor.recent_events("system", 12),
                         "recent_demo_events": ai_supervisor.recent_events("demo", 12),
-                        "recent_real_events": ai_supervisor.recent_events("real", 12),
+                        # Real-account event details are intentionally excluded from
+                        # third-party AI review; Real monitoring remains isolated.
+                        "real_account_event_details_shared": False,
                         "providers": configured_providers,
                         "readiness_policy": {
                             "active_account_mode": "demo",
