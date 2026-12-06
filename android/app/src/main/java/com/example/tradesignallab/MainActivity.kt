@@ -163,7 +163,8 @@ private fun TradeDashboard() {
     val prefs = remember { context.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE) }
     val savedBackendUrl = prefs.getString("backend_url", null)?.trim().orEmpty()
     val defaultBackendUrl = "https://trade-signal-lab.maroahmed570.workers.dev"
-    val initialBackendUrl = if (savedBackendUrl.isBlank() || savedBackendUrl == "https://bakar.prod.page") defaultBackendUrl else savedBackendUrl
+    val savedBackendHost = runCatching { java.net.URI(savedBackendUrl).host?.lowercase().orEmpty() }.getOrDefault("")
+    val initialBackendUrl = if (savedBackendUrl.isBlank() || savedBackendHost == "bakar.prod.page" || savedBackendHost.endsWith(".bakar.prod.page")) defaultBackendUrl else savedBackendUrl
     if (savedBackendUrl != initialBackendUrl) prefs.edit().putString("backend_url", initialBackendUrl).apply()
     var baseUrl by remember { mutableStateOf(initialBackendUrl) }
     var backendApiToken by remember { mutableStateOf(SecureTokenStore.readApiToken(context)) }
@@ -2249,7 +2250,7 @@ private fun TradeDashboard() {
                         FilterChip(selected = exnessAccountMode == "demo", onClick = { exnessAccountMode = "demo"; exnessUniverseNextCursor = prefs.getInt("exness_universe_cursor_demo", 0); exnessUniverseAuditTrigger++ }, label = { Text("Demo") })
                         FilterChip(selected = exnessAccountMode == "real", onClick = { exnessAccountMode = "real"; exnessUniverseNextCursor = prefs.getInt("exness_universe_cursor_real", 0); exnessUniverseAuditTrigger++ }, label = { Text("حقيقي") })
                     }
-                    Text("الخادم الافتراضي: bakar.prod.page", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    Text("الخادم الافتراضي: Cloudflare Worker", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it; prefs.edit().putString("backend_url", it.trim()).apply() }, label = { Text("رابط خادم API") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = backendApiToken, onValueChange = { backendApiToken = it; SecureTokenStore.saveApiToken(context, it); TradeApiClient.setApiToken(it) }, label = { Text("TSL_API_TOKEN") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     Divider()
