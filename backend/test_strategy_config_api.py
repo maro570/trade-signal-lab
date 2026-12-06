@@ -33,7 +33,7 @@ def test_strategy_control_api_requires_admin_and_supports_versioned_rollback(tmp
     assert [x["revision"] for x in history.json()["items"]] == [1, 0]
 
 
-def test_saved_strategy_disable_is_applied_to_research_endpoint_only(tmp_path, monkeypatch):
+def test_rejected_all_strategy_disable_keeps_default_research_config(tmp_path, monkeypatch):
     monkeypatch.setenv("TSL_STRATEGY_CONFIG_DB_PATH", str(tmp_path / "strategy.sqlite3"))
     monkeypatch.setenv("APP_CONFIG_TOKEN", "t" * 40)
     client = TestClient(main.app)
@@ -55,6 +55,6 @@ def test_saved_strategy_disable_is_applied_to_research_endpoint_only(tmp_path, m
     data = result.json()
     assert data["strategy_config_revision"] == 0
     assert data["market"] == "forex"
-    assert data["research"]["direction"] == "WAIT"
+    assert data["research"]["direction"] == "BUY"
     assert all(item["enabled"] is True for item in data["research"]["strategy_signals"])
     assert data["research"]["live_eligible"] is False
