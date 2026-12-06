@@ -2294,9 +2294,19 @@ def _auto_live_candles(client, instrument: str, timeframe: str, count: int = 512
             raise ValueError("exness_candle_timestamp_in_future")
         if stamp + seconds > now_ts:
             continue
-        out.append(Candle(timestamp=int(stamp), open=float(item["open"]), high=float(item["high"]),
-                          low=float(item["low"]), close=float(item["close"]),
-                          volume=float(item["volume"]) if item.get("volume") is not None else None))
+        # Exness may return flat OHLC fields or nested bid/ask price legs.
+        # The scanner requests bid candles, but accept a nested bid leg as well.
+        prices = item.get("bid") if isinstance(item.get("bid"), dict) else item
+        required_prices = ("open", "high", "low", "close")
+        if any(prices.get(key) is None for key in required_prices):
+            raise ValueError("exness_candle_ohlc_fields_missing")
+        try:
+            ohlc = {key: float(prices[key]) for key in required_prices}
+            volume_raw = item.get("volume")
+            volume = float(volume_raw) if volume_raw is not None else None
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError("exness_candle_numeric_fields_invalid") from None
+        out.append(Candle(timestamp=int(stamp), **ohlc, volume=volume))
     _validate_request_candles(out)
     if len(out) < count:
         raise ValueError("insufficient_completed_exness_candles")
