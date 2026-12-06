@@ -2579,6 +2579,16 @@ def _auto_live_cycle() -> dict:
         from forecast_monitor import record_engine_ensemble_forecasts
         calibration_journal = record_engine_ensemble_forecasts(
             symbol=instrument, timeframe=timeframe, candles=candles[-512:], ensemble=engine_report)
+        if (engine_report.get("complete") is not True
+                or int(engine_report.get("engines_succeeded", 0)) != 8):
+            # Do not advance the all-assets scanner or candle cursor on a resource
+            # shortage/incomplete ensemble. Retry this exact market and timeframe
+            # on the next bounded server cycle; partial models can never create orders.
+            failure_ids = [
+                str(item.get("engine_id", "unknown")) + ":" + str(item.get("error", "failed"))[:100]
+                for item in engine_report.get("failures", []) if isinstance(item, dict)
+            ]
+            return done("WAIT", "eight_engine_ensemble_incomplete:" + ",".join(failure_ids))
         consensus = fuse_research_decisions(engine_report, strategy_report)
         exit_result = _auto_live_close_opposite_position(
             client, mode, instrument, timeframe, candle_ts, consensus, research_only
