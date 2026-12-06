@@ -112,6 +112,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
     timeout-minutes: 40
     needs: [android-kotlin-compile]
     permissions:
@@ -121,9 +124,9 @@ jobs:
         shell: bash
         run: |
           test -n "$ANDROID_KEYSTORE_BASE64" || { echo "Release APK blocked: existing signing keystore secret is not configured."; exit 1; }
-          test -n "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" || { echo "Release APK blocked: keystore password secret is missing."; exit 1; }
-          test -n "${{ secrets.ANDROID_KEY_ALIAS }}" || { echo "Release APK blocked: key alias secret is missing."; exit 1; }
-          test -n "${{ secrets.ANDROID_KEY_PASSWORD }}" || { echo "Release APK blocked: key password secret is missing."; exit 1; }
+          test -n "$ANDROID_KEYSTORE_PASSWORD" || { echo "Release APK blocked: keystore password secret is missing."; exit 1; }
+          test -n "$ANDROID_KEY_ALIAS" || { echo "Release APK blocked: key alias secret is missing."; exit 1; }
+          test -n "$ANDROID_KEY_PASSWORD" || { echo "Release APK blocked: key password secret is missing."; exit 1; }
       - name: Checkout
         uses: actions/checkout@v4
       - name: Set up JDK 17
