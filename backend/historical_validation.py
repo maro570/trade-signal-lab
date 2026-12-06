@@ -24,6 +24,8 @@ def _timestamp(row: Any) -> int:
     value = row.get("timestamp") if isinstance(row, dict) else getattr(row, "timestamp")
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
         raise ValueError("historical_timestamp_required")
+    if not float(value).is_integer():
+        raise ValueError("historical_timestamp_must_be_integer_seconds")
     return int(value)
 
 
@@ -71,6 +73,14 @@ def walk_forward_evaluate(candles: list[Any], symbol: str, timeframe: str,
         row = {key: _get(item, key) for key in ("open", "high", "low", "close")}
         if min(row.values()) <= 0 or row["low"] > min(row["open"], row["close"]) or row["high"] < max(row["open"], row["close"]) or row["low"] > row["high"]:
             raise ValueError("historical_invalid_ohlc_geometry")
+        volume = item.get("volume") if isinstance(item, dict) else getattr(item, "volume", None)
+        if volume is not None:
+            try:
+                volume = float(volume)
+            except (TypeError, ValueError):
+                raise ValueError("historical_volume_invalid") from None
+            if not math.isfinite(volume) or volume < 0:
+                raise ValueError("historical_volume_invalid")
         rows.append(row)
         stamps.append(_timestamp(item))
     if any(b <= a for a, b in zip(stamps, stamps[1:])):
@@ -83,6 +93,8 @@ def walk_forward_evaluate(candles: list[Any], symbol: str, timeframe: str,
     timestamp_gaps = []
     for previous, current in zip(stamps, stamps[1:]):
         delta = current - previous
+        if delta < interval * 0.9:
+            raise ValueError("historical_timeframe_interval_mismatch")
         if delta > interval * 1.5:
             missing_intervals = max(1, int(round(delta / interval)) - 1)
             timestamp_gaps.append({
