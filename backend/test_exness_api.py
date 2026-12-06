@@ -473,6 +473,70 @@ def test_upstream_5xx_error_reports_sanitized_route_without_account_id(monkeypat
     assert "123456" not in message
 
 
+def test_upstream_5xx_error_keeps_only_safe_broker_metadata(monkeypatch):
+    client = _test_client()
+    class FakeResponse:
+        status_code = 502
+        is_redirect = False
+        headers = {
+            "content-type": "application/json; charset=utf-8",
+            "x-request-id": "req-safe-123",
+        }
+        def json(self):
+            return {
+                "code": 2,
+                "error_message": "SYSTEM_TEMPORARY_UNAVAILABLE",
+                "message": "must-not-be-recorded",
+                "api_key": "must-not-be-recorded",
+            }
+    class FakeHttpxClient:
+        def __init__(self, **kwargs): pass
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def get(self, url, headers): return FakeResponse()
+    monkeypatch.setattr("exness_api.httpx.Client", FakeHttpxClient)
+    monkeypatch.setattr("exness_api.time.sleep", lambda *_: None)
+    with pytest.raises(ExnessAPIError) as exc:
+        client._get_json(client.gateway, "/v1/history/accounts/123456/deals?from=2026-01-01T00%3A00%3A00Z")
+    message = str(exc.value)
+    assert "broker_code=2" in message
+    assert "broker_error=SYSTEM_TEMPORARY_UNAVAILABLE" in message
+    assert "request_id=req-safe-123" in message
+    assert "must-not-be-recorded" not in message
+    assert "123456" not in message
+
+
+def test_retry_generates_a_fresh_signature_for_each_signed_request(monkeypatch):
+    import exness_api
+
+    client = _test_client()
+    requests = []
+    responses = []
+    class FakeResponse:
+        is_redirect = False
+        headers = {}
+        def __init__(self, status_code):
+            self.status_code = status_code
+        def json(self):
+            return {"ok": True}
+    responses.extend([FakeResponse(502), FakeResponse(200)])
+    class FakeHttpxClient:
+        def __init__(self, **kwargs): pass
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def get(self, url, headers):
+            requests.append(dict(headers))
+            return responses.pop(0)
+    monkeypatch.setattr(exness_api.httpx, "Client", FakeHttpxClient)
+    monkeypatch.setattr(exness_api.time, "sleep", lambda *_: None)
+    signatures = iter([{"EXN-TIMESTAMP": "100"}, {"EXN-TIMESTAMP": "200"}])
+    monkeypatch.setattr(exness_api, "signed_get_headers", lambda *args: next(signatures))
+
+    result = client._get_json(client.gateway, "/v1/history/accounts/123456/deals?limit=10")
+    assert result == {"ok": True}
+    assert requests == [{"EXN-TIMESTAMP": "100"}, {"EXN-TIMESTAMP": "200"}]
+
+
 def test_read_orders_builds_account_scoped_signed_history_path(monkeypatch):
     client = _test_client()
     client.access_point = "https://ap-test.exness.com"
