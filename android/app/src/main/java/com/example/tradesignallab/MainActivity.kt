@@ -1858,7 +1858,7 @@ private fun TradeDashboard() {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else {
                                 val eventLimit = if (showAllNotifications) 25 else 5
-                                for (event in visibleSupervisorEvents.take(eventLimit)) {
+                                visibleSupervisorEvents.take(eventLimit).forEachIndexed { eventIndex, event ->
                                     val payload = event.optJSONObject("payload") ?: JSONObject()
                                     val details = payload.optJSONObject("details") ?: JSONObject()
                                     val kind = event.optString("event_type", "system")
@@ -1899,7 +1899,7 @@ private fun TradeDashboard() {
                                             Text("›", style = MaterialTheme.typography.titleLarge, color = Color(0xFF62DDB4))
                                         }
                                     }
-                                    if (i < minOf(supervisorEvents.length(), 25) - 1) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    if (eventIndex < minOf(visibleSupervisorEvents.size, eventLimit) - 1) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                 }
                             }
                         }
