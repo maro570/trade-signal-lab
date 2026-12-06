@@ -2210,7 +2210,6 @@ def _auto_live_candles(client, instrument: str, timeframe: str, count: int = 512
     # Request one extra bar because Exness may include the currently forming candle.
     raw = client.read_candles(instrument, tf, start, count + 1, "bid")
     out = []
-    forming_excluded = 0
     for item in raw.get("candles", []):
         if not isinstance(item, dict):
             raise ValueError("invalid_exness_candle_item")
@@ -2227,7 +2226,6 @@ def _auto_live_candles(client, instrument: str, timeframe: str, count: int = 512
         if stamp > now_ts + 5:
             raise ValueError("exness_candle_timestamp_in_future")
         if stamp + seconds > now_ts:
-            forming_excluded += 1
             continue
         out.append(Candle(timestamp=int(stamp), open=float(item["open"]), high=float(item["high"]),
                           low=float(item["low"]), close=float(item["close"]),
