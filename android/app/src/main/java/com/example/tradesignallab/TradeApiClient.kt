@@ -265,7 +265,7 @@ object TradeApiClient {
 
     fun runMlResearch(baseUrl: String, symbol: String, timeframe: String, mode: String, candlesJson: String): JSONObject {
         val candles = JSONArray(candlesJson)
-        require(candles.length() >= 320) { "اختبار ML يحتاج 320 شمعة على الأقل." }
+        require(candles.length() >= 320) { "تحليل ML يتطلب 320 شمعة على الأقل." }
         val payload = JSONObject().put("symbol", symbol.trim()).put("timeframe", timeframe)
             .put("mode", mode).put("candles", candles)
         return postJson(baseUrl, "/research/ml-ensemble", payload)
