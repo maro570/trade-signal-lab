@@ -1631,6 +1631,85 @@ private fun TradeDashboard() {
                         val providerNames = listOf("gemini", "groq", "cloudflare", "zai")
                         val configuredProviders = providerNames.count { statsProviders?.optJSONObject(it)?.optBoolean("configured", false) == true }
                         UiSectionHeading("الأداء والتعلّم", "متابعة تلقائية مختصرة للمحركات والاستراتيجيات ومزودي AI")
+                        StrategyEngineControlCenter(
+                            strategyConfig = strategyConfig,
+                            engineConfig = engineConfig,
+                            strategyHistory = strategyConfigHistory,
+                            engineHistory = engineConfigHistory,
+                            busy = strategyConfigBusy || engineConfigBusy,
+                            strategyStatus = strategyConfigStatus,
+                            engineStatus = engineConfigStatus,
+                            onSaveStrategy = { payload ->
+                                strategyConfigBusy = true
+                                strategyConfigStatus = "جارٍ حفظ إعدادات الاستراتيجيات بإصدار جديد..."
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) { runCatching {
+                                        TradeApiClient.saveStrategyConfig(baseUrl, appConfigToken, payload,
+                                            strategyConfig?.optInt("revision", 0) ?: 0)
+                                    } }
+                                    result.onSuccess { saved ->
+                                        strategyConfig = saved
+                                        strategyConfigStatus = "تم حفظ الإصدار ${saved.optInt("revision")} • بحث فقط • لا يفعّل التداول."
+                                        statsRefreshTrigger++
+                                    }.onFailure { error ->
+                                        strategyConfigStatus = "فشل الحفظ دون استبدال الإعدادات: ${error.message ?: "خطأ اتصال"}"
+                                    }
+                                    strategyConfigBusy = false
+                                }
+                            },
+                            onSaveEngine = { payload ->
+                                engineConfigBusy = true
+                                engineConfigStatus = "جارٍ حفظ أوزان المحركات والفريمات..."
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) { runCatching {
+                                        TradeApiClient.saveEngineConfig(baseUrl, appConfigToken, payload,
+                                            engineConfig?.optInt("revision", 0) ?: 0)
+                                    } }
+                                    result.onSuccess { saved ->
+                                        engineConfig = saved
+                                        engineConfigStatus = "تم حفظ إصدار المحركات ${saved.optInt("revision")} • المحركات الثمانية ما زالت مطلوبة."
+                                        statsRefreshTrigger++
+                                    }.onFailure { error ->
+                                        engineConfigStatus = "فشل حفظ إعدادات المحركات: ${error.message ?: "خطأ اتصال"}"
+                                    }
+                                    engineConfigBusy = false
+                                }
+                            },
+                            onRollbackStrategy = { revision ->
+                                strategyConfigBusy = true
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) { runCatching {
+                                        TradeApiClient.rollbackStrategyConfig(baseUrl, appConfigToken, revision,
+                                            strategyConfig?.optInt("revision", 0) ?: 0)
+                                    } }
+                                    result.onSuccess { saved ->
+                                        strategyConfig = saved
+                                        strategyConfigStatus = "تم إنشاء إصدار جديد باستعادة إعدادات الاستراتيجيات من الإصدار ${revision}."
+                                        statsRefreshTrigger++
+                                    }.onFailure { error ->
+                                        strategyConfigStatus = "تعذرت الاستعادة: ${error.message ?: "خطأ اتصال"}"
+                                    }
+                                    strategyConfigBusy = false
+                                }
+                            },
+                            onRollbackEngine = { revision ->
+                                engineConfigBusy = true
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) { runCatching {
+                                        TradeApiClient.rollbackEngineConfig(baseUrl, appConfigToken, revision,
+                                            engineConfig?.optInt("revision", 0) ?: 0)
+                                    } }
+                                    result.onSuccess { saved ->
+                                        engineConfig = saved
+                                        engineConfigStatus = "تم إنشاء إصدار جديد باستعادة إعدادات المحركات من الإصدار ${revision}."
+                                        statsRefreshTrigger++
+                                    }.onFailure { error ->
+                                        engineConfigStatus = "تعذرت استعادة المحركات: ${error.message ?: "خطأ اتصال"}"
+                                    }
+                                    engineConfigBusy = false
+                                }
+                            }
+                        )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val accuracy = headline?.optDouble("directional_accuracy_pct", Double.NaN)
                             val accuracyAccent = if (accuracy == null || !accuracy.isFinite()) Color(0xFF6BBEFF)
