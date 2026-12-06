@@ -3472,13 +3472,21 @@ async def _ai_supervisor_start_loop():
                     routed = await _run_routed_ai_review(snapshot, operational=True, preferred_provider="zai")
                     for provider, result in routed["attempts"].items():
                         review = result.get("review", {}) if isinstance(result, dict) else {}
+                        review_severity = str(review.get("severity", review.get("risk_level", ""))).lower()
+                        provider_status = str(result.get("status", "unknown"))
+                        review_event_status = (
+                            "alert" if review_severity in {"high", "critical"}
+                            else "ok" if provider_status == "ok"
+                            else provider_status
+                        )
                         ai_supervisor.record_event(
                             event_id=f"ai-supervisor-auto:{provider}:{time.time_ns()}",
                             account_mode="system", event_type="ai_review",
                             payload={
-                                "status": result.get("status", "unknown"),
+                                "status": review_event_status,
+                                "provider_status": provider_status,
                                 "component": f"{provider}_supervisor",
-                                "reason": review.get("severity", review.get("risk_level", result.get("status", "unknown"))),
+                                "reason": review_severity or provider_status,
                                 "details": {
                                     "summary": str(review.get("summary", result.get("message", "")))[:240],
                                     "findings": " | ".join(review.get("findings", review.get("red_flags", []))[:5])[:220],
@@ -4813,7 +4821,7 @@ async def ai_supervisor_diagnose_errors(
         # Skip prior diagnostic summaries; include normalized 5xx events as first-class sources.
         if payload.get("component") == "local_ai_error_diagnostics":
             continue
-        if event_type not in {"exception", "risk_gate", "ai_review", "server_5xx"}:
+        if event_type not in {"exception", "risk_gate", "ai_review", "server_5xx", "http_error", "http-error", "server_error"}:
             continue
         source_events.append({
             "event_id": event.get("event_id"),

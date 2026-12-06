@@ -25,6 +25,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.draw.clip
@@ -1271,7 +1273,8 @@ private fun TradeDashboard() {
                     }
                     if (showTradeHistoryDetails) {
                     Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)),
+                        modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("سجل التنفيذ", fontWeight = FontWeight.Bold)
                             if (filteredJournal.isEmpty()) {
@@ -1303,7 +1306,8 @@ private fun TradeDashboard() {
                         }
                     }
                     Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)),
+                        modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                             Text("سجل Exness", fontWeight = FontWeight.Bold)
                             if (filteredBrokerDeals.isEmpty()) {
@@ -1850,7 +1854,12 @@ private fun TradeDashboard() {
                                 details.optString("error_type")
                             ).joinToString("|")
                         }
-                    var showAllNotifications by remember { mutableStateOf(false) }
+                    val notificationPageSize = 5
+                    var notificationPage by remember { mutableStateOf(0) }
+                    val notificationPageCount = maxOf(1, (visibleSupervisorEvents.size + notificationPageSize - 1) / notificationPageSize)
+                    val safeNotificationPage = notificationPage.coerceIn(0, notificationPageCount - 1)
+                    val pageStart = safeNotificationPage * notificationPageSize
+                    val pageEvents = visibleSupervisorEvents.drop(pageStart).take(notificationPageSize)
                     val selectedEvent = allSupervisorEvents
                         .firstOrNull { it.optString("event_id") == selectedNotificationEventId }
                     if (selectedEvent != null) {
@@ -1903,17 +1912,28 @@ private fun TradeDashboard() {
                                     Button(onClick = { activeScreen = if (selectedEvent.optString("event_type") == "execution_status") "trades" else "ai_chat" },
                                         modifier = Modifier.weight(1f)) { Text("فتح الموافقات") }
                                 }
-                                if (visibleSupervisorEvents.size > 5) {
-                                    TextButton(onClick = { showAllNotifications = !showAllNotifications },
-                                        modifier = Modifier.fillMaxWidth()) {
-                                        Text(if (showAllNotifications) "عرض آخر 5 تنبيهات فقط" else "عرض كل التنبيهات (${visibleSupervisorEvents.size})")
-                                    }
-                                }
                             }
                         }
                     }
                     Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth().pointerInput(safeNotificationPage, notificationPageCount) {
+                            var verticalDrag = 0f
+                            detectVerticalDragGestures(
+                                onVerticalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    verticalDrag += dragAmount
+                                },
+                                onDragEnd = {
+                                    if (verticalDrag < -48f && safeNotificationPage < notificationPageCount - 1) {
+                                        notificationPage = safeNotificationPage + 1
+                                    } else if (verticalDrag > 48f && safeNotificationPage > 0) {
+                                        notificationPage = safeNotificationPage - 1
+                                    }
+                                    verticalDrag = 0f
+                                },
+                                onDragCancel = { verticalDrag = 0f }
+                            )
+                        }) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
@@ -1927,8 +1947,15 @@ private fun TradeDashboard() {
                                 Text("ستظهر التنبيهات عند حدوث تغيير مهم.", style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else {
-                                val eventLimit = if (showAllNotifications) 25 else 5
-                                visibleSupervisorEvents.take(eventLimit).forEachIndexed { eventIndex, event ->
+                                if (visibleSupervisorEvents.size > notificationPageSize) {
+                                    Text(
+                                        "اسحب لأعلى لعرض الأقدم • اسحب لأسفل لعرض الأحدث  (${pageStart + 1}–${minOf(pageStart + notificationPageSize, visibleSupervisorEvents.size)} من ${visibleSupervisorEvents.size})",
+                                        modifier = Modifier.fillMaxWidth(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF62DDB4)
+                                    )
+                                }
+                                pageEvents.forEachIndexed { eventIndex, event ->
                                     val payload = event.optJSONObject("payload") ?: JSONObject()
                                     val details = payload.optJSONObject("details") ?: JSONObject()
                                     val kind = event.optString("event_type", "system")
@@ -1969,7 +1996,7 @@ private fun TradeDashboard() {
                                             Text("›", style = MaterialTheme.typography.titleLarge, color = Color(0xFF62DDB4))
                                         }
                                     }
-                                    if (eventIndex < minOf(visibleSupervisorEvents.size, eventLimit) - 1) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    if (eventIndex < pageEvents.size - 1) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                 }
                             }
                         }
