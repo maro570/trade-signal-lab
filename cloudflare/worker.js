@@ -43,16 +43,20 @@ export default {
         cf: { cacheTtl: 0, cacheEverything: false },
       });
       const responseHeaders = new Headers(upstream.headers);
+      const durationMs = Date.now() - startedAt;
       responseHeaders.set("x-tsl-edge-gateway", "cloudflare");
       responseHeaders.set("x-tsl-request-id", edgeRequestId);
+      responseHeaders.set("x-tsl-upstream-status", String(upstream.status));
+      responseHeaders.set("x-tsl-edge-duration-ms", String(durationMs));
       responseHeaders.set("cache-control", "no-store");
 
       console.log(JSON.stringify({
         event: "upstream_response",
         request_id: edgeRequestId,
         method: request.method,
-        status: upstream.status,
-        duration_ms: Date.now() - startedAt,
+        path: incoming.pathname,
+        upstream_status: upstream.status,
+        duration_ms: durationMs,
       }));
 
       return new Response(upstream.body, {
@@ -81,6 +85,8 @@ export default {
             "cache-control": "no-store",
             "x-tsl-edge-gateway": "cloudflare",
             "x-tsl-request-id": edgeRequestId,
+            "x-tsl-upstream-status": "unavailable",
+            "x-tsl-edge-duration-ms": String(Date.now() - startedAt),
           },
         },
       );
