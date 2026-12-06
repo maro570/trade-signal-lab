@@ -59,3 +59,6 @@
 - لا تُحمّل المحركات الثمانية معًا على خادم محدود الذاكرة؛ الاستدلال المتتابع هو المسار المعتمد.
 - الإغلاق الآلي المعاكس مغلق افتراضيًا؛ لا تفعّل `LIVE_AUTO_EXIT_ON_OPPOSITE_SIGNAL` قبل اجتياز معايرة السوق واختبار دورة Demo.
 - لا توجد إعدادات تضمن الربح، ولا يجوز تجاوز أقفال الجاهزية.
+
+## CircleCI first-run
+The CircleCI project is connected to this repository. Commits to `main` trigger the checks defined in `.circleci/config.yml`; the Android job produces a debug APK artifact for testing only.
