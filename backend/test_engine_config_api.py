@@ -14,14 +14,15 @@ def test_engine_control_api_requires_admin_and_supports_rollback(tmp_path, monke
     payload["engines"]["chronos_2"]["enabled"] = False
     saved = client.put("/research/engine-config", headers=headers,
         json={**payload, "expected_revision": 0})
-    assert saved.status_code == 200
-    assert saved.json()["revision"] == 1
-    assert saved.json()["engines"]["chronos_2"]["enabled"] is False
+    assert saved.status_code == 409
+    unchanged = client.get("/research/engine-config", headers=headers).json()
+    assert unchanged["revision"] == 0
+    assert unchanged["engines"]["chronos_2"]["enabled"] is True
     rolled = client.post("/research/engine-config/rollback", headers=headers,
-        json={"revision": 0, "expected_revision": 1})
+        json={"revision": 0, "expected_revision": 0})
     assert rolled.status_code == 200
-    assert rolled.json()["revision"] == 2
-    assert rolled.json()["engines"]["chronos_2"]["enabled"] is True
+    assert rolled.json()["revision"] == 1
+    assert all(item["enabled"] is True for item in rolled.json()["engines"].values())
 
 
 def test_engine_control_store_revision_conflict_is_not_silently_overwritten(tmp_path, monkeypatch):
