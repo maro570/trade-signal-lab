@@ -771,7 +771,7 @@ private fun TradeDashboard() {
     }
 
     // Automatic refresh: engine and journal every 30s, balances every 60s.
-    LaunchedEffect(serverConnected, baseUrl, backendApiToken) {
+    LaunchedEffect(serverConnected, baseUrl, backendApiToken, manualRefreshTrigger) {
         var pollCount = 0
         while (true) {
             if (serverConnected && baseUrl.isNotBlank() && backendApiToken.isNotBlank()) {
