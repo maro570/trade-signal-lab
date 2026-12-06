@@ -2722,10 +2722,22 @@ private fun UiPerformanceBar(label: String, value: Float, valueLabel: String, ac
 
 @Composable
 private fun UiSectionHeading(title: String, subtitle: String) {
-    Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF1F7FC), maxLines = 1)
-        if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall,
-            color = Color(0xFF9DB4C9), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+    Row(
+        Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 2.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            Modifier.width(4.dp).height(38.dp).clip(RoundedCornerShape(50))
+                .background(Brush.verticalGradient(listOf(Color(0xFF55E7B5), Color(0xFF1A7C70))))
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold,
+                color = Color(0xFFF1F7FC), maxLines = 1)
+            if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFF9DB4C9), maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
     }
 }
 
