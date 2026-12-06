@@ -24,7 +24,7 @@ def test_live_journal_rejects_key_reuse_with_different_payload(monkeypatch, tmp_
 
 
 def test_live_journal_unlimited_daily_requests(monkeypatch, tmp_path):
-    monkeypatch.setenv("TSL_LIVE_EXECUTION_DB_PATH", str(tmp_path / "live.sqlite3"))
+    monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "live.sqlite3"))
     for index in range(1, 8):
         result = reserve_request(
             f"unlimited-open-{index}",
