@@ -3837,7 +3837,7 @@ async def exness_api_ticks(websocket: WebSocket, instrument: str, account_mode: 
         path = f"/v1/server-events/accounts/{client.account_id}/ws/ticks"
         headers = client.signed_websocket_headers(path)
         ws_url = "wss://" + access_point.removeprefix("https://") + path
-        async with websockets.connect(ws_url, additional_headers=headers, open_timeout=12,
+        async with websockets.connect(ws_url, additional_headers=headers, subprotocols=["exness-ws-protocol"], open_timeout=12,
                                        close_timeout=3, ping_interval=20, proxy=None) as upstream:
             await upstream.send(_json.dumps({"id": "tsl-ticks-1", "subscribe": {
                 "event": "ticks", "instruments": [instrument]}}, separators=(",", ":")))
@@ -3875,7 +3875,7 @@ async def exness_api_transaction_events(websocket: WebSocket, account_mode: str 
         path = f"/v1/server-events/accounts/{client.account_id}/ws/events"
         headers = client.signed_websocket_headers(path)
         ws_url = "wss://" + access_point.removeprefix("https://") + path
-        async with websockets.connect(ws_url, additional_headers=headers, open_timeout=12,
+        async with websockets.connect(ws_url, additional_headers=headers, subprotocols=["exness-ws-protocol"], open_timeout=12,
                                        close_timeout=3, ping_interval=20, proxy=None) as upstream:
             await upstream.send(_json.dumps({"id": f"tsl-{account_mode}-transactions", "subscribe": {
                 "event": "transactions"}}, separators=(",", ":")))
