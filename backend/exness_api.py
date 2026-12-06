@@ -8,6 +8,7 @@ import math
 import os
 import re
 import time
+import threading
 from typing import Any
 from timeframe_catalog import EXNESS_CANDLE_TIMEFRAMES
 from datetime import datetime, timezone
@@ -24,6 +25,36 @@ class ExnessConfigError(ValueError):
 
 class ExnessAPIError(RuntimeError):
     pass
+
+
+# Shared process-local broker state across short-lived clients.
+_ACCESS_POINT_CACHE: dict[tuple[str, str, str], tuple[float, str]] = {}
+_RATE_LIMIT_UNTIL: dict[tuple[str, str, str], float] = {}
+_EXNESS_STATE_LOCK = threading.RLock()
+_ACCESS_POINT_TTL_SECONDS = 6 * 60 * 60
+
+
+def _client_state_key(api_key: str, account_id: str, gateway: str) -> tuple[str, str, str]:
+    return (gateway, account_id, hashlib.sha256(api_key.encode("utf-8")).hexdigest())
+
+
+def _cached_access_point(key: tuple[str, str, str]) -> str | None:
+    with _EXNESS_STATE_LOCK:
+        entry = _ACCESS_POINT_CACHE.get(key)
+        if not entry:
+            return None
+        expires_at, value = entry
+        if expires_at <= time.monotonic():
+            _ACCESS_POINT_CACHE.pop(key, None)
+            return None
+        return value
+
+
+def _check_rate_limit(key: tuple[str, str, str]) -> None:
+    with _EXNESS_STATE_LOCK:
+        remaining = int(max(0, _RATE_LIMIT_UNTIL.get(key, 0.0) - time.monotonic()) + 0.999)
+    if remaining:
+        raise ExnessAPIError(f"Exness HTTP 429 cooldown active retry_after_seconds={remaining}")
 
 
 def _b64url(raw: bytes) -> str:
@@ -91,7 +122,8 @@ class ExnessReadOnlyClient:
         self.private_key = _load_private_key(private_key_text)
         self.gateway = _base_url(discovery_base_url, "EXN_DISCOVERY_BASE_URL")
         self.timeout = timeout
-        self.access_point: str | None = None
+        self._state_key = _client_state_key(self.api_key, self.account_id, self.gateway)
+        self.access_point: str | None = _cached_access_point(self._state_key)
 
     @classmethod
     def from_profile(cls, account_mode: str) -> "ExnessReadOnlyClient":
@@ -134,6 +166,8 @@ class ExnessReadOnlyClient:
                    os.environ["EXN_DISCOVERY_BASE_URL"])
 
     def _get_json(self, host: str, path: str) -> dict[str, Any]:
+        # A broker 429 applies account-wide; avoid requests until Retry-After expires.
+        _check_rate_limit(self._state_key)
         headers = signed_get_headers(self.api_key, self.private_key, path)
         response = None
         for attempt in range(2):
@@ -160,6 +194,8 @@ class ExnessReadOnlyClient:
                     retry_seconds = max(1, min(900, int(float(retry_after))))
                 except (TypeError, ValueError, OverflowError):
                     retry_seconds = 60
+                with _EXNESS_STATE_LOCK:
+                    _RATE_LIMIT_UNTIL[self._state_key] = time.monotonic() + retry_seconds
                 raise ExnessAPIError(
                     f"Exness request failed with HTTP 429 retry_after_seconds={retry_seconds}"
                 ) from None
@@ -179,18 +215,34 @@ class ExnessReadOnlyClient:
         return data
 
     def discover_access_point(self) -> str:
-        path = f"/v1/trading/access-point?account_id={self.account_id}"
-        result = self._get_json(self.gateway, path)
-        value = result.get("access_point")
-        if not isinstance(value, str):
-            raise ExnessAPIError("Access Point discovery response did not include access_point")
-        access_point = _base_url(value, "Exness access_point")
-        host = urlsplit(access_point).hostname or ""
-        if not (host == "exness.com" or host.endswith(".exness.com")
-                or host == "exness-api.com" or host.endswith(".exness-api.com")):
-            raise ExnessAPIError("Exness returned an Access Point outside approved Exness domains")
-        self.access_point = access_point
-        return access_point
+        if self.access_point:
+            return self.access_point
+        cached = _cached_access_point(self._state_key)
+        if cached:
+            self.access_point = cached
+            return cached
+        # Serialize concurrent discovery calls to prevent duplicate gateway traffic.
+        with _EXNESS_STATE_LOCK:
+            cached = _cached_access_point(self._state_key)
+            if cached:
+                self.access_point = cached
+                return cached
+            _check_rate_limit(self._state_key)
+            path = f"/v1/trading/access-point?account_id={self.account_id}"
+            result = self._get_json(self.gateway, path)
+            value = result.get("access_point")
+            if not isinstance(value, str):
+                raise ExnessAPIError("Access Point discovery response did not include access_point")
+            access_point = _base_url(value, "Exness access_point")
+            host = urlsplit(access_point).hostname or ""
+            if not (host == "exness.com" or host.endswith(".exness.com")
+                    or host == "exness-api.com" or host.endswith(".exness-api.com")):
+                raise ExnessAPIError("Exness returned an Access Point outside approved Exness domains")
+            self.access_point = access_point
+            _ACCESS_POINT_CACHE[self._state_key] = (
+                time.monotonic() + _ACCESS_POINT_TTL_SECONDS, access_point
+            )
+            return access_point
 
     def read_account(self) -> dict[str, Any]:
         access_point = self.access_point or self.discover_access_point()
