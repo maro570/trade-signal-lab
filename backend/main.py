@@ -1640,7 +1640,9 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
     if not math.isfinite(volume) or volume <= 0 or volume > min(max_volume, 0.01):
         raise HTTPException(422, detail="Volume exceeds the hard-coded 0.01 safety ceiling")
     max_positions = min(1, max(1, int(os.getenv("LIVE_TRADING_MAX_OPEN_POSITIONS", "1"))))
-    max_daily = min(3, max(1, int(os.getenv("LIVE_TRADING_MAX_DAILY_TRADES", "3"))))
+    # No app-imposed daily order-request ceiling. Broker/API throttles, idempotency,
+    # open-position and daily-loss gates remain authoritative.
+    max_daily = 0
     try:
         if account_mode not in {None, "demo", "real"}:
             raise ValueError("account_mode must be demo or real")
