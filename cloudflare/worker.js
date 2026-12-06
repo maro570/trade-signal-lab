@@ -5,31 +5,78 @@ export default {
     const startedAt = Date.now();
     const edgeRequestId = request.headers.get("cf-ray") || crypto.randomUUID();
     const incoming = new URL(request.url);
-
-    // Keep the upstream fixed: never derive an origin from user input.
     const target = new URL(incoming.pathname + incoming.search, ORIGIN);
+    const isWebSocket = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
 
-    // Do not cache API responses: account state, journals and market data must
-    // always be read from the authoritative FastAPI backend.
+    // WebSocket upgrades must be forwarded intact. Do not rebuild the 101 response:
+    // the Workers runtime owns the upgraded socket and returns the upstream response.
+    if (isWebSocket) {
+      try {
+        const headers = new Headers(request.headers);
+        headers.delete("host");
+        headers.delete("cf-connecting-ip");
+        headers.delete("cf-ray");
+        const upstreamRequest = new Request(target.toString(), {
+          method: "GET",
+          headers,
+          redirect: "manual",
+        });
+        const upstream = await fetch(upstreamRequest);
+        if (upstream.status !== 101 || !upstream.webSocket) {
+          console.warn(JSON.stringify({
+            event: "websocket_upgrade_rejected",
+            request_id: edgeRequestId,
+            path: incoming.pathname,
+            upstream_status: upstream.status,
+            duration_ms: Date.now() - startedAt,
+          }));
+          return new Response("WebSocket upstream unavailable", {
+            status: upstream.status >= 400 ? upstream.status : 502,
+            headers: {
+              "cache-control": "no-store",
+              "x-tsl-edge-gateway": "cloudflare",
+              "x-tsl-request-id": edgeRequestId,
+              "x-tsl-upstream-status": String(upstream.status),
+            },
+          });
+        }
+        console.log(JSON.stringify({
+          event: "websocket_upgraded",
+          request_id: edgeRequestId,
+          path: incoming.pathname,
+          duration_ms: Date.now() - startedAt,
+        }));
+        return upstream;
+      } catch (error) {
+        console.error(JSON.stringify({
+          event: "websocket_upstream_error",
+          request_id: edgeRequestId,
+          path: incoming.pathname,
+          error_name: error instanceof Error ? error.name : "UnknownError",
+          duration_ms: Date.now() - startedAt,
+        }));
+        return new Response("WebSocket upstream unavailable", {
+          status: 502,
+          headers: {
+            "cache-control": "no-store",
+            "x-tsl-edge-gateway": "cloudflare",
+            "x-tsl-request-id": edgeRequestId,
+            "x-tsl-upstream-status": "unavailable",
+          },
+        });
+      }
+    }
+
+    // Normal HTTP requests remain uncached and retain the existing proxy behavior.
     const headers = new Headers(request.headers);
     headers.delete("host");
     headers.delete("cf-connecting-ip");
     headers.delete("cf-ray");
-
-    // Strip hop-by-hop headers; the fetch runtime manages the upstream
-    // connection independently from the incoming client connection.
     for (const name of [
-      "connection",
-      "keep-alive",
-      "proxy-authenticate",
-      "proxy-authorization",
-      "te",
-      "trailer",
-      "transfer-encoding",
-      "upgrade",
-    ]) {
-      headers.delete(name);
-    }
+      "connection", "keep-alive", "proxy-authenticate",
+      "proxy-authorization", "te", "trailer",
+      "transfer-encoding", "upgrade",
+    ]) headers.delete(name);
 
     const upstreamRequest = new Request(target.toString(), {
       method: request.method,
@@ -49,7 +96,6 @@ export default {
       responseHeaders.set("x-tsl-upstream-status", String(upstream.status));
       responseHeaders.set("x-tsl-edge-duration-ms", String(durationMs));
       responseHeaders.set("cache-control", "no-store");
-
       console.log(JSON.stringify({
         event: "upstream_response",
         request_id: edgeRequestId,
@@ -58,7 +104,6 @@ export default {
         upstream_status: upstream.status,
         duration_ms: durationMs,
       }));
-
       return new Response(upstream.body, {
         status: upstream.status,
         statusText: upstream.statusText,
@@ -69,6 +114,7 @@ export default {
         event: "upstream_fetch_error",
         request_id: edgeRequestId,
         method: request.method,
+        path: incoming.pathname,
         error_name: error instanceof Error ? error.name : "UnknownError",
         duration_ms: Date.now() - startedAt,
       }));
