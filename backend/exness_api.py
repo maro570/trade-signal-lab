@@ -177,9 +177,28 @@ class ExnessReadOnlyClient:
             except httpx.HTTPError as exc:
                 raise ExnessAPIError(f"Exness network request failed: {type(exc).__name__}") from None
             if response.status_code in {500, 502, 503, 504} and attempt == 0:
-                # One bounded retry for transient upstream gateway/server failures.
+                # A 502/503/504 from a cached Access Point can mean that the
+                # broker moved or retired that gateway. Invalidate it and ask
+                # the official discovery endpoint for a fresh Access Point
+                # before the one bounded retry. Gateway discovery itself is
+                # never recursively refreshed.
+                if response.status_code in {502, 503, 504} and host != self.gateway:
+                    with _EXNESS_STATE_LOCK:
+                        _ACCESS_POINT_CACHE.pop(self._state_key, None)
+                        self.access_point = None
+                    try:
+                        host = self.discover_access_point(force=True)
+                    except ExnessAPIError:
+                        # Preserve bounded retry behavior against the current
+                        # host if discovery is temporarily unavailable.
+                        pass
+                retry_after = response.headers.get("Retry-After", "").strip()
+                try:
+                    delay = max(0.25, min(2.0, float(retry_after)))
+                except (TypeError, ValueError, OverflowError):
+                    delay = 0.25
                 # Never retry 429: Exness rate limits must be respected.
-                time.sleep(0.25)
+                time.sleep(delay)
                 continue
             break
         if response is None:
@@ -214,16 +233,20 @@ class ExnessReadOnlyClient:
             raise ExnessAPIError("Exness returned an unexpected response shape")
         return data
 
-    def discover_access_point(self) -> str:
-        if self.access_point:
+    def discover_access_point(self, force: bool = False) -> str:
+        if force:
+            with _EXNESS_STATE_LOCK:
+                _ACCESS_POINT_CACHE.pop(self._state_key, None)
+                self.access_point = None
+        if self.access_point and not force:
             return self.access_point
-        cached = _cached_access_point(self._state_key)
+        cached = _cached_access_point(self._state_key) if not force else None
         if cached:
             self.access_point = cached
             return cached
         # Serialize concurrent discovery calls to prevent duplicate gateway traffic.
         with _EXNESS_STATE_LOCK:
-            cached = _cached_access_point(self._state_key)
+            cached = _cached_access_point(self._state_key) if not force else None
             if cached:
                 self.access_point = cached
                 return cached
