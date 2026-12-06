@@ -583,6 +583,44 @@ def test_exness_api_analyze_supports_bid_ask_midpoint_candles(monkeypatch):
     assert data["data_quality"]["spread_observations"] == 100
 
 
+def test_access_point_discovery_is_cached_across_client_instances(monkeypatch):
+    import exness_api
+    exness_api._ACCESS_POINT_CACHE.clear()
+    exness_api._RATE_LIMIT_UNTIL.clear()
+    first, second = _test_client(), _test_client()
+    calls = []
+    monkeypatch.setattr(first, "_get_json", lambda host, path: calls.append(path) or {"access_point": "https://ap-test.exness.com"})
+    monkeypatch.setattr(second, "_get_json", lambda *args: (_ for _ in ()).throw(AssertionError("duplicate discovery")))
+    assert first.discover_access_point() == "https://ap-test.exness.com"
+    assert second.discover_access_point() == "https://ap-test.exness.com"
+    assert len(calls) == 1
+
+
+def test_http_429_cooldown_blocks_followup_requests_across_clients(monkeypatch):
+    import exness_api
+    exness_api._ACCESS_POINT_CACHE.clear()
+    exness_api._RATE_LIMIT_UNTIL.clear()
+    class Response:
+        status_code = 429
+        is_redirect = False
+        headers = {"Retry-After": "45"}
+    class Client:
+        calls = 0
+        def __init__(self, **kwargs): pass
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def get(self, *args, **kwargs):
+            Client.calls += 1
+            return Response()
+    monkeypatch.setattr(exness_api.httpx, "Client", Client)
+    first, second = _test_client(), _test_client()
+    with pytest.raises(exness_api.ExnessAPIError, match="HTTP 429"):
+        first._get_json(first.gateway, "/v1/trading/access-point?account_id=123456")
+    with pytest.raises(exness_api.ExnessAPIError, match="cooldown active"):
+        second._get_json(second.gateway, "/v1/trading/access-point?account_id=123456")
+    assert Client.calls == 1
+
+
 def test_transient_upstream_502_is_retried_once_then_succeeds(monkeypatch):
     import exness_api
 
