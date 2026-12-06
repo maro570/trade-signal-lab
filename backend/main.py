@@ -54,6 +54,17 @@ app.add_middleware(GZipMiddleware, minimum_size=1024)
 install_security(app)
 
 
+def _exception_stack_signature(exc: BaseException | None) -> str:
+    """Return a short source-only traceback fingerprint; never persist exception text."""
+    if exc is None or exc.__traceback__ is None:
+        return ""
+    frames = traceback.extract_tb(exc.__traceback__)
+    return "|".join(
+        f"{Path(frame.filename).name}:{frame.name}:{frame.lineno}"
+        for frame in frames[-4:]
+    )[:500]
+
+
 def _record_server_error_event(request: Request, error_type: str, http_status: int,
                               exc: Exception | None = None,
                               diagnostic_summary: str | None = None) -> None:
@@ -63,11 +74,7 @@ def _record_server_error_event(request: Request, error_type: str, http_status: i
         component = getattr(route, "path", None) or "unmatched_route"
         mode = request.path_params.get("account_mode") if isinstance(request.path_params, dict) else None
         account_mode = mode if mode in {"demo", "real"} else "system"
-        frames = traceback.extract_tb(exc.__traceback__) if exc is not None and exc.__traceback__ else []
-        stack_signature = "|".join(
-            f"{frame.filename.rsplit('/', 1)[-1]}:{frame.name}:{frame.lineno}"
-            for frame in frames[-4:]
-        )[:500]
+        stack_signature = _exception_stack_signature(exc)
         ai_supervisor.record_event(
             event_id=f"http-error:{time.time_ns()}",
             account_mode=account_mode,
@@ -1110,6 +1117,24 @@ def _ingest_real_closed_deals(items: list[dict[str, Any]]) -> dict[str, Any]:
             "outcomes_skipped": skipped, "net_pnl_enabled": False,
             "blocker": "real_broker_cost_and_position_semantics_unverified",
             "account_mode": "real"}
+
+
+def _record_real_history_poll_event(sync_result: dict[str, Any]) -> bool:
+    """Record useful Real history progress, but keep an absent optional profile out of alerts."""
+    if sync_result.get("status") == "skipped_no_real_profile":
+        return False
+    ai_supervisor.record_event(
+        event_id=f"real-history-sync:{time.time_ns()}",
+        account_mode="real", event_type="execution_status",
+        payload={"component": "real_history_sync",
+                 "status": sync_result.get("status", "unknown"),
+                 "reason": "isolated_broker_read_only_real_history_poll",
+                 "details": {"pages_read": int(sync_result.get("pages_read", 0)),
+                             "items_scanned": int(sync_result.get("items_scanned", 0)),
+                             "outcomes_imported": int(sync_result.get("outcomes_imported", 0)),
+                             "outcomes_skipped": int(sync_result.get("outcomes_skipped", 0))}}
+    )
+    return True
 
 
 def _sync_real_learning_history() -> dict[str, Any]:
@@ -3512,17 +3537,7 @@ async def _ai_supervisor_start_loop():
 
             try:
                 real_sync_result = await asyncio.to_thread(_sync_real_learning_history)
-                ai_supervisor.record_event(
-                    event_id=f"real-history-sync:{time.time_ns()}",
-                    account_mode="real", event_type="execution_status",
-                    payload={"component": "real_history_sync",
-                             "status": real_sync_result.get("status", "unknown"),
-                             "reason": "isolated_broker_read_only_real_history_poll",
-                             "details": {"pages_read": int(real_sync_result.get("pages_read", 0)),
-                                         "items_scanned": int(real_sync_result.get("items_scanned", 0)),
-                                         "outcomes_imported": int(real_sync_result.get("outcomes_imported", 0)),
-                                         "outcomes_skipped": int(real_sync_result.get("outcomes_skipped", 0))}}
-                )
+                _record_real_history_poll_event(real_sync_result)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -3581,6 +3596,7 @@ async def _ai_supervisor_start_loop():
                                     "findings": " | ".join(review.get("findings", review.get("red_flags", []))[:5])[:220],
                                     "recommended_checks": " | ".join(review.get("recommended_checks", review.get("missing_data", []))[:5])[:220],
                                     "error_type": str(result.get("error_type", ""))[:80],
+                                    "stack_signature": str(result.get("stack_signature", ""))[:500],
                                     "http_status": result.get("http_status"),
                                     "retry_after_seconds": result.get("retry_after_seconds")
                                 }
@@ -3595,7 +3611,9 @@ async def _ai_supervisor_start_loop():
                             event_id=f"ai-supervisor-error:{time.time_ns()}",
                             account_mode="system", event_type="exception",
                             payload={"component": "quota_aware_ai_supervisor",
-                                     "error_type": type(exc).__name__, "status": "review_failed"}
+                                     "error_type": type(exc).__name__,
+                                     "stack_signature": _exception_stack_signature(exc),
+                                     "status": "review_failed"}
                         )
                     except Exception:
                         pass
@@ -3750,7 +3768,9 @@ async def _ai_supervisor_start_loop():
                         event_id=f"local-ai-demo-learning-error:{time.time_ns()}",
                         account_mode="system", event_type="exception",
                         payload={"component": "local_ai_demo_strategy_optimizer",
-                                 "error_type": type(exc).__name__, "status": "review_failed"}
+                                 "error_type": type(exc).__name__,
+                                 "stack_signature": _exception_stack_signature(exc),
+                                 "status": "review_failed"}
                     )
                 except Exception:
                     pass
@@ -4531,7 +4551,9 @@ async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] =
             )
         except Exception as exc:
             result = {"provider": provider, "configured": True, "status": "review_failed",
-                      "error_type": type(exc).__name__, "execution": "advisory_only"}
+                      "error_type": type(exc).__name__,
+                      "stack_signature": _exception_stack_signature(exc),
+                      "execution": "advisory_only"}
         elapsed_ms = int((time.monotonic() - started) * 1000)
         status = result.get("status", "unknown") if isinstance(result, dict) else "invalid_response"
         http_status = result.get("http_status") if isinstance(result, dict) else None
