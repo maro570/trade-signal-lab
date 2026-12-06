@@ -216,7 +216,7 @@ private fun TradeDashboard() {
     var liveConfirmToken by remember { mutableStateOf(SecureTokenStore.readAppConfigToken(context).ifBlank { SecureTokenStore.readTradeConfirmation(context) }) }
     var activeScreen by remember {
         mutableStateOf(activity?.intent?.getStringExtra("open_screen")
-            ?.takeIf { it in setOf("home", "trades", "ai_chat", "stats", "notifications", "settings") } ?: "stats")
+            ?.takeIf { it in setOf("home", "trades", "ai_chat", "stats", "notifications", "settings") } ?: "home")
     }
     var selectedNotificationEventId by remember { mutableStateOf(activity?.intent?.getStringExtra("event_id").orEmpty()) }
     DisposableEffect(activity) {
@@ -1956,10 +1956,17 @@ private fun TradeDashboard() {
                 "notifications" -> {
                     UiSectionHeading("مركز التنبيهات", "فلتر التنبيهات وافتح تفاصيل الحدث أو انتقل للقسم المرتبط")
                     var notificationFilter by remember { mutableStateOf("all") }
+                    var notificationPage by remember { mutableStateOf(0) }
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        listOf("all" to "الكل", "issues" to "الأخطاء والمخاطر", "ai" to "مراجعات AI", "trades" to "الصفقات").forEach { (key, label) ->
-                            FilterChip(selected = notificationFilter == key, onClick = { notificationFilter = key },
-                                label = { Text(label) })
+                        listOf(
+                            "all" to "الكل", "issues" to "الأخطاء والمخاطر",
+                            "trades" to "الصفقات", "ai" to "مراجعات AI",
+                            "engines" to "المحركات", "analysis" to "التحليل", "system" to "النظام"
+                        ).forEach { (key, label) ->
+                            FilterChip(selected = notificationFilter == key, onClick = {
+                                notificationFilter = key
+                                notificationPage = 0
+                            }, label = { Text(label) })
                         }
                     }
                     val allSupervisorEvents = (0 until supervisorEvents.length()).mapNotNull { supervisorEvents.optJSONObject(it) }
@@ -1991,17 +1998,22 @@ private fun TradeDashboard() {
                             "issues" -> event.optString("event_type") in setOf("exception", "risk_gate")
                             "ai" -> event.optString("event_type") == "ai_review" || payload.optString("component").startsWith("local_ai_")
                             "trades" -> event.optString("event_type") in setOf("execution_status", "trade")
+                            "engines" -> event.optString("event_type") == "engine_health"
+                            "analysis" -> event.optString("event_type") == "analysis"
+                            "system" -> event.optString("event_type") in setOf("server_health", "reconciliation")
                             else -> true
                         }
                     }
-                    val notificationPageSize = 5
-                    var notificationPage by remember { mutableStateOf(0) }
+                    val notificationPageSize = 6
                     val notificationPageCount = maxOf(1, (filteredSupervisorEvents.size + notificationPageSize - 1) / notificationPageSize)
                     val safeNotificationPage = notificationPage.coerceIn(0, notificationPageCount - 1)
                     val pageStart = safeNotificationPage * notificationPageSize
                     val pageEvents = filteredSupervisorEvents.drop(pageStart).take(notificationPageSize)
                     val selectedEvent = allSupervisorEvents
                         .firstOrNull { it.optString("event_id") == selectedNotificationEventId }
+                    val selectedVisibleIndex = filteredSupervisorEvents.indexOfFirst {
+                        it.optString("event_id") == selectedNotificationEventId
+                    }
                     if (selectedEvent != null) {
                         val eventPayload = selectedEvent.optJSONObject("payload") ?: JSONObject()
                         val eventDetails = eventPayload.optJSONObject("details") ?: JSONObject()
@@ -2048,7 +2060,19 @@ private fun TradeDashboard() {
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(onClick = { selectedNotificationEventId = "" }, modifier = Modifier.weight(1f)) { Text("إغلاق") }
+                                    OutlinedButton(onClick = { selectedNotificationEventId = "" }, modifier = Modifier.weight(1f)) { Text("إغلاق التفاصيل") }
+                                    OutlinedButton(
+                                        enabled = selectedVisibleIndex > 0,
+                                        onClick = { selectedNotificationEventId = filteredSupervisorEvents[selectedVisibleIndex - 1].optString("event_id") },
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text("الأحدث") }
+                                    OutlinedButton(
+                                        enabled = selectedVisibleIndex >= 0 && selectedVisibleIndex < filteredSupervisorEvents.lastIndex,
+                                        onClick = { selectedNotificationEventId = filteredSupervisorEvents[selectedVisibleIndex + 1].optString("event_id") },
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text("الأقدم") }
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(onClick = {
                                         activeScreen = when (selectedEvent.optString("event_type")) {
                                             "execution_status", "trade" -> "trades"
@@ -2063,24 +2087,8 @@ private fun TradeDashboard() {
                         }
                     }
                     Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth().pointerInput(safeNotificationPage, notificationPageCount) {
-                            var verticalDrag = 0f
-                            detectVerticalDragGestures(
-                                onVerticalDrag = { change, dragAmount ->
-                                    change.consume()
-                                    verticalDrag += dragAmount
-                                },
-                                onDragEnd = {
-                                    if (verticalDrag < -48f && safeNotificationPage < notificationPageCount - 1) {
-                                        notificationPage = safeNotificationPage + 1
-                                    } else if (verticalDrag > 48f && safeNotificationPage > 0) {
-                                        notificationPage = safeNotificationPage - 1
-                                    }
-                                    verticalDrag = 0f
-                                },
-                                onDragCancel = { verticalDrag = 0f }
-                            )
-                        }) {
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)),
+                        modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
@@ -2096,7 +2104,7 @@ private fun TradeDashboard() {
                             } else {
                                 if (filteredSupervisorEvents.size > notificationPageSize) {
                                     Text(
-                                        "اسحب لأعلى لعرض الأقدم • اسحب لأسفل لعرض الأحدث  (${pageStart + 1}–${minOf(pageStart + notificationPageSize, filteredSupervisorEvents.size)} من ${filteredSupervisorEvents.size})",
+                                        "التنبيهات ${pageStart + 1}–${minOf(pageStart + notificationPageSize, filteredSupervisorEvents.size)} من ${filteredSupervisorEvents.size}",
                                         modifier = Modifier.fillMaxWidth(),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = Color(0xFF62DDB4)
@@ -2144,6 +2152,21 @@ private fun TradeDashboard() {
                                         }
                                     }
                                     if (eventIndex < pageEvents.size - 1) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    OutlinedButton(
+                                        enabled = safeNotificationPage > 0,
+                                        onClick = { notificationPage = safeNotificationPage - 1 },
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text("الأحدث ←") }
+                                    Text("${safeNotificationPage + 1} / ${notificationPageCount}",
+                                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    OutlinedButton(
+                                        enabled = safeNotificationPage < notificationPageCount - 1,
+                                        onClick = { notificationPage = safeNotificationPage + 1 },
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text("→ الأقدم") }
                                 }
                             }
                         }
