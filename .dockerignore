@@ -1,0 +1,6 @@
+# Docker build context: the production image only copies backend/.
+# Keep the build context small and avoid sending Android assets and research/docs.
+*
+!Dockerfile
+!backend/
+!backend/**
