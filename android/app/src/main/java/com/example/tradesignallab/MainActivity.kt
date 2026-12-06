@@ -1524,12 +1524,16 @@ private fun TradeDashboard() {
                         UiSectionHeading("الأداء والتعلّم", "متابعة تلقائية مختصرة للمحركات والاستراتيجيات ومزودي AI")
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val accuracy = headline?.optDouble("directional_accuracy_pct", Double.NaN)
+                            val accuracyAccent = if (accuracy == null || !accuracy.isFinite()) Color(0xFF6BBEFF)
+                                else if (accuracy >= 50.0) Color(0xFF42DDAA) else Color(0xFFFF7187)
+                            val engineCount = engines?.length() ?: 0
+                            val engineAccent = if (engineCount == 8) Color(0xFF42DDAA) else Color(0xFFFFB86B)
                             UiMetricCard("دقة الاتجاه", if (accuracy != null && accuracy.isFinite()) "${"%.1f".format(accuracy)}%" else "—",
-                                "${headline?.optInt("samples", 0) ?: 0} عينة", Color(0xFF42DDAA), Modifier.weight(1f),
+                                "${headline?.optInt("samples", 0) ?: 0} عينة", accuracyAccent, Modifier.weight(1f),
                                 progress = accuracy?.takeIf { it.isFinite() }?.toFloat()?.div(100f))
-                            UiMetricCard("المحركات", "${engines?.length() ?: 0}/8",
-                                "جاهزية المجموعة", Color(0xFF9DADFF), Modifier.weight(1f),
-                                progress = (engines?.length() ?: 0) / 8f)
+                            UiMetricCard("المحركات", "$engineCount/8",
+                                "جاهزية المجموعة", engineAccent, Modifier.weight(1f),
+                                progress = engineCount / 8f)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             UiMetricCard("مزودو AI", "$configuredProviders/4",
