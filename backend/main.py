@@ -3701,6 +3701,11 @@ async def _auto_live_start_loop():
                     if profiles.get(account_mode, {}).get("configured"):
                         try:
                             await asyncio.to_thread(_reconcile_live_lifecycle, account_mode, True)
+                        except ExnessAPIError as exc:
+                            logging.warning(
+                                "Exness %s lifecycle reconciliation deferred: %s; continuing other account checks",
+                                account_mode, str(exc)[:180]
+                            )
                         except Exception:
                             logging.exception("Exness %s lifecycle reconciliation failed; continuing other account checks",
                                               account_mode)
