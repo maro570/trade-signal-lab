@@ -1003,6 +1003,8 @@ def test_account_read_refreshes_access_point_after_upstream_502(monkeypatch):
 
         def get(self, url, headers):
             calls.append(url)
+            assert headers["User-Agent"] == "TradeSignalLab/1.34.27"
+            assert headers["Accept"] == "application/json"
             if url.startswith("https://ap-old.exness.com/"):
                 return FakeResponse(502, {}, {"Retry-After": "0"})
             if url.startswith("https://gateway-test.exness.com/v1/trading/access-point"):
@@ -1078,3 +1080,13 @@ def test_retry_after_supports_http_date_and_bounds_wait():
     assert 0.25 <= delay <= 5.0
     assert _retry_delay_seconds({"Retry-After": "99999"}, maximum=900.0) <= 900.0
 
+
+
+def test_documentation_example_hosts_are_rejected_as_discovery_gateways():
+    from exness_api import _discovery_gateway_url, ExnessConfigError
+
+    with pytest.raises(ExnessConfigError, match="documentation example"):
+        _discovery_gateway_url("https://api.exness.com")
+    with pytest.raises(ExnessConfigError, match="documentation example"):
+        _discovery_gateway_url("https://api.exness-api.com")
+    assert _discovery_gateway_url("https://gateway-test.exness.com") == "https://gateway-test.exness.com"
