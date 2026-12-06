@@ -386,3 +386,38 @@ def test_event_journal_keeps_full_safe_diagnostic_fields(tmp_path, monkeypatch):
     assert payload["details"]["source_event_ids"] == ["event-1", "event-2"]
     assert "private_key" not in json.dumps(payload)
     assert "must-not-persist" not in json.dumps(payload)
+
+
+def test_error_diagnosis_includes_normalized_http_error_events(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+
+    token = "diagnosis-http-error-token-" + ("q" * 32)
+    monkeypatch.setenv("APP_CONFIG_TOKEN", token)
+    events = [{
+        "event_id": "http-error:demo-deals-502",
+        "account_mode": "demo",
+        "event_type": "http_error",
+        "occurred_at": "2026-12-06T08:02:00Z",
+        "payload": {
+            "request_method": "GET",
+            "request_path": "/exness/accounts/demo/deals",
+            "http_status": 502,
+            "error_type": "http_5xx_response",
+            "evidence": {"method": "GET", "path": "/exness/accounts/demo/deals",
+                         "http_status": 502, "error_type": "http_5xx_response"},
+        },
+    }]
+    monkeypatch.setattr(main.ai_supervisor, "recent_events", lambda limit=50: events)
+    monkeypatch.setattr(main.ai_supervisor, "record_event", lambda **kwargs: True)
+
+    response = TestClient(main.app).post(
+        "/ai/supervisor/diagnose-errors",
+        headers={"X-Admin-Token": token},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["source_events"][0]["event_id"] == "http-error:demo-deals-502"
+    assert body["diagnoses"][0]["type"] == "server_5xx"
+    assert body["diagnoses"][0]["evidence"]["http_status"] == 502
+    assert body["diagnoses"][0]["evidence"]["path"] == "/exness/accounts/demo/deals"
