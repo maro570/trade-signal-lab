@@ -972,3 +972,109 @@ def test_exness_deals_502_keeps_one_detailed_event_without_generic_duplicate(tmp
     assert payload["stack_signature"]
     assert payload["edge_request_id"] == "edge-test-502"
     assert "account_verification" in payload["diagnostic_summary"]
+
+
+def test_account_read_refreshes_access_point_after_upstream_502(monkeypatch):
+    import exness_api
+
+    client = _test_client()
+    client.access_point = "https://ap-old.exness.com"
+    calls = []
+
+    class FakeResponse:
+        def __init__(self, status_code, payload, headers=None):
+            self.status_code = status_code
+            self._payload = payload
+            self.headers = headers or {}
+            self.is_redirect = False
+
+        def json(self):
+            return self._payload
+
+    class FakeHttpClient:
+        def __init__(self, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, headers):
+            calls.append(url)
+            if url.startswith("https://ap-old.exness.com/"):
+                return FakeResponse(502, {}, {"Retry-After": "0"})
+            if url.startswith("https://api.exness.com/v1/trading/access-point"):
+                return FakeResponse(200, {"access_point": "https://ap-new.exness.com"})
+            if url.startswith("https://ap-new.exness.com/"):
+                return FakeResponse(200, {"account_id": "123456", "settings": {}})
+            raise AssertionError("Unexpected Exness request host/path")
+
+    monkeypatch.setattr(exness_api.httpx, "Client", FakeHttpClient)
+    monkeypatch.setattr(exness_api.time, "sleep", lambda _: None)
+
+    result = client.read_account()
+
+    assert result["account_id"] == "123456"
+    assert client.access_point == "https://ap-new.exness.com"
+    assert len([url for url in calls if url.startswith("https://ap-old.exness.com/")]) == 1
+    assert len([url for url in calls if url.startswith("https://api.exness.com/")]) == 1
+    assert len([url for url in calls if url.startswith("https://ap-new.exness.com/")]) == 1
+
+
+def test_account_read_does_not_retry_stale_access_point_if_refresh_fails(monkeypatch):
+    import exness_api
+
+    client = _test_client()
+    client.access_point = "https://ap-stale.exness.com"
+    calls = []
+
+    class FakeResponse:
+        def __init__(self, status_code, payload=None, headers=None):
+            self.status_code = status_code
+            self._payload = payload or {}
+            self.headers = headers or {}
+            self.is_redirect = False
+
+        def json(self):
+            return self._payload
+
+    class FakeHttpClient:
+        def __init__(self, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, headers):
+            calls.append(url)
+            if url.startswith("https://ap-stale.exness.com/"):
+                return FakeResponse(502, {}, {"Retry-After": "0"})
+            if url.startswith("https://api.exness.com/"):
+                return FakeResponse(503, {}, {"Retry-After": "0"})
+            raise AssertionError("Stale Access Point must not be retried")
+
+    monkeypatch.setattr(exness_api.httpx, "Client", FakeHttpClient)
+    monkeypatch.setattr(exness_api.time, "sleep", lambda _: None)
+
+    with pytest.raises(ExnessAPIError, match="HTTP 502.*access_point_refresh=failed"):
+        client.read_account()
+
+    assert len([url for url in calls if url.startswith("https://ap-stale.exness.com/")]) == 1
+    assert len([url for url in calls if url.startswith("https://api.exness.com/")]) == 2
+
+
+def test_retry_after_supports_http_date_and_bounds_wait():
+    from datetime import datetime, timedelta, timezone
+    from email.utils import format_datetime
+    from exness_api import _retry_delay_seconds
+
+    retry_at = datetime.now(timezone.utc) + timedelta(seconds=30)
+    delay = _retry_delay_seconds({"Retry-After": format_datetime(retry_at, usegmt=True)})
+    assert 0.25 <= delay <= 5.0
+    assert _retry_delay_seconds({"Retry-After": "99999"}, maximum=900.0) <= 900.0
+
