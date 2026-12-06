@@ -1,7 +1,7 @@
 ## Android 1.34.29 — Strategy and account control completion
 - Add editable six-strategy center for enablement, weights, market classes, market regimes, minimum signal strength, and all six supported timeframes.
 - Add revisioned save/history/rollback for explicit user strategy settings; changes remain research-only and cannot enable broker execution.
-- Add eight-engine weight and timeframe controls while preserving the all-eight-required safety invariant.
+- Add eight-engine weight and timeframe controls while preserving the all-eight-required safety invariant; every engine must retain a positive weight.
 - Show forward-calibrated metrics for each engine, AI-provider request/success/failure/latency telemetry, and Demo strategy outcomes by instrument/timeframe.
 - Complete Android Exness candle mapping for 30m (M30) and 4h (H4), alongside 1m/5m/15m/1h.
 - Remove the legacy AI chat destination from the Android navigation.
