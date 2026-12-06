@@ -210,6 +210,7 @@ private fun TradeDashboard() {
     var exnessDataConnected by remember { mutableStateOf(false) }
     var exnessStreamStatusText by remember { mutableStateOf("بث Exness غير متصل.") }
     var latestExnessTick by remember { mutableStateOf("") }
+    var latestExnessEvent by remember { mutableStateOf("") }
     var exnessStreamReconnectTrigger by remember { mutableIntStateOf(0) }
     var startStopMessage by remember { mutableStateOf("جاهز. اضغط تشغيل لتهيئة محرك التداول.") }
     var showAccountSettings by remember { mutableStateOf(false) }
@@ -265,8 +266,10 @@ private fun TradeDashboard() {
                         scope.launch { delay(5_000); exnessStreamReconnectTrigger++ }
                     }
                     override fun onClosed(webSocket: okhttp3.WebSocket, code: Int, reason: String) {
-                        exnessStreamStatusText = "انقطع بث الأسعار؛ إعادة الاتصال تلقائيًا."
-                        scope.launch { delay(5_000); exnessStreamReconnectTrigger++ }
+                        if (reason != "Dashboard closed") {
+                            exnessStreamStatusText = "انقطع بث الأسعار؛ إعادة الاتصال تلقائيًا."
+                            scope.launch { delay(5_000); exnessStreamReconnectTrigger++ }
+                        }
                     }
                 }
             )
@@ -276,13 +279,18 @@ private fun TradeDashboard() {
                     override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
                         exnessStreamStatusText = "بث Exness للأسعار والأحداث متصل (${liveAccountMode.uppercase()})."
                     }
+                    override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {
+                        latestExnessEvent = text.take(1200)
+                    }
                     override fun onFailure(webSocket: okhttp3.WebSocket, t: Throwable, response: okhttp3.Response?) {
                         exnessStreamStatusText = "تعذر بث أحداث Exness: ${t.javaClass.simpleName}؛ إعادة المحاولة بعد 5 ثوانٍ."
                         scope.launch { delay(5_000); exnessStreamReconnectTrigger++ }
                     }
                     override fun onClosed(webSocket: okhttp3.WebSocket, code: Int, reason: String) {
-                        exnessStreamStatusText = "انقطع بث أحداث Exness؛ إعادة الاتصال تلقائيًا."
-                        scope.launch { delay(5_000); exnessStreamReconnectTrigger++ }
+                        if (reason != "Dashboard closed") {
+                            exnessStreamStatusText = "انقطع بث أحداث Exness؛ إعادة الاتصال تلقائيًا."
+                            scope.launch { delay(5_000); exnessStreamReconnectTrigger++ }
+                        }
                     }
                 }
             )
@@ -1083,6 +1091,9 @@ private fun TradeDashboard() {
                                 Text(exnessStreamStatusText, style = MaterialTheme.typography.bodySmall, color = Color(0xFF9CB6C9))
                                 if (latestExnessTick.isNotBlank()) {
                                     Text("آخر تحديث لحظي: ${latestExnessTick.take(180)}", style = MaterialTheme.typography.labelSmall, color = Color(0xFF55E7B5))
+                                }
+                                if (latestExnessEvent.isNotBlank()) {
+                                    Text("آخر حدث حساب: ${latestExnessEvent.take(180)}", style = MaterialTheme.typography.labelSmall, color = Color(0xFFB8C9D8))
                                 }
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     FilterChip(
