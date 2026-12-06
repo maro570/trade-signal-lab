@@ -190,9 +190,11 @@ class ExnessReadOnlyClient:
         # A broker 429 applies account-wide; never retry it automatically.
         _check_rate_limit(self._state_key)
         response = None
+        response_host = host
         access_point_refresh = "not_needed"
         for attempt in range(2):
             # Every signed request, including a retry, gets a fresh timestamp/signature.
+            response_host = host
             headers = signed_get_headers(self.api_key, self.private_key, path)
             try:
                 with httpx.Client(timeout=self.timeout, follow_redirects=False) as client:
@@ -264,7 +266,7 @@ class ExnessReadOnlyClient:
             elif access_point_refresh == "succeeded":
                 metadata.append("access_point_refresh=succeeded")
             safe_path = re.sub(r"(/accounts/)[0-9]+(/)", r"\1<account>\2", path)
-            upstream_host = urlsplit(host if access_point_refresh != "failed" else self.access_point or self.gateway).hostname or "unknown-host"
+            upstream_host = urlsplit(response_host).hostname or "unknown-host"
             suffix = " " + " ".join(metadata) if metadata else ""
             raise ExnessAPIError(
                 f"Exness upstream HTTP {response.status_code} at {upstream_host}{safe_path}{suffix}"
