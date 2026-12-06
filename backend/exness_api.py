@@ -135,11 +135,21 @@ class ExnessReadOnlyClient:
 
     def _get_json(self, host: str, path: str) -> dict[str, Any]:
         headers = signed_get_headers(self.api_key, self.private_key, path)
-        try:
-            with httpx.Client(timeout=self.timeout, follow_redirects=False) as client:
-                response = client.get(host + path, headers=headers)
-        except httpx.HTTPError as exc:
-            raise ExnessAPIError(f"Exness network request failed: {type(exc).__name__}") from None
+        response = None
+        for attempt in range(2):
+            try:
+                with httpx.Client(timeout=self.timeout, follow_redirects=False) as client:
+                    response = client.get(host + path, headers=headers)
+            except httpx.HTTPError as exc:
+                raise ExnessAPIError(f"Exness network request failed: {type(exc).__name__}") from None
+            if response.status_code in {500, 502, 503, 504} and attempt == 0:
+                # One bounded retry for transient upstream gateway/server failures.
+                # Never retry 429: Exness rate limits must be respected.
+                time.sleep(0.25)
+                continue
+            break
+        if response is None:
+            raise ExnessAPIError("Exness request failed without a response")
         if response.is_redirect:
             raise ExnessAPIError("Exness returned a redirect; signed credentials were not forwarded")
         if response.status_code != 200:
