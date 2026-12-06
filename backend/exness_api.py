@@ -155,7 +155,7 @@ class ExnessReadOnlyClient:
                 ) from None
             # Surface upstream status and a sanitized route for alert diagnosis. Never log
             # response bodies, signatures, credentials, or account identifiers.
-            safe_path = re.sub(r"(/accounts/)[0-9]+(/)", r"\\1<account>\\2", path)
+            safe_path = re.sub(r"(/accounts/)[0-9]+(/)", r"\1<account>\2", path)
             upstream_host = urlsplit(host).hostname or "unknown-host"
             raise ExnessAPIError(
                 f"Exness upstream HTTP {response.status_code} at {upstream_host}{safe_path}"
