@@ -190,6 +190,9 @@ def test_exness_api_analyze_feeds_historical_candles_into_engine(monkeypatch):
     assert data["candles_received"] == 100
     assert data["data_source"] == "Exness Trader API historical candles"
     assert data["is_live_data"] is False
+    assert data["direction"] == "WAIT"
+    assert data["analysis_blocked_by_data_quality"] is True
+    assert data["data_quality"]["freshness_status"] == "stale"
     assert data["data_is_historical"] is True
     assert data["execution"] == "disabled"
 
