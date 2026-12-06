@@ -1953,7 +1953,14 @@ private fun TradeDashboard() {
                     }
                 }
                 "notifications" -> {
-                    UiSectionHeading("مركز التنبيهات", "اضغط على أي تنبيه لفتح تفاصيله الكاملة")
+                    UiSectionHeading("مركز التنبيهات", "فلتر التنبيهات وافتح تفاصيل الحدث أو انتقل للقسم المرتبط")
+                    var notificationFilter by remember { mutableStateOf("all") }
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        listOf("all" to "الكل", "issues" to "الأخطاء والمخاطر", "ai" to "مراجعات AI", "trades" to "الصفقات").forEach { (key, label) ->
+                            FilterChip(selected = notificationFilter == key, onClick = { notificationFilter = key },
+                                label = { Text(label) })
+                        }
+                    }
                     val allSupervisorEvents = (0 until supervisorEvents.length()).mapNotNull { supervisorEvents.optJSONObject(it) }
                     val visibleSupervisorEvents = allSupervisorEvents
                         .filterNot { event ->
@@ -1977,12 +1984,21 @@ private fun TradeDashboard() {
                                 details.optString("error_type")
                             ).joinToString("|")
                         }
+                    val filteredSupervisorEvents = visibleSupervisorEvents.filter { event ->
+                        val payload = event.optJSONObject("payload") ?: JSONObject()
+                        when (notificationFilter) {
+                            "issues" -> event.optString("event_type") in setOf("exception", "risk_gate")
+                            "ai" -> event.optString("event_type") == "ai_review" || payload.optString("component").startsWith("local_ai_")
+                            "trades" -> event.optString("event_type") in setOf("execution_status", "trade")
+                            else -> true
+                        }
+                    }
                     val notificationPageSize = 5
                     var notificationPage by remember { mutableStateOf(0) }
-                    val notificationPageCount = maxOf(1, (visibleSupervisorEvents.size + notificationPageSize - 1) / notificationPageSize)
+                    val notificationPageCount = maxOf(1, (filteredSupervisorEvents.size + notificationPageSize - 1) / notificationPageSize)
                     val safeNotificationPage = notificationPage.coerceIn(0, notificationPageCount - 1)
                     val pageStart = safeNotificationPage * notificationPageSize
-                    val pageEvents = visibleSupervisorEvents.drop(pageStart).take(notificationPageSize)
+                    val pageEvents = filteredSupervisorEvents.drop(pageStart).take(notificationPageSize)
                     val selectedEvent = allSupervisorEvents
                         .firstOrNull { it.optString("event_id") == selectedNotificationEventId }
                     if (selectedEvent != null) {
@@ -2064,15 +2080,15 @@ private fun TradeDashboard() {
                                     Text(supervisorStatusText.ifBlank { "لا توجد مشكلة حالية مسجلة." }, style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                                 }
-                                Text(visibleSupervisorEvents.size.toString(), color = Color(0xFF55E7B5), fontWeight = FontWeight.Bold)
+                                Text(filteredSupervisorEvents.size.toString(), color = Color(0xFF55E7B5), fontWeight = FontWeight.Bold)
                             }
                             if (visibleSupervisorEvents.isEmpty()) {
                                 Text("ستظهر التنبيهات عند حدوث تغيير مهم.", style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else {
-                                if (visibleSupervisorEvents.size > notificationPageSize) {
+                                if (filteredSupervisorEvents.size > notificationPageSize) {
                                     Text(
-                                        "اسحب لأعلى لعرض الأقدم • اسحب لأسفل لعرض الأحدث  (${pageStart + 1}–${minOf(pageStart + notificationPageSize, visibleSupervisorEvents.size)} من ${visibleSupervisorEvents.size})",
+                                        "اسحب لأعلى لعرض الأقدم • اسحب لأسفل لعرض الأحدث  (${pageStart + 1}–${minOf(pageStart + notificationPageSize, filteredSupervisorEvents.size)} من ${filteredSupervisorEvents.size})",
                                         modifier = Modifier.fillMaxWidth(),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = Color(0xFF62DDB4)
