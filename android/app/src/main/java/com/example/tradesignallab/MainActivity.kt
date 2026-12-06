@@ -1516,17 +1516,30 @@ private fun TradeDashboard() {
                         val configuredProviders = providerNames.count { statsProviders?.optJSONObject(it)?.optBoolean("configured", false) == true }
                         UiSectionHeading("الأداء والتعلّم", "متابعة تلقائية مختصرة للمحركات والاستراتيجيات ومزودي AI")
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            UiMetricCard("دقة الاتجاه", headline?.opt("directional_accuracy_pct")?.toString()?.plus("%") ?: "—",
-                                "${headline?.optInt("samples", 0) ?: 0} عينة", Color(0xFF42DDAA), Modifier.weight(1f))
+                            val accuracy = headline?.optDouble("directional_accuracy_pct", Double.NaN)
+                            UiMetricCard("دقة الاتجاه", if (accuracy != null && accuracy.isFinite()) "${"%.1f".format(accuracy)}%" else "—",
+                                "${headline?.optInt("samples", 0) ?: 0} عينة", Color(0xFF42DDAA), Modifier.weight(1f),
+                                progress = accuracy?.takeIf { it.isFinite() }?.toFloat()?.div(100f))
                             UiMetricCard("المحركات", "${engines?.length() ?: 0}/8",
-                                "حالة التشغيل", Color(0xFF9DADFF), Modifier.weight(1f))
+                                "جاهزية المجموعة", Color(0xFF9DADFF), Modifier.weight(1f),
+                                progress = (engines?.length() ?: 0) / 8f)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             UiMetricCard("مزودو AI", "$configuredProviders/4",
-                                "متاحون للمراجعة", Color(0xFF6BBEFF), Modifier.weight(1f))
+                                "جاهزون للمراجعة", Color(0xFF6BBEFF), Modifier.weight(1f),
+                                progress = configuredProviders / 4f)
                             UiMetricCard("توقعات معلقة", (statsForecast?.optInt("pending_observations", 0) ?: 0).toString(),
-                                "بانتظار تحقق السعر", Color(0xFFFFC36B), Modifier.weight(1f))
+                                "تنتظر التحقق", Color(0xFFFFC36B), Modifier.weight(1f))
                         }
+                        var showPerformanceDetails by remember { mutableStateOf(false) }
+                        OutlinedButton(onClick = { showPerformanceDetails = !showPerformanceDetails },
+                            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                            Text(if (showPerformanceDetails) "إخفاء التفاصيل" else "عرض التفاصيل والتحليلات")
+                            Spacer(Modifier.width(6.dp))
+                            Icon(if (showPerformanceDetails) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                contentDescription = null)
+                        }
+                        if (showPerformanceDetails) {
                         Surface(
                             shape = RoundedCornerShape(22.dp), color = Color(0xFF0B1B2B),
                             border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)),
@@ -1728,6 +1741,7 @@ private fun TradeDashboard() {
                                     Text("بيانات المحركات غير متاحة حالياً.", style = MaterialTheme.typography.bodySmall)
                                 }
                             }
+                        }
                         }
                     }
                 }
@@ -2474,7 +2488,8 @@ private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
                 Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold,
                     color = Color(0xFFF3F8FC))
                 Text(subtitle, style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFB1C4D5), lineHeight = 17.sp)
+                    color = Color(0xFFB1C4D5), lineHeight = 17.sp, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
             Surface(
                 shape = RoundedCornerShape(50),
@@ -2628,23 +2643,37 @@ private fun UiPerformanceBar(label: String, value: Float, valueLabel: String, ac
 
 @Composable
 private fun UiSectionHeading(title: String, subtitle: String) {
-    Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF1F7FC))
-        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color(0xFF9DB4C9))
+    Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF1F7FC), maxLines = 1)
+        if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall,
+            color = Color(0xFF9DB4C9), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 
 @Composable
-private fun UiMetricCard(label: String, value: String, detail: String, accent: Color, modifier: Modifier = Modifier) {
+private fun UiMetricCard(
+    label: String,
+    value: String,
+    detail: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    progress: Float? = null
+) {
     Surface(modifier = modifier, shape = RoundedCornerShape(18.dp), color = Color(0xFF0D2032),
-        border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = .34f)), tonalElevation = 2.dp) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = .30f)), tonalElevation = 2.dp) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(accent))
                 Text(label, style = MaterialTheme.typography.labelSmall, color = Color(0xFFAAC0D2), maxLines = 1)
             }
             Text(value, style = MaterialTheme.typography.titleLarge, color = accent, fontWeight = FontWeight.ExtraBold, maxLines = 1)
-            Text(detail, style = MaterialTheme.typography.labelSmall, color = Color(0xFF91A9BD), maxLines = 2)
+            Text(detail, style = MaterialTheme.typography.labelSmall, color = Color(0xFF91A9BD),
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            if (progress != null) {
+                LinearProgressIndicator(progress = progress.coerceIn(0f, 1f),
+                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)),
+                    color = accent, trackColor = Color(0xFF20364A))
+            }
         }
     }
 }
