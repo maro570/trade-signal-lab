@@ -216,7 +216,7 @@ private fun TradeDashboard() {
     var liveConfirmToken by remember { mutableStateOf(SecureTokenStore.readAppConfigToken(context).ifBlank { SecureTokenStore.readTradeConfirmation(context) }) }
     var activeScreen by remember {
         mutableStateOf(activity?.intent?.getStringExtra("open_screen")
-            ?.takeIf { it in setOf("home", "trades", "ai_chat", "stats", "notifications", "settings") } ?: "home")
+            ?.takeIf { it in setOf("home", "trades", "ai_chat", "stats", "notifications", "settings") } ?: "stats")
     }
     var selectedNotificationEventId by remember { mutableStateOf(activity?.intent?.getStringExtra("event_id").orEmpty()) }
     DisposableEffect(activity) {
@@ -1642,6 +1642,78 @@ private fun TradeDashboard() {
                                 progress = configuredProviders / 4f)
                             UiMetricCard("توقعات معلقة", (statsForecast?.optInt("pending_observations", 0) ?: 0).toString(),
                                 "تنتظر التحقق", Color(0xFFFFC36B), Modifier.weight(1f))
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(22.dp), color = Color(0xFF0B1B2B),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1B4B55)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                UiSectionHeading("حالة التشغيل المباشرة", "المحركات • الاستراتيجيات • مزودو AI • مسار الصفقة")
+                                val expectedEngines = listOf(
+                                    "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
+                                    "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m"
+                                )
+                                val activeEngineNames = (0 until (engines?.length() ?: 0)).mapNotNull { index ->
+                                    val item = engines?.opt(index)
+                                    when (item) {
+                                        is JSONObject -> item.optString("engine_id").ifBlank { item.optString("name") }.takeIf { it.isNotBlank() }
+                                        is String -> item
+                                        else -> null
+                                    }
+                                }.toSet()
+                                expectedEngines.forEach { engine ->
+                                    val isActive = activeEngineNames.any { it.equals(engine, ignoreCase = true) }
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                        Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(if (isActive) Color(0xFF42DDAA) else Color(0xFFFFB86B)))
+                                        Spacer(Modifier.width(9.dp))
+                                        Text(engine, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                                            color = Color(0xFFDCE8F0), maxLines = 1)
+                                        Text(if (isActive) "نشط" else "غير مؤكد",
+                                            color = if (isActive) Color(0xFF42DDAA) else Color(0xFFFFB86B),
+                                            style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                HorizontalDivider(color = Color(0xFF254457))
+                                Text("مزودو الذكاء الاصطناعي", fontWeight = FontWeight.Bold)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    providerNames.forEach { provider ->
+                                        val ready = statsProviders?.optJSONObject(provider)?.optBoolean("configured", false) == true
+                                        Surface(Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
+                                            color = if (ready) Color(0xFF10382F) else Color(0xFF332B25)) {
+                                            Column(Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                                                horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+                                                Text(provider.uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFFEAF4F5), maxLines = 1)
+                                                Text(if (ready) "جاهز" else "غير مهيأ",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (ready) Color(0xFF55E7B5) else Color(0xFFFFC36B))
+                                            }
+                                        }
+                                    }
+                                }
+                                HorizontalDivider(color = Color(0xFF254457))
+                                Text("مسار تحليل وإرسال الصفقة", fontWeight = FontWeight.Bold)
+                                val pipelineSteps = listOf(
+                                    "اتصال الخادم" to serverConnected,
+                                    "المراقبة" to liveArmed,
+                                    "فرصة بانتظار القرار" to (pendingTradeCandidate != null),
+                                    "سجل تنفيذ محمّل" to liveJournalItems.isNotEmpty()
+                                )
+                                pipelineSteps.forEach { (label, ready) ->
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                        Icon(if (ready) Icons.Filled.CheckCircle else Icons.Filled.Refresh, contentDescription = null,
+                                            tint = if (ready) Color(0xFF42DDAA) else Color(0xFF8EA4B5), modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                        Text(if (ready) "متاح" else "بانتظار البيانات",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (ready) Color(0xFF42DDAA) else Color(0xFF9CB1C1))
+                                    }
+                                }
+                                Text("لا يتم اعتبار الصفقة مرسلة إلا بعد تأكيد الخادم والوسيط؛ لا توجد صفقات افتراضية في المؤشرات.",
+                                    style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD))
+                            }
                         }
                         var showPerformanceDetails by remember { mutableStateOf(false) }
                         OutlinedButton(onClick = { showPerformanceDetails = !showPerformanceDetails },
