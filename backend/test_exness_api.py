@@ -782,3 +782,53 @@ def test_cached_access_point_is_refreshed_after_repeated_gateway_failure(monkeyp
     assert "api.exness.com/v1/trading/access-point" in Client.calls[1]
     assert "ap-new.exness.com" in Client.calls[2]
     assert client.access_point == "https://ap-new.exness.com"
+
+
+def test_auto_live_candles_accepts_nested_exness_bid_ohlc_payload():
+    import time
+    import main
+
+    now = int(time.time())
+    latest = (now // 60) * 60 - 60
+    candles = []
+    for index in range(60):
+        stamp = latest - (59 - index) * 60
+        price = 1.10 + index * 0.00001
+        candles.append({
+            "time": stamp,
+            "bid": {"open": price, "high": price + 0.0001,
+                    "low": price - 0.0001, "close": price + 0.00002},
+            "volume": "10",
+        })
+
+    class FakeClient:
+        def read_candles(self, instrument, timeframe, start, count, price_type):
+            assert (instrument, timeframe, price_type) == ("AUDCAD", "M1", "bid")
+            return {"candles": candles}
+
+    result = main._auto_live_candles(FakeClient(), "AUDCAD", "1m", count=60)
+    assert len(result) == 60
+    assert result[-1].close == pytest.approx(1.10059 + 0.00002)
+    assert result[-1].volume == 10.0
+
+
+def test_auto_live_candles_still_rejects_malformed_ohlc():
+    import time
+    import main
+
+    now = int(time.time())
+    latest = (now // 60) * 60 - 60
+    candles = []
+    for index in range(60):
+        stamp = latest - (59 - index) * 60
+        price = 1.10 + index * 0.00001
+        candles.append({"time": stamp, "open": price, "high": price + 0.0001,
+                       "low": price - 0.0001, "close": price, "volume": 10})
+    candles[-1]["bid"] = {"open": 1.1, "high": 1.0, "low": 1.2, "close": 1.1}
+
+    class FakeClient:
+        def read_candles(self, *args, **kwargs):
+            return {"candles": candles}
+
+    with pytest.raises(ValueError, match="Invalid OHLC"):
+        main._auto_live_candles(FakeClient(), "AUDCAD", "1m", count=60)
