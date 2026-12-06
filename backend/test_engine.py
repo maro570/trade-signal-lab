@@ -833,7 +833,7 @@ def test_ai_review_uses_one_provider_when_primary_agrees_and_risk_is_low(monkeyp
     assert result["ai_consensus"]["advisory_stop"] is False
 
 
-def test_strategy_and_engine_config_edits_require_learning_approval(monkeypatch):
+def test_strategy_and_engine_config_edits_require_admin_and_valid_payload(monkeypatch):
     from fastapi.testclient import TestClient
     from main import app
 
@@ -841,9 +841,11 @@ def test_strategy_and_engine_config_edits_require_learning_approval(monkeypatch)
     headers = {"X-Admin-Token": "approval-gate-token-" + "x" * 32}
     client = TestClient(app)
 
+    assert client.put("/research/strategy-config", json={}).status_code == 403
+    assert client.put("/research/engine-config", json={}).status_code == 403
     strategy = client.put("/research/strategy-config", headers=headers, json={})
     engines = client.put("/research/engine-config", headers=headers, json={})
-    assert strategy.status_code == 409
-    assert engines.status_code == 409
-    assert "explicit_approval" in strategy.text
-    assert "explicit_approval" in engines.text
+    assert strategy.status_code == 422
+    assert engines.status_code == 422
+    assert "strategy_config_requires_global_strategies" in strategy.text
+    assert "engine_config_requires_global_engines" in engines.text
