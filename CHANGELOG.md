@@ -1,3 +1,12 @@
+## Android 1.34.28 / Exness connectivity hardening
+- Remove the misleading api.exness.com default from Exness Gateway setup; require the actual DNS-widget Gateway from Exness Key Management.
+- Reject documentation-only Exness example hosts instead of saving them as account Gateways.
+- Refresh stale account Access Points on 500/502/503/504; do not retry a known-failing Access Point when Gateway refresh fails.
+- Parse Retry-After as delta-seconds or HTTP-date with bounded waits; preserve 429 cooldown behavior.
+- Add a clear User-Agent and verify the account_id echoed by Access Point discovery.
+- Add regression tests for stale Access Point recovery, failed refresh, account identity mismatch, and documentation-host rejection.
+- All verification remains signed GET/read-only; no broker orders are sent.
+
 ## Android 1.34.27
 - Restore Home as the default launch destination; notification deep links still open their requested destination.
 - Expand the existing Performance window by default and refresh its server-backed metrics every 60 seconds while it is open.
