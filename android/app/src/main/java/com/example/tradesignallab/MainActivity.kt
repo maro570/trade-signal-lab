@@ -1733,7 +1733,30 @@ private fun TradeDashboard() {
                 }
                 "notifications" -> {
                     UiSectionHeading("مركز التنبيهات", "اضغط على أي تنبيه لفتح تفاصيله الكاملة")
-                    val selectedEvent = (0 until supervisorEvents.length()).mapNotNull { supervisorEvents.optJSONObject(it) }
+                    val allSupervisorEvents = (0 until supervisorEvents.length()).mapNotNull { supervisorEvents.optJSONObject(it) }
+                    val visibleSupervisorEvents = allSupervisorEvents
+                        .filterNot { event ->
+                            val payload = event.optJSONObject("payload") ?: JSONObject()
+                            val kind = event.optString("event_type")
+                            val reason = payload.optString("reason")
+                            (kind == "ai_review" && payload.optString("status") == "unavailable") ||
+                                (kind == "execution_status" && reason in setOf(
+                                    "broker_read_only_history_poll",
+                                    "isolated_broker_read_only_real_history_poll"
+                                ))
+                        }
+                        .distinctBy { event ->
+                            val payload = event.optJSONObject("payload") ?: JSONObject()
+                            val details = payload.optJSONObject("details") ?: JSONObject()
+                            listOf(
+                                event.optString("event_type"),
+                                payload.optString("component"),
+                                payload.optString("reason"),
+                                payload.optString("http_status"),
+                                details.optString("error_type")
+                            ).joinToString("|")
+                        }
+                    val selectedEvent = allSupervisorEvents
                         .firstOrNull { it.optString("event_id") == selectedNotificationEventId }
                     if (selectedEvent != null) {
                         val eventPayload = selectedEvent.optJSONObject("payload") ?: JSONObject()
@@ -1795,14 +1818,13 @@ private fun TradeDashboard() {
                                     Text(supervisorStatusText.ifBlank { "لا توجد مشكلة حالية مسجلة." }, style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                                 }
-                                Text(supervisorEvents.length().toString(), color = Color(0xFF55E7B5), fontWeight = FontWeight.Bold)
+                                Text(visibleSupervisorEvents.size.toString(), color = Color(0xFF55E7B5), fontWeight = FontWeight.Bold)
                             }
-                            if (supervisorEvents.length() == 0) {
+                            if (visibleSupervisorEvents.isEmpty()) {
                                 Text("ستظهر التنبيهات عند حدوث تغيير مهم.", style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else {
-                                for (i in 0 until minOf(supervisorEvents.length(), 25)) {
-                                    val event = supervisorEvents.optJSONObject(i) ?: continue
+                                for (event in visibleSupervisorEvents.take(25)) {
                                     val payload = event.optJSONObject("payload") ?: JSONObject()
                                     val details = payload.optJSONObject("details") ?: JSONObject()
                                     val kind = event.optString("event_type", "system")
