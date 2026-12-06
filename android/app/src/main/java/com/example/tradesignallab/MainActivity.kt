@@ -1247,6 +1247,12 @@ private fun TradeDashboard() {
                         UiMetricCard("طلبات", filteredJournal.size.toString(), "سجل التطبيق", Color(0xFF6BBEFF), Modifier.weight(1f))
                         UiMetricCard("صفقات", filteredBrokerDeals.size.toString(), "سجل Exness", Color(0xFF42DDAA), Modifier.weight(1f))
                     }
+                    var showTradeHistoryDetails by remember { mutableStateOf(false) }
+                    OutlinedButton(onClick = { showTradeHistoryDetails = !showTradeHistoryDetails },
+                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                        Text(if (showTradeHistoryDetails) "إخفاء السجلات" else "عرض سجل التنفيذ وExness")
+                    }
+                    if (showTradeHistoryDetails) {
                     Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B),
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1303,6 +1309,7 @@ private fun TradeDashboard() {
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             }
                         }
+                    }
                     }
                 }
                 "ai_chat" -> {
@@ -1769,6 +1776,7 @@ private fun TradeDashboard() {
                                 details.optString("error_type")
                             ).joinToString("|")
                         }
+                    var showAllNotifications by remember { mutableStateOf(false) }
                     val selectedEvent = allSupervisorEvents
                         .firstOrNull { it.optString("event_id") == selectedNotificationEventId }
                     if (selectedEvent != null) {
@@ -1821,6 +1829,12 @@ private fun TradeDashboard() {
                                     Button(onClick = { activeScreen = if (selectedEvent.optString("event_type") == "execution_status") "trades" else "ai_chat" },
                                         modifier = Modifier.weight(1f)) { Text("فتح الموافقات") }
                                 }
+                                if (visibleSupervisorEvents.size > 5) {
+                                    TextButton(onClick = { showAllNotifications = !showAllNotifications },
+                                        modifier = Modifier.fillMaxWidth()) {
+                                        Text(if (showAllNotifications) "عرض آخر 5 تنبيهات فقط" else "عرض كل التنبيهات (${visibleSupervisorEvents.size})")
+                                    }
+                                }
                             }
                         }
                     }
@@ -1839,7 +1853,8 @@ private fun TradeDashboard() {
                                 Text("ستظهر التنبيهات عند حدوث تغيير مهم.", style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else {
-                                for (event in visibleSupervisorEvents.take(25)) {
+                                val eventLimit = if (showAllNotifications) 25 else 5
+                                for (event in visibleSupervisorEvents.take(eventLimit)) {
                                     val payload = event.optJSONObject("payload") ?: JSONObject()
                                     val details = payload.optJSONObject("details") ?: JSONObject()
                                     val kind = event.optString("event_type", "system")
