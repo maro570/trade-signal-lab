@@ -2108,6 +2108,8 @@ def exness_api_analyze(instrument: str, timeframe: str, start: str,
         timestamp_gaps = []
         for previous, current in zip(normalized, normalized[1:]):
             delta = current.timestamp - previous.timestamp
+            if delta < expected_seconds * 0.9:
+                raise ValueError("Exness candle timestamps do not match the requested timeframe")
             if delta > expected_seconds * 1.5:
                 timestamp_gaps.append({
                     "from_timestamp": previous.timestamp,
