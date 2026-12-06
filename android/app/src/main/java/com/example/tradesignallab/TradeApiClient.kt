@@ -131,7 +131,10 @@ object TradeApiClient {
     private fun request(baseUrl: String, path: String): Request.Builder {
         val builder = Request.Builder().url(normalizedBase(baseUrl) + path)
         val token = apiToken
-        if (token.isNotBlank()) builder.header("Authorization", "Bearer $token")
+        require(token.isNotBlank()) {
+            "أدخل TSL_API_TOKEN المطابق لقيمة TSL_API_TOKEN على الخادم قبل استدعاء واجهات API المحمية."
+        }
+        builder.header("Authorization", "Bearer $token")
         return builder
     }
 
