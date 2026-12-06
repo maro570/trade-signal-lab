@@ -490,3 +490,28 @@ def test_read_orders_rejects_invalid_filters_and_cursor_combinations(kwargs):
     client = _test_client()
     with pytest.raises(ExnessConfigError):
         client.read_orders(**kwargs)
+
+
+def test_http_429_preserves_bounded_retry_after(monkeypatch):
+    import exness_api
+
+    class Response:
+        status_code = 429
+        is_redirect = False
+        headers = {"Retry-After": "120"}
+
+    class Client:
+        def __init__(self, **kwargs):
+            pass
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def get(self, *args, **kwargs):
+            return Response()
+
+    monkeypatch.setattr(exness_api.httpx, "Client", Client)
+    client = _test_client()
+    client.access_point = "https://ap-test.exness.com"
+    with pytest.raises(exness_api.ExnessAPIError, match=r"HTTP 429 retry_after_seconds=120"):
+        client._get_json(client.access_point, "/v1/market-data/test")

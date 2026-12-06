@@ -320,3 +320,69 @@ def test_demo_trade_learning_accepts_all_supported_timeframes(tmp_path, monkeypa
             "buy", 1.0, "USD", f"2026-01-01T00:0{index}:00Z", True
         )
         assert result["recorded"] is True
+
+
+def test_error_diagnosis_uses_deterministic_journal_evidence_without_fake_tool_claims(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+
+    token = "diagnosis-test-token-" + ("x" * 32)
+    monkeypatch.setenv("APP_CONFIG_TOKEN", token)
+    events = [{
+        "event_id": "test-event-429",
+        "account_mode": "demo",
+        "event_type": "risk_gate",
+        "occurred_at": "2026-12-05T20:00:00Z",
+        "payload": {
+            "component": "auto_live_cycle",
+            "reason": "exness_market_data_rate_limited_retry_in_120s",
+            "instrument": "EURUSD",
+            "timeframe": "5m",
+        },
+    }]
+
+    monkeypatch.setattr(main.ai_supervisor, "recent_events", lambda limit=50: events)
+    monkeypatch.setattr(main.ai_supervisor, "record_event", lambda **kwargs: True)
+
+    response = TestClient(main.app).post(
+        "/ai/supervisor/diagnose-errors",
+        headers={"X-Admin-Token": token},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["source_events"][0]["event_id"] == "test-event-429"
+    assert body["provider"] == "server_rules"
+    assert body["diagnoses"][0]["type"] == "exness_rate_limit"
+    assert body["diagnoses"][0]["evidence"]["retry_after_seconds"] == 120
+    assert "get_recent_errors" not in body["reply"]
+    assert body["orders_sent"] is False
+    assert body["settings_changed"] is False
+
+
+def test_event_journal_keeps_full_safe_diagnostic_fields(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_AI_LEARNING_DB_PATH", str(tmp_path / "diagnostics.sqlite3"))
+    summary = "تفاصيل تشخيصية " * 45
+    ai_supervisor.record_event(
+        "http-5xx-diagnostic", "system", "exception",
+        {
+            "component": "/ai/providers",
+            "request_method": "GET",
+            "request_path": "/ai/providers",
+            "error_type": "RuntimeError",
+            "http_status": 500,
+            "reason": "server_returned_http_5xx",
+            "details": {
+                "summary": summary,
+                "source_event_ids": ["event-1", "event-2"],
+                "private_key": "must-not-persist",
+            },
+        },
+    )
+    event = ai_supervisor.recent_events("system", 10)[0]
+    payload = event["payload"]
+    assert payload["request_method"] == "GET"
+    assert payload["request_path"] == "/ai/providers"
+    assert len(payload["details"]["summary"]) == len(summary)
+    assert payload["details"]["source_event_ids"] == ["event-1", "event-2"]
+    assert "private_key" not in json.dumps(payload)
+    assert "must-not-persist" not in json.dumps(payload)

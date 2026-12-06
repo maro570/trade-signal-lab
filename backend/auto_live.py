@@ -11,7 +11,7 @@ from timeframe_catalog import TIMEFRAME_SECONDS
 INTERVALS = TIMEFRAME_SECONDS
 DEFAULTS = {"armed": "0", "account_mode": "demo", "instrument": "EURUSD", "timeframe": "5m",
             "min_score": "90", "position_value": "100.00", "last_candle_ts": "0", "failures": "0",
-            "halted_reason": "", "last_decision": "", "last_reason": "", "last_run_at": "",
+            "halted_reason": "", "last_decision": "", "last_reason": "", "last_run_at": "", "market_data_cooldown_until": "0",
             "day": "", "day_equity": "", "orders_sent": "0", "ai_provider": "",
             "pending_candidate": "", "pending_expires_at": "0", "pending_candidate_id": "",
             "require_trade_approval": "1", "scan_all": "0", "scan_cursor": "0", "scan_total": "0", "last_scan_key": "", "scan_processed": "0", "scan_skipped": "0", "scan_last_instrument": "", "scan_last_timeframe": "", "scan_candle_cursors": "{}", "scan_recent_candidates": "[]", "research_only": "0", "lifecycle_last_check_at": "", "lifecycle_status": "not_checked", "lifecycle_positions_count": "0", "lifecycle_last_error": "", "lifecycle_demo_last_check_at": "", "lifecycle_demo_status": "not_checked", "lifecycle_demo_positions_count": "0", "lifecycle_demo_last_error": "", "lifecycle_real_last_check_at": "", "lifecycle_real_status": "not_checked", "lifecycle_real_positions_count": "0", "lifecycle_real_last_error": ""}

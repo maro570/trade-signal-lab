@@ -342,3 +342,16 @@ def test_transaction_event_records_all_correlated_deals_from_payload_array(monke
     assert all(row["account_mode"] == "demo" and row["client_request_id"] == "open-key"
                for row in fills)
     assert [row["direction"] for row in fills] == ["buy", "sell"]
+
+
+def test_profiles_default_to_durable_data_dir_when_no_explicit_override(monkeypatch, tmp_path):
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "d" * 40)
+    monkeypatch.delenv("EXN_PROFILES_ENCRYPTED", raising=False)
+    monkeypatch.delenv("TSL_EXNESS_PROFILES_ENV_PATH", raising=False)
+    monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
+    from exness_profiles import save_profile, get_profile
+    save_profile("demo", "exnsk-durable-key", private_key_hex(), "333333", "https://api.exness.com")
+    durable_file = tmp_path / "exness_profiles.env"
+    assert durable_file.is_file()
+    assert "exnsk-durable-key" not in durable_file.read_text(encoding="utf-8")
+    assert get_profile("demo")["account_id"] == "333333"

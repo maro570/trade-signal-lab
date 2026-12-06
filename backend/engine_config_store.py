@@ -22,7 +22,7 @@ def _path() -> Path:
 
 
 def _defaults() -> dict[str, Any]:
-    return {"global": {"minimum_active_engines": 5, "maximum_dispersion_pct": 2.0},
+    return {"global": {"minimum_active_engines": 8, "maximum_dispersion_pct": 2.0},
             "engines": {key: {"enabled": True, "weight": 1.0, "timeframes": list(TIMEFRAMES)}
                         for key in ENGINE_IDS}}
 
@@ -50,8 +50,8 @@ def _validate(payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("invalid_engine_global_config")
     minimum = g["minimum_active_engines"]
     dispersion = g["maximum_dispersion_pct"]
-    if isinstance(minimum, bool) or not isinstance(minimum, int) or not 4 <= minimum <= 8:
-        raise ValueError("minimum_active_engines_must_be_4_to_8")
+    if isinstance(minimum, bool) or not isinstance(minimum, int) or minimum != 8:
+        raise ValueError("minimum_active_engines_must_equal_8")
     if isinstance(dispersion, bool) or not isinstance(dispersion, (int, float)) or not math.isfinite(dispersion) or not 0.1 <= dispersion <= 20:
         raise ValueError("maximum_dispersion_pct_invalid")
     if not isinstance(engines, dict) or set(engines) != set(ENGINE_IDS):
@@ -63,8 +63,8 @@ def _validate(payload: dict[str, Any]) -> dict[str, Any]:
             raise ValueError("invalid_engine_fields:" + key)
         weight = row["weight"]
         frames = row["timeframes"]
-        if not isinstance(row["enabled"], bool):
-            raise ValueError("invalid_engine_enabled:" + key)
+        if row["enabled"] is not True:
+            raise ValueError("all_eight_engines_must_remain_enabled:" + key)
         if isinstance(weight, bool) or not isinstance(weight, (int, float)) or not math.isfinite(weight) or not 0 <= weight <= 5:
             raise ValueError("invalid_engine_weight:" + key)
         if (not isinstance(frames, list) or not frames or any(not isinstance(x, str) for x in frames)

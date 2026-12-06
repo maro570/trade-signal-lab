@@ -87,7 +87,7 @@ def _safe_payload(value: dict[str, Any]) -> dict[str, Any]:
     allowed = {
         "symbol", "instrument", "timeframe", "direction", "score", "quality",
         "regime", "decision", "status", "reason", "component", "latency_ms",
-        "http_status", "engine_count", "strategy_count", "error_type",
+        "http_status", "request_method", "request_path", "engine_count", "strategy_count", "error_type",
         "source", "data_is_live", "event_count", "details"
     }
     result: dict[str, Any] = {}
@@ -101,13 +101,22 @@ def _safe_payload(value: dict[str, Any]) -> dict[str, Any]:
         elif isinstance(item, list):
             result[key] = [str(x)[:120] for x in item[:12] if isinstance(x, (str, int, float, bool))]
         elif isinstance(item, dict) and key == "details":
-            result[key] = {
-                str(k)[:60]: (v[:160] if isinstance(v, str) else v)
-                for k, v in list(item.items())[:12]
-                if str(k).lower() not in {"api_key", "private_key", "token", "secret", "password", "authorization"}
-                and (isinstance(v, (str, int, float, bool)) or v is None)
-                and not (isinstance(v, float) and not math.isfinite(v))
-            }
+            safe_details = {}
+            for detail_key, detail_value in list(item.items())[:12]:
+                normalized_key = str(detail_key).lower()
+                if normalized_key in {"api_key", "private_key", "token", "secret", "password", "authorization"}:
+                    continue
+                if isinstance(detail_value, str):
+                    safe_details[str(detail_key)[:60]] = detail_value[:1400 if normalized_key == "summary" else 240]
+                elif isinstance(detail_value, list):
+                    safe_details[str(detail_key)[:60]] = [
+                        str(value)[:180] for value in detail_value[:12]
+                        if isinstance(value, (str, int, float, bool))
+                    ]
+                elif isinstance(detail_value, (int, float, bool)) or detail_value is None:
+                    if not isinstance(detail_value, float) or math.isfinite(detail_value):
+                        safe_details[str(detail_key)[:60]] = detail_value
+            result[key] = safe_details
     return result
 
 

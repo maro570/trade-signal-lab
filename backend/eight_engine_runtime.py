@@ -26,6 +26,19 @@ ENGINE_SPECS = (
     ("sundial_base_128m", "sundial", "sundial-base-128m"),
 )
 ENGINE_IDS = tuple(row[0] for row in ENGINE_SPECS)
+# Peak RSS observed in the user's isolated inference validation. Unknown engines
+# inherit the largest observed peak until measured. The reserve protects the API,
+# SQLite journals and the OS inside the same cgroup.
+ENGINE_PEAK_RSS_MB = {
+    "chronos_bolt_tiny": 821,
+    "chronos_2": 1252,
+    "granite_ttm_r2": 920,
+    "kronos_mini": 635,
+    "toto_2_22m": 995,
+    "toto_2_4m": 842,
+    "tirex": 1252,
+    "sundial_base_128m": 1252,
+}
 _ENSEMBLE_LOCK = threading.Lock()
 
 def _validated_candles(candles: list[Any]) -> list[dict[str, Any]]:
@@ -62,6 +75,16 @@ def run_engine_forecast(engine_id: str, candles: list[Any], timeframe: str,
     if timeframe not in TIMEFRAMES:
         raise ValueError("unsupported_timeframe")
     rows = _validated_candles(candles)
+    reserve_mb = max(128, int(os.getenv("TSL_ENGINE_MEMORY_RESERVE_MB", "200")))
+    required_mb = ENGINE_PEAK_RSS_MB[engine_id] + reserve_mb
+    available_mb = memory_headroom_mb()
+    if available_mb is None:
+        raise RuntimeError(engine_id + ": memory_headroom_unavailable_fail_closed")
+    if available_mb < required_mb:
+        raise RuntimeError(
+            f"{engine_id}: memory_budget_blocked:{available_mb}MB_available:"
+            f"{required_mb}MB_required_including_reserve"
+        )
     spec = next(item for item in ENGINE_SPECS if item[0] == engine_id)
     python = ENV_ROOT / spec[1] / "bin" / "python"
     checkpoint = MODEL_ROOT / spec[2]
@@ -115,7 +138,17 @@ def run_engine_forecast(engine_id: str, candles: list[Any], timeframe: str,
     change = (values[-1] / last - 1.0) * 100.0
     if not math.isfinite(change):
         raise RuntimeError(engine_id + ": invalid_forecast_return")
-    result.update({"return_pct":change,"latency_seconds":round(time.monotonic()-started,3)})
+    result.update({
+        "return_pct": change,
+        "latency_seconds": round(time.monotonic() - started, 3),
+        "memory_budget": {
+            "headroom_before_mb": available_mb,
+            "observed_peak_rss_mb": ENGINE_PEAK_RSS_MB[engine_id],
+            "reserve_mb": reserve_mb,
+            "required_headroom_mb": required_mb,
+            "policy": "sequential_isolated_process_fail_closed",
+        },
+    })
     return result
 
 def _weighted_median(values: list[tuple[float, float]]) -> float | None:
@@ -144,7 +177,8 @@ def _run_eight_engine_ensemble_locked(candles: list[Any], timeframe: str,
               if rules.get(engine_id, {}).get("enabled", True)
               and timeframe in rules.get(engine_id, {}).get("timeframes", list(TIMEFRAMES))
               and float(rules.get(engine_id, {}).get("weight", 1.0)) > 0]
-    minimum_active = int(global_rules.get("minimum_active_engines", 5))
+    # The production contract is all eight engines; persisted legacy settings cannot weaken this gate.
+    minimum_active = len(ENGINE_IDS)
     outputs, failures = [], []
     started = time.monotonic()
     if len(active) < minimum_active:
@@ -167,7 +201,12 @@ def _run_eight_engine_ensemble_locked(candles: list[Any], timeframe: str,
             result["decision_weight"] = float(rule.get("weight", 1.0))
             outputs.append(result)
         except Exception as exc:
-            failures.append({"engine_id": engine_id, "error": str(exc)[:500]})
+            message = str(exc)[:500]
+            failures.append({"engine_id": engine_id, "error": message})
+            # A resource gate failure means the remaining batch cannot be safely
+            # completed in this cycle. Stop immediately and let the scheduler retry.
+            if "memory_budget_blocked" in message or "memory_headroom_unavailable" in message:
+                break
     returns = [float(row["return_pct"]) for row in outputs]
     complete = len(outputs) == len(active) and not failures
     up = sum(value > 0 for value in returns)

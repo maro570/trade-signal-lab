@@ -174,22 +174,27 @@ class TradeOpportunityService : Service() {
         val tp = c.optDouble("take_profit", 0.0)
         val upside = if (entry > 0.0) kotlin.math.abs(tp - entry) / entry * 100.0 else 0.0
         val downside = if (entry > 0.0) kotlin.math.abs(entry - sl) / entry * 100.0 else 0.0
-        val body = "$side • ${c.optString("timeframe")} • قوة ${c.optInt("score")}/100 • دخول ${c.optString("entry")} • وقف ${c.optString("stop_loss")} • هدف ${c.optString("take_profit")}"
+        val account = c.optString("account_mode", "demo").uppercase()
+        val volume = c.optString("volume", "—")
+        val expiry = c.optString("expiry", c.optString("expires_at", "—"))
+        val body = "الحساب: $account • ${c.optString("instrument")} • $side\nالإطار: ${c.optString("timeframe")} • التقييم: ${c.optInt("score")}/100\nالحجم: $volume • الدخول: ${c.optString("entry")}\nوقف الخسارة: ${c.optString("stop_loss")} • الهدف: ${c.optString("take_profit")}\nانتهاء الفرصة: $expiry"
         val yes = PendingIntent.getBroadcast(this, id.hashCode(), Intent(this, TradeOpportunityActionReceiver::class.java)
             .setAction(ACTION_APPROVE).putExtra(EXTRA_CANDIDATE_ID, id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val no = PendingIntent.getBroadcast(this, id.hashCode() xor 0x55aa, Intent(this, TradeOpportunityActionReceiver::class.java)
             .setAction(ACTION_REJECT).putExtra(EXTRA_CANDIDATE_ID, id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val open = PendingIntent.getActivity(this, 8802, Intent(this, MainActivity::class.java)
+            .putExtra("open_screen", "trades")
+            .putExtra("candidate_id", id)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(this, CHANNEL_OPPORTUNITY)
             .setSmallIcon(android.R.drawable.stat_notify_more).setContentTitle(title).setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$body\nالعائد المحتمل ${"%.2f".format(upside)}% • المخاطرة ${"%.2f".format(downside)}%"))
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$body\nالعائد المحتمل ${"%.2f".format(upside)}% • المخاطرة ${"%.2f".format(downside)}%\nتأكد من الحساب والتفاصيل قبل الموافقة."))
             .setContentIntent(open).setAutoCancel(false).setOnlyAlertOnce(true)
             .setTimeoutAfter(120_000L).setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM).setColor(0xFF20C997.toInt())
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .addAction(android.R.drawable.checkbox_on_background, "دخول", yes)
-            .addAction(android.R.drawable.ic_delete, "رفض", no).build()
+            .addAction(android.R.drawable.checkbox_on_background, "موافقة على الصفقة", yes)
+            .addAction(android.R.drawable.ic_delete, "رفض الصفقة", no).build()
         getSystemService(NotificationManager::class.java).notify(id.hashCode(), n)
     }
 

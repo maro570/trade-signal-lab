@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field, model_validator
 from cryptography.fernet import Fernet
 import math
 import re
+import traceback
 from datetime import datetime, timezone, timedelta
 from indicators import calculate_indicators, calculate_indicator_series, detect_divergences
 from advanced import (classify_regime, risk_decision, monte_carlo_risk)
@@ -53,20 +54,29 @@ app.add_middleware(GZipMiddleware, minimum_size=1024)
 install_security(app)
 
 
-def _record_server_error_event(request: Request, error_type: str, http_status: int) -> None:
-    """Persist sanitized server failures so Android can request local diagnosis."""
+def _record_server_error_event(request: Request, error_type: str, http_status: int,
+                              exc: Exception | None = None) -> None:
+    """Persist sanitized, actionable server failure metadata without secrets or query strings."""
     try:
         route = request.scope.get("route")
         component = getattr(route, "path", None) or "unmatched_route"
         mode = request.path_params.get("account_mode") if isinstance(request.path_params, dict) else None
         account_mode = mode if mode in {"demo", "real"} else "system"
+        frames = traceback.extract_tb(exc.__traceback__) if exc is not None and exc.__traceback__ else []
+        stack_signature = "|".join(
+            f"{frame.filename.rsplit('/', 1)[-1]}:{frame.name}:{frame.lineno}"
+            for frame in frames[-4:]
+        )[:500]
         ai_supervisor.record_event(
             event_id=f"http-error:{time.time_ns()}",
             account_mode=account_mode,
             event_type="exception",
             payload={"component": str(component)[:120],
+                     "request_method": str(request.method)[:12],
+                     "request_path": str(request.url.path)[:180],
                      "error_type": str(error_type)[:80],
                      "http_status": int(http_status),
+                     "stack_signature": stack_signature,
                      "status": "server_error",
                      "reason": "server_returned_http_5xx"},
         )
@@ -80,7 +90,7 @@ async def capture_server_errors(request: Request, call_next):
     try:
         response = await call_next(request)
     except Exception as exc:
-        _record_server_error_event(request, type(exc).__name__, 500)
+        _record_server_error_event(request, type(exc).__name__, 500, exc)
         raise
     if response.status_code >= 500:
         _record_server_error_event(request, "http_5xx_response", response.status_code)
@@ -270,7 +280,7 @@ class AIReviewRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_providers(self):
-        allowed={"gemini", "groq", "cloudflare", "zai", "deepseek", "fortytwo"}
+        allowed={"gemini", "groq", "cloudflare", "zai"}
         if len(set(self.providers)) != len(self.providers) or any(p not in allowed for p in self.providers):
             raise ValueError("providers must be a unique list of supported AI providers; an empty list uses the quota-aware router")
         return self
@@ -288,7 +298,7 @@ class AIChatRequest(BaseModel):
     @model_validator(mode="after")
     def validate_chat(self):
         if self.provider not in {"auto", "local", "gemini", "groq", "cloudflare", "zai"}:
-            raise ValueError("chat supports local server AI, automatic routing, or one of the four primary providers; DeepSeek and Fortytwo are review-only")
+            raise ValueError("unsupported AI chat provider")
         if any(item.role not in {"user", "assistant"} for item in self.messages):
             raise ValueError("chat roles must be user or assistant")
         if self.messages[-1].role != "user":
@@ -314,7 +324,7 @@ class AIProviderTestRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_provider(self):
-        if self.provider not in {"gemini", "groq", "cloudflare", "zai", "deepseek", "fortytwo"}:
+        if self.provider not in {"gemini", "groq", "cloudflare", "zai"}:
             raise ValueError("provider must be one of the six supported AI reviewers")
         return self
 
@@ -1331,25 +1341,6 @@ def ai_supervisor_demo_history_report(
         raise HTTPException(502, str(exc)) from None
 
 
-_DEEPSEEK_DEMO_PRIVATE_KEYS = {
-    "account_id", "account_fingerprint", "deal_id", "order_id", "position_id",
-    "login", "email", "phone", "api_key", "password", "access_token",
-    "raw_deals", "raw_orders", "credentials",
-}
-
-
-def _deepseek_demo_evidence_snapshot(value: Any) -> Any:
-    """Remove account/broker identifiers and raw records before optional paid DeepSeek review."""
-    if isinstance(value, dict):
-        return {str(key): _deepseek_demo_evidence_snapshot(item)
-                for key, item in value.items() if str(key).lower() not in _DEEPSEEK_DEMO_PRIVATE_KEYS}
-    if isinstance(value, list):
-        return [_deepseek_demo_evidence_snapshot(item) for item in value]
-    if isinstance(value, tuple):
-        return [_deepseek_demo_evidence_snapshot(item) for item in value]
-    return value
-
-
 @app.post("/ai/supervisor/demo-history/review")
 async def ai_supervisor_demo_history_review(
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
@@ -1404,11 +1395,6 @@ async def ai_supervisor_demo_history_review(
         run_id = str(time.time_ns())
         reviewers = {}
         review_provider_order = ["gemini", "groq", "cloudflare", "zai"]
-        deepseek_demo_review_accepted = os.getenv("TSL_AI_DEEPSEEK_DEMO_REVIEW_ACCEPTED", "false").strip().lower() in {"1", "true", "yes", "on"}
-        if deepseek_demo_review_accepted and "deepseek" in eligible:
-            # DeepSeek direct API may receive only this Demo-only aggregated evidence snapshot
-            # after a separate privacy opt-in; no real-account history or broker identifiers are included.
-            review_provider_order.append("deepseek")
         for provider in review_provider_order:
             if not configured.get(provider, {}).get("configured"):
                 reviewers[provider] = {"status": "skipped_not_configured"}
@@ -1427,9 +1413,7 @@ async def ai_supervisor_demo_history_review(
                     "testable recommendations. Never invent net PnL when costs are incomplete. "
                     "Do not authorize or execute Real trading. Return the required review JSON."
                 )
-                provider_snapshot = (_deepseek_demo_evidence_snapshot(snapshot)
-                                     if provider == "deepseek" else snapshot)
-                result = await review_with_provider(provider, provider_snapshot, system_prompt=prompt)
+                result = await review_with_provider(provider, snapshot, system_prompt=prompt)
             except Exception as exc:
                 result = {"provider": provider, "status": "review_failed",
                           "error_type": type(exc).__name__, "execution": "advisory_only"}
@@ -1459,8 +1443,6 @@ async def ai_supervisor_demo_history_review(
             "status": "reviewed" if successful else "no_successful_reviewer",
             "reviewers": reviewers, "successful_reviewers": successful,
             "all_four_reviewers_succeeded": all(name in successful for name in ("gemini", "groq", "cloudflare", "zai")),
-            "deepseek_demo_review_enabled": deepseek_demo_review_accepted,
-            "deepseek_demo_review_attempted": "deepseek" in reviewers,
             "provider_router": ai_provider_router.status(),
             "raw_deals_or_identifiers_sent_to_ai": False,
             "settings_changed": False, "settings_recommendations_require_manual_review": True,
@@ -1626,7 +1608,8 @@ def exness_live_status():
             "automatic_execution_blocker": auto_blocker,
             "required_api_scope": "Trading Full for the selected Exness profile; Demo and Real credentials remain separate",
             "live_controls": {"max_volume_hard_cap": "0.01", "max_open_positions_default": 1,
-                              "max_daily_requests_default": 3, "stop_loss_required": True,
+                              "max_daily_requests_default": None, "analysis_daily_request_cap": None,
+                              "stop_loss_required": True,
                               "take_profit_required": True, "duplicate_request_blocking": True},
             "known_gaps": ["daily realized-loss accounting requires complete Exness deal-history pagination and live account validation before any execution gate can be approved",
                            "Android background delivery depends on OS notification and battery policies"],
@@ -1657,7 +1640,9 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
     if not math.isfinite(volume) or volume <= 0 or volume > min(max_volume, 0.01):
         raise HTTPException(422, detail="Volume exceeds the hard-coded 0.01 safety ceiling")
     max_positions = min(1, max(1, int(os.getenv("LIVE_TRADING_MAX_OPEN_POSITIONS", "1"))))
-    max_daily = min(3, max(1, int(os.getenv("LIVE_TRADING_MAX_DAILY_TRADES", "3"))))
+    # No app-imposed daily order-request ceiling. Broker/API throttles, idempotency,
+    # open-position and daily-loss gates remain authoritative.
+    max_daily = 0
     try:
         if account_mode not in {None, "demo", "real"}:
             raise ValueError("account_mode must be demo or real")
@@ -2428,6 +2413,11 @@ def _auto_live_cycle() -> dict:
     if st["armed"] != "1":
         return {"decision": "IDLE"}
     mode, instrument, timeframe = st["account_mode"], st["instrument"], st["timeframe"]
+    cooldown_until = int(st.get("market_data_cooldown_until", "0") or 0)
+    if cooldown_until > int(time.time()):
+        return {"decision": "WAIT", "reason": "exness_market_data_cooldown_active",
+                "retry_after_seconds": cooldown_until - int(time.time()),
+                "orders_sent": False}
     # Keep an existing opportunity available until it is accepted, rejected, or expires.
     if st.get("pending_candidate"):
         try:
@@ -2524,15 +2514,22 @@ def _auto_live_cycle() -> dict:
         except ExnessAPIError as exc:
             message = str(exc)
             if "HTTP 429" in message:
-                return done("WAIT", "exness_market_data_rate_limited")
+                match = re.search(r"retry_after_seconds=(\d+)", message)
+                retry_seconds = int(match.group(1)) if match else 60
+                retry_seconds = max(60, min(900, retry_seconds))
+                auto_live.set_state(market_data_cooldown_until=str(int(time.time()) + retry_seconds))
+                return done("WAIT", f"exness_market_data_rate_limited_retry_in_{retry_seconds}s")
             if any(code in message for code in ("HTTP 400", "HTTP 403", "HTTP 404", "HTTP 422")):
+                status_match = re.search(r"HTTP (400|403|404|422)", message)
+                status_code = status_match.group(1) if status_match else "unknown"
+                reason = "market_data_unavailable_for_instrument_http_" + status_code
                 if scan_context:
                     auto_live.set_state(scan_skipped=int(st.get("scan_skipped", "0")) + 1)
                     advance_scan()
-                    return done("SKIPPED", "market_data_unavailable_for_instrument")
+                    return done("SKIPPED", reason)
                 # A single selected instrument may be disabled, renamed, or unavailable
                 # for this account. Report a safe WAIT state instead of surfacing EXEC error.
-                return done("WAIT", "market_data_unavailable_for_instrument")
+                return done("WAIT", reason)
             raise
         except (ValueError, KeyError, TypeError) as exc:
             if scan_context:
@@ -2593,6 +2590,16 @@ def _auto_live_cycle() -> dict:
         from forecast_monitor import record_engine_ensemble_forecasts
         calibration_journal = record_engine_ensemble_forecasts(
             symbol=instrument, timeframe=timeframe, candles=candles[-512:], ensemble=engine_report)
+        if (engine_report.get("complete") is not True
+                or int(engine_report.get("engines_succeeded", 0)) != 8):
+            # Do not advance the all-assets scanner or candle cursor on a resource
+            # shortage/incomplete ensemble. Retry this exact market and timeframe
+            # on the next bounded server cycle; partial models can never create orders.
+            failure_ids = [
+                str(item.get("engine_id", "unknown")) + ":" + str(item.get("error", "failed"))[:100]
+                for item in engine_report.get("failures", []) if isinstance(item, dict)
+            ]
+            return done("WAIT", "eight_engine_ensemble_incomplete:" + ",".join(failure_ids))
         consensus = fuse_research_decisions(engine_report, strategy_report)
         exit_result = _auto_live_close_opposite_position(
             client, mode, instrument, timeframe, candle_ts, consensus, research_only
@@ -2769,6 +2776,16 @@ def _auto_live_cycle() -> dict:
         return {"decision":"WAIT","reason":reason,"consensus":consensus,
                 "execution":"no_order_submitted","candidate_created":False,
                 "orders_sent":False}
+    except ExnessAPIError as exc:
+        message = str(exc)
+        if "HTTP 429" in message:
+            match = re.search(r"retry_after_seconds=(\d+)", message)
+            retry_seconds = int(match.group(1)) if match else 60
+            retry_seconds = max(60, min(900, retry_seconds))
+            auto_live.set_state(market_data_cooldown_until=str(int(time.time()) + retry_seconds))
+            return done("WAIT", f"exness_market_data_rate_limited_retry_in_{retry_seconds}s")
+        logging.warning("Exness read-only research request failed: %s", message[:160])
+        return done("WAIT", "exness_read_only_request_failed:" + message[:140])
     except Exception as exc:
         logging.exception("Unified Exness research cycle failed closed")
         return done("WAIT", "research_pipeline_blocked:" + type(exc).__name__ + ":" + str(exc)[:140])
@@ -2803,7 +2820,8 @@ def exness_live_auto_status():
                           "monitoring": "continuous_read_only_reconciliation_and_broker_sl_tp_verification"},
             "automatic_opposite_signal_exit_enabled": os.getenv("LIVE_AUTO_EXIT_ON_OPPOSITE_SIGNAL", "false").strip().lower() == "true",
             "pending_candidate": (json.loads(st["pending_candidate"]) if st.get("pending_candidate") else None),
-            "limits": {"max_volume": "0.01", "max_open_positions": 1, "max_daily_orders": 3,
+            "limits": {"max_volume": "0.01", "max_open_positions": 1, "max_daily_orders": None,
+                       "app_daily_analysis_request_cap": None, "app_daily_order_request_cap": None,
                        "max_daily_loss_pct": float(os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"))},
             "demo_auto_allowed": _auto_live_flags("demo") is None,
             "real_auto_allowed": _auto_live_flags("real") is None,
@@ -2947,7 +2965,7 @@ def exness_live_auto_approval_mode(req: AutoLiveApprovalModeRequest,
         raise HTTPException(403, "Explicit settings confirmation is required")
     st = auto_live.get_state()
     if st.get("armed") != "1":
-        raise HTTPException(423, "Start the Real auto-trading engine before changing its live confirmation policy")
+        raise HTTPException(423, "Start the selected account auto-trading engine before changing its trade confirmation policy")
     if not req.require_trade_approval:
         mode = st.get("account_mode")
         if mode not in {"demo", "real"}:
@@ -3353,11 +3371,14 @@ async def _ai_supervisor_start_loop():
                             payload={
                                 "status": result.get("status", "unknown"),
                                 "component": f"{provider}_supervisor",
-                                "reason": review.get("severity", review.get("risk_level", "unavailable")),
+                                "reason": review.get("severity", review.get("risk_level", result.get("status", "unknown"))),
                                 "details": {
-                                    "summary": str(review.get("summary", ""))[:160],
+                                    "summary": str(review.get("summary", result.get("message", "")))[:240],
                                     "findings": " | ".join(review.get("findings", review.get("red_flags", []))[:5])[:220],
-                                    "recommended_checks": " | ".join(review.get("recommended_checks", review.get("missing_data", []))[:5])[:220]
+                                    "recommended_checks": " | ".join(review.get("recommended_checks", review.get("missing_data", []))[:5])[:220],
+                                    "error_type": str(result.get("error_type", ""))[:80],
+                                    "http_status": result.get("http_status"),
+                                    "retry_after_seconds": result.get("retry_after_seconds")
                                 }
                             }
                         )
@@ -3384,7 +3405,7 @@ async def _ai_supervisor_start_loop():
                             "نفّذ مراجعة تشغيلية مختصرة للنظام الآن باستخدام أدوات القراءة المتاحة. "
                             "راجع صحة المحركات الثمانية، بيانات التوقعات المستقبلية، نتائج Demo المغلقة "
                             "والتكاليف، صحة مزودي الذكاء الاصطناعي، وأحداث النظام الحديثة. "
-                            "افحص get_recent_errors لكل من Demo وReal والنظام. إذا وجدت استثناءات، ابحث عبر search_web باستخدام نوع الخطأ واسم المكوّن فقط، ثم اشرح السبب المحتمل والدليل وخطوات تحقق آمنة. "
+                            "استخدم get_recent_errors وget_system_overview وget_ai_provider_health لجمع الأدلة الفعلية. استخدم search_web فقط إذا أظهرت حالة الإنترنت أنه متاح؛ إذا كان البحث غير متاح أو فشل، اذكر ذلك صراحة ولا تدّع أنك بحثت. لا تقل إن أداة غير موجودة إذا كانت متاحة في قائمة الأدوات، ولا تخمّن طريقة استخدامها. ابحث بنوع الخطأ واسم المكوّن فقط دون بيانات حساب أو أسرار. "
                             "ميّز بوضوح بين السبب المؤكد والفرضية، ولا تقل إن الخطأ أُصلح إلا إذا وُجد اختبار يثبت ذلك. إذا لم توجد أخطاء حديثة، اذكر ذلك. "
                             "لا تستخدم نشاط Real للتعلم. اذكر فقط مشكلة مثبتة أو نقص دليل واضح، "
                             "وحدد شدتها وما يحتاج انتباه المستخدم. لا تقترح تنفيذ صفقة أو تغيير إعدادات. "
@@ -3409,6 +3430,22 @@ async def _ai_supervisor_start_loop():
                 raise
             except Exception as exc:
                 logging.warning("Local AI supervisor review unavailable: %s", type(exc).__name__)
+                try:
+                    ai_supervisor.record_event(
+                        event_id=f"local-ai-supervisor-error:{time.time_ns()}",
+                        account_mode="system", event_type="ai_review",
+                        payload={
+                            "status": "unavailable",
+                            "component": "local_ai_primary_supervisor",
+                            "reason": "local_review_failed",
+                            "details": {
+                                "error_type": type(exc).__name__,
+                                "summary": "تعذرت المراجعة التشغيلية للعقل المحلي؛ راجع جاهزية llama.cpp وسجل الأخطاء المرتبط."
+                            }
+                        }
+                    )
+                except Exception as event_exc:
+                    logging.warning("Local AI supervisor failure event write failed: %s", type(event_exc).__name__)
 
             # Autonomous Demo-only strategy learning cycle: analyze closed Demo evidence
             # and publish a review event. It never writes strategy/engine/risk settings.
@@ -4031,19 +4068,12 @@ def get_strategy_config_history(limit: int = 30,
 @app.put("/research/strategy-config")
 async def update_strategy_config(request: Request,
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    """Atomically save a full strategy configuration using optimistic revision control."""
+    """Direct edits are disabled; only an explicitly approved learning proposal may promote settings."""
     _require_supervisor_admin(x_admin_token)
-    try:
-        payload = await request.json()
-        if not isinstance(payload, dict):
-            raise ValueError("request_must_be_object")
-        expected_revision = payload.pop("expected_revision", None)
-        reason = payload.pop("reason", "user_update")
-        if set(payload) != {"global", "strategies"}:
-            raise ValueError("config_must_contain_global_and_strategies_only")
-        return strategy_config_store.save_config(payload, expected_revision=expected_revision, reason=reason)
-    except ValueError as exc:
-        raise HTTPException(409 if "revision_conflict" in str(exc) else 422, str(exc)) from None
+    raise HTTPException(
+        status_code=409,
+        detail="direct_strategy_edits_disabled_use_demo_learning_proposal_and_explicit_approval",
+    )
 
 
 @app.post("/research/strategy-config/rollback")
@@ -4263,7 +4293,7 @@ async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] =
     candidates = ai_provider_router.available_providers(configured)
     if operational:
         # Never send operational journals, account history or system internals to newly added providers.
-        candidates = [name for name in candidates if name not in {"deepseek", "fortytwo"}]
+        candidates = [name for name in candidates if name in ai_provider_router.PROVIDER_ORDER]
     if requested:
         requested_set = set(requested)
         candidates = [name for name in candidates if name in requested_set]
@@ -4331,14 +4361,14 @@ def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-
                           "runtime": "llama.cpp", "location": "backend_server_only",
                           "model_weights_in_android_app": False}
     active_review_providers = {name: providers.get(name, {}) for name in ai_provider_router.available_providers(providers)
-                               if name not in {"deepseek", "fortytwo"}}
+                               if name in ai_provider_router.PROVIDER_ORDER}
     return {"supervisor": ai_supervisor.status(),
             "gemini": providers.get("gemini", {}), "zai": providers.get("zai", {}),
             "providers": providers,
             "provider_roles": PROVIDER_ROLES,
             "provider_router": ai_provider_router.status(),
             "chat_providers": ({name: providers.get(name, {}) for name in ai_provider_router.available_providers(providers)
-                                if name not in {"deepseek", "fortytwo"}}
+                                if name in ai_provider_router.PROVIDER_ORDER}
                                | ({"local": providers["local"]} if local_state.get("ready") else {})),
             "automatic_review": {
                 "enabled": any(item.get("configured", False) for item in active_review_providers.values()),
@@ -4432,6 +4462,13 @@ def create_ai_learning_proposal(x_admin_token: str = Header(default="", alias="X
     proposal = learning_approval_store.create_proposal(
         strategy_revision=strategy["revision"], engine_revision=engines["revision"],
         strategy_config=proposed_strategy, engine_config=proposed_engines, evidence=evidence)
+    ai_supervisor.record_event(
+        event_id=f"learning-proposal-pending:{proposal['proposal_id']}",
+        account_mode="demo", event_type="ai_review",
+        payload={"status": "pending", "component": "demo_learning_approval",
+                 "reason": "demo_evidence_proposal_created",
+                 "details": {"proposal_id": proposal["proposal_id"],
+                             "summary": "اقتراح تحسين جديد مبني على أدلة Demo؛ يحتاج موافقتك قبل حفظ أي إعدادات."}})
     return {
         "proposal_id": proposal["proposal_id"], "status": "pending",
         "account_mode": "demo", "evidence": evidence,
@@ -4465,6 +4502,13 @@ def decide_ai_learning_proposal(req: LearningProposalDecisionRequest,
         proposal = learning_approval_store.get_proposal(req.proposal_id)
         if not req.confirm:
             rejected = learning_approval_store.decide(req.proposal_id, "rejected", req.note or "user_rejected")
+            ai_supervisor.record_event(
+                event_id=f"learning-proposal-rejected:{req.proposal_id}",
+                account_mode="system", event_type="ai_review",
+                payload={"status": "rejected", "component": "demo_learning_approval",
+                         "reason": "explicit_user_rejection",
+                         "details": {"proposal_id": req.proposal_id,
+                                     "summary": "تم رفض اقتراح التعلم؛ لم تتغير إعدادات المحركات أو الاستراتيجيات."}})
             return {"status": rejected["status"], "settings_changed": False,
                     "orders_sent": False, "real_trading_enabled": False}
         strategy_now = strategy_config_store.get_config()
@@ -4610,42 +4654,111 @@ async def ai_supervisor_project_review(
 @app.post("/ai/supervisor/diagnose-errors")
 async def ai_supervisor_diagnose_errors(
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    """Immediately diagnose newly observed exception events using local AI only."""
+    """Build deterministic diagnostics from sanitized server events; no model guesses."""
     _require_supervisor_admin(x_admin_token)
-    state = await local_ai_runtime.readiness()
-    if not state.get("ready"):
-        raise HTTPException(status_code=503, detail={
-            "code": "local_ai_not_ready",
-            "reason": state.get("reason", "local_ai_unavailable"),
-            "settings_changed": False, "orders_sent": False,
+
+    # Use only recorded facts. This endpoint remains available if the local model
+    # is offline and cannot invent causes or claim that a repair was completed.
+    journal = ai_supervisor.recent_events(limit=100)
+    source_events = []
+    for event in journal:
+        if event.get("event_type") not in {"exception", "risk_gate", "ai_review"}:
+            continue
+        payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
+        source_events.append({
+            "event_id": event.get("event_id"),
+            "account_mode": event.get("account_mode"),
+            "event_type": event.get("event_type"),
+            "occurred_at": event.get("occurred_at"),
+            "payload": payload,
         })
-    result = await local_ai_runtime.chat(
-        [{"role": "user", "content": (
-            "شخّص الأخطاء المسجلة حديثًا الآن. استخدم get_recent_errors أولًا، "
-            "ثم search_web للبحث عن نوع الخطأ والمكوّن فقط دون أي معرّفات أو أسرار. "
-            "لكل خطأ اذكر المكوّن، السبب المؤكد إن توفر أو الاحتمال بوضوح، الدليل، "
-            "وخطوات تحقق وإصلاح آمنة. لا تدّع أن الإصلاح تم اختباره. "
-            "إذا لم توجد أخطاء حديثة فقل ذلك. لا تغيّر إعدادات ولا تنفذ أوامر أو صفقات. أجب بالعربية."
-        )}],
-        max_tokens=320,
-    )
-    summary = str(result.get("reply", "")).strip()[:1100]
+        if len(source_events) >= 12:
+            break
+
+    if not source_events:
+        return {"status": "no_recent_errors", "event_id": None,
+                "reply": "لا توجد أخطاء أو بوابات مخاطر حديثة مسجلة في سجل الخادم.",
+                "source_events": [], "provider": "local",
+                "orders_sent": False, "settings_changed": False,
+                "can_execute_orders": False, "can_change_settings": False}
+
+    # Produce deterministic, evidence-bound diagnostics. The local LLM previously
+    # returned generic or contradictory claims despite the explicit evidence prompt.
+    diagnoses = []
+    for event in source_events:
+        payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
+        details = payload.get("details") if isinstance(payload.get("details"), dict) else {}
+        reason = str(payload.get("reason", ""))
+        status = payload.get("http_status", details.get("http_status"))
+        if reason == "server_returned_http_5xx" or (isinstance(status, int) and status >= 500):
+            diagnoses.append({
+                "event_id": event.get("event_id"),
+                "type": "server_5xx",
+                "message": "الخادم أعاد خطأ HTTP 5xx. السبب الجذري غير محسوم من سجل التنبيه وحده.",
+                "evidence": {
+                    "method": payload.get("request_method"),
+                    "path": payload.get("request_path"),
+                    "http_status": status,
+                    "error_type": payload.get("error_type"),
+                    "stack_signature": payload.get("stack_signature"),
+                },
+                "next_step": "مطابقة المسار وبصمة الاستدعاء مع سجل تشغيل Blitz في نفس وقت الحدث؛ لا يمكن الجزم بالإصلاح قبل ذلك.",
+            })
+        elif "rate_limited" in reason or "HTTP 429" in reason:
+            match = re.search(r"(?:retry_in_|retry_after_seconds=)(\d+)", reason)
+            retry = int(match.group(1)) if match else details.get("retry_after_seconds")
+            diagnoses.append({
+                "event_id": event.get("event_id"),
+                "type": "exness_rate_limit",
+                "message": "Exness فرضت حدًا مؤقتًا على طلبات بيانات السوق؛ هذا ليس إشارة تداول ولا خطأ محرك.",
+                "evidence": {"instrument": payload.get("instrument"),
+                             "timeframe": payload.get("timeframe"),
+                             "retry_after_seconds": retry},
+                "next_step": "احترام مهلة الانتظار ثم استئناف طلبات السوق تدريجيًا.",
+            })
+        elif event.get("event_type") == "ai_review" and (
+                payload.get("status") == "unavailable" or details.get("status") == "unavailable"):
+            diagnoses.append({
+                "event_id": event.get("event_id"),
+                "type": "ai_provider_unavailable",
+                "message": "مراجعة مزود الذكاء الاصطناعي لم تكتمل؛ لا توجد نتيجة تحليل صالحة لهذا الحدث.",
+                "evidence": {"component": payload.get("component"),
+                             "error_type": details.get("error_type", payload.get("error_type")),
+                             "http_status": details.get("http_status", payload.get("http_status")),
+                             "retry_after_seconds": details.get("retry_after_seconds")},
+                "next_step": "فحص حالة المزود والحصة والمهلة؛ لا تُعرض مراجعة غير مكتملة كتشخيص.",
+            })
+        else:
+            diagnoses.append({
+                "event_id": event.get("event_id"),
+                "type": str(event.get("event_type", "unknown")),
+                "message": "الحدث مسجل، لكن البيانات المتاحة لا تثبت سببًا جذريًا.",
+                "evidence": {"component": payload.get("component"),
+                             "reason": reason, "status": payload.get("status"),
+                             "error_type": payload.get("error_type")},
+                "next_step": "جمع سجل الخادم المرتبط بالحدث قبل اقتراح إصلاح.",
+            })
+    summary = json.dumps(diagnoses[:12], ensure_ascii=False, separators=(",", ":"))[:1400]
     diagnosis_event_id = f"local-ai-error-diagnosis:{time.time_ns()}"
-    if summary:
-        ai_supervisor.record_event(
-            event_id=diagnosis_event_id,
-            account_mode="system", event_type="ai_review",
-            payload={
-                "status": "diagnosed",
-                "component": "local_ai_error_diagnostics",
-                "reason": "new_exception_notification",
-                "details": {"summary": summary, "orders_sent": False,
-                            "settings_changed": False, "internet_search_status": result.get("internet_search_status", "unknown")},
+    ai_supervisor.record_event(
+        event_id=diagnosis_event_id,
+        account_mode="system", event_type="ai_review",
+        payload={
+            "status": "evidence_diagnosis",
+            "component": "local_ai_error_diagnostics",
+            "reason": "deterministic_source_event_diagnosis",
+            "details": {
+                "summary": summary,
+                "diagnoses": diagnoses[:12],
+                "source_event_ids": [item["event_id"] for item in source_events],
+                "orders_sent": False, "settings_changed": False,
+                "internet_search_status": "not_used",
             },
-        )
-    return {"status": "diagnosed" if summary else "empty_diagnosis",
-            "event_id": diagnosis_event_id if summary else None,
-            "reply": summary, "provider": "local",
+        },
+    )
+    return {"status": "diagnosed", "event_id": diagnosis_event_id,
+            "reply": summary, "diagnoses": diagnoses[:12],
+            "source_events": source_events, "provider": "server_rules",
             "orders_sent": False, "settings_changed": False,
             "can_execute_orders": False, "can_change_settings": False}
 
@@ -4795,7 +4908,7 @@ async def ai_supervisor_review(x_admin_token: str = Header(default="", alias="X-
     _require_supervisor_admin(x_admin_token)
     configured = ai_provider_status()
     provider_names = [name for name in ai_provider_router.available_providers(configured)
-                      if name not in {"deepseek", "fortytwo"}]
+                      if name in ai_provider_router.PROVIDER_ORDER]
     if not provider_names:
         return {"status": "skipped_no_eligible_provider", "execution": "advisory_only",
                 "provider_router": ai_provider_router.status(),
@@ -4970,32 +5083,27 @@ def ai_providers_endpoint():
                           "runtime": "llama.cpp", "location": "backend_server_only",
                           "model_weights_in_android_app": False}
     confirmed_free_tier = [name for name in ai_provider_router.PROVIDER_ORDER
-                           if name != "deepseek" and ai_provider_router.provider_api_allowed(name)]
-    confirmed_paid_usage = [name for name in ai_provider_router.PROVIDER_ORDER
-                            if name == "deepseek" and ai_provider_router.provider_api_allowed(name)]
+                           if ai_provider_router.provider_api_allowed(name)]
+    eligible = ai_provider_router.available_providers(providers)
+    if local_state.get("ready"):
+        eligible = ["local"] + eligible
     return {"providers": providers,
             "provider_roles": PROVIDER_ROLES,
             "provider_router": ai_provider_router.status(),
             "free_tier_policy": {
                 "confirmed_providers": confirmed_free_tier,
-                "eligible_providers": [name for name in ai_provider_router.available_providers(providers) if name != "deepseek"] + (["local"] if local_state.get("ready") else []),
+                "eligible_providers": eligible,
                 "paid_usage_allowed_by_default": False
             },
             "provider_usage_policy": {
                 "confirmed_free_tier_providers": confirmed_free_tier,
-                "confirmed_paid_usage_providers": confirmed_paid_usage,
                 "eligible_providers": ai_provider_router.available_providers(providers),
-                "paid_usage_allowed_by_default": False,
-                "fortytwo_free_model_requires_explicit_data_sharing_acknowledgement": True,
-                "fortytwo_free_model_data_policy": "requests are collected and used to improve Fortytwo services; never send personal, confidential or secret data",
-                "deepseek_api_is_paid_and_requires_explicit_paid_usage_opt_in": True,
-                "deepseek_demo_review_requires_separate_opt_in": True,
-                "deepseek_demo_review_opt_in": os.getenv("TSL_AI_DEEPSEEK_DEMO_REVIEW_ACCEPTED", "false").strip().lower() in {"1", "true", "yes", "on"}
+                "paid_usage_allowed_by_default": False
             },
             "role": "independent_advisory_review_only",
             "keys_location": "backend/.env", "keys_exposed": False,
             "configuration_available": len(os.getenv("APP_CONFIG_TOKEN", "").strip()) >= 32,
-            "note": "LLM reviews cannot create, modify, or override a trading signal. Fortytwo is limited to de-identified technical reviews; DeepSeek API is paid and opt-in."}
+            "note": "AI reviews are advisory only and cannot create, modify, or override a trading signal."}
 
 
 @app.post("/ai/configure")
@@ -5152,18 +5260,12 @@ def get_engine_config_history(limit: int = 30,
 @app.put("/research/engine-config")
 async def update_engine_config(request: Request,
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Direct edits are disabled; only an explicitly approved learning proposal may promote settings."""
     _require_supervisor_admin(x_admin_token)
-    try:
-        payload = await request.json()
-        if not isinstance(payload, dict):
-            raise ValueError("engine_config_must_be_object")
-        expected_revision = payload.pop("expected_revision", None)
-        reason = payload.pop("reason", "user_update")
-        if set(payload) != {"global", "engines"}:
-            raise ValueError("engine_config_requires_global_and_engines")
-        return engine_config_store.save_config(payload, expected_revision, reason)
-    except ValueError as exc:
-        raise HTTPException(409 if "revision_conflict" in str(exc) else 422, str(exc)) from None
+    raise HTTPException(
+        status_code=409,
+        detail="direct_engine_edits_disabled_use_demo_learning_proposal_and_explicit_approval",
+    )
 
 
 @app.post("/research/engine-config/rollback")

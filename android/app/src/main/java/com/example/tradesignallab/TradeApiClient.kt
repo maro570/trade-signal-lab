@@ -538,6 +538,26 @@ object TradeApiClient {
     }
 
 
+    fun chatWithAI(baseUrl: String, adminToken: String, provider: String, messages: List<JSONObject>): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب للمحادثة." }
+        require(provider in setOf("auto", "local", "gemini", "groq", "cloudflare", "zai"))
+        require(messages.isNotEmpty() && messages.size <= 16)
+        requireServerReady(baseUrl)
+        val rows = JSONArray()
+        messages.takeLast(16).forEach { item ->
+            rows.put(JSONObject().put("role", item.optString("role")).put("content", item.optString("content")))
+        }
+        val body = JSONObject().put("provider", provider).put("messages", rows)
+        val req = request(baseUrl, "/ai/chat")
+            .header("X-Admin-Token", adminToken.trim())
+            .post(body.toString().toRequestBody(jsonType)).build()
+        http.newCall(req).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${text.take(500)}")
+            return JSONObject(text)
+        }
+    }
+
     fun aiProviderStatus(baseUrl: String): JSONObject = getJson(baseUrl, "/ai/providers")
 
     fun forecastPerformance(baseUrl: String): JSONObject =
@@ -751,6 +771,19 @@ object TradeApiClient {
         }
     }
 
+    fun runAISupervisorReview(baseUrl: String, adminToken: String): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لمراجعة الذكاء الاصطناعي." }
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/ai/supervisor/review")
+            .header("X-Admin-Token", adminToken.trim())
+            .post(JSONObject().toString().toRequestBody(jsonType)).build()
+        http.newCall(req).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${text.take(500)}")
+            return JSONObject(text)
+        }
+    }
+
     fun createLearningProposal(baseUrl: String, adminToken: String): JSONObject {
         require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لإنشاء مقترح التعلم." }
         requireServerReady(baseUrl)
@@ -866,19 +899,6 @@ object TradeApiClient {
         http.newCall(req).execute().use { response ->
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(400)}")
-            return JSONObject(body)
-        }
-    }
-
-    fun runAISupervisorReview(baseUrl: String, adminToken: String): JSONObject {
-        require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لتشغيل مراجعة الذكاء الاصطناعي." }
-        requireServerReady(baseUrl)
-        val req = request(baseUrl, "/ai/supervisor/review")
-            .header("X-Admin-Token", adminToken.trim())
-            .post(JSONObject().toString().toRequestBody(jsonType)).build()
-        http.newCall(req).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(300)}")
             return JSONObject(body)
         }
     }

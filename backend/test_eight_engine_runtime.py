@@ -38,6 +38,7 @@ def test_single_engine_uses_its_own_process_and_local_checkpoint(tmp_path, monke
     monkeypatch.setattr(runtime, "ENV_ROOT", engine_root)
     monkeypatch.setattr(runtime, "MODEL_ROOT", model_root)
     monkeypatch.setattr(runtime, "WORKER", worker)
+    monkeypatch.setattr(runtime, "memory_headroom_mb", lambda: 4096)
     captured = {}
 
     def fake_run(command, **kwargs):
@@ -52,6 +53,8 @@ def test_single_engine_uses_its_own_process_and_local_checkpoint(tmp_path, monke
     result = runtime.run_engine_forecast("chronos_bolt_tiny", candles(), "1m")
     assert result["engine_id"] == "chronos_bolt_tiny"
     assert result["return_pct"] > 0
+    assert result["memory_budget"]["headroom_before_mb"] == 4096
+    assert result["memory_budget"]["required_headroom_mb"] == 1021
     assert captured["command"][0] == str(python)
     assert captured["env"]["HF_HUB_OFFLINE"] == "1"
     assert captured["env"]["TSL_ENGINE_CHECKPOINT"] == str(checkpoint)
@@ -121,12 +124,11 @@ def test_eight_engine_ensemble_fails_closed_when_memory_is_unknown(monkeypatch):
 
 
 
-def test_engine_controls_skip_disabled_models_and_apply_weighted_consensus(tmp_path, monkeypatch):
+def test_engine_controls_apply_weights_without_disabling_any_engine(tmp_path, monkeypatch):
     import engine_config_store
     monkeypatch.setenv("TSL_ENGINE_CONFIG_DB_PATH", str(tmp_path / "engines.sqlite3"))
     config = engine_config_store.get_config()
     payload = {"global": config["global"], "engines": config["engines"]}
-    payload["engines"]["chronos_2"]["enabled"] = False
     payload["engines"]["chronos_bolt_tiny"]["weight"] = 3.0
     engine_config_store.save_config(payload, 0)
     calls = []
@@ -137,15 +139,15 @@ def test_engine_controls_skip_disabled_models_and_apply_weighted_consensus(tmp_p
     monkeypatch.setattr(runtime, "run_engine_forecast", fake_engine)
     monkeypatch.setattr(runtime, "memory_headroom_mb", lambda: 2048)
     result = runtime.run_eight_engine_ensemble(candles(), "5m")
-    assert "chronos_2" not in calls
-    assert len(calls) == 7
+    assert tuple(calls) == runtime.ENGINE_IDS
+    assert len(calls) == 8
     assert result["complete"] is True
-    assert result["engines_expected"] == 7
+    assert result["engines_expected"] == 8
     assert result["engines"][0]["decision_weight"] == 3.0
     assert result["live_eligible"] is False
 
 
-def test_engine_controls_fail_closed_below_minimum_active_count(tmp_path, monkeypatch):
+def test_engine_controls_reject_disabling_an_engine_or_lowering_minimum(tmp_path, monkeypatch):
     import engine_config_store
     monkeypatch.setenv("TSL_ENGINE_CONFIG_DB_PATH", str(tmp_path / "engines.sqlite3"))
     config = engine_config_store.get_config()
@@ -153,11 +155,33 @@ def test_engine_controls_fail_closed_below_minimum_active_count(tmp_path, monkey
     payload["global"]["minimum_active_engines"] = 5
     for key in list(payload["engines"])[4:]:
         payload["engines"][key]["enabled"] = False
-    engine_config_store.save_config(payload, 0)
+    with pytest.raises(ValueError):
+        engine_config_store.save_config(payload, 0)
+
+    # Even a legacy persisted configuration cannot weaken the runtime's eight-engine gate.
+    legacy = {"global": {"minimum_active_engines": 5, "maximum_dispersion_pct": 2.0},
+              "engines": payload["engines"]}
+    monkeypatch.setattr(engine_config_store, "get_config", lambda: legacy)
     monkeypatch.setattr(runtime, "memory_headroom_mb", lambda: 2048)
     monkeypatch.setattr(runtime, "run_engine_forecast", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not run")))
-    result = runtime.run_eight_engine_ensemble(candles(), "5m")
+    result = runtime._run_eight_engine_ensemble_locked(candles(), "5m")
     assert result["research_direction"] == "WAIT"
     assert result["complete"] is False
     assert result["live_eligible"] is False
     assert "minimum_active_engine_count_not_met" in result["live_blockers"]
+
+
+def test_each_engine_requires_its_measured_peak_plus_reserved_headroom(monkeypatch):
+    calls = []
+    monkeypatch.setattr(runtime, "memory_headroom_mb", lambda: 1400)
+    monkeypatch.setattr(runtime.subprocess, "run", lambda *a, **k: calls.append(a))
+    with pytest.raises(RuntimeError, match="chronos_2: memory_budget_blocked"):
+        runtime.run_engine_forecast("chronos_2", candles(), "1m")
+    assert calls == []
+
+    monkeypatch.setattr(runtime, "memory_headroom_mb", lambda: 1452)
+    monkeypatch.setattr(runtime.subprocess, "run", lambda *a, **k: calls.append(a))
+    # Resource gate passes; missing local paths are checked next, before model loading.
+    with pytest.raises(RuntimeError, match="dedicated_model_python_missing"):
+        runtime.run_engine_forecast("chronos_2", candles(), "1m")
+    assert calls == []
