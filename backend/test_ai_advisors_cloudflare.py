@@ -35,8 +35,17 @@ class _FakeAsyncClient:
                     '"missing_data":[],"summary":"synthetic test"}'
                 )
             })
+        is_review = any(
+            str(message.get("content", "")).startswith("Review this sanitized")
+            for message in (json or {}).get("messages", [])
+        )
+        content = (
+            '{"bias":"neutral","risk_level":"medium","red_flags":[],'
+            '"missing_data":[],"summary":"synthetic test"}'
+            if is_review else "synthetic assistant reply"
+        )
         return _FakeResponse({
-            "choices": [{"message": {"content": "synthetic assistant reply"}}],
+            "choices": [{"message": {"content": content}}],
             "usage": {"prompt_tokens": 2, "completion_tokens": 3},
         })
 
