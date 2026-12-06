@@ -855,9 +855,12 @@ async def exness_account_profile_configure(account_mode: str, request: Request,
         _load_private_key(private_key)
         gateway = _discovery_gateway_url(gateway)
         save_exness_profile(account_mode, api_key, private_key, account_id, gateway)
-    except (ValueError, OSError) as exc:
-        raise HTTPException(422 if isinstance(exc, ValueError) else 500,
-                            "Exness profile was not saved; verify key, private key, Gateway and backend storage.") from None
+    except ValueError as exc:
+        # Validation messages are deliberately sanitized (never include credential values).
+        raise HTTPException(422, detail=str(exc)) from None
+    except OSError:
+        raise HTTPException(500,
+                            "Exness profile was not saved because backend storage is unavailable.") from None
     return {"broker": "Exness", "account_mode": account_mode, "configured": True,
             "account_id_suffix": account_id[-4:], "credentials_returned": False,
             "storage": "encrypted backend environment profile", "execution": "unchanged"}
