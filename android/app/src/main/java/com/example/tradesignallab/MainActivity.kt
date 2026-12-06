@@ -1763,7 +1763,7 @@ private fun TradeDashboard() {
                                 }
                                 HorizontalDivider(color = Color(0xFF254457))
                                 Text("مزودو الذكاء الاصطناعي", fontWeight = FontWeight.Bold)
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     providerNames.forEach { provider ->
                                         val providerData = statsProviders?.optJSONObject(provider) ?: JSONObject()
                                         val ready = providerData.optBoolean("configured", false)
@@ -1772,7 +1772,7 @@ private fun TradeDashboard() {
                                         val successes = metrics.optInt("successes", 0)
                                         val failures = metrics.optInt("failures", 0)
                                         val latency = metrics.optInt("last_latency_ms", -1)
-                                        Surface(Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
+                                        Surface(Modifier.width(156.dp), shape = RoundedCornerShape(12.dp),
                                             color = if (ready) Color(0xFF10382F) else Color(0xFF332B25)) {
                                             Column(Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
                                                 horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
@@ -1789,7 +1789,7 @@ private fun TradeDashboard() {
                                         }
                                     }
                                 }
-                                Text("حالة التهيئة لا تعني نجاح آخر طلب؛ نتائج المراجعة والاتصال تُعرض من سجل الخادم.", style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD))
+                                Text("مقاييس المزودين تبدأ من آخر تشغيل للخادم؛ لا تعني التهيئة نجاح الطلب. الأسهم والمؤشرات غير المدعومة في Trader API لا تظهر كأدوات قابلة للتداول.", style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD))
                                 HorizontalDivider(color = Color(0xFF254457))
                                 Text("مسار تحليل وإرسال الصفقة", fontWeight = FontWeight.Bold)
                                 val pipelineSteps = listOf(
@@ -2668,7 +2668,7 @@ private fun TradeDashboard() {
                     Surface(shape = MaterialTheme.shapes.large, color = Color(0xFF082A2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF12C995))) {
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text("المسح والتحسين التلقائي", fontWeight = FontWeight.Bold, color = Color(0xFF35E6A7))
-                            Text("كل أصول Exness • 1m، 5m، 15m، 30m، 1h، 4h", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("كل أدوات Exness المدعومة عبر Trader API • 1m، 5m، 15m، 30m، 1h، 4h", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text("تُراجع نتائج Demo ومراجعات AI تلقائيًا. تبقى تغييرات الإعدادات خاضعة لشروط التعلّم والتحقق قبل اعتمادها.",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
