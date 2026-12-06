@@ -53,6 +53,8 @@ def test_single_engine_uses_its_own_process_and_local_checkpoint(tmp_path, monke
     result = runtime.run_engine_forecast("chronos_bolt_tiny", candles(), "1m")
     assert result["engine_id"] == "chronos_bolt_tiny"
     assert result["return_pct"] > 0
+    assert result["memory_budget"]["headroom_before_mb"] == 4096
+    assert result["memory_budget"]["required_headroom_mb"] == 1021
     assert captured["command"][0] == str(python)
     assert captured["env"]["HF_HUB_OFFLINE"] == "1"
     assert captured["env"]["TSL_ENGINE_CHECKPOINT"] == str(checkpoint)
