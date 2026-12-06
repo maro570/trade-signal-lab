@@ -88,7 +88,7 @@ def _safe_payload(value: dict[str, Any]) -> dict[str, Any]:
         "symbol", "instrument", "timeframe", "direction", "score", "quality",
         "regime", "decision", "status", "reason", "component", "latency_ms",
         "http_status", "request_method", "request_path", "engine_count", "strategy_count", "error_type",
-        "source", "data_is_live", "event_count", "details"
+        "source", "data_is_live", "event_count", "stack_signature", "diagnostic_summary", "details"
     }
     result: dict[str, Any] = {}
     for key, item in value.items():
@@ -97,7 +97,7 @@ def _safe_payload(value: dict[str, Any]) -> dict[str, Any]:
         if isinstance(item, (str, int, float, bool)) or item is None:
             if isinstance(item, float) and not math.isfinite(item):
                 continue
-            result[key] = item if not isinstance(item, str) else item[:240]
+            result[key] = item if not isinstance(item, str) else item[:500 if key == "stack_signature" else 360 if key == "diagnostic_summary" else 240]
         elif isinstance(item, list):
             result[key] = [str(x)[:120] for x in item[:12] if isinstance(x, (str, int, float, bool))]
         elif isinstance(item, dict) and key == "details":
