@@ -11,17 +11,17 @@ def test_engine_control_api_requires_admin_and_supports_rollback(tmp_path, monke
     headers = {"X-Admin-Token": "e" * 40}
     config = client.get("/research/engine-config", headers=headers).json()
     payload = {"global": config["global"], "engines": config["engines"]}
-    payload["engines"]["chronos_2"]["enabled"] = False
+    payload["engines"]["chronos_2"]["weight"] = 1.5
     saved = client.put("/research/engine-config", headers=headers,
         json={**payload, "expected_revision": 0})
-    assert saved.status_code == 409
-    unchanged = client.get("/research/engine-config", headers=headers).json()
-    assert unchanged["revision"] == 0
-    assert unchanged["engines"]["chronos_2"]["enabled"] is True
+    assert saved.status_code == 200
+    assert saved.json()["revision"] == 1
+    assert saved.json()["engines"]["chronos_2"]["weight"] == 1.5
     rolled = client.post("/research/engine-config/rollback", headers=headers,
-        json={"revision": 0, "expected_revision": 0})
+        json={"revision": 0, "expected_revision": 1})
     assert rolled.status_code == 200
-    assert rolled.json()["revision"] == 1
+    assert rolled.json()["revision"] == 2
+    assert rolled.json()["engines"]["chronos_2"]["weight"] == 1.0
     assert all(item["enabled"] is True for item in rolled.json()["engines"].values())
 
 
@@ -36,3 +36,19 @@ def test_engine_control_store_revision_conflict_is_not_silently_overwritten(tmp_
         assert "revision_conflict" in str(exc)
     else:
         raise AssertionError("stale engine configuration must be rejected")
+
+
+def test_engine_config_api_rejects_disabling_required_engine(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_ENGINE_CONFIG_DB_PATH", str(tmp_path / "engines-disabled.sqlite3"))
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "d" * 40)
+    client = TestClient(main.app)
+    headers = {"X-Admin-Token": "d" * 40}
+    config = client.get("/research/engine-config", headers=headers).json()
+    payload = {"global": config["global"], "engines": config["engines"]}
+    payload["engines"]["chronos_2"]["enabled"] = False
+    saved = client.put("/research/engine-config", headers=headers,
+        json={**payload, "expected_revision": 0})
+    assert saved.status_code == 422
+    unchanged = client.get("/research/engine-config", headers=headers).json()
+    assert unchanged["revision"] == 0
+    assert unchanged["engines"]["chronos_2"]["enabled"] is True
