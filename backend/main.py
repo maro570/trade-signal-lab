@@ -117,10 +117,12 @@ MONITOR_AI_CACHE: Dict[str, tuple[float, dict]] = {}
 _AUTO_SCAN_UNIVERSE_CACHE: Dict[str, tuple[float, list[str]]] = {}
 _EXNESS_UNIVERSE_AUDIT_CACHE: Dict[str, tuple[float, dict]] = {}
 
-def _raise_exness_api_http_error(exc: ExnessAPIError) -> None:
-    """Map broker throttling to HTTP 429; preserve genuine upstream failures as 502."""
+def _raise_exness_api_http_error(exc: Exception, detail_prefix: str = "") -> None:
+    """Map Exness throttling to HTTP 429 consistently across every account and route."""
     message = str(exc)
-    if "HTTP 429" in message or "cooldown active" in message.lower():
+    if isinstance(exc, ExnessAPIError) and (
+        "HTTP 429" in message or "cooldown active" in message.lower()
+    ):
         match = re.search(r"retry_after_seconds=(\d+)", message)
         retry_after = max(1, min(3600, int(match.group(1)))) if match else 30
         raise HTTPException(
@@ -128,7 +130,10 @@ def _raise_exness_api_http_error(exc: ExnessAPIError) -> None:
             detail="Exness rate limit active; retry after the indicated delay.",
             headers={"Retry-After": str(retry_after)},
         ) from None
-    raise HTTPException(status_code=502, detail=message) from None
+    raise HTTPException(
+        status_code=502,
+        detail=f"{detail_prefix}{message}",
+    ) from None
 
 _ai_supervisor_task: Optional[asyncio.Task] = None
 
@@ -902,7 +907,7 @@ def exness_account_profile_snapshot(account_mode: str):
     except ExnessConfigError as exc:
         raise HTTPException(503, detail=str(exc)) from None
     except (ExnessAPIError, ValueError, TypeError) as exc:
-        raise HTTPException(502, detail=str(exc)) from None
+        _raise_exness_api_http_error(exc)
 
 
 @app.post("/exness/accounts/{account_mode}/test-connection")
@@ -929,7 +934,7 @@ def exness_account_profile_test(account_mode: str):
     except ExnessConfigError as exc:
         raise HTTPException(503, detail=str(exc)) from None
     except (ExnessAPIError, ValueError) as exc:
-        raise HTTPException(502, detail=str(exc)) from None
+        _raise_exness_api_http_error(exc)
 
 
 @app.get("/exness/accounts/{account_mode}/preflight")
@@ -1160,7 +1165,7 @@ def ai_supervisor_real_history_status(
         result["real_learning_blocker"] = "verified_net_pnl_and_strategy_attribution_required"
         return result
     except (ExnessConfigError, ExnessAPIError, ValueError) as exc:
-        raise HTTPException(502, str(exc)) from None
+        _raise_exness_api_http_error(exc)
 
 
 @app.post("/ai/supervisor/real-history/sync")
@@ -1171,7 +1176,7 @@ async def ai_supervisor_real_history_sync(
     try:
         return await asyncio.to_thread(_sync_real_learning_history)
     except (ExnessConfigError, ExnessAPIError, ValueError, OSError) as exc:
-        raise HTTPException(502, str(exc)) from None
+        _raise_exness_api_http_error(exc)
 
 
 def _sync_demo_learning_history() -> dict[str, Any]:
@@ -1230,7 +1235,7 @@ def ai_supervisor_demo_history_status(
         deal_status["order_history"] = demo_order_history_sync.status(client.account_id)
         return deal_status
     except (ExnessConfigError, ExnessAPIError, ValueError) as exc:
-        raise HTTPException(502, str(exc)) from None
+        _raise_exness_api_http_error(exc)
 
 
 @app.post("/ai/supervisor/demo-history/sync")
@@ -1242,7 +1247,7 @@ async def ai_supervisor_demo_history_sync(
         result = await asyncio.to_thread(_sync_demo_learning_history)
         return result
     except (ExnessConfigError, ExnessAPIError, ValueError, OSError) as exc:
-        raise HTTPException(502, str(exc)) from None
+        _raise_exness_api_http_error(exc)
 
 
 @app.post("/ai/supervisor/research-evidence")
@@ -1354,7 +1359,7 @@ def ai_supervisor_demo_history_report(
         }
         return report
     except (ExnessConfigError, ExnessAPIError, ValueError, KeyError, TypeError) as exc:
-        raise HTTPException(502, str(exc)) from None
+        _raise_exness_api_http_error(exc)
 
 
 @app.post("/ai/supervisor/demo-history/review")
@@ -1466,7 +1471,7 @@ async def ai_supervisor_demo_history_review(
             "execution": "sequential_advisory_review_only",
         }
     except (ExnessConfigError, ExnessAPIError, ValueError, KeyError, TypeError) as exc:
-        raise HTTPException(502, str(exc)) from None
+        _raise_exness_api_http_error(exc)
 
 
 @app.get("/exness/accounts/{account_mode}/deals")
@@ -1739,7 +1744,7 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
     except (ExnessConfigError, ValueError) as exc:
         raise HTTPException(422, detail=str(exc)) from None
     except ExnessAPIError as exc:
-        raise HTTPException(502, detail=str(exc)) from None
+        _raise_exness_api_http_error(exc)
 
 
 @app.get("/exness/live/preflight")
@@ -2634,7 +2639,7 @@ def _auto_live_cycle() -> dict:
             candles = _auto_live_candles(client, instrument, timeframe, count=513)
         except ExnessAPIError as exc:
             message = str(exc)
-            if "HTTP 429" in message:
+            if "HTTP 429" in message or "cooldown active" in message.lower():
                 match = re.search(r"retry_after_seconds=(\d+)", message)
                 retry_seconds = int(match.group(1)) if match else 60
                 retry_seconds = max(60, min(900, retry_seconds))
@@ -2899,7 +2904,7 @@ def _auto_live_cycle() -> dict:
                 "orders_sent":False}
     except ExnessAPIError as exc:
         message = str(exc)
-        if "HTTP 429" in message:
+        if "HTTP 429" in message or "cooldown active" in message.lower():
             match = re.search(r"retry_after_seconds=(\d+)", message)
             retry_seconds = int(match.group(1)) if match else 60
             retry_seconds = max(60, min(900, retry_seconds))
@@ -3020,7 +3025,7 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
     except (ExnessConfigError, ExnessAPIError) as exc:
-        raise HTTPException(502, str(exc)) from None
+        _raise_exness_api_http_error(exc)
     if req.ai_provider:
         from ai_advisors import PROVIDERS as _AI_PROVIDERS
         if req.ai_provider not in _AI_PROVIDERS:
