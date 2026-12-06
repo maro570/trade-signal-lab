@@ -173,6 +173,7 @@ jobs:
           echo "TSL_VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
       - name: Upload signed release APK artifact
         if: env.ANDROID_KEYSTORE_BASE64 != ''
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: trade-signal-lab-signed-release-${{ env.TSL_VERSION_NAME }}-${{ env.TSL_VERSION_CODE }}
@@ -228,6 +229,7 @@ jobs:
           test -s "$APK"
           sha256sum "$APK" | tee android-apk-sha256.txt
       - name: Upload APK
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: trade-signal-lab-final-debug-apk
