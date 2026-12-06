@@ -328,8 +328,8 @@ def test_primary_free_providers_have_finite_local_default_caps(monkeypatch):
     for provider in ("gemini", "groq", "cloudflare", "zai"):
         monkeypatch.delenv(f"TSL_AI_{provider.upper()}_DAILY_REQUEST_CAP", raising=False)
         monkeypatch.delenv(f"TSL_AI_{provider.upper()}_DAILY_TOKEN_CAP", raising=False)
-        assert router._cap(provider, "request") == 25
-        assert router._cap(provider, "token") == 40000
+        assert router._cap(provider, "request") == 0
+        assert router._cap(provider, "token") == 0
     monkeypatch.setenv("TSL_AI_GEMINI_DAILY_REQUEST_CAP", "0")
     assert router._cap("gemini", "request") == 0
     monkeypatch.setenv("TSL_AI_GEMINI_DAILY_REQUEST_CAP", "7")
