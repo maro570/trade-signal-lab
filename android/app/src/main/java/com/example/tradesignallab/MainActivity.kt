@@ -77,6 +77,22 @@ class MainActivity : ComponentActivity() {
         notificationNavigationHandler = handler
     }
 
+    fun clearInitialNavigationExtras() {
+        intent?.removeExtra("open_screen")
+        intent?.removeExtra("event_id")
+        intent?.removeExtra("candidate_id")
+    }
+
+    private fun dispatchNavigationIntent(source: Intent?) {
+        val screen = source?.getStringExtra("open_screen") ?: return
+        val handler = notificationNavigationHandler ?: return
+        val eventId = source.getStringExtra("event_id").orEmpty()
+        handler(screen, eventId)
+        source.removeExtra("open_screen")
+        source.removeExtra("event_id")
+        source.removeExtra("candidate_id")
+    }
+
     override fun onPause() {
         returnedFromBackground = true
         super.onPause()
@@ -86,14 +102,14 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         if (returnedFromBackground) {
             returnedFromBackground = false
-            notificationNavigationHandler?.invoke(intent?.getStringExtra("open_screen") ?: "home", intent?.getStringExtra("event_id").orEmpty())
+            dispatchNavigationIntent(intent)
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        notificationNavigationHandler?.invoke(intent.getStringExtra("open_screen") ?: "home", intent.getStringExtra("event_id").orEmpty())
+        dispatchNavigationIntent(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -221,8 +237,9 @@ private fun TradeDashboard() {
     DisposableEffect(activity) {
         activity?.setNotificationNavigationHandler { screen, eventId ->
             activeScreen = if (screen in setOf("home", "trades", "ai_chat", "stats", "notifications", "settings")) screen else "home"
-            if (eventId.isNotBlank()) selectedNotificationEventId = eventId
+            selectedNotificationEventId = eventId
         }
+        activity?.clearInitialNavigationExtras()
         onDispose { activity?.setNotificationNavigationHandler(null) }
     }
     BackHandler(
@@ -2727,12 +2744,13 @@ private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
 }
 
 
-private fun tradeAppPendingIntent(context: Context): PendingIntent {
+private fun tradeAppPendingIntent(context: Context, screen: String = "home"): PendingIntent {
     val intent = Intent(context, MainActivity::class.java).apply {
+        putExtra("open_screen", screen)
         flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
     }
     return PendingIntent.getActivity(
-        context, 7401, intent,
+        context, 7401 + screen.hashCode(), intent,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 }
@@ -2778,7 +2796,7 @@ fun postConnectionNotification(context: Context, connected: Boolean) {
     val body = if (connected) "عاد الاتصال بمحرك Trade Signal Lab." else "فقد التطبيق الاتصال بمحرك Trade Signal Lab. تم تعليق الاعتماد على بيانات السوق حتى عودة الاتصال."
     val notification = NotificationCompat.Builder(context, "tsl_events")
         .setSmallIcon(android.R.drawable.stat_notify_sync)
-        .setContentTitle(title).setContentText(body).setContentIntent(tradeAppPendingIntent(context)).setAutoCancel(true)
+        .setContentTitle(title).setContentText(body).setContentIntent(tradeAppPendingIntent(context, "home")).setAutoCancel(true)
         .setPriority(NotificationCompat.PRIORITY_HIGH).build()
     manager.notify(7302, notification)
 }
@@ -2790,7 +2808,7 @@ fun postLiveTradingNotification(context: Context, title: String, body: String) {
         .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
         .setContentTitle(title).setContentText(body)
         .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-        .setContentIntent(tradeAppPendingIntent(context)).setAutoCancel(true)
+        .setContentIntent(tradeAppPendingIntent(context, "trades")).setAutoCancel(true)
         .setPriority(NotificationCompat.PRIORITY_HIGH).build()
     context.getSystemService(NotificationManager::class.java).notify(7501, notification)
 }
