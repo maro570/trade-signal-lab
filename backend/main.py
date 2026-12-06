@@ -2245,8 +2245,6 @@ def _auto_live_candles(client, instrument: str, timeframe: str, count: int = 512
     age_after_close = now_ts - (out[-1].timestamp + seconds)
     if age_after_close < -5 or age_after_close > seconds * 2:
         raise ValueError("exness_latest_closed_candle_is_stale")
-    # Keep the exclusion count available to diagnostics without mutating candle records.
-    setattr(client, "_tsl_forming_candles_excluded", forming_excluded)
     return out[-count:]
 
 
