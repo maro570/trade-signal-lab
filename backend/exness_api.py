@@ -316,6 +316,9 @@ class ExnessReadOnlyClient:
             _check_rate_limit(self._state_key)
             path = f"/v1/trading/access-point?account_id={self.account_id}"
             result = self._get_json(self.gateway, path)
+            echoed_account_id = result.get("account_id")
+            if not isinstance(echoed_account_id, str) or echoed_account_id != self.account_id:
+                raise ExnessAPIError("Exness Access Point discovery account_id did not match the requested account")
             value = result.get("access_point")
             if not isinstance(value, str):
                 raise ExnessAPIError("Access Point discovery response did not include access_point")
