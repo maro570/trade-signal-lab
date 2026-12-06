@@ -1919,10 +1919,16 @@ private fun TradeDashboard() {
                                                     else -> "استراتيجية"
                                                 }
                                                 Text(strategyName, fontWeight = FontWeight.SemiBold)
-                                                Text("${item.optString("instrument", "كل الأدوات")} • ${item.optString("timeframe", "كل الفريمات")} • ${item.optInt("closed_demo_trades")} صفقة",
+                                                Text("${item.optInt("closed_demo_trades")} صفقة مغلقة • ${item.optString("status", "بانتظار الدليل")}",
                                                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 Text("صافي ${item.opt("net_profit")?.toString() ?: "—"} ${item.optString("currency")}",
                                                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                val segments = item.optJSONArray("by_instrument_timeframe") ?: JSONArray()
+                                                for (segmentIndex in 0 until minOf(segments.length(), 3)) {
+                                                    val segment = segments.optJSONObject(segmentIndex) ?: continue
+                                                    Text("${segment.optString("instrument_timeframe")} • ${segment.optInt("closed_demo_trades")} صفقة • صافي ${segment.opt("net_profit")?.toString() ?: "—"}",
+                                                        style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD))
+                                                }
                                             }
                                             val raw = item.optDouble("win_rate", 0.0)
                                             val pct = if (raw in 0.0..1.0) raw * 100.0 else raw
