@@ -1629,7 +1629,8 @@ private fun TradeDashboard() {
                         val headline = statsForecast?.optJSONObject("metrics")
                         val engines = statsRuntime?.optJSONArray("active_eight_engines")
                         val providerNames = listOf("gemini", "groq", "cloudflare", "zai")
-                        val configuredProviders = providerNames.count { statsProviders?.optJSONObject(it)?.optBoolean("configured", false) == true }
+                        val statsProviderRows = statsProviders?.optJSONObject("providers") ?: JSONObject()
+                        val configuredProviders = providerNames.count { statsProviderRows.optJSONObject(it)?.optBoolean("configured", false) == true }
                         UiSectionHeading("الأداء والتعلّم", "متابعة تلقائية مختصرة للمحركات والاستراتيجيات ومزودي AI")
                         StrategyEngineControlCenter(
                             strategyConfig = strategyConfig,
@@ -1774,7 +1775,7 @@ private fun TradeDashboard() {
                                 Text("مزودو الذكاء الاصطناعي", fontWeight = FontWeight.Bold)
                                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     providerNames.forEach { provider ->
-                                        val providerData = statsProviders?.optJSONObject(provider) ?: JSONObject()
+                                        val providerData = statsProviderRows.optJSONObject(provider) ?: JSONObject()
                                         val ready = providerData.optBoolean("configured", false)
                                         val metrics = providerData.optJSONObject("metrics") ?: JSONObject()
                                         val requests = metrics.optInt("requests", 0)
