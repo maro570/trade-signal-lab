@@ -1206,8 +1206,14 @@ def _sync_demo_learning_history() -> dict[str, Any]:
             max_pages=10,
         )
     except (ExnessConfigError, ExnessAPIError, ValueError, OSError) as exc:
+        order_error = str(exc)
+        rate_limited = isinstance(exc, ExnessAPIError) and (
+            "HTTP 429" in order_error or "cooldown active" in order_error.lower()
+        )
+        retry_match = re.search(r"retry_after_seconds=(\d+)", order_error) if rate_limited else None
         order_result = {
-            "status": "unavailable_or_limits_not_published",
+            "status": "rate_limited" if rate_limited else "unavailable_or_limits_not_published",
+            "retry_after_seconds": max(1, min(3600, int(retry_match.group(1)))) if retry_match else (30 if rate_limited else None),
             "error_type": type(exc).__name__,
             "completed": False,
             "orders_total": demo_order_history_sync.status(client.account_id).get("orders_total", 0),
@@ -2819,6 +2825,14 @@ def _auto_live_cycle() -> dict:
                 try:
                     prepared = _auto_live_prepare_order(client, candidate, candles, st)
                 except (ExnessConfigError, ExnessAPIError, ValueError, KeyError, TypeError) as exc:
+                    if isinstance(exc, ExnessAPIError) and (
+                        "HTTP 429" in str(exc) or "cooldown active" in str(exc).lower()
+                    ):
+                        retry_match = re.search(r"retry_after_seconds=(\d+)", str(exc))
+                        retry_seconds = max(1, min(900, int(retry_match.group(1)))) if retry_match else 30
+                        auto_live.set_state(market_data_cooldown_until=str(int(time.time()) + retry_seconds))
+                        return done("WAIT", f"exness_rate_limited_retry_in_{retry_seconds}s",
+                                    candle_ts, advance=False)
                     return done("RISK_BLOCKED", "pretrade_gate:" + str(exc)[:160],
                                 candle_ts, advance=bool(scan_context))
                 candidate.update({
@@ -3177,7 +3191,7 @@ def exness_live_auto_approve(req: AutoLiveCandidateDecision,
     except HTTPException:
         raise
     except (ExnessConfigError, ExnessAPIError, ValueError, KeyError, TypeError) as exc:
-        raise HTTPException(502, f"Pre-trade recheck failed; no order was sent: {exc}") from None
+        _raise_exness_api_http_error(exc, "Pre-trade recheck failed; no order was sent: ")
     order = ExnessLiveOrderRequest(
         instrument=candidate["instrument"], side=str(candidate["direction"]).lower(),
         volume=prepared["volume"], stop_loss_price=prepared["stop_loss"],
