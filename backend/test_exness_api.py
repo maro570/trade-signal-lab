@@ -581,3 +581,65 @@ def test_exness_api_analyze_supports_bid_ask_midpoint_candles(monkeypatch):
     assert data["price_type"] == "mid"
     assert data["data_quality"]["completed_candles_only"] is True
     assert data["data_quality"]["spread_observations"] == 100
+
+
+def test_transient_upstream_502_is_retried_once_then_succeeds(monkeypatch):
+    import exness_api
+
+    class Response:
+        is_redirect = False
+        headers = {}
+        def __init__(self, status_code, payload=None):
+            self.status_code = status_code
+            self.payload = payload or {}
+        def json(self):
+            return self.payload
+
+    class Client:
+        calls = 0
+        def __init__(self, **kwargs):
+            pass
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def get(self, *args, **kwargs):
+            Client.calls += 1
+            if Client.calls == 1:
+                return Response(502)
+            return Response(200, {"ok": True})
+
+    monkeypatch.setattr(exness_api.httpx, "Client", Client)
+    monkeypatch.setattr(exness_api.time, "sleep", lambda seconds: None)
+    client = _test_client()
+    client.access_point = "https://ap-test.exness.com"
+    assert client._get_json(client.access_point, "/v1/trading/test") == {"ok": True}
+    assert Client.calls == 2
+
+
+def test_http_429_is_not_retried(monkeypatch):
+    import exness_api
+
+    class Response:
+        status_code = 429
+        is_redirect = False
+        headers = {"Retry-After": "30"}
+
+    class Client:
+        calls = 0
+        def __init__(self, **kwargs):
+            pass
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def get(self, *args, **kwargs):
+            Client.calls += 1
+            return Response()
+
+    monkeypatch.setattr(exness_api.httpx, "Client", Client)
+    client = _test_client()
+    client.access_point = "https://ap-test.exness.com"
+    with pytest.raises(exness_api.ExnessAPIError, match="HTTP 429"):
+        client._get_json(client.access_point, "/v1/trading/test")
+    assert Client.calls == 1
