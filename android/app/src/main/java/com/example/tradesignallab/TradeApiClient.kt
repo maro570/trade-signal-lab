@@ -545,26 +545,6 @@ object TradeApiClient {
     }
 
 
-    fun chatWithAI(baseUrl: String, adminToken: String, provider: String, messages: List<JSONObject>): JSONObject {
-        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب للمحادثة." }
-        require(provider in setOf("auto", "local", "gemini", "groq", "cloudflare", "zai"))
-        require(messages.isNotEmpty() && messages.size <= 16)
-        requireServerReady(baseUrl)
-        val rows = JSONArray()
-        messages.takeLast(16).forEach { item ->
-            rows.put(JSONObject().put("role", item.optString("role")).put("content", item.optString("content")))
-        }
-        val body = JSONObject().put("provider", provider).put("messages", rows)
-        val req = request(baseUrl, "/ai/chat")
-            .header("X-Admin-Token", adminToken.trim())
-            .post(body.toString().toRequestBody(jsonType)).build()
-        http.newCall(req).execute().use { response ->
-            val text = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${text.take(500)}")
-            return JSONObject(text)
-        }
-    }
-
     fun aiProviderStatus(baseUrl: String): JSONObject = getJson(baseUrl, "/ai/providers")
 
     fun forecastPerformance(baseUrl: String): JSONObject =
