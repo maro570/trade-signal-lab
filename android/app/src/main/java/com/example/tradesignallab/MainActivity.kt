@@ -1871,7 +1871,11 @@ private fun TradeDashboard() {
                     }
                 }
                 "notifications" -> {
-                    UiSectionHeading("مركز التنبيهات", "اضغط على أي تنبيه لفتح تفاصيله الكاملة")
+                    if (selectedNotificationEventId.isBlank()) {
+                        UiSectionHeading("مركز التنبيهات", "اضغط على أي تنبيه لفتح تفاصيله الكاملة")
+                    } else {
+                        UiSectionHeading("تفاصيل التنبيه", "اسحب لأسفل أو اضغط رجوع للعودة إلى قائمة التنبيهات")
+                    }
                     val allSupervisorEvents = (0 until supervisorEvents.length()).mapNotNull { supervisorEvents.optJSONObject(it) }
                     val visibleSupervisorEvents = allSupervisorEvents
                         .filterNot { event ->
