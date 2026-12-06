@@ -121,7 +121,7 @@ def _raise_exness_api_http_error(exc: ExnessAPIError) -> None:
     """Map broker throttling to HTTP 429; preserve genuine upstream failures as 502."""
     message = str(exc)
     if "HTTP 429" in message or "cooldown active" in message.lower():
-        match = re.search(r"retry_after_seconds=(\\d+)", message)
+        match = re.search(r"retry_after_seconds=(\d+)", message)
         retry_after = max(1, min(3600, int(match.group(1)))) if match else 30
         raise HTTPException(
             status_code=429,
