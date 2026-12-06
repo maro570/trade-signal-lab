@@ -4650,18 +4650,11 @@ async def ai_supervisor_project_review(
 @app.post("/ai/supervisor/diagnose-errors")
 async def ai_supervisor_diagnose_errors(
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    """Diagnose only real, sanitized events already stored by the server."""
+    """Build deterministic diagnostics from sanitized server events; no model guesses."""
     _require_supervisor_admin(x_admin_token)
-    state = await local_ai_runtime.readiness()
-    if not state.get("ready"):
-        raise HTTPException(status_code=503, detail={
-            "code": "local_ai_not_ready",
-            "reason": state.get("reason", "local_ai_unavailable"),
-            "settings_changed": False, "orders_sent": False,
-        })
 
-    # The local llama.cpp chat endpoint has no tools. Supply actual sanitized
-    # journal records directly; never ask the model to pretend it called tools.
+    # Use only recorded facts. This endpoint remains available if the local model
+    # is offline and cannot invent causes or claim that a repair was completed.
     journal = ai_supervisor.recent_events(limit=100)
     source_events = []
     for event in journal:
@@ -4761,7 +4754,7 @@ async def ai_supervisor_diagnose_errors(
     )
     return {"status": "diagnosed", "event_id": diagnosis_event_id,
             "reply": summary, "diagnoses": diagnoses[:12],
-            "source_events": source_events, "provider": "local",
+            "source_events": source_events, "provider": "server_rules",
             "orders_sent": False, "settings_changed": False,
             "can_execute_orders": False, "can_change_settings": False}
 
