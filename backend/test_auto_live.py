@@ -514,3 +514,21 @@ def test_auto_live_waits_without_requerying_exness_during_rate_limit_cooldown(tm
     assert result["reason"] == "exness_market_data_cooldown_active"
     assert result["retry_after_seconds"] == 120
     assert result["orders_sent"] is False
+
+
+def test_incomplete_eight_engine_batch_does_not_advance_candle_cursor(tmp_path, monkeypatch):
+    import eight_engine_runtime
+    main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
+    monkeypatch.setattr(eight_engine_runtime, "run_eight_engine_ensemble", lambda *a, **k: {
+        "complete": False, "engines_expected": 8, "engines_succeeded": 7,
+        "engines": [{}] * 7,
+        "failures": [{"engine_id": "chronos_2", "error": "memory_budget_blocked"}],
+        "research_direction": "WAIT",
+    })
+    al.set_state(armed="1", account_mode="demo", instrument="EURUSD", timeframe="5m",
+                 last_candle_ts="0", scan_all="0")
+    result = main._auto_live_cycle()
+    assert result["decision"] == "WAIT"
+    assert "eight_engine_ensemble_incomplete" in result["reason"]
+    assert al.get_state()["last_candle_ts"] == "0"
+    assert al.get_state()["orders_sent"] == "0"
