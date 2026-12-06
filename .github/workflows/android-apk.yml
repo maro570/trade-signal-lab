@@ -171,6 +171,16 @@ jobs:
           test -n "$VERSION_NAME"
           echo "TSL_VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
           echo "TSL_VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+      - name: Upload signed release APK artifact
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: trade-signal-lab-signed-release-${{ env.TSL_VERSION_NAME }}-${{ env.TSL_VERSION_CODE }}
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            android-apk-sha256.txt
+          if-no-files-found: error
+          retention-days: 14
       - name: Publish versioned APK release
         if: env.ANDROID_KEYSTORE_BASE64 != ''
         uses: softprops/action-gh-release@v2
