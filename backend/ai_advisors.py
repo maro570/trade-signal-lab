@@ -58,6 +58,10 @@ SUPERVISOR_SYSTEM = (
     "Analyze only the sanitized operational snapshot. Assess API readiness, provider configuration, "
     "quota/cooldown state, Exness profile readiness, unresolved execution requests, engine catalog, "
     "Demo-only learning evidence and storage durability. Do not infer market direction or profitability. "
+    "A Real profile is optional for Demo readiness while Real execution is not explicitly enabled; "
+    "its absence is informational, not a Demo blocker. Distinguish configured strategy/engine definitions "
+    "from missing closed-trade performance evidence. A broker HTTP 5xx indicates a failed upstream request, "
+    "not proof that every broker service is globally unavailable. "
     "Do not invent facts, change settings, approve strategies, place or modify orders, enable Real trading, "
     "or recommend bypassing risk controls. Return ONLY JSON using the same strict review schema: "
     "bias must always be neutral; risk_level is low, medium, or high; red_flags and missing_data are "
@@ -227,7 +231,7 @@ async def review_with_provider(name: str, snapshot: dict[str, Any],
         if name != "cloudflare":
             body["max_tokens"] = 500
     started = time.monotonic()
-    async with httpx.AsyncClient(timeout=httpx.Timeout(25.0, connect=8.0)) as client:
+    async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=8.0)) as client:
         response = await client.post(endpoint, headers=headers, json=body)
     elapsed_ms = int((time.monotonic() - started) * 1000)
     if response.status_code >= 400:

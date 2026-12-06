@@ -3500,7 +3500,14 @@ async def _ai_supervisor_start_loop():
                         "recent_system_events": ai_supervisor.recent_events("system", 12),
                         "recent_demo_events": ai_supervisor.recent_events("demo", 12),
                         "recent_real_events": ai_supervisor.recent_events("real", 12),
-                        "providers": configured_providers
+                        "providers": configured_providers,
+                        "readiness_policy": {
+                            "active_account_mode": "demo",
+                            "real_profile_optional_for_demo_readiness": True,
+                            "missing_real_profile_is_informational": True,
+                            "strategy_definitions_are_distinct_from_closed_trade_evidence": True,
+                            "broker_http_5xx_is_an_upstream_request_failure_not_proof_of_global_outage": True,
+                        }
                     }
                     routed = await _run_routed_ai_review(snapshot, operational=True, preferred_provider="zai")
                     for provider, result in routed["attempts"].items():

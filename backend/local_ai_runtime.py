@@ -249,8 +249,9 @@ async def readiness() -> dict[str, Any]:
     state["ready"] = await _probe_local_health()
     if not state["ready"]:
         recovery = await asyncio.to_thread(_try_start_local_server)
-        # Allow the already-installed launcher a short bounded startup window.
-        for _ in range(8):
+        # Allow the already-installed CPU-only model enough bounded time to load.
+        # This is a health wait only; it never downloads or replaces runtime files.
+        for _ in range(20):
             await asyncio.sleep(1)
             if await _probe_local_health():
                 state["ready"] = True
