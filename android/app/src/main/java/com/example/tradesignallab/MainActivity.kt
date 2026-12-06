@@ -1721,6 +1721,24 @@ private fun TradeDashboard() {
                                             color = if (ready) Color(0xFF42DDAA) else Color(0xFF9CB1C1))
                                     }
                                 }
+                                HorizontalDivider(color = Color(0xFF254457))
+                                Text("آخر نتيجة تحليل", fontWeight = FontWeight.SemiBold)
+                                Text(analysisText.take(260).ifBlank { "لا توجد نتيجة تحليل مسجلة بعد." },
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 3)
+                                val latestExecutionRequest = liveJournalItems.firstOrNull()
+                                Text("سجل إرسال الأوامر: ${liveJournalItems.size} طلب مسجل",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (latestExecutionRequest != null) {
+                                    val latestExecutionState = latestExecutionRequest.optString("status")
+                                        .ifBlank { latestExecutionRequest.optString("state") }
+                                        .ifBlank { "حالة غير محددة" }
+                                    Text("آخر حالة تنفيذ مسجلة: $latestExecutionState",
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else {
+                                    Text(liveJournalMessage, style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                                 Text("لا يتم اعتبار الصفقة مرسلة إلا بعد تأكيد الخادم والوسيط؛ لا توجد صفقات افتراضية في المؤشرات.",
                                     style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD))
                             }
