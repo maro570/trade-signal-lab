@@ -2305,16 +2305,14 @@ private fun TradeDashboard() {
                             } }
                             result.onSuccess { status ->
                                 liveArmed = status.optBoolean("armed", false)
-                                liveStatusText = if (liveArmed) "تم تشغيل ${liveAccountMode.uppercase()}. ${if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة" else "كل صفقة تنتظر موافقتك قبل الإرسال"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص المحدد مفعّل"}." else "لم يؤكد الخادم تفعيل المحرك."
-                                    "تم تم تشغيل حساب Demo. كل صفقة تحتاج موافقتك قبل إرسالها، وتُسجل نتائجها للتعلم."
-                                } else if (liveArmed) {
-                                    "تم تفعيل محرك ${liveAccountMode.uppercase()}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص اليدوي مفعّل"}."
+                                liveStatusText = if (liveArmed) {
+                                    "تم تشغيل ${liveAccountMode.uppercase()}. ${if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة" else "كل صفقة تنتظر موافقتك قبل الإرسال"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص المحدد مفعّل"}."
                                 } else "لم يؤكد الخادم تفعيل المحرك."
                                 if (liveArmed) {
                                     SecureTokenStore.saveTradeConfirmation(context, liveConfirmToken)
                                     prefs.edit().putBoolean("live_auto_monitor_enabled", true).putBoolean("live_scan_all_assets", scanAllAssets).apply()
                                     TradeOpportunityService.start(context)
-                                    postLiveTradingNotification(context, if (liveAccountMode == "demo") "بدأ تداول Demo بموافقة لكل صفقة" else "تم تفعيل محرك Real", if (liveAccountMode == "demo") "تداول على حساب Demo فقط؛ لا تُرسل أي صفقة قبل موافقتك." else "تم تفعيل جلسة الحساب الحقيقي بعد اجتياز موافقات الخادم.")
+                                    postLiveTradingNotification(context, "تم تشغيل محرك ${liveAccountMode.uppercase()}", if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة بعد اجتياز جميع فحوص الخادم." else "كل صفقة تنتظر موافقتك قبل إرسالها.")
                                 }
                             }.onFailure { liveStatusText = "لم يتم التفعيل: ${it.message ?: "راجع إعدادات الخادم"}. لم نرسل أمر صفقة من شاشة الإعداد." }
                             liveBusy = false
