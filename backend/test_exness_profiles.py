@@ -37,8 +37,10 @@ def test_demo_and_real_profiles_are_encrypted_and_independent(monkeypatch, tmp_p
     assert "exnsk-demo-key" not in raw and "exnsk-real-key" not in raw
     assert "123456" not in raw and "987654" not in raw
     assert profile_status() == {
-        "demo": {"configured": True, "account_id_suffix": "3456"},
-        "real": {"configured": True, "account_id_suffix": "7654"},
+        "demo": {"configured": True, "account_id_suffix": "3456",
+                 "gateway_valid": True, "gateway_requires_update": False},
+        "real": {"configured": True, "account_id_suffix": "7654",
+                 "gateway_valid": True, "gateway_requires_update": False},
     }
 
 
@@ -355,3 +357,18 @@ def test_profiles_default_to_durable_data_dir_when_no_explicit_override(monkeypa
     assert durable_file.is_file()
     assert "exnsk-durable-key" not in durable_file.read_text(encoding="utf-8")
     assert get_profile("demo")["account_id"] == "333333"
+
+
+def test_legacy_documentation_gateway_is_flagged_without_exposing_host_or_secrets(monkeypatch, tmp_path):
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "w" * 40)
+    monkeypatch.delenv("EXN_PROFILES_ENCRYPTED", raising=False)
+    monkeypatch.setenv("TSL_EXNESS_PROFILES_ENV_PATH", str(tmp_path / ".env"))
+    from exness_profiles import save_profile, profile_status
+    save_profile("demo", "exnsk-private-test", private_key_hex(), "123456",
+                 "https://api.exness.com")
+    status = profile_status()["demo"]
+    assert status["configured"] is True
+    assert status["gateway_valid"] is False
+    assert status["gateway_requires_update"] is True
+    assert "gateway" not in status
+    assert "api_key" not in status
