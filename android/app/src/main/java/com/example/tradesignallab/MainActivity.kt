@@ -2048,8 +2048,15 @@ private fun TradeDashboard() {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(onClick = { selectedNotificationEventId = "" }, modifier = Modifier.weight(1f)) { Text("إغلاق") }
-                                    Button(onClick = { activeScreen = if (selectedEvent.optString("event_type") == "execution_status") "trades" else "ai_chat" },
-                                        modifier = Modifier.weight(1f)) { Text("فتح الموافقات") }
+                                    Button(onClick = {
+                                        activeScreen = when (selectedEvent.optString("event_type")) {
+                                            "execution_status", "trade" -> "trades"
+                                            "engine_health" -> "stats"
+                                            "exception", "risk_gate" -> "notifications"
+                                            else -> "ai_chat"
+                                        }
+                                        selectedNotificationEventId = ""
+                                    }, modifier = Modifier.weight(1f)) { Text("فتح القسم المرتبط") }
                                 }
                             }
                         }
