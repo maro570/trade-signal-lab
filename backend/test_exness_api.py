@@ -729,3 +729,54 @@ def test_exness_deals_route_maps_rate_limit_for_both_accounts_without_masking_5x
     else:
         assert "upstream HTTP 502" in response.json()["detail"]
         assert "retry-after" not in response.headers
+
+
+def test_cached_access_point_is_refreshed_after_repeated_gateway_failure(monkeypatch):
+    import exness_api
+    exness_api._ACCESS_POINT_CACHE.clear()
+    exness_api._RATE_LIMIT_UNTIL.clear()
+
+    class Response:
+        is_redirect = False
+        headers = {}
+
+        def __init__(self, status_code, payload=None):
+            self.status_code = status_code
+            self.payload = payload or {}
+
+        def json(self):
+            return self.payload
+
+    class Client:
+        calls = []
+
+        def __init__(self, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, headers=None):
+            self.calls.append(url)
+            if "ap-old.exness.com" in url:
+                return Response(502)
+            if "api.exness.com/v1/trading/access-point" in url:
+                return Response(200, {"access_point": "https://ap-new.exness.com"})
+            if "ap-new.exness.com" in url:
+                return Response(200, {"ok": True})
+            raise AssertionError("unexpected Exness URL")
+
+    monkeypatch.setattr(exness_api.httpx, "Client", Client)
+    monkeypatch.setattr(exness_api.time, "sleep", lambda seconds: None)
+    client = _test_client()
+    client.access_point = "https://ap-old.exness.com"
+
+    assert client._get_json(client.access_point, "/v1/trading/test") == {"ok": True}
+    assert len(Client.calls) == 3
+    assert "ap-old.exness.com" in Client.calls[0]
+    assert "api.exness.com/v1/trading/access-point" in Client.calls[1]
+    assert "ap-new.exness.com" in Client.calls[2]
+    assert client.access_point == "https://ap-new.exness.com"
