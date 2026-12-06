@@ -818,7 +818,7 @@ private fun TradeDashboard() {
                         liveAccountMode = prefs.getString("live_account_mode", "demo") ?: "demo"
                     }
 
-                    if (liveArmed && mode == "real") {
+                    if (liveArmed) {
                         realAutoExecuteWithoutApproval =
                             !status.optBoolean("require_trade_approval", true)
                         prefs.edit().putBoolean(
@@ -2300,12 +2300,12 @@ private fun TradeDashboard() {
                                 TradeApiClient.autoLiveStart(
                                     baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe,
                                     score, liveVolume, scanAllAssets = scanAllAssets,
-                                    requireTradeApproval = if (liveAccountMode == "demo") true else !realAutoExecuteWithoutApproval
+                                    requireTradeApproval = !realAutoExecuteWithoutApproval
                                 )
                             } }
                             result.onSuccess { status ->
                                 liveArmed = status.optBoolean("armed", false)
-                                liveStatusText = if (liveArmed && liveAccountMode == "demo") {
+                                liveStatusText = if (liveArmed) "تم تشغيل ${liveAccountMode.uppercase()}. ${if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة" else "كل صفقة تنتظر موافقتك قبل الإرسال"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص المحدد مفعّل"}." else "لم يؤكد الخادم تفعيل المحرك."
                                     "تم تم تشغيل حساب Demo. كل صفقة تحتاج موافقتك قبل إرسالها، وتُسجل نتائجها للتعلم."
                                 } else if (liveArmed) {
                                     "تم تفعيل محرك ${liveAccountMode.uppercase()}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص اليدوي مفعّل"}."
@@ -2391,12 +2391,12 @@ private fun TradeDashboard() {
                                 TradeApiClient.autoLiveStart(
                                     baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe,
                                     score, liveVolume, scanAllAssets = scanAllAssets,
-                                    requireTradeApproval = if (liveAccountMode == "demo") true else !realAutoExecuteWithoutApproval
+                                    requireTradeApproval = !realAutoExecuteWithoutApproval
                                 )
                             } }
                             result.onSuccess { status ->
                                 liveArmed = status.optBoolean("armed", false)
-                                liveStatusText = if (liveArmed && liveAccountMode == "demo") "تم تشغيل حساب Demo؛ كل صفقة تنتظر موافقتك قبل الإرسال." else if (liveArmed) "تم تفعيل محرك Real. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص اليدوي مفعّل"}." else "لم يؤكد الخادم تفعيل المحرك."
+                                liveStatusText = if (liveArmed) "تم تشغيل ${liveAccountMode.uppercase()}. ${if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة" else "كل صفقة تنتظر موافقتك قبل الإرسال"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص المحدد مفعّل"}." else "لم يؤكد الخادم تفعيل المحرك."
                                 if (liveArmed) {
                                     SecureTokenStore.saveTradeConfirmation(context, liveConfirmToken)
                                     prefs.edit().putBoolean("live_auto_monitor_enabled", true).putBoolean("live_scan_all_assets", scanAllAssets).apply()
