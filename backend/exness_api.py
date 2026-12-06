@@ -455,7 +455,7 @@ class ExnessReadOnlyClient:
         ws_url = "wss://" + access_point.removeprefix("https://") + path
         try:
             with websockets.sync.client.connect(
-                ws_url, additional_headers=self.signed_websocket_headers(path),
+                ws_url, additional_headers=self.signed_websocket_headers(path), subprotocols=["exness-ws-protocol"],
                 open_timeout=min(float(timeout), 12.0), close_timeout=3,
                 proxy=None, max_size=1_048_576
             ) as websocket:
