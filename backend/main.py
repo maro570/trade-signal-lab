@@ -4046,19 +4046,12 @@ def get_strategy_config_history(limit: int = 30,
 @app.put("/research/strategy-config")
 async def update_strategy_config(request: Request,
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    """Atomically save a full strategy configuration using optimistic revision control."""
+    """Direct edits are disabled; only an explicitly approved learning proposal may promote settings."""
     _require_supervisor_admin(x_admin_token)
-    try:
-        payload = await request.json()
-        if not isinstance(payload, dict):
-            raise ValueError("request_must_be_object")
-        expected_revision = payload.pop("expected_revision", None)
-        reason = payload.pop("reason", "user_update")
-        if set(payload) != {"global", "strategies"}:
-            raise ValueError("config_must_contain_global_and_strategies_only")
-        return strategy_config_store.save_config(payload, expected_revision=expected_revision, reason=reason)
-    except ValueError as exc:
-        raise HTTPException(409 if "revision_conflict" in str(exc) else 422, str(exc)) from None
+    raise HTTPException(
+        status_code=409,
+        detail="direct_strategy_edits_disabled_use_demo_learning_proposal_and_explicit_approval",
+    )
 
 
 @app.post("/research/strategy-config/rollback")
@@ -5210,18 +5203,12 @@ def get_engine_config_history(limit: int = 30,
 @app.put("/research/engine-config")
 async def update_engine_config(request: Request,
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Direct edits are disabled; only an explicitly approved learning proposal may promote settings."""
     _require_supervisor_admin(x_admin_token)
-    try:
-        payload = await request.json()
-        if not isinstance(payload, dict):
-            raise ValueError("engine_config_must_be_object")
-        expected_revision = payload.pop("expected_revision", None)
-        reason = payload.pop("reason", "user_update")
-        if set(payload) != {"global", "engines"}:
-            raise ValueError("engine_config_requires_global_and_engines")
-        return engine_config_store.save_config(payload, expected_revision, reason)
-    except ValueError as exc:
-        raise HTTPException(409 if "revision_conflict" in str(exc) else 422, str(exc)) from None
+    raise HTTPException(
+        status_code=409,
+        detail="direct_engine_edits_disabled_use_demo_learning_proposal_and_explicit_approval",
+    )
 
 
 @app.post("/research/engine-config/rollback")
