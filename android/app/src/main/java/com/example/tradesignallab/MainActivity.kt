@@ -161,7 +161,11 @@ private fun TradeDashboard() {
     val activity = context as? MainActivity
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE) }
-    var baseUrl by remember { mutableStateOf(prefs.getString("backend_url", null)?.trim()?.takeIf { it.isNotEmpty() } ?: "https://trade-signal-lab.maroahmed570.workers.dev") }
+    val savedBackendUrl = prefs.getString("backend_url", null)?.trim().orEmpty()
+    val defaultBackendUrl = "https://trade-signal-lab.maroahmed570.workers.dev"
+    val initialBackendUrl = if (savedBackendUrl.isBlank() || savedBackendUrl == "https://bakar.prod.page") defaultBackendUrl else savedBackendUrl
+    if (savedBackendUrl != initialBackendUrl) prefs.edit().putString("backend_url", initialBackendUrl).apply()
+    var baseUrl by remember { mutableStateOf(initialBackendUrl) }
     var backendApiToken by remember { mutableStateOf(SecureTokenStore.readApiToken(context)) }
     var backendStatus by remember { mutableStateOf("لم يتم الاتصال بالمحرك بعد") }
     var serverStatusTitle by remember { mutableStateOf("لم يتم فحص الخادم") }
