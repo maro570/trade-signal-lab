@@ -1516,9 +1516,17 @@ def exness_account_deals(request: Request, account_mode: str,
             raise ValueError("Exness account identity did not match the selected profile")
 
         stage = "deals_history"
+        # Exness requires a lower time bound for the first history page.
+        # When the client opens the history screen without an explicit range,
+        # use a bounded 30-day window; cursor pages remain cursor-only.
+        effective_from_time = from_time
+        if cursor is None and effective_from_time is None:
+            effective_from_time = (
+                datetime.now(timezone.utc) - timedelta(days=30)
+            ).isoformat(timespec="seconds").replace("+00:00", "Z")
         try:
             data = client.read_deals(
-                from_time=from_time, to_time=to_time, cursor=cursor,
+                from_time=effective_from_time, to_time=to_time, cursor=cursor,
                 limit=limit, deal_type=deal_type, instrument=instrument
             )
         except ExnessAPIError as exc:
