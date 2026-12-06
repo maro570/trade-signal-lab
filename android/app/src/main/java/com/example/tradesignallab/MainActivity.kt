@@ -2277,7 +2277,7 @@ private fun TradeDashboard() {
                                     exnessUniverseNextCursor = 0
                                     prefs.edit().remove("exness_universe_cursor_${exnessAccountMode}").apply()
                                     exnessUniverseAuditTrigger++
-                                    accountSaveStatus = "تم حفظ ملف ${if (exnessAccountMode == "demo") "Demo" else "Real"} مشفرًا على الخادم. اختبر الاتصال من الزر المنفصل دون إعادة إدخال المفاتيح."
+                                    accountSaveStatus = "تم حفظ ملف ${if (exnessAccountMode == "demo") "Demo" else "Real"} مشفرًا على الخادم. تحقق من الاتصال من الزر المنفصل دون إعادة إدخال المفاتيح."
                                 }.onFailure { error ->
                                     accountSaveStatus = "تعذر حفظ ملف Exness: ${error.message ?: error.javaClass.simpleName}"
                                 }
@@ -2290,7 +2290,7 @@ private fun TradeDashboard() {
                         enabled = !accountSaveBusy && backendApiToken.isNotBlank(),
                         onClick = {
                             accountSaveBusy = true
-                            accountSaveStatus = "جارٍ إعادة اختبار اتصال Exness ${exnessAccountMode.uppercase()} دون إعادة إدخال المفاتيح..."
+                            accountSaveStatus = "جارٍ التحقق من اتصال Exness ${exnessAccountMode.uppercase()} دون إعادة إدخال المفاتيح..."
                             scope.launch {
                                 val result = withContext(Dispatchers.IO) {
                                     runCatching {
@@ -2300,13 +2300,13 @@ private fun TradeDashboard() {
                                 }
                                 accountSaveStatus = result.fold(
                                     onSuccess = { "اتصال Exness ${exnessAccountMode.uppercase()} ناجح. قراءة الحساب تمت دون إرسال أوامر." },
-                                    onFailure = { "الملف المحفوظ لم يتغير. فشل اختبار الاتصال فقط: ${it.message ?: "تحقق من الخادم وGateway وبيانات Exness"}" }
+                                    onFailure = { "الملف المحفوظ لم يتغير. تعذر التحقق من الاتصال: ${it.message ?: "تحقق من الخادم وGateway وبيانات Exness"}" }
                                 )
                                 accountSaveBusy = false
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("اختبار اتصال Exness ${exnessAccountMode.uppercase()}") }
+                    ) { Text("التحقق من اتصال Exness ${exnessAccountMode.uppercase()}") }
                     Text(accountSaveStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
