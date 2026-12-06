@@ -2058,7 +2058,11 @@ def exness_api_analyze(instrument: str, timeframe: str, start: str,
             raise ValueError("account_mode must be demo or real")
         client = ExnessReadOnlyClient.from_profile(account_mode) if account_mode else ExnessReadOnlyClient.from_env()
         raw = client.read_candles(instrument, timeframe_map[timeframe], start, count, price_type)
+        expected_seconds = TIMEFRAME_SECONDS[timeframe]
+        now_ts = int(datetime.now(timezone.utc).timestamp())
         normalized = []
+        spread_close_values = []
+        forming_candles_excluded = 0
         for item in raw.get("candles", []):
             if not isinstance(item, dict):
                 raise ValueError("Unexpected Exness candle item")
@@ -2066,25 +2070,75 @@ def exness_api_analyze(instrument: str, timeframe: str, start: str,
             if isinstance(stamp, str):
                 parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
                 if parsed.tzinfo is None:
-                    parsed = parsed.replace(tzinfo=timezone.utc)
+                    raise ValueError("Exness candle timestamps must include a timezone")
                 stamp = int(parsed.timestamp())
-            elif isinstance(stamp, (int, float)):
+            elif isinstance(stamp, (int, float)) and not isinstance(stamp, bool) and math.isfinite(stamp) and stamp > 0:
                 stamp = int(stamp / 1000) if stamp > 10_000_000_000 else int(stamp)
             else:
-                raise ValueError("Exness candle is missing a supported time field")
+                raise ValueError("Exness candle is missing a valid time field")
+            if stamp > now_ts + 5:
+                raise ValueError("Exness returned a future-dated candle")
+            if stamp + expected_seconds > now_ts:
+                forming_candles_excluded += 1
+                continue
+            if price_type == "both":
+                bid, ask = item.get("bid"), item.get("ask")
+                if not isinstance(bid, dict) or not isinstance(ask, dict):
+                    raise ValueError("Exness bid/ask candle payload is incomplete")
+                values = {key: (float(bid[key]) + float(ask[key])) / 2.0
+                          for key in ("open", "high", "low", "close")}
+                spread_close = float(ask["close"]) - float(bid["close"])
+                if not math.isfinite(spread_close) or spread_close < 0:
+                    raise ValueError("Exness bid/ask spread is invalid")
+                spread_close_values.append(spread_close)
+            else:
+                side = item.get(price_type)
+                values = side if isinstance(side, dict) else item
             normalized.append(Candle(
                 timestamp=stamp,
-                open=float(item["open"]), high=float(item["high"]),
-                low=float(item["low"]), close=float(item["close"]),
+                open=float(values["open"]), high=float(values["high"]),
+                low=float(values["low"]), close=float(values["close"]),
                 volume=float(item["volume"]) if item.get("volume") is not None else None,
             ))
+        if len(normalized) < 60:
+            raise ValueError("Exness returned fewer than 60 completed candles")
+        if len(normalized) > count:
+            raise ValueError("Exness returned more candles than requested")
         _validate_request_candles(normalized)
+        timestamp_gaps = []
+        for previous, current in zip(normalized, normalized[1:]):
+            delta = current.timestamp - previous.timestamp
+            if delta > expected_seconds * 1.5:
+                timestamp_gaps.append({
+                    "from_timestamp": previous.timestamp,
+                    "to_timestamp": current.timestamp,
+                    "elapsed_seconds": delta,
+                    "expected_interval_seconds": expected_seconds,
+                    "missing_intervals_estimate": max(1, int(round(delta / expected_seconds)) - 1),
+                })
         request = AnalyzeRequest(symbol=instrument, timeframe=timeframe, mode=mode, candles=normalized)
         result = analyze(request, source="Exness Trader API historical candles", live=False)
         payload = result.model_dump()
-        payload.update({"broker": "Exness", "account_mode": account_mode, "price_type": price_type,
+        payload.update({"broker": "Exness", "account_mode": account_mode,
+                        "price_type": "mid" if price_type == "both" else price_type,
                         "candles_received": len(normalized), "execution": "disabled",
-                        "data_is_historical": True})
+                        "data_is_historical": True,
+                        "data_quality": {
+                            "source": "Exness Trader API",
+                            "timestamp_semantics": "candle_open_time",
+                            "timestamps_strictly_increasing": True,
+                            "completed_candles_only": True,
+                            "forming_candles_excluded": forming_candles_excluded,
+                            "expected_interval_seconds": expected_seconds,
+                            "gap_count": len(timestamp_gaps),
+                            "estimated_missing_intervals": sum(gap["missing_intervals_estimate"] for gap in timestamp_gaps),
+                            "timestamp_gaps": timestamp_gaps[:100],
+                            "gap_classification": "unknown_without_instrument_session_calendar" if timestamp_gaps else "no_gaps_detected",
+                            "broker_source_verified": True,
+                            "spread_observations": len(spread_close_values),
+                            "average_close_spread_price": (sum(spread_close_values) / len(spread_close_values)
+                                if spread_close_values else None),
+                        }})
         return payload
     except ExnessConfigError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
