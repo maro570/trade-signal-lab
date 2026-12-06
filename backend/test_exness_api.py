@@ -709,7 +709,7 @@ def test_exness_deals_route_maps_rate_limit_for_both_accounts_without_masking_5x
 
         @classmethod
         def from_profile(cls, mode):
-            assert mode == "demo"
+            assert mode == account_mode
             return cls()
 
         def read_account(self):
