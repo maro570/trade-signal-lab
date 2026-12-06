@@ -1,6 +1,12 @@
 name: Backend syntax check
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**/*.py"
+      - "scripts/**/*.py"
+      - ".github/workflows/backend-syntax.yml"
   pull_request:
     branches: [main]
     paths:
