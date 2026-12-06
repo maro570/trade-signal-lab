@@ -85,3 +85,6 @@ workflows:
   trade-signal-lab-ci:
     jobs:
       - backend-checks
+      - android-debug-apk:
+          requires:
+            - backend-checks
