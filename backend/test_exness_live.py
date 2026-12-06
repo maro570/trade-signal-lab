@@ -72,7 +72,7 @@ def test_live_close_is_signed_delete_with_exact_path_and_query(monkeypatch):
     from cryptography.hazmat.primitives import serialization
     seed = key.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
     pub = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
-    client = ExnessLiveClient("synthetic-key", (seed + pub).hex(), "123456", "https://api.exness.com")
+    client = ExnessLiveClient("synthetic-key", (seed + pub).hex(), "123456", "https://gateway-test.exness.com")
     client.access_point = "https://ap-test.exness.com"
     captured = {}
     monkeypatch.setattr(client, "_mutate_json", lambda method, path, body, idem: captured.update(method=method, path=path, body=body, idem=idem) or {"operation_id": "12345", "status": "accepted"})
