@@ -623,6 +623,9 @@ def test_http_429_cooldown_blocks_followup_requests_across_clients(monkeypatch):
 
 def test_transient_upstream_502_is_retried_once_then_succeeds(monkeypatch):
     import exness_api
+    # Isolate process-global broker cooldown state between tests.
+    exness_api._ACCESS_POINT_CACHE.clear()
+    exness_api._RATE_LIMIT_UNTIL.clear()
 
     class Response:
         is_redirect = False
@@ -657,6 +660,9 @@ def test_transient_upstream_502_is_retried_once_then_succeeds(monkeypatch):
 
 def test_http_429_is_not_retried(monkeypatch):
     import exness_api
+    # Isolate process-global broker cooldown state between tests.
+    exness_api._ACCESS_POINT_CACHE.clear()
+    exness_api._RATE_LIMIT_UNTIL.clear()
 
     class Response:
         status_code = 429
