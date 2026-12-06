@@ -11,6 +11,9 @@ import org.json.JSONObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okhttp3.Response
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 import java.time.Instant
@@ -141,6 +144,47 @@ object TradeApiClient {
     /** Fail closed: no market analysis, status mutation, or trade command is sent unless /health is ready. */
     private fun requireServerReady(baseUrl: String) {
         checkServerHealth(baseUrl)
+    }
+
+    /**
+     * Opens an authenticated read-only Exness tick stream through the Cloudflare Worker.
+     * The Worker forwards the WebSocket upgrade to the Blitz backend; credentials stay server-side.
+     */
+    fun openExnessTicksStream(
+        baseUrl: String,
+        instrument: String,
+        accountMode: String,
+        listener: WebSocketListener
+    ): WebSocket {
+        require(accountMode in setOf("demo", "real")) { "account_mode must be demo or real" }
+        require(instrument.matches(Regex("[A-Za-z0-9._-]{1,11}"))) { "Invalid Exness instrument" }
+        val token = apiToken
+        require(token.isNotBlank()) { "TSL_API_TOKEN is required for the Exness stream." }
+        val wsBase = normalizedBase(baseUrl).replaceFirst(Regex("^https://"), "wss://")
+            .replaceFirst(Regex("^http://"), "ws://")
+        val request = Request.Builder()
+            .url("$wsBase/exness/api/stream/ticks/${URLEncoder.encode(instrument, StandardCharsets.UTF_8)}?account_mode=$accountMode")
+            .header("Authorization", "Bearer $token")
+            .build()
+        return http.newWebSocket(request, listener)
+    }
+
+    /** Opens the authenticated read-only Exness transaction/event stream for Demo or Real. */
+    fun openExnessEventsStream(
+        baseUrl: String,
+        accountMode: String,
+        listener: WebSocketListener
+    ): WebSocket {
+        require(accountMode in setOf("demo", "real")) { "account_mode must be demo or real" }
+        val token = apiToken
+        require(token.isNotBlank()) { "TSL_API_TOKEN is required for the Exness stream." }
+        val wsBase = normalizedBase(baseUrl).replaceFirst(Regex("^https://"), "wss://")
+            .replaceFirst(Regex("^http://"), "ws://")
+        val request = Request.Builder()
+            .url("$wsBase/exness/api/stream/events?account_mode=$accountMode")
+            .header("Authorization", "Bearer $token")
+            .build()
+        return http.newWebSocket(request, listener)
     }
 
 
