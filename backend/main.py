@@ -4459,6 +4459,30 @@ def create_ai_learning_proposal(x_admin_token: str = Header(default="", alias="X
         "real_data_used": False,
         "orders_sent": False,
     }
+    # Do not create an approval button for a no-evidence/no-op proposal.
+    # A user click is not a substitute for the minimum Demo evidence gates.
+    qualified_strategy = any(
+        isinstance(row, dict) and str(row.get("action", "")).startswith("suggest_")
+        for row in evidence["strategy_suggestions"]
+    )
+    qualified_engine = any(
+        isinstance(row, dict) and str(row.get("action", "")).startswith("suggest_")
+        for row in evidence["engine_suggestions"]
+    )
+    if not (qualified_strategy or qualified_engine):
+        return {
+            "status": "not_eligible", "proposal_id": None, "account_mode": "demo",
+            "reason": "insufficient_demo_evidence",
+            "closed_demo_samples": sum(
+                int(row.get("closed_demo_trades", 0) or 0)
+                for row in review["suggestions"] if isinstance(row, dict)
+            ),
+            "forward_forecast_samples": evidence["forward_forecast_samples"],
+            "qualified_comparable_engine_groups": evidence["qualified_comparable_engine_groups"],
+            "approval_available": False, "proposal_saved": False,
+            "automatic_changes_applied": False, "orders_sent": False,
+            "real_trading_enabled": False,
+        }
     proposal = learning_approval_store.create_proposal(
         strategy_revision=strategy["revision"], engine_revision=engines["revision"],
         strategy_config=proposed_strategy, engine_config=proposed_engines, evidence=evidence)
@@ -4511,6 +4535,21 @@ def decide_ai_learning_proposal(req: LearningProposalDecisionRequest,
                                      "summary": "تم رفض اقتراح التعلم؛ لم تتغير إعدادات المحركات أو الاستراتيجيات."}})
             return {"status": rejected["status"], "settings_changed": False,
                     "orders_sent": False, "real_trading_enabled": False}
+        evidence = proposal.get("evidence", {})
+        strategy_suggestions = evidence.get("strategy_suggestions", [])
+        engine_suggestions = evidence.get("engine_suggestions", [])
+        qualified_strategy = any(
+            isinstance(row, dict) and str(row.get("action", "")).startswith("suggest_")
+            for row in strategy_suggestions if isinstance(strategy_suggestions, list)
+        )
+        qualified_engine = any(
+            isinstance(row, dict) and str(row.get("action", "")).startswith("suggest_")
+            for row in engine_suggestions if isinstance(engine_suggestions, list)
+        )
+        if evidence.get("account_mode") != "demo" or evidence.get("real_data_used") is not False:
+            raise HTTPException(status_code=409, detail="proposal_demo_evidence_invalid")
+        if not (qualified_strategy or qualified_engine):
+            raise HTTPException(status_code=409, detail="insufficient_demo_evidence_approval_blocked")
         strategy_now = strategy_config_store.get_config()
         engines_now = engine_config_store.get_config()
         if (strategy_now["revision"] != proposal["base_strategy_revision"]
