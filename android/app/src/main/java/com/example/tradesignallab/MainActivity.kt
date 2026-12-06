@@ -1669,7 +1669,7 @@ private fun TradeDashboard() {
                                         Spacer(Modifier.width(9.dp))
                                         Text(engine, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
                                             color = Color(0xFFDCE8F0), maxLines = 1)
-                                        Text(if (isActive) "نشط" else "غير مؤكد",
+                                        Text(if (isActive) "ضمن المجموعة" else "غير ظاهر",
                                             color = if (isActive) Color(0xFF42DDAA) else Color(0xFFFFB86B),
                                             style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                     }
@@ -1685,13 +1685,14 @@ private fun TradeDashboard() {
                                                 horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
                                                 Text(provider.uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
                                                     color = Color(0xFFEAF4F5), maxLines = 1)
-                                                Text(if (ready) "جاهز" else "غير مهيأ",
+                                                Text(if (ready) "مهيأ" else "غير مهيأ",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = if (ready) Color(0xFF55E7B5) else Color(0xFFFFC36B))
                                             }
                                         }
                                     }
                                 }
+                                Text("حالة التهيئة لا تعني نجاح آخر طلب؛ نتائج المراجعة والاتصال تُعرض من سجل الخادم.", style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD))
                                 HorizontalDivider(color = Color(0xFF254457))
                                 Text("مسار تحليل وإرسال الصفقة", fontWeight = FontWeight.Bold)
                                 val pipelineSteps = listOf(
