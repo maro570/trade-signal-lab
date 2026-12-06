@@ -1,0 +1,94 @@
+version: 2.1
+
+jobs:
+  backend-checks:
+    docker:
+      - image: cimg/python:3.12
+    resource_class: medium
+    working_directory: ~/project
+    steps:
+      - checkout
+      - restore_cache:
+          keys:
+            - v1-pip-{{ checksum "backend/requirements.txt" }}-{{ checksum "backend/requirements-ml.txt" }}-{{ checksum "backend/requirements-vision.txt" }}
+            - v1-pip-
+      - run:
+          name: Install backend and regression-test dependencies
+          command: |
+            python -m pip install --upgrade pip
+            python -m pip install -r backend/requirements.txt
+            python -m pip install -r backend/requirements-ml.txt -r backend/requirements-vision.txt pandas pytest
+            python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - save_cache:
+          key: v1-pip-{{ checksum "backend/requirements.txt" }}-{{ checksum "backend/requirements-ml.txt" }}-{{ checksum "backend/requirements-vision.txt" }}
+          paths:
+            - ~/.cache/pip
+      - run:
+          name: Compile backend and validate shell scripts
+          command: |
+            python -m compileall -q backend
+            bash -n scripts/install_server_local_ai.sh
+            bash -n backend/FINALIZE_TSL_ONCE.sh
+      - run:
+          name: Ensure local AI weights are not packaged in Android
+          command: |
+            if find android -type f \( -name '*.gguf' -o -name 'llama-server' \) | grep -q .; then
+              echo "Local model weights or inference binary must never be packaged in Android."
+              exit 1
+            fi
+      - run:
+          name: Run backend regression suite
+          working_directory: ~/project/backend
+          command: |
+            mkdir -p test-results
+            python -m pytest -q --junitxml=test-results/junit.xml
+      - store_test_results:
+          path: backend/test-results
+      - run:
+          name: Check tracked files for likely secrets
+          command: |
+            if git ls-files | grep -E '(^|/)(\.env|.*private.*key.*|.*api[_-]?secret.*)$' | grep -v '\.env\.example$'; then
+              echo "Potential secret-bearing file is tracked; refusing CI success."
+              exit 1
+            fi
+
+  android-debug-apk:
+    docker:
+      - image: cimg/android:2026.11
+    resource_class: medium
+    working_directory: ~/project
+    steps:
+      - checkout
+      - restore_cache:
+          keys:
+            - v1-gradle-{{ checksum "android/gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "android/app/build.gradle.kts" }}
+            - v1-gradle-
+      - run:
+          name: Install Android API 35 build tools
+          command: |
+            yes | sdkmanager --licenses >/dev/null || true
+            sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - run:
+          name: Build test-only debug APK
+          working_directory: ~/project/android
+          command: bash ./gradlew --no-daemon --stacktrace --build-cache assembleDebug
+      - save_cache:
+          key: v1-gradle-{{ checksum "android/gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "android/app/build.gradle.kts" }}
+          paths:
+            - ~/.gradle/caches
+            - ~/.gradle/wrapper
+      - store_artifacts:
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          destination: trade-signal-lab-debug-test-only.apk
+
+workflows:
+  trade-signal-lab-ci:
+    jobs:
+      - backend-checks:
+          filters:
+            branches:
+              only: main
+      - android-debug-apk:
+          filters:
+            branches:
+              only: main
