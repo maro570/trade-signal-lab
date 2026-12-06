@@ -1536,8 +1536,7 @@ private fun TradeDashboard() {
                             modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                             Text(if (showPerformanceDetails) "إخفاء التفاصيل" else "عرض التفاصيل والتحليلات")
                             Spacer(Modifier.width(6.dp))
-                            Icon(if (showPerformanceDetails) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                contentDescription = null)
+                            Text(if (showPerformanceDetails) "⌃" else "⌄")
                         }
                         if (showPerformanceDetails) {
                         Surface(
