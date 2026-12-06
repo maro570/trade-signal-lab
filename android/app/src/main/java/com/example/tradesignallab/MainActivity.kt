@@ -1361,13 +1361,13 @@ private fun TradeDashboard() {
                     Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B),
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("المساعد الذكي", fontWeight = FontWeight.Bold)
-                                    Text(chatStatus, style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (chatBusy) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Text("المساعد يجهّز الرد...", style = MaterialTheme.typography.labelMedium,
+                                        color = Color(0xFF70E8C0))
+                                    Spacer(Modifier.weight(1f))
+                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                                 }
-                                if (chatBusy) CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
                             }
                             Text("حالة مزودي الذكاء الاصطناعي", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             val providerRows = aiProviderSnapshot?.optJSONObject("providers") ?: JSONObject()
