@@ -53,3 +53,22 @@ def test_walk_forward_reports_interval_gaps_without_calling_them_verified_missin
     assert result["data_quality"]["gap_count"] == 1
     assert result["data_quality"]["estimated_missing_intervals"] == 1
     assert result["data_quality"]["promotion_blocked"] is True
+
+
+def test_walk_forward_rejects_candle_cadence_shorter_than_requested_timeframe():
+    rows = candles()
+    for index, row in enumerate(rows):
+        row["timestamp"] = 1700000000 + index * 60
+    with pytest.raises(ValueError, match="timeframe_interval_mismatch"):
+        walk_forward_evaluate(rows, "EURUSD", "5m", round_trip_cost_bps=2.5)
+
+
+def test_walk_forward_rejects_non_integer_timestamps_and_invalid_volume():
+    fractional = candles()
+    fractional[0]["timestamp"] += 0.5
+    with pytest.raises(ValueError, match="integer_seconds"):
+        walk_forward_evaluate(fractional, "EURUSD", "5m", round_trip_cost_bps=2.5)
+    invalid_volume = candles()
+    invalid_volume[10]["volume"] = float("nan")
+    with pytest.raises(ValueError, match="volume_invalid"):
+        walk_forward_evaluate(invalid_volume, "EURUSD", "5m", round_trip_cost_bps=2.5)
