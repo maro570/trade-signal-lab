@@ -564,7 +564,7 @@ def test_auto_live_candles_blocks_stale_or_recently_gapped_series():
     interval = 300
     now = int(time.time())
     last_closed_open = (now // interval) * interval - interval
-    first_open = last_closed_open - 511 * interval
+    first_open = last_closed_open - 512 * interval
     rows = []
     for index in range(513):
         stamp = first_open + index * interval
@@ -576,5 +576,5 @@ def test_auto_live_candles_blocks_stale_or_recently_gapped_series():
             "close": price + 0.00002})
     class FakeClient:
         def read_candles(self, *args): return {"candles": rows}
-    with pytest.raises(ValueError, match="strictly increasing|recent_candle_gap|insufficient_completed"):
+    with pytest.raises(ValueError, match="recent_candle_gap"):
         main._auto_live_candles(FakeClient(), "EURUSD", "5m", 512)
