@@ -372,3 +372,24 @@ def test_legacy_documentation_gateway_is_flagged_without_exposing_host_or_secret
     assert status["gateway_requires_update"] is True
     assert "gateway" not in status
     assert "api_key" not in status
+
+
+def test_profile_configure_rejects_documentation_example_gateway(monkeypatch, tmp_path):
+    import main
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "v" * 40)
+    monkeypatch.delenv("EXN_PROFILES_ENCRYPTED", raising=False)
+    monkeypatch.setenv("TSL_EXNESS_PROFILES_ENV_PATH", str(tmp_path / ".env"))
+    response = TestClient(main.app).post(
+        "/exness/accounts/demo/configure",
+        headers={"X-Admin-Token": "v" * 40},
+        json={
+            "api_key": "exnsk-test-key",
+            "private_key": private_key_hex(),
+            "account_id": "123456",
+            "gateway": "https://api.exness.com",
+        },
+    )
+    assert response.status_code == 422
+    assert "DNS widget" in response.text
+    assert not (tmp_path / ".env").exists()
