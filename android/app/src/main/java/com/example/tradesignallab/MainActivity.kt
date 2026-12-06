@@ -216,12 +216,12 @@ private fun TradeDashboard() {
     var liveConfirmToken by remember { mutableStateOf(SecureTokenStore.readAppConfigToken(context).ifBlank { SecureTokenStore.readTradeConfirmation(context) }) }
     var activeScreen by remember {
         mutableStateOf(activity?.intent?.getStringExtra("open_screen")
-            ?.takeIf { it in setOf("home", "trades", "ai_chat", "stats", "notifications", "settings") } ?: "home")
+            ?.takeIf { it in setOf("home", "trades", "stats", "notifications", "settings") } ?: "home")
     }
     var selectedNotificationEventId by remember { mutableStateOf(activity?.intent?.getStringExtra("event_id").orEmpty()) }
     DisposableEffect(activity) {
         activity?.setNotificationNavigationHandler { screen, eventId ->
-            activeScreen = if (screen in setOf("home", "trades", "ai_chat", "stats", "notifications", "settings")) screen else "home"
+            activeScreen = if (screen in setOf("home", "trades", "stats", "notifications", "settings")) screen else "home"
             if (eventId.isNotBlank()) selectedNotificationEventId = eventId
         }
         onDispose { activity?.setNotificationNavigationHandler(null) }
@@ -1041,7 +1041,6 @@ private fun TradeDashboard() {
                 val destinations = listOf(
                     Triple("home", "الرئيسية", Icons.Filled.Home),
                     Triple("trades", "الصفقات", Icons.Filled.ShowChart),
-                    Triple("ai_chat", "مساعد AI", Icons.Filled.AutoAwesome),
                     Triple("stats", "الأداء", Icons.Filled.QueryStats),
                     Triple("notifications", "التنبيهات", Icons.Filled.Notifications)
                 )
