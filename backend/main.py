@@ -83,6 +83,9 @@ def _record_server_error_event(request: Request, error_type: str, http_status: i
                      "status": "server_error",
                      "reason": "server_returned_http_5xx"},
         )
+        # Mark the request only after the detailed event was persisted. The
+        # middleware must not append a second, context-free 5xx event.
+        request.state.server_error_event_recorded = True
     except Exception:
         # Diagnostics must never replace or mask the original API response.
         logging.exception("Could not persist sanitized server error event")
@@ -95,7 +98,7 @@ async def capture_server_errors(request: Request, call_next):
     except Exception as exc:
         _record_server_error_event(request, type(exc).__name__, 500, exc)
         raise
-    if response.status_code >= 500:
+    if response.status_code >= 500 and not getattr(request.state, "server_error_event_recorded", False):
         _record_server_error_event(request, "http_5xx_response", response.status_code)
     return response
 
