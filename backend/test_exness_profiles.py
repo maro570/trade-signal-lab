@@ -28,9 +28,9 @@ def test_demo_and_real_profiles_are_encrypted_and_independent(monkeypatch, tmp_p
     monkeypatch.delenv("EXN_PROFILES_ENCRYPTED", raising=False)
     monkeypatch.setenv("TSL_EXNESS_PROFILES_ENV_PATH", str(tmp_path / ".env"))
     from exness_profiles import save_profile, get_profile, profile_status
-    save_profile("demo", "exnsk-demo-key", private_key_hex(), "123456", "https://api.exness.com")
+    save_profile("demo", "exnsk-demo-key", private_key_hex(), "123456", "https://gateway-test.exness.com")
     demo = get_profile("demo")
-    save_profile("real", "exnsk-real-key", private_key_hex(), "987654", "https://api.exness-api.com")
+    save_profile("real", "exnsk-real-key", private_key_hex(), "987654", "https://gateway-real-test.exness.com")
     assert get_profile("demo")["account_id"] == "123456"
     assert get_profile("real")["account_id"] == "987654"
     raw = (tmp_path / ".env").read_text()
@@ -46,10 +46,10 @@ def test_profile_requires_valid_mode_and_encryption_token(monkeypatch):
     monkeypatch.delenv("EXN_PROFILES_ENCRYPTED", raising=False)
     from exness_profiles import save_profile
     with pytest.raises(ValueError, match="demo or real"):
-        save_profile("paper", "key", "private", "1", "https://api.exness.com")
+        save_profile("paper", "key", "private", "1", "https://gateway-test.exness.com")
     monkeypatch.delenv("APP_CONFIG_TOKEN", raising=False)
     with pytest.raises(ValueError, match="APP_CONFIG_TOKEN"):
-        save_profile("demo", "key", "private", "1", "https://api.exness.com")
+        save_profile("demo", "key", "private", "1", "https://gateway-test.exness.com")
 
 
 def test_client_loads_selected_profile(monkeypatch, tmp_path):
@@ -58,8 +58,8 @@ def test_client_loads_selected_profile(monkeypatch, tmp_path):
     monkeypatch.setenv("TSL_EXNESS_PROFILES_ENV_PATH", str(tmp_path / ".env"))
     from exness_profiles import save_profile
     from exness_api import ExnessReadOnlyClient
-    save_profile("demo", "exnsk-demo-key", private_key_hex(), "111111", "https://api.exness.com")
-    save_profile("real", "exnsk-real-key", private_key_hex(), "222222", "https://api.exness-api.com")
+    save_profile("demo", "exnsk-demo-key", private_key_hex(), "111111", "https://gateway-test.exness.com")
+    save_profile("real", "exnsk-real-key", private_key_hex(), "222222", "https://gateway-real-test.exness.com")
     demo = ExnessReadOnlyClient.from_profile("demo")
     real = ExnessReadOnlyClient.from_profile("real")
     assert (demo.api_key, demo.account_id) == ("exnsk-demo-key", "111111")
@@ -79,7 +79,7 @@ def test_profile_configure_endpoint_saves_separate_modes(monkeypatch, tmp_path):
     for mode, account in (("demo", "111111"), ("real", "222222")):
         response = client.post(f"/exness/accounts/{mode}/configure", headers={"X-Admin-Token": "z" * 40}, json={
             "api_key": f"exnsk-{mode}-key", "private_key": key,
-            "account_id": account, "gateway": "https://api.exness.com"})
+            "account_id": account, "gateway": "https://gateway-test.exness.com"})
         assert response.status_code == 200, response.text
         assert response.json()["credentials_returned"] is False
     status = client.get("/exness/accounts/status").json()["profiles"]
@@ -350,7 +350,7 @@ def test_profiles_default_to_durable_data_dir_when_no_explicit_override(monkeypa
     monkeypatch.delenv("TSL_EXNESS_PROFILES_ENV_PATH", raising=False)
     monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
     from exness_profiles import save_profile, get_profile
-    save_profile("demo", "exnsk-durable-key", private_key_hex(), "333333", "https://api.exness.com")
+    save_profile("demo", "exnsk-durable-key", private_key_hex(), "333333", "https://gateway-test.exness.com")
     durable_file = tmp_path / "exness_profiles.env"
     assert durable_file.is_file()
     assert "exnsk-durable-key" not in durable_file.read_text(encoding="utf-8")
