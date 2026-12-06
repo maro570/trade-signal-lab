@@ -930,42 +930,58 @@ private fun TradeDashboard() {
         // Without an explicit content color, Compose falls back to Color.Black for any Text that has no color.
         contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
-            Surface(color = Color.Transparent, tonalElevation = 0.dp, shadowElevation = 10.dp) {
+            Surface(color = Color(0xFF071321), shadowElevation = 8.dp) {
                 Column(
-                    Modifier.fillMaxWidth().background(
-                        Brush.horizontalGradient(listOf(Color(0xFF071A2A), Color(0xFF0A302D), Color(0xFF071A2A)))
-                    ).padding(horizontal = 18.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    Modifier.fillMaxWidth()
+                        .background(Brush.horizontalGradient(listOf(Color(0xFF071321), Color(0xFF0B292A), Color(0xFF071321))))
+                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Spacer(Modifier.weight(1f))
-                        Surface(shape = RoundedCornerShape(50), color = connectionAccent.copy(alpha = .13f), border = androidx.compose.foundation.BorderStroke(1.dp, connectionAccent.copy(alpha = .42f))) {
-                            Row(Modifier.padding(horizontal = 11.dp, vertical = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Surface(
+                            shape = RoundedCornerShape(13.dp),
+                            color = Color(0xFF123D36),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF2ACB9B).copy(alpha = .45f))
+                        ) {
+                            Icon(Icons.Filled.ShowChart, contentDescription = null, tint = Color(0xFF63E7BD),
+                                modifier = Modifier.padding(9.dp).size(23.dp))
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text("TRADE SIGNAL LAB", style = MaterialTheme.typography.labelLarge,
+                                color = Color(0xFFF1F8FC), fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp)
+                            Text("منصة التداول والتحليل الذكي", style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF8FAEBD))
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = connectionAccent.copy(alpha = .12f),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, connectionAccent.copy(alpha = .38f))
+                        ) {
+                            Row(Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Box(Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(connectionAccent))
-                                Text(if (serverConnected) "متصل" else "غير متصل", color = connectionAccent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                                Text(if (serverConnected) "متصل" else "غير متصل",
+                                    color = connectionAccent, fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.labelSmall)
                             }
                         }
                         IconButton(onClick = {
                             manualRefreshTrigger++
                             serverProbeTrigger++
                             statsRefreshTrigger++
-                        }) {
-                            Icon(Icons.Filled.Refresh, contentDescription = "تحديث جميع البيانات", tint = Color(0xFFBFF5E3))
-                        }
-                        if (activeScreen != "home") {
-                            IconButton(onClick = { activeScreen = "home" }) {
-                                Icon(Icons.Filled.Home, contentDescription = "العودة للرئيسية", tint = Color(0xFFBFF5E3))
-                            }
-                        }
+                        }) { Icon(Icons.Filled.Refresh, contentDescription = "تحديث البيانات", tint = Color(0xFFB8D4D6)) }
                         IconButton(onClick = { activeScreen = "settings" }) {
-                            Icon(Icons.Filled.Settings, contentDescription = "الإعدادات", tint = Color(0xFFBFF5E3))
+                            Icon(Icons.Filled.Settings, contentDescription = "الإعدادات", tint = Color(0xFFB8D4D6))
                         }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton(onClick = { showAccountSettings = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp)) {
-                            Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(7.dp))
-                            Text("الحساب")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        OutlinedButton(onClick = { showAccountSettings = true },
+                            modifier = Modifier.weight(1f).height(42.dp), shape = RoundedCornerShape(13.dp)) {
+                            Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("حساب Exness")
                         }
                         Button(
                             onClick = {
@@ -990,12 +1006,12 @@ private fun TradeDashboard() {
                                     liveBusy = false
                                 }
                             },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).height(42.dp),
                             shape = RoundedCornerShape(13.dp)
                         ) {
-                            Icon(Icons.Filled.ShowChart, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(7.dp))
-                            Text("التداول")
+                            Icon(Icons.Filled.ShowChart, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("إدارة التداول")
                         }
                     }
                 }
@@ -1003,30 +1019,30 @@ private fun TradeDashboard() {
         },
         bottomBar = {
             NavigationBar(
-                containerColor = Color(0xFF081827),
+                containerColor = Color(0xFF071521),
                 contentColor = Color(0xFFEAF5F4),
-                tonalElevation = 8.dp
+                tonalElevation = 0.dp
             ) {
                 val destinations = listOf(
                     Triple("home", "الرئيسية", Icons.Filled.Home),
                     Triple("trades", "الصفقات", Icons.Filled.ShowChart),
-                    Triple("ai_chat", "مركز AI", Icons.Filled.AutoAwesome),
+                    Triple("ai_chat", "مساعد AI", Icons.Filled.AutoAwesome),
                     Triple("stats", "الأداء", Icons.Filled.QueryStats),
-                    Triple("notifications", "الإشعارات", Icons.Filled.Notifications)
+                    Triple("notifications", "التنبيهات", Icons.Filled.Notifications)
                 )
                 destinations.forEach { (route, label, destinationIcon) ->
                     NavigationBarItem(
                         selected = activeScreen == route,
                         onClick = { activeScreen = route },
-                        icon = { Icon(destinationIcon, contentDescription = label) },
-                        label = { Text(label, maxLines = 1, fontSize = 10.sp) },
+                        icon = { Icon(destinationIcon, contentDescription = label, modifier = Modifier.size(21.dp)) },
+                        label = { Text(label, maxLines = 1, fontSize = 10.sp, fontWeight = if (activeScreen == route) FontWeight.Bold else FontWeight.Medium) },
                         alwaysShowLabel = true,
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Color(0xFF06251E),
-                            selectedTextColor = Color(0xFF55E7B8),
-                            indicatorColor = Color(0xFF39DDAA),
-                            unselectedIconColor = Color(0xFF9BB2C7),
-                            unselectedTextColor = Color(0xFF9BB2C7)
+                            selectedTextColor = Color(0xFF62E6B9),
+                            indicatorColor = Color(0xFF4ADCB0),
+                            unselectedIconColor = Color(0xFF829BAE),
+                            unselectedTextColor = Color(0xFF829BAE)
                         )
                     )
                 }
@@ -1036,9 +1052,9 @@ private fun TradeDashboard() {
         SelectionContainer {
         Column(
             Modifier.fillMaxSize()
-                .background(Brush.verticalGradient(listOf(Color(0xFF061321), Color(0xFF071827), Color(0xFF050D17))))
+                .background(Brush.verticalGradient(listOf(Color(0xFF050C16), Color(0xFF081A27), Color(0xFF050D17))))
                 .padding(padding)
-                .padding(horizontal = 16.dp, vertical = 16.dp)
+                .padding(horizontal = 17.dp, vertical = 18.dp)
                 .verticalScroll(rememberScrollState())
                 .animateContentSize(),
             verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -2553,67 +2569,67 @@ private fun TradeDashboard() {
 @Composable
 private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
     val title = when (activeScreen) {
-        "home" -> "لوحة التحكم"
-        "trades" -> "الصفقات والسجل"
-        "stats" -> "الأداء والمحركات"
+        "home" -> "نظرة عامة"
+        "trades" -> "الصفقات والتنفيذ"
+        "ai_chat" -> "مساعد الذكاء الاصطناعي"
+        "stats" -> "مركز الأداء والتحليل"
         "notifications" -> "مركز التنبيهات"
-        else -> "إعدادات النظام"
+        else -> "إعدادات المنصة"
     }
     val subtitle = when (activeScreen) {
-        "home" -> "حالة حساب Exness المحدد"
-        "trades" -> "متابعة الصفقات والنتائج وسجل Exness"
-        "stats" -> "ملخص النتائج والتعلّم الآلي"
-        "notifications" -> "أحداث النظام ومراجعات المخاطر والتنبيهات"
+        "home" -> "كل ما تحتاجه لمتابعة حسابك ومحركاتك"
+        "trades" -> "متابعة الفرص والصفقات وسجل Exness"
+        "ai_chat" -> "اسأل مساعدك عن السوق والمحركات والاستراتيجيات"
+        "stats" -> "قياس أداء المحركات والاستراتيجيات ومزودي AI"
+        "notifications" -> "حالة النظام ومراجعات المخاطر والأحداث المهمة"
         else -> "إدارة الاتصال والحساب وضوابط التشغيل"
     }
     val icon = when (activeScreen) {
         "home" -> Icons.Filled.Home
         "trades" -> Icons.Filled.ShowChart
+        "ai_chat" -> Icons.Filled.AutoAwesome
         "stats" -> Icons.Filled.QueryStats
         "notifications" -> Icons.Filled.Notifications
         else -> Icons.Filled.Settings
     }
-    val accent = if (accountMode == "real") Color(0xFFFF8798) else Color(0xFF55E7B5)
+    val accent = if (accountMode == "real") Color(0xFFFFB86B) else Color(0xFF55E7B5)
     Surface(
-        shape = RoundedCornerShape(23.dp),
-        color = Color(0xFF0B1D2D),
-        border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = .34f)),
-        shadowElevation = 7.dp,
+        shape = RoundedCornerShape(25.dp),
+        color = Color(0xFF0A1B29),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1A4650)),
+        shadowElevation = 5.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            Modifier.background(
-                Brush.linearGradient(
-                    listOf(Color(0xFF102B3E), Color(0xFF0B292B), Color(0xFF0A1928))
-                )
-            ).padding(horizontal = 17.dp, vertical = 17.dp),
+            Modifier.background(Brush.linearGradient(listOf(Color(0xFF12313A), Color(0xFF0B222F), Color(0xFF0A1826))))
+                .padding(horizontal = 17.dp, vertical = 16.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalArrangement = Arrangement.spacedBy(13.dp)
         ) {
             Surface(
                 shape = RoundedCornerShape(17.dp),
-                color = accent.copy(alpha = .13f),
-                border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = .45f))
+                color = Color(0xFF123E38),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF2B9F7F).copy(alpha = .5f))
             ) {
-                Box(Modifier.size(54.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(27.dp))
+                Box(Modifier.size(50.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    Icon(icon, contentDescription = null, tint = Color(0xFF69E9C1), modifier = Modifier.size(25.dp))
                 }
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold,
-                    color = Color(0xFFF3F8FC))
+                    color = Color(0xFFF4F8FB))
                 Text(subtitle, style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFB1C4D5), lineHeight = 17.sp, maxLines = 1,
+                    color = Color(0xFF9CB5C4), lineHeight = 17.sp, maxLines = 2,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = accent.copy(alpha = .12f),
-                border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = .42f))
-            ) {
-                Text(if (accountMode == "real") "REAL" else "DEMO",
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                    color = accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold)
+            Column(horizontalAlignment = androidx.compose.ui.Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Surface(shape = RoundedCornerShape(50), color = accent.copy(alpha = .13f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = .38f))) {
+                    Text(if (accountMode == "real") "REAL" else "DEMO",
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        color = accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold)
+                }
+                Text("EXNESS", style = MaterialTheme.typography.labelSmall, color = Color(0xFF7896A8), letterSpacing = 1.sp)
             }
         }
     }
@@ -2786,20 +2802,32 @@ private fun UiMetricCard(
     modifier: Modifier = Modifier,
     progress: Float? = null
 ) {
-    Surface(modifier = modifier, shape = RoundedCornerShape(18.dp), color = Color(0xFF0D2032),
-        border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = .30f)), tonalElevation = 2.dp) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(accent))
-                Text(label, style = MaterialTheme.typography.labelSmall, color = Color(0xFFAAC0D2), maxLines = 1)
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(21.dp),
+        color = Color(0xFF0B1B29),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF244151)),
+        tonalElevation = 1.dp
+    ) {
+        Column(
+            Modifier.fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color(0xFF102638), Color(0xFF0A1926))))
+                .padding(horizontal = 13.dp, vertical = 13.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(accent))
+                Text(label, style = MaterialTheme.typography.labelMedium, color = Color(0xFFA9BECC), maxLines = 1)
             }
-            Text(value, style = MaterialTheme.typography.titleLarge, color = accent, fontWeight = FontWeight.ExtraBold, maxLines = 1)
-            Text(detail, style = MaterialTheme.typography.labelSmall, color = Color(0xFF91A9BD),
+            Text(value, style = MaterialTheme.typography.headlineSmall, color = Color(0xFFF0F8F8),
+                fontWeight = FontWeight.ExtraBold, maxLines = 1)
+            Text(detail, style = MaterialTheme.typography.labelSmall, color = accent,
                 maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             if (progress != null) {
                 LinearProgressIndicator(progress = progress.coerceIn(0f, 1f),
-                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)),
-                    color = accent, trackColor = Color(0xFF20364A))
+                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(50)),
+                    color = accent, trackColor = Color(0xFF203748))
             }
         }
     }
