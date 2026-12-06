@@ -54,7 +54,7 @@ jobs:
 
   android-debug-apk:
     docker:
-      - image: cimg/android:2026.11
+      - image: cimg/android:2026.11.1
     resource_class: medium
     working_directory: ~/project
     steps:
