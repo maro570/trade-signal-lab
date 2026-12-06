@@ -78,6 +78,8 @@ def _record_server_error_event(request: Request, error_type: str, http_status: i
                      "error_type": str(error_type)[:80],
                      "http_status": int(http_status),
                      "stack_signature": stack_signature,
+                     **({"edge_request_id": str(request.headers.get("x-tsl-request-id", ""))[:100]}
+                        if request.headers.get("x-tsl-request-id") else {}),
                      **({"diagnostic_summary": str(diagnostic_summary)[:360]}
                         if diagnostic_summary else {}),
                      "status": "server_error",
