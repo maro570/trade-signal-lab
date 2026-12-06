@@ -1498,12 +1498,16 @@ private fun TradeDashboard() {
                                     val engineEvidence = if (modelMetrics != null) {
                                         "دقة الاتجاه ${"%.1f".format(modelMetrics.optDouble("directional_accuracy_pct", 0.0))}% • ${modelMetrics.optInt("samples")} عينة"
                                     } else if (isActive) "بانتظار شموع لاحقة للتحقق" else "غير ظاهر ضمن المجموعة"
+                                    val engineError = if (modelMetrics != null) {
+                                        "MAE ${modelMetrics.optString("mae", "—")} • sMAPE ${modelMetrics.optString("smape_pct", "—")}%"
+                                    } else "لا توجد معايرة أمامية كافية"
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                         Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(if (isActive) Color(0xFF42DDAA) else Color(0xFFFFB86B)))
                                         Spacer(Modifier.width(9.dp))
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                             Text(engine, style = MaterialTheme.typography.bodySmall, color = Color(0xFFDCE8F0), maxLines = 1)
                                             Text(engineEvidence, style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD), maxLines = 1)
+                                            Text(engineError, style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD), maxLines = 1)
                                         }
                                         Text(if (isActive) "نشط" else "غير ظاهر",
                                             color = if (isActive) Color(0xFF42DDAA) else Color(0xFFFFB86B),
@@ -1521,6 +1525,7 @@ private fun TradeDashboard() {
                                         val successes = metrics.optInt("successes", 0)
                                         val failures = metrics.optInt("failures", 0)
                                         val latency = metrics.optInt("last_latency_ms", -1)
+                                        val tokens = metrics.optInt("total_tokens", 0)
                                         Surface(Modifier.width(156.dp), shape = RoundedCornerShape(12.dp),
                                             color = if (ready) Color(0xFF10382F) else Color(0xFF332B25)) {
                                             Column(Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
@@ -1534,6 +1539,8 @@ private fun TradeDashboard() {
                                                     style = MaterialTheme.typography.labelSmall, color = Color(0xFFB6CBD8), maxLines = 2)
                                                 Text(if (latency >= 0) "آخر زمن $latency ms" else "لم يُسجل طلب بعد",
                                                     style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD), maxLines = 1)
+                                                Text("استهلاك $tokens token", style = MaterialTheme.typography.labelSmall,
+                                                    color = Color(0xFF8FAABD), maxLines = 1)
                                             }
                                         }
                                     }
