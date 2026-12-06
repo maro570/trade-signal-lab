@@ -208,6 +208,8 @@ private fun TradeDashboard() {
     var lastAnalysis by remember { mutableStateOf<JSONObject?>(null) }
     var connectionNotificationState by remember { mutableStateOf<Boolean?>(null) }
     var exnessDataConnected by remember { mutableStateOf(false) }
+    var exnessStreamStatusText by remember { mutableStateOf("بث Exness غير متصل.") }
+    var latestExnessTick by remember { mutableStateOf("") }
     var startStopMessage by remember { mutableStateOf("جاهز. اضغط تشغيل لتهيئة محرك التداول.") }
     var showAccountSettings by remember { mutableStateOf(false) }
     var showLiveTradingSettings by remember { mutableStateOf(false) }
@@ -225,6 +227,48 @@ private fun TradeDashboard() {
             if (eventId.isNotBlank()) selectedNotificationEventId = eventId
         }
         onDispose { activity?.setNotificationNavigationHandler(null) }
+    }
+
+    // Keep the read-only Exness live feeds tied to the visible dashboard lifecycle.
+    DisposableEffect(serverConnected, baseUrl, backendApiToken, liveInstrument, liveAccountMode, activeScreen) {
+        if (!serverConnected || backendApiToken.isBlank() || activeScreen != "home") {
+            exnessStreamStatusText = "بث Exness متوقف حتى اتصال الخادم وفتح الشاشة الرئيسية."
+            onDispose { }
+        } else {
+            TradeApiClient.setApiToken(backendApiToken)
+            val tickSocket = TradeApiClient.openExnessTicksStream(
+                baseUrl, liveInstrument, liveAccountMode,
+                object : okhttp3.WebSocketListener() {
+                    override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
+                        exnessStreamStatusText = "بث الأسعار متصل عبر Cloudflare وExness (${liveAccountMode.uppercase()})."
+                    }
+                    override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {
+                        latestExnessTick = text.take(1200)
+                    }
+                    override fun onFailure(webSocket: okhttp3.WebSocket, t: Throwable, response: okhttp3.Response?) {
+                        exnessStreamStatusText = "تعذر بث الأسعار: ${t.javaClass.simpleName}"
+                    }
+                    override fun onClosed(webSocket: okhttp3.WebSocket, code: Int, reason: String) {
+                        exnessStreamStatusText = "انقطع بث الأسعار؛ أعد فتح الشاشة لإعادة الاتصال."
+                    }
+                }
+            )
+            val eventsSocket = TradeApiClient.openExnessEventsStream(
+                baseUrl, liveAccountMode,
+                object : okhttp3.WebSocketListener() {
+                    override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
+                        exnessStreamStatusText = "بث Exness للأسعار والأحداث متصل (${liveAccountMode.uppercase()})."
+                    }
+                    override fun onFailure(webSocket: okhttp3.WebSocket, t: Throwable, response: okhttp3.Response?) {
+                        exnessStreamStatusText = "تعذر بث أحداث Exness: ${t.javaClass.simpleName}"
+                    }
+                }
+            )
+            onDispose {
+                tickSocket.close(1000, "Dashboard closed")
+                eventsSocket.close(1000, "Dashboard closed")
+            }
+        }
     }
     BackHandler(
         enabled = activeScreen != "home" || showAccountSettings || showLiveTradingSettings || showLiveActivationConfirm
