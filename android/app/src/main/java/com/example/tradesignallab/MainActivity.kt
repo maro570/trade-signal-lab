@@ -1191,7 +1191,7 @@ private fun TradeDashboard() {
                         ) {
                             Row(Modifier.padding(15.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text("مساعد الذكاء الاصطناعي", fontWeight = FontWeight.SemiBold)
+                                    Text("مراقبة الذكاء الاصطناعي", fontWeight = FontWeight.SemiBold)
                                     Text(if (supervisorStatusText.isBlank()) "مراقبة التعلم والخادم" else supervisorStatusText,
                                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                                 }
@@ -1361,267 +1361,6 @@ private fun TradeDashboard() {
                             }
                         }
                     }
-                    }
-                }
-                "ai_chat" -> {
-                    UiSectionHeading("مساعد Trade Signal AI", "محادثة عربية لمراجعة السوق والمحركات والاستراتيجيات")
-                    Surface(shape = RoundedCornerShape(24.dp), color = Color(0xFF0B1B2B),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1B4A55)),
-                        modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                Surface(shape = RoundedCornerShape(14.dp), color = Color(0xFF123C37), modifier = Modifier.size(44.dp)) {
-                                    Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-                                        Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = Color(0xFF65E7BA))
-                                    }
-                                }
-                                Spacer(Modifier.width(11.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text("Trade Signal AI", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    Text(if (serverConnected) "متصل بالخادم • استشاري فقط" else "الخادم غير متصل",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (serverConnected) Color(0xFF55E7B5) else Color(0xFFFFB86B))
-                                }
-                                if (chatMessages.isNotEmpty()) {
-                                    TextButton(onClick = {
-                                        chatMessages = emptyList()
-                                        prefs.edit().remove("ai_chat_messages").apply()
-                                    }) { Text("محادثة جديدة") }
-                                }
-                            }
-                            Text(chatStatus, style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (chatBusy) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                    Text("المساعد يجهّز الرد...", style = MaterialTheme.typography.labelMedium,
-                                        color = Color(0xFF70E8C0))
-                                    Spacer(Modifier.weight(1f))
-                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                                }
-                            }
-                            Text("حالة مزودي الذكاء الاصطناعي", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            val providerRows = aiProviderSnapshot?.optJSONObject("providers") ?: JSONObject()
-                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                val localState = providerRows.optJSONObject("local") ?: JSONObject()
-                                val localReady = localState.optBoolean("ready", localState.optBoolean("configured", false))
-                                Surface(shape = RoundedCornerShape(13.dp), color = Color(0xFF102D32),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, if (localReady) Color(0xFF25C995) else Color(0xFF596777))) {
-                                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Text("العقل المحلي", fontWeight = FontWeight.SemiBold)
-                                        Text(if (localReady) "جاهز على الخادم" else "غير جاهز",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (localReady) Color(0xFF55E7B5) else Color(0xFFFFB86B))
-                                    }
-                                }
-                                listOf("gemini" to "Gemini", "groq" to "Groq", "cloudflare" to "Cloudflare", "zai" to "Z.AI")
-                                    .forEach { (id, label) ->
-                                        val configured = providerRows.optJSONObject(id)?.optBoolean("configured", false) == true
-                                        val eligible = id in eligibleAiProviders
-                                        Surface(shape = RoundedCornerShape(13.dp),
-                                            color = if (eligible) Color(0xFF102D32) else Color(0xFF172536),
-                                            border = androidx.compose.foundation.BorderStroke(1.dp,
-                                                if (eligible) Color(0xFF25C995) else Color(0xFF596777))) {
-                                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                Text(label, fontWeight = FontWeight.SemiBold)
-                                                Text(when { eligible -> "متاح"; configured -> "مُعدّ وغير متاح حالياً"; else -> "غير مُعدّ" },
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (eligible) Color(0xFF55E7B5) else MaterialTheme.colorScheme.onSurfaceVariant)
-                                            }
-                                        }
-                                    }
-                            }
-                            Text("اختيار المزود للمحادثة", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FilterChip(selected = chatProvider == "auto", onClick = {
-                                    chatProvider = "auto"; prefs.edit().putString("ai_chat_provider", "auto").apply()
-                                }, label = { Text("تلقائي") })
-                                if (providerRows.optJSONObject("local")?.optBoolean("ready", false) == true) {
-                                    FilterChip(selected = chatProvider == "local", onClick = {
-                                        chatProvider = "local"; prefs.edit().putString("ai_chat_provider", "local").apply()
-                                    }, label = { Text("العقل المحلي") })
-                                }
-                                listOf("gemini" to "Gemini", "groq" to "Groq", "cloudflare" to "Cloudflare", "zai" to "Z.AI")
-                                    .filter { it.first in eligibleAiProviders }.forEach { (id, label) ->
-                                        FilterChip(selected = chatProvider == id, onClick = {
-                                            chatProvider = id; prefs.edit().putString("ai_chat_provider", id).apply()
-                                        }, label = { Text(label) })
-                                    }
-                            }
-                            if (chatMessages.isEmpty()) {
-                                Surface(shape = RoundedCornerShape(18.dp), color = Color(0xFF102238),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF294B63)),
-                                    modifier = Modifier.fillMaxWidth()) {
-                                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text("أهلاً بك في مساحة التحليل", fontWeight = FontWeight.Bold,
-                                            style = MaterialTheme.typography.titleSmall)
-                                        Text("اسأل عن جودة بيانات Exness أو سبب إشارة WAIT أو أداء المحركات والاستراتيجيات. سيعرض المساعد حدود البيانات ولا يحوّل التخمين إلى توصية.",
-                                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text("ابدأ بسؤال", style = MaterialTheme.typography.labelMedium,
-                                            color = Color(0xFF70E8C0))
-                                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                            horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                            AssistChip(onClick = { chatInput = "راجع جودة بيانات Exness وآخر تحديث للشموع" },
-                                                label = { Text("جودة البيانات") })
-                                            AssistChip(onClick = { chatInput = "اشرح لي لماذا كانت آخر إشارة WAIT" },
-                                                label = { Text("سبب WAIT") })
-                                            AssistChip(onClick = { chatInput = "قيّم أداء المحركات الثمانية والاستراتيجيات الست" },
-                                                label = { Text("أداء المحركات") })
-                                        }
-                                    }
-                                }
-                            } else {
-                                Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    chatMessages.takeLast(24).forEach { message ->
-                                        val userMessage = message.optString("role") == "user"
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = if (userMessage) Arrangement.End else Arrangement.Start) {
-                                            Surface(
-                                                shape = RoundedCornerShape(16.dp),
-                                                color = if (userMessage) Color(0xFF103B35) else Color(0xFF12283B),
-                                                modifier = Modifier.fillMaxWidth(.92f)
-                                            ) {
-                                                Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                    Text(if (userMessage) "أنت" else "Trade Signal AI • ${message.optString("provider", "المساعد")}",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = if (userMessage) Color(0xFF70E8C0) else Color(0xFF8BC5FF))
-                                                    Text(message.optString("content"), style = MaterialTheme.typography.bodyMedium)
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.Bottom,
-                                horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                                OutlinedTextField(value = chatInput, onValueChange = { chatInput = it },
-                                    modifier = Modifier.weight(1f), minLines = 1, maxLines = 4,
-                                    label = { Text("اكتب رسالتك...") },
-                                    supportingText = { Text("اكتب سؤالك بالعربية أو الإنجليزية") })
-                                Button(onClick = { sendAiMessage() }, enabled = chatInput.isNotBlank() && !chatBusy &&
-                                    appConfigToken.isNotBlank() && serverConnected,
-                                    modifier = Modifier.height(56.dp), contentPadding = PaddingValues(horizontal = 15.dp)) {
-                                    if (chatBusy) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                    else Text("إرسال")
-                                }
-                            }
-                            Text("المساعد استشاري: لا يرسل أوامر تداول ولا يفعّل Real من المحادثة.",
-                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                            Text("أعمال ومراجعات AI", fontWeight = FontWeight.Bold)
-                            Text(supervisorStatusText, style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(enabled = !supervisorReviewBusy && appConfigToken.isNotBlank() && serverConnected,
-                                    onClick = {
-                                        supervisorReviewBusy = true
-                                        supervisorReviewStage = "تم إرسال طلب التحليل إلى الخادم؛ جارٍ انتظار نتيجة المراجعة."
-                                        supervisorReviewText = "التحليل قيد التنفيذ. ستظهر النتيجة فور اكتمال استجابة الخادم."
-                                        scope.launch {
-                                            val result = withContext(Dispatchers.IO) { runCatching {
-                                                TradeApiClient.runAISupervisorReview(baseUrl, appConfigToken)
-                                            } }
-                                            result.onSuccess { payload ->
-                                                supervisorReviewStage = "اكتمل التحليل واستُلمت النتيجة."
-                                                supervisorReviewText = "اكتملت المراجعة • المزود: ${payload.optString("selected_provider", "متعدد")} • راجع سجل التنبيهات لمعرفة التفاصيل."
-                                                statsRefreshTrigger++
-                                            }.onFailure {
-                                                supervisorReviewStage = "توقف التحليل بسبب خطأ في الطلب أو استجابة الخادم."
-                                                supervisorReviewText = "تعذرت المراجعة: ${it.message}"
-                                            }
-                                            supervisorReviewBusy = false
-                                        }
-                                    }, modifier = Modifier.weight(1f)) {
-                                    Text(if (supervisorReviewBusy) "يفحص..." else "راجع النظام")
-                                }
-                                Button(enabled = !learningProposalBusy && appConfigToken.isNotBlank() && serverConnected,
-                                    onClick = {
-                                        learningProposalBusy = true
-                                        learningProposalStatus = "جارٍ إنشاء اقتراح من نتائج Demo والتحقق من المحركات..."
-                                        scope.launch {
-                                            val result = withContext(Dispatchers.IO) { runCatching {
-                                                TradeApiClient.createLearningProposal(baseUrl, appConfigToken)
-                                            } }
-                                            result.onSuccess { proposal ->
-                                                learningProposalStatus = "اقتراح جديد بانتظار موافقتك • ${proposal.optString("proposal_id")}"
-                                                val pending = withContext(Dispatchers.IO) { runCatching {
-                                                    TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken)
-                                                } }
-                                                pending.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
-                                            }.onFailure { learningProposalStatus = "تعذر إنشاء الاقتراح: ${it.message}" }
-                                            learningProposalBusy = false
-                                        }
-                                    }, modifier = Modifier.weight(1f)) {
-                                    Text(if (learningProposalBusy) "يجهز..." else "اقتراح تحسين")
-                                }
-                            }
-                            if (supervisorReviewText.isNotBlank()) Text(supervisorReviewText, style = MaterialTheme.typography.bodySmall)
-                            Text(learningProposalStatus, style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (learningProposalItems.length() == 0) {
-                                Text("لا توجد موافقات تعلم معلقة حالياً.", style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            } else {
-                                for (index in 0 until minOf(learningProposalItems.length(), 10)) {
-                                    val proposal = learningProposalItems.optJSONObject(index) ?: continue
-                                    val evidence = proposal.optJSONObject("evidence") ?: JSONObject()
-                                    Surface(shape = RoundedCornerShape(15.dp), color = Color(0xFF102238),
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF34506C)),
-                                        modifier = Modifier.fillMaxWidth()) {
-                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                            Text("اقتراح تحسين • Demo", fontWeight = FontWeight.SemiBold)
-                                            Text("معرّف: ${proposal.optString("proposal_id", "—")} • الحالة: ${proposal.optString("status", "pending")}",
-                                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Text("عينات التوقعات: ${evidence.optInt("forward_forecast_samples", 0)} • مجموعات محركات مؤهلة: ${evidence.optInt("qualified_comparable_engine_groups", 0)}",
-                                                style = MaterialTheme.typography.bodySmall)
-                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                Button(enabled = !learningProposalBusy, onClick = {
-                                                    learningProposalBusy = true
-                                                    scope.launch {
-                                                        val decision = withContext(Dispatchers.IO) { runCatching {
-                                                            TradeApiClient.decideLearningProposal(baseUrl, appConfigToken,
-                                                                proposal.optString("proposal_id"), true)
-                                                        } }
-                                                        decision.onSuccess { learningProposalStatus = "تم اعتماد الاقتراح وحفظ الإعدادات الجديدة. لم يتم إرسال أي صفقة." }
-                                                            .onFailure { learningProposalStatus = "تعذر اعتماد الاقتراح: ${it.message}" }
-                                                        val pending = withContext(Dispatchers.IO) { runCatching {
-                                                            TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken)
-                                                        } }
-                                                        pending.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
-                                                        learningProposalBusy = false
-                                                    }
-                                                }, modifier = Modifier.weight(1f)) { Text("موافقة") }
-                                                OutlinedButton(enabled = !learningProposalBusy, onClick = {
-                                                    learningProposalBusy = true
-                                                    scope.launch {
-                                                        val decision = withContext(Dispatchers.IO) { runCatching {
-                                                            TradeApiClient.decideLearningProposal(baseUrl, appConfigToken,
-                                                                proposal.optString("proposal_id"), false)
-                                                        } }
-                                                        decision.onSuccess { learningProposalStatus = "تم رفض الاقتراح؛ الإعدادات لم تتغير." }
-                                                            .onFailure { learningProposalStatus = "تعذر رفض الاقتراح: ${it.message}" }
-                                                        val pending = withContext(Dispatchers.IO) { runCatching {
-                                                            TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken)
-                                                        } }
-                                                        pending.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
-                                                        learningProposalBusy = false
-                                                    }
-                                                }, modifier = Modifier.weight(1f)) { Text("رفض") }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
                 "stats" -> {
@@ -2502,7 +2241,7 @@ private fun TradeDashboard() {
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF24465B)),
                         modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                            Text("التنبيهات والمساعد", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("التنبيهات ومراقبة النظام", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             OutlinedButton(onClick = { activeScreen = "notifications" }, modifier = Modifier.fillMaxWidth()) {
                                 Icon(Icons.Filled.Notifications, contentDescription = null)
                                 Spacer(Modifier.width(7.dp))
@@ -2862,7 +2601,6 @@ private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
     val title = when (activeScreen) {
         "home" -> "نظرة عامة"
         "trades" -> "الصفقات والتنفيذ"
-        "ai_chat" -> "مساعد الذكاء الاصطناعي"
         "stats" -> "مركز الأداء والتحليل"
         "notifications" -> "مركز التنبيهات"
         else -> "إعدادات المنصة"
@@ -2870,7 +2608,6 @@ private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
     val subtitle = when (activeScreen) {
         "home" -> "كل ما تحتاجه لمتابعة حسابك ومحركاتك"
         "trades" -> "متابعة الفرص والصفقات وسجل Exness"
-        "ai_chat" -> "اسأل مساعدك عن السوق والمحركات والاستراتيجيات"
         "stats" -> "قياس أداء المحركات والاستراتيجيات ومزودي AI"
         "notifications" -> "حالة النظام ومراجعات المخاطر والأحداث المهمة"
         else -> "إدارة الاتصال والحساب وضوابط التشغيل"
@@ -2878,7 +2615,6 @@ private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
     val icon = when (activeScreen) {
         "home" -> Icons.Filled.Home
         "trades" -> Icons.Filled.ShowChart
-        "ai_chat" -> Icons.Filled.AutoAwesome
         "stats" -> Icons.Filled.QueryStats
         "notifications" -> Icons.Filled.Notifications
         else -> Icons.Filled.Settings
