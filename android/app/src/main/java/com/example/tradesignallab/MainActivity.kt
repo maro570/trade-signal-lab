@@ -265,12 +265,6 @@ private fun TradeDashboard() {
     var supervisorReviewText by remember { mutableStateOf("ستظهر هنا مراجعة مزودي AI المجهزين لحالة الخادم والمحركات والتجارب.") }
     var supervisorReviewBusy by remember { mutableStateOf(false) }
     var supervisorReviewStage by remember { mutableStateOf("لم يبدأ التحليل بعد.") }
-    var chatProvider by remember { mutableStateOf(prefs.getString("ai_chat_provider", "local")?.takeIf { it in setOf("auto", "local", "gemini", "groq", "cloudflare", "zai") } ?: "local") }
-    var eligibleAiProviders by remember { mutableStateOf(emptySet<String>()) }
-    var aiProviderSnapshot by remember { mutableStateOf<JSONObject?>(null) }
-    var chatInput by remember { mutableStateOf("") }
-    var chatBusy by remember { mutableStateOf(false) }
-    var chatStatus by remember { mutableStateOf("المحادثة تبدأ بالعقل المحلي على الخادم. يمكنك اختيار مزود خارجي يدويًا عند الحاجة؛ لا يمتلك المساعد صلاحية تنفيذ الصفقات أو تغيير الإعدادات.") }
     var statsForecast by remember { mutableStateOf<JSONObject?>(null) }
     var statsRuntime by remember { mutableStateOf<JSONObject?>(null) }
     var statsProviders by remember { mutableStateOf<JSONObject?>(null) }
@@ -303,81 +297,8 @@ private fun TradeDashboard() {
     var statsLoadText by remember { mutableStateOf("لم يتم تحميل تقارير الأداء بعد.") }
     var statsLoading by remember { mutableStateOf(false) }
     var statsRefreshTrigger by remember { mutableIntStateOf(0) }
-    var chatMessages by remember {
-        mutableStateOf(runCatching {
-            val saved = JSONArray(prefs.getString("ai_chat_messages", "[]") ?: "[]")
-            (0 until saved.length()).mapNotNull { saved.optJSONObject(it)?.let { item -> JSONObject(item.toString()) } }
-        }.getOrDefault(emptyList()))
-    }
-
-    val sendAiMessage = {
-        val question = chatInput.trim()
-        if (question.isNotEmpty() && !chatBusy) {
-            val updated = (chatMessages + JSONObject().put("role", "user").put("content", question)).takeLast(30)
-            chatMessages = updated
-            val saved = JSONArray()
-            updated.forEach { saved.put(it) }
-            prefs.edit().putString("ai_chat_messages", saved.toString()).apply()
-            chatInput = ""
-            chatBusy = true
-            chatStatus = "جارٍ إرسال سؤالك إلى الذكاء الاصطناعي..."
-            scope.launch {
-                val result = withContext(Dispatchers.IO) {
-                    runCatching {
-                        TradeApiClient.chatWithAI(baseUrl, appConfigToken, chatProvider, JSONArray().apply { updated.takeLast(16).forEach { put(it) } })
-                    }
-                }
-                result.onSuccess { payload ->
-                    val reply = payload.optString("reply").ifBlank { "وصل رد غير مكتمل من مزود الذكاء الاصطناعي." }
-                    chatMessages = (chatMessages + JSONObject().put("role", "assistant").put("content", reply)
-                        .put("provider", payload.optString("provider", chatProvider))).takeLast(30)
-                    val persisted = JSONArray()
-                    chatMessages.forEach { persisted.put(it) }
-                    prefs.edit().putString("ai_chat_messages", persisted.toString()).apply()
-                    chatStatus = "الرد من ${payload.optString("provider", chatProvider)} • استشاري فقط؛ لا ينفذ صفقات ولا يغير الإعدادات."
-                }.onFailure { error ->
-                    chatStatus = "تعذر الحصول على رد: ${error.message ?: "تحقق من إعداد مزود AI ورمز الخادم."}"
-                    chatMessages = (chatMessages + JSONObject().put("role", "assistant")
-                        .put("content", chatStatus).put("provider", chatProvider)).takeLast(30)
-                    val persisted = JSONArray()
-                    chatMessages.forEach { persisted.put(it) }
-                    prefs.edit().putString("ai_chat_messages", persisted.toString()).apply()
-                }
-                chatBusy = false
-            }
-        }
-    }
-
-    LaunchedEffect(activeScreen, baseUrl, backendApiToken, manualRefreshTrigger) {
-        if (activeScreen == "ai_chat") {
-            while (true) {
-                val snapshot = withContext(Dispatchers.IO) {
-                    runCatching {
-                        TradeApiClient.setApiToken(backendApiToken)
-                        TradeApiClient.aiProviderStatus(baseUrl)
-                    }
-                }
-                snapshot.onSuccess { payload ->
-                    aiProviderSnapshot = payload
-                    val policy = payload.optJSONObject("free_tier_policy") ?: JSONObject()
-                    val allowed = policy.optJSONArray("eligible_providers") ?: JSONArray()
-                    val providerRows = payload.optJSONObject("providers") ?: JSONObject()
-                    val primary = setOf("local", "gemini", "groq", "cloudflare", "zai")
-                    eligibleAiProviders = (0 until allowed.length()).mapNotNull { allowed.optString(it) }
-                        .filter { it in primary && providerRows.optJSONObject(it)?.optBoolean("configured", false) == true }
-                        .toSet()
-                    if (chatProvider != "auto" && chatProvider != "local" && chatProvider !in eligibleAiProviders) {
-                        chatProvider = "auto"
-                        prefs.edit().putString("ai_chat_provider", "auto").apply()
-                    }
-                }
-                delay(30_000L)
-            }
-        }
-    }
-
     LaunchedEffect(activeScreen, baseUrl, appConfigToken, manualRefreshTrigger) {
-        if (activeScreen in setOf("ai_chat", "notifications") && appConfigToken.isNotBlank()) {
+        if (activeScreen == "notifications" && appConfigToken.isNotBlank()) {
             while (true) {
                 val pending = withContext(Dispatchers.IO) {
                     runCatching {
@@ -1957,7 +1878,7 @@ private fun TradeDashboard() {
                                             "execution_status", "trade" -> "trades"
                                             "engine_health" -> "stats"
                                             "exception", "risk_gate" -> "notifications"
-                                            else -> "ai_chat"
+                                            else -> "stats"
                                         }
                                         selectedNotificationEventId = ""
                                     }, modifier = Modifier.weight(1f)) { Text("فتح القسم المرتبط") }
