@@ -2233,6 +2233,9 @@ def _auto_live_candles(client, instrument: str, timeframe: str, count: int = 512
     _validate_request_candles(out)
     if len(out) < count:
         raise ValueError("insufficient_completed_exness_candles")
+    for previous, current in zip(out, out[1:]):
+        if current.timestamp - previous.timestamp < seconds * 0.9:
+            raise ValueError("exness_candle_timeframe_mismatch")
     recent = out[-3:]
     for previous, current in zip(recent, recent[1:]):
         delta = current.timestamp - previous.timestamp
