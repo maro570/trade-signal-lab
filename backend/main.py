@@ -1493,18 +1493,28 @@ def exness_account_deals(account_mode: str, from_time: Optional[str] = None,
                 "configured": False, "status": "not_configured", "items": [],
                 "next_cursor": None, "has_more": False,
                 "execution": "read_only_history_no_orders_sent"}
+    stage = "profile_load"
     try:
         client = ExnessReadOnlyClient.from_profile(account_mode)
 
         # Verify that the selected encrypted profile still belongs to this account.
-        account = client.read_account()
+        stage = "account_verification"
+        try:
+            account = client.read_account()
+        except ExnessAPIError as exc:
+            raise ExnessAPIError(f"Exness deals pipeline failed during account_verification: {exc}") from None
         if str(account.get("account_id", "")) != client.account_id:
             raise ValueError("Exness account identity did not match the selected profile")
 
-        data = client.read_deals(
-            from_time=from_time, to_time=to_time, cursor=cursor,
-            limit=limit, deal_type=deal_type, instrument=instrument
-        )
+        stage = "deals_history"
+        try:
+            data = client.read_deals(
+                from_time=from_time, to_time=to_time, cursor=cursor,
+                limit=limit, deal_type=deal_type, instrument=instrument
+            )
+        except ExnessAPIError as exc:
+            raise ExnessAPIError(f"Exness deals pipeline failed during deals_history: {exc}") from None
+        stage = "demo_learning_sync"
         learning_sync = _ingest_demo_closed_deals(data["items"]) if account_mode == "demo" else {
             "closed_deals_observed": 0, "outcomes_imported": 0, "outcomes_skipped": 0
         }
