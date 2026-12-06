@@ -494,8 +494,10 @@ object TradeApiClient {
     }
 
     private fun recentExnessStart(appTimeframe: String): String {
-        val seconds = mapOf("1m" to 60L, "5m" to 300L, "15m" to 900L, "1h" to 3600L)[appTimeframe]
-            ?: throw IllegalArgumentException("الفريم غير مدعوم من Exness API")
+        val seconds = mapOf(
+            "1m" to 60L, "5m" to 300L, "15m" to 900L,
+            "30m" to 1800L, "1h" to 3600L, "4h" to 14400L
+        )[appTimeframe] ?: throw IllegalArgumentException("الفريم غير مدعوم من Exness API")
         return Instant.now().minusSeconds(seconds * 301L).toString()
     }
 
@@ -517,7 +519,9 @@ object TradeApiClient {
             "1m" -> "M1"
             "5m" -> "M5"
             "15m" -> "M15"
+            "30m" -> "M30"
             "1h" -> "H1"
+            "4h" -> "H4"
             else -> throw IllegalArgumentException("الفريم غير مدعوم من Exness API")
         }
         val start = recentExnessStart(appTimeframe)
