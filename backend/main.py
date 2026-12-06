@@ -4813,7 +4813,7 @@ async def ai_supervisor_diagnose_errors(
         # Skip prior diagnostic summaries; include normalized 5xx events as first-class sources.
         if payload.get("component") == "local_ai_error_diagnostics":
             continue
-        if event_type not in {"exception", "risk_gate", "ai_review", "server_5xx"}:
+        if event_type not in {"exception", "risk_gate", "ai_review", "server_5xx", "http_error", "http-error", "server_error"}:
             continue
         source_events.append({
             "event_id": event.get("event_id"),
