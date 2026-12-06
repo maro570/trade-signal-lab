@@ -197,7 +197,7 @@ class HistoricalValidationRequest(BaseModel):
     market: str = "forex"
     candles: List[Candle] = Field(min_length=120, max_length=2000)
     split_ratio: float = Field(default=0.6, ge=0.5, le=0.85)
-    round_trip_cost_bps: float = Field(default=2.0, ge=0.0, le=500.0)
+    round_trip_cost_bps: Optional[float] = Field(default=None, ge=0.0, le=500.0)
 
     @model_validator(mode="after")
     def validate_historical_request(self):
@@ -210,6 +210,8 @@ class HistoricalValidationRequest(BaseModel):
         _validate_request_candles(self.candles)
         if any(c.timestamp is None for c in self.candles):
             raise ValueError("historical candles require timestamps")
+        if self.round_trip_cost_bps is None:
+            raise ValueError("historical round-trip cost must be supplied explicitly; estimates are not inferred")
         return self
 
 
