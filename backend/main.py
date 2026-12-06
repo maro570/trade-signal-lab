@@ -2121,26 +2121,48 @@ def exness_api_analyze(instrument: str, timeframe: str, start: str,
         request = AnalyzeRequest(symbol=instrument, timeframe=timeframe, mode=mode, candles=normalized)
         result = analyze(request, source="Exness Trader API historical candles", live=False)
         payload = result.model_dump()
+        latest_age_seconds = max(0, now_ts - (normalized[-1].timestamp + expected_seconds))
+        recent_window_start = normalized[max(0, len(normalized) - 20)].timestamp
+        recent_gap_count = sum(1 for gap in timestamp_gaps if gap["to_timestamp"] >= recent_window_start)
+        quality_blockers = []
+        if latest_age_seconds > expected_seconds * 2:
+            quality_blockers.append("stale_latest_completed_candle")
+        if recent_gap_count:
+            quality_blockers.append("recent_candle_gap_unclassified")
         payload.update({"broker": "Exness", "account_mode": account_mode,
                         "price_type": "mid" if price_type == "both" else price_type,
                         "candles_received": len(normalized), "execution": "disabled",
                         "data_is_historical": True,
+                        "analysis_blocked_by_data_quality": bool(quality_blockers),
                         "data_quality": {
                             "source": "Exness Trader API",
                             "timestamp_semantics": "candle_open_time",
                             "timestamps_strictly_increasing": True,
                             "completed_candles_only": True,
-                            "forming_candles_excluded": forming_candles_excluded,
                             "expected_interval_seconds": expected_seconds,
+                            "latest_completed_candle_age_seconds": latest_age_seconds,
+                            "freshness_status": "fresh" if latest_age_seconds <= expected_seconds * 2 else "stale",
                             "gap_count": len(timestamp_gaps),
+                            "recent_gap_count": recent_gap_count,
                             "estimated_missing_intervals": sum(gap["missing_intervals_estimate"] for gap in timestamp_gaps),
                             "timestamp_gaps": timestamp_gaps[:100],
                             "gap_classification": "unknown_without_instrument_session_calendar" if timestamp_gaps else "no_gaps_detected",
+                            "quality_blockers": quality_blockers,
                             "broker_source_verified": True,
                             "spread_observations": len(spread_close_values),
                             "average_close_spread_price": (sum(spread_close_values) / len(spread_close_values)
                                 if spread_close_values else None),
                         }})
+        if quality_blockers:
+            payload["direction"] = "WAIT"
+            payload["score"] = 0
+            payload["quality"] = "rejected"
+            payload["reasons"] = list(payload.get("reasons", [])) + [
+                "تم حجب الإشارة: أحدث شمعة مكتملة قديمة أو توجد فجوة حديثة غير مصنفة في بيانات Exness."
+            ]
+            payload["risk_notes"] = list(payload.get("risk_notes", [])) + [
+                "لا تعتمد على إشارة قبل وصول شموع مكتملة وحديثة واجتياز فحص الفجوات."
+            ]
         return payload
     except ExnessConfigError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
