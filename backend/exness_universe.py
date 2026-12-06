@@ -124,3 +124,18 @@ def classify_instrument(symbol: str, conditions: dict[str, Any] | None) -> dict[
             "Execution still requires account preflight, current quotes, risk checks and the eight-engine validation gate."
         ],
     }
+
+
+
+def is_market_data_scan_candidate(symbol: str, conditions: dict[str, Any] | None = None) -> bool:
+    """Conservatively keep known supported market families out of stock/unknown scans.
+
+    This is a scan-efficiency filter only, not proof that candles or trading are
+    available. Account-specific market-data requests remain authoritative.
+    """
+    category, _source = infer_category(symbol, conditions)
+    return category in {
+        "forex", "forex_candidate",
+        "commodities", "commodities_candidate", "metals", "energies",
+        "crypto", "crypto_candidate",
+    }
