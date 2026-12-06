@@ -730,6 +730,11 @@ def test_groq_and_cloudflare_review_adapters_use_server_credentials_and_collect_
     monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-cloudflare-token-not-real")
     monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "account-id-test")
     monkeypatch.setenv("CLOUDFLARE_AI_MODEL", "@cf/qwen/qwen3.8-27b")
+    # Provider metrics are intentionally cumulative for the lifetime of the process.
+    # Compare per-call deltas so earlier tests cannot contaminate these assertions.
+    before = ai_advisors.provider_metrics()
+    groq_before = before.get("groq", {}).get("total_tokens", 0)
+    cloudflare_before = before.get("cloudflare", {}).get("total_tokens", 0)
     groq = asyncio.run(ai_advisors.review_with_provider("groq", {"symbol": "TEST"}))
     cloudflare = asyncio.run(ai_advisors.review_with_provider("cloudflare", {"symbol": "TEST"}))
     assert groq["status"] == cloudflare["status"] == "ok"
@@ -737,8 +742,9 @@ def test_groq_and_cloudflare_review_adapters_use_server_credentials_and_collect_
     assert calls[0][1]["Authorization"] == "Bearer test-groq-key-not-real"
     assert calls[1][0] == "https://api.cloudflare.com/client/v4/accounts/account-id-test/ai/v1/chat/completions"
     assert calls[1][1]["Authorization"] == "Bearer test-cloudflare-token-not-real"
-    assert ai_advisors.provider_metrics()["groq"]["total_tokens"] == 20
-    assert ai_advisors.provider_metrics()["cloudflare"]["total_tokens"] == 20
+    after = ai_advisors.provider_metrics()
+    assert after["groq"]["total_tokens"] - groq_before == 20
+    assert after["cloudflare"]["total_tokens"] - cloudflare_before == 20
 
 
 def test_cloudflare_provider_requires_account_id(monkeypatch):
