@@ -73,13 +73,13 @@ def _connect() -> sqlite3.Connection:
 
 def _cap(provider: str, kind: str) -> int:
     key = f"TSL_AI_{provider.upper()}_DAILY_{kind.upper()}_CAP"
-    # Conservative app-local ceilings for the four approved free-tier chat providers.
-    # Explicit environment values (including 0) always override these defaults.
+    # No app-imposed daily quotas. Explicit provider caps may still be configured;
+    # provider-side quotas, rate limits and cooldowns remain authoritative.
     defaults = {
-        ("gemini", "request"): "25", ("gemini", "token"): "40000",
-        ("groq", "request"): "25", ("groq", "token"): "40000",
-        ("cloudflare", "request"): "25", ("cloudflare", "token"): "40000",
-        ("zai", "request"): "25", ("zai", "token"): "40000",
+        ("gemini", "request"): "0", ("gemini", "token"): "0",
+        ("groq", "request"): "0", ("groq", "token"): "0",
+        ("cloudflare", "request"): "0", ("cloudflare", "token"): "0",
+        ("zai", "request"): "0", ("zai", "token"): "0",
     }
     raw = os.getenv(key)
     if raw is None:
