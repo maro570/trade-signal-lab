@@ -24,7 +24,9 @@ class BackendKeepAliveWorker(
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val prefs = applicationContext.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE)
-        val base = prefs.getString("backend_url", "https://trade-signal-lab.maroahmed570.workers.dev").orEmpty().trim()
+        val savedBase = prefs.getString("backend_url", null)?.trim().orEmpty()
+        val base = if (savedBase.isBlank() || savedBase == "https://bakar.prod.page") "https://trade-signal-lab.maroahmed570.workers.dev" else savedBase
+        if (savedBase != base) prefs.edit().putString("backend_url", base).apply()
         if (base.isBlank()) return@withContext Result.success()
         prefs.edit().putLong("backend_keepalive_last_attempt", System.currentTimeMillis()).apply()
         try {
