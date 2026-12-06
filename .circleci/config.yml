@@ -84,11 +84,4 @@ jobs:
 workflows:
   trade-signal-lab-ci:
     jobs:
-      - backend-checks:
-          filters:
-            branches:
-              only: main
-      - android-debug-apk:
-          filters:
-            branches:
-              only: main
+      - backend-checks
