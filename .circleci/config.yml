@@ -87,7 +87,7 @@ workflows:
       # Run backend regression checks on feature branches and PRs.
       # Keep Android APK generation restricted to main; server fixes must not
       # trigger a new APK build for this project workflow.
-      - backend-checks:
+      - backend-checks
       - android-debug-apk:
           filters:
             branches:
