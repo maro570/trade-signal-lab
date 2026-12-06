@@ -1787,6 +1787,8 @@ private fun TradeDashboard() {
                                     "request_path" to "مسار الطلب",
                                     "http_status" to "HTTP",
                                     "error_type" to "نوع الاستثناء",
+                                    "stack_signature" to "بصمة موضع الخطأ",
+                                    "retry_after_seconds" to "مهلة إعادة المحاولة بالثواني",
                                     "reason" to "السبب المسجل",
                                     "instrument" to "الأداة",
                                     "timeframe" to "الفريم",
