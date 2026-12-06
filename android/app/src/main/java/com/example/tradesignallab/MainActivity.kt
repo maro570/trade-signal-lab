@@ -199,7 +199,7 @@ private fun TradeDashboard() {
     var exnessApiKeyInput by remember { mutableStateOf("") }
     var exnessPrivateKeyInput by remember { mutableStateOf("") }
     var exnessAccountIdInput by remember { mutableStateOf("") }
-    var exnessGatewayInput by remember { mutableStateOf("https://api.exness.com") }
+    var exnessGatewayInput by remember { mutableStateOf("") }
     var exnessCredentialSaveText by remember { mutableStateOf("أدخل بيانات API من Exness لحفظها على الخادم.") }
     var autoLiveStatusText by remember { mutableStateOf("التداول التلقائي الحي متوقف.") }
     var autoLiveRealAck by remember { mutableStateOf(false) }
@@ -2434,7 +2434,11 @@ private fun TradeDashboard() {
                     OutlinedTextField(value = exnessApiKeyInput, onValueChange = { exnessApiKeyInput = it }, label = { Text("API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = exnessPrivateKeyInput, onValueChange = { exnessPrivateKeyInput = it }, label = { Text("Private Key (الصق المفتاح كاملًا)") }, minLines = 3, maxLines = 6, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = exnessAccountIdInput, onValueChange = { exnessAccountIdInput = it }, label = { Text("Account ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = exnessGatewayInput, onValueChange = { exnessGatewayInput = it }, label = { Text("Exness Gateway") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = exnessGatewayInput, onValueChange = { exnessGatewayInput = it }, label = { Text("Exness Gateway من DNS widget") },
+                        placeholder = { Text("الصق عنوان Gateway من Exness Key Management") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Text("لا تستخدم https://api.exness.com أو https://api.exness-api.com؛ هذان عنوانان توضيحيان وليسا Gateway لحسابك. افتح Exness Key Management وانسخ العنوان الظاهر في DNS widget.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(exnessUniverseAuditText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(value = appConfigToken, onValueChange = { appConfigToken = it; SecureTokenStore.saveAppConfigToken(context, it) }, label = { Text("APP_CONFIG_TOKEN (مختلف عن TSL_API_TOKEN)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     Button(
