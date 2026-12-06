@@ -20,6 +20,12 @@ def test_learning_proposal_persists_pending_snapshot_and_explicit_decision(tmp_p
 
     rejected = learning_approval_store.decide(proposal["proposal_id"], "rejected", "not now")
     assert rejected["status"] == "rejected"
+    assert learning_approval_store.list_proposals() == []
+    approved = learning_approval_store.create_proposal(
+        strategy_revision=2, engine_revision=3, strategy_config=strategy,
+        engine_config=engines, evidence=evidence)
+    assert learning_approval_store.decide(approved["proposal_id"], "approved")["status"] == "approved"
+    assert learning_approval_store.list_proposals() == []
     with pytest.raises(ValueError, match="already_decided"):
         learning_approval_store.decide(proposal["proposal_id"], "approved")
 
