@@ -7,6 +7,8 @@ concurrency:
   cancel-in-progress: false
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       build_android_apk:
@@ -54,7 +56,7 @@ jobs:
             exit 1
           fi
   android-kotlin-compile:
-    if: github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -95,7 +97,7 @@ jobs:
         run: gradle --no-daemon --stacktrace --build-cache :app:assembleRelease
 
   android-release:
-    if: github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true)
     runs-on: ubuntu-latest
     env:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -195,7 +197,7 @@ jobs:
           make_latest: true
   android-apk:
     # Debug-signed APKs are test-only and must never be presented as upgrade packages.
-    if: github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true)
     runs-on: ubuntu-latest
     timeout-minutes: 40
     needs: [android-kotlin-compile]
