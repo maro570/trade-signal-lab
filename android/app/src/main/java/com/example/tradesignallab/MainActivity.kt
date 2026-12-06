@@ -1850,7 +1850,12 @@ private fun TradeDashboard() {
                                 details.optString("error_type")
                             ).joinToString("|")
                         }
-                    var showAllNotifications by remember { mutableStateOf(false) }
+                    val notificationPageSize = 5
+                    var notificationPage by remember { mutableStateOf(0) }
+                    val notificationPageCount = maxOf(1, (visibleSupervisorEvents.size + notificationPageSize - 1) / notificationPageSize)
+                    val safeNotificationPage = notificationPage.coerceIn(0, notificationPageCount - 1)
+                    val pageStart = safeNotificationPage * notificationPageSize
+                    val pageEvents = visibleSupervisorEvents.drop(pageStart).take(notificationPageSize)
                     val selectedEvent = allSupervisorEvents
                         .firstOrNull { it.optString("event_id") == selectedNotificationEventId }
                     if (selectedEvent != null) {
@@ -1903,12 +1908,6 @@ private fun TradeDashboard() {
                                     Button(onClick = { activeScreen = if (selectedEvent.optString("event_type") == "execution_status") "trades" else "ai_chat" },
                                         modifier = Modifier.weight(1f)) { Text("فتح الموافقات") }
                                 }
-                                if (visibleSupervisorEvents.size > 5) {
-                                    TextButton(onClick = { showAllNotifications = !showAllNotifications },
-                                        modifier = Modifier.fillMaxWidth()) {
-                                        Text(if (showAllNotifications) "عرض آخر 5 تنبيهات فقط" else "عرض كل التنبيهات (${visibleSupervisorEvents.size})")
-                                    }
-                                }
                             }
                         }
                     }
@@ -1927,8 +1926,27 @@ private fun TradeDashboard() {
                                 Text("ستظهر التنبيهات عند حدوث تغيير مهم.", style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else {
-                                val eventLimit = if (showAllNotifications) 25 else 5
-                                visibleSupervisorEvents.take(eventLimit).forEachIndexed { eventIndex, event ->
+                                if (visibleSupervisorEvents.size > notificationPageSize) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                        OutlinedButton(
+                                            enabled = safeNotificationPage > 0,
+                                            onClick = { notificationPage = (safeNotificationPage - 1).coerceAtLeast(0) },
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("↑ الأحدث") }
+                                        Text(
+                                            "${pageStart + 1}–${minOf(pageStart + notificationPageSize, visibleSupervisorEvents.size)} من ${visibleSupervisorEvents.size}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFF62DDB4)
+                                        )
+                                        OutlinedButton(
+                                            enabled = safeNotificationPage < notificationPageCount - 1,
+                                            onClick = { notificationPage = (safeNotificationPage + 1).coerceAtMost(notificationPageCount - 1) },
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("↓ الأقدم") }
+                                    }
+                                }
+                                pageEvents.forEachIndexed { eventIndex, event ->
                                     val payload = event.optJSONObject("payload") ?: JSONObject()
                                     val details = payload.optJSONObject("details") ?: JSONObject()
                                     val kind = event.optString("event_type", "system")
@@ -1969,7 +1987,7 @@ private fun TradeDashboard() {
                                             Text("›", style = MaterialTheme.typography.titleLarge, color = Color(0xFF62DDB4))
                                         }
                                     }
-                                    if (eventIndex < minOf(visibleSupervisorEvents.size, eventLimit) - 1) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    if (eventIndex < pageEvents.size - 1) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                 }
                             }
                         }
