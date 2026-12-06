@@ -1749,14 +1749,23 @@ private fun TradeDashboard() {
                                         else -> null
                                     }
                                 }.toSet()
+                                val engineLeaderboard = statsForecast?.optJSONObject("model_diagnostics")?.optJSONArray("leaderboard") ?: JSONArray()
                                 expectedEngines.forEach { engine ->
                                     val isActive = activeEngineNames.any { it.equals(engine, ignoreCase = true) }
+                                    val modelRow = (0 until engineLeaderboard.length()).mapNotNull { engineLeaderboard.optJSONObject(it) }
+                                        .firstOrNull { it.optString("model").equals(engine, ignoreCase = true) }
+                                    val modelMetrics = modelRow?.optJSONObject("metrics")
+                                    val engineEvidence = if (modelMetrics != null) {
+                                        "دقة الاتجاه ${"%.1f".format(modelMetrics.optDouble("directional_accuracy_pct", 0.0))}% • ${modelMetrics.optInt("samples")} عينة"
+                                    } else if (isActive) "بانتظار شموع لاحقة للتحقق" else "غير ظاهر ضمن المجموعة"
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                         Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(if (isActive) Color(0xFF42DDAA) else Color(0xFFFFB86B)))
                                         Spacer(Modifier.width(9.dp))
-                                        Text(engine, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
-                                            color = Color(0xFFDCE8F0), maxLines = 1)
-                                        Text(if (isActive) "ضمن المجموعة" else "غير ظاهر",
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                            Text(engine, style = MaterialTheme.typography.bodySmall, color = Color(0xFFDCE8F0), maxLines = 1)
+                                            Text(engineEvidence, style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD), maxLines = 1)
+                                        }
+                                        Text(if (isActive) "نشط" else "غير ظاهر",
                                             color = if (isActive) Color(0xFF42DDAA) else Color(0xFFFFB86B),
                                             style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                     }
