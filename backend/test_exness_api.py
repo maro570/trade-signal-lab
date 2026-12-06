@@ -1008,7 +1008,7 @@ def test_account_read_refreshes_access_point_after_upstream_502(monkeypatch):
             if url.startswith("https://ap-old.exness.com/"):
                 return FakeResponse(502, {}, {"Retry-After": "0"})
             if url.startswith("https://gateway-test.exness.com/v1/trading/access-point"):
-                return FakeResponse(200, {"access_point": "https://ap-new.exness.com"})
+                return FakeResponse(200, {"account_id": "123456", "access_point": "https://ap-new.exness.com"})
             if url.startswith("https://ap-new.exness.com/"):
                 return FakeResponse(200, {"account_id": "123456", "settings": {}})
             raise AssertionError("Unexpected Exness request host/path")
@@ -1090,3 +1090,25 @@ def test_documentation_example_hosts_are_rejected_as_discovery_gateways():
     with pytest.raises(ExnessConfigError, match="documentation example"):
         _discovery_gateway_url("https://api.exness-api.com")
     assert _discovery_gateway_url("https://gateway-test.exness.com") == "https://gateway-test.exness.com"
+
+
+def test_access_point_discovery_rejects_account_id_mismatch(monkeypatch):
+    import exness_api
+
+    client = _test_client()
+    class FakeResponse:
+        status_code = 200
+        headers = {}
+        is_redirect = False
+        def json(self):
+            return {"account_id": "999999", "access_point": "https://ap-other.exness.com"}
+
+    class FakeHttpClient:
+        def __init__(self, **kwargs): pass
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def get(self, url, headers): return FakeResponse()
+
+    monkeypatch.setattr(exness_api.httpx, "Client", FakeHttpClient)
+    with pytest.raises(ExnessAPIError, match="account_id did not match"):
+        client.discover_access_point(force=True)
