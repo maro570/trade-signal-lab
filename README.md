@@ -48,7 +48,8 @@
 - Backend: \`backend/\`
 - Android: \`android/\`
 - Blitz deployment: \`.github/workflows/blitz-cloud.yml\`
-- Backend CI وAPK النهائي اليدوي: \`.github/workflows/android-apk.yml\`؛ يشغّل PR العادي فحص Kotlin فقط دون تغليف APK، ويلزم تشغيل يدوي بـ \`build_android_apk=true\` أو إضافة label باسم \`build-apk\` لبناء APK بعد اكتمال بوابات الجاهزية.
+- CircleCI CI: `.circleci/config.yml`؛ يشغّل فحوص Backend وبناء APK تجريبي Debug على تحديثات `main` بعد ربط المستودع بمشروع CircleCI.
+- GitHub Actions: `.github/workflows/android-apk.yml`؛ أصبح تشغيله يدويًا فقط لتجنب محاولات CI التلقائية بعد بلوغ حصة GitHub Actions. بناء APK النهائي الموقّع يتطلب أسرار مفتاح الإصدار الأصلي؛ وAPK Debug مخصص للاختبار ولا يصلح كتحديث للتثبيت الحالي.
 - تفاصيل بوابات المحركات والتنفيذ: [docs/EXNESS_EIGHT_ENGINE_LIVE_READINESS_AR.md](docs/EXNESS_EIGHT_ENGINE_LIVE_READINESS_AR.md)
 
 ## قواعد السلامة
