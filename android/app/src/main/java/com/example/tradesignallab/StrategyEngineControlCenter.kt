@@ -216,9 +216,9 @@ fun StrategyEngineControlCenter(
                         }
                         Text("الوزن ${"%.2f".format(row.optDouble("weight", 1.0))}")
                     }
-                    Slider(value = row.optDouble("weight", 1.0).toFloat().coerceIn(0f, 5f),
+                    Slider(value = row.optDouble("weight", 1.0).toFloat().coerceIn(.1f, 5f),
                         onValueChange = { weight -> updateEngine(id) { it.put("weight", weight.toDouble()).put("enabled", true) } },
-                        valueRange = 0f..5f)
+                        valueRange = .1f..5f)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TSL_FRAMES.forEach { frame ->
                             FilterChip(selected = (0 until (row.optJSONArray("timeframes")?.length() ?: 0)).any { row.optJSONArray("timeframes")?.optString(it) == frame },
