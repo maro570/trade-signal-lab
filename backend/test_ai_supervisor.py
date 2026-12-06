@@ -421,3 +421,22 @@ def test_error_diagnosis_includes_normalized_http_error_events(monkeypatch):
     assert body["diagnoses"][0]["type"] == "server_5xx"
     assert body["diagnoses"][0]["evidence"]["http_status"] == 502
     assert body["diagnoses"][0]["evidence"]["path"] == "/exness/accounts/demo/deals"
+
+
+def test_server_error_diagnostics_are_retained_without_secrets(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_AI_LEARNING_DB_PATH", str(tmp_path / "journal.sqlite3"))
+    assert ai_supervisor.record_event("http-error-test", "demo", "exception", {
+        "component": "exness_deals",
+        "error_type": "ExnessAPIError",
+        "http_status": 502,
+        "request_method": "GET",
+        "request_path": "/exness/accounts/demo/deals",
+        "stack_signature": "main.py:exness_account_deals:123|exness_api.py:_get_json:456",
+        "diagnostic_summary": "Exness deals pipeline failed during deals_history",
+        "api_key": "must-not-persist",
+    })
+    payload = ai_supervisor.recent_events("demo")[0]["payload"]
+    assert payload["stack_signature"].startswith("main.py:")
+    assert "deals_history" in payload["diagnostic_summary"]
+    assert "api_key" not in json.dumps(payload)
+    assert "must-not-persist" not in json.dumps(payload)
