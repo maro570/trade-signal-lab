@@ -170,6 +170,56 @@ class MainActivity : ComponentActivity() {
 
 }
 
+@Suppress("DEPRECATION")
+private fun verifyUpdatePackageIdentity(context: Context, apk: File) {
+    val packageManager = context.packageManager
+    val flags = if (Build.VERSION.SDK_INT >= 28) {
+        android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+    } else {
+        android.content.pm.PackageManager.GET_SIGNATURES
+    }
+    val candidate = packageManager.getPackageArchiveInfo(apk.absolutePath, flags)
+        ?: error("تعذر قراءة هوية حزمة التحديث.")
+    require(candidate.packageName == context.packageName) {
+        "معرّف التطبيق في ملف التحديث لا يطابق التطبيق المثبت."
+    }
+    val installed = packageManager.getPackageInfo(context.packageName, flags)
+
+    if (Build.VERSION.SDK_INT >= 28) {
+        val candidateSigning = candidate.signingInfo
+            ?: error("ملف التحديث لا يحتوي على بيانات توقيع قابلة للتحقق.")
+        val installedSigning = installed.signingInfo
+            ?: error("تعذر قراءة شهادة توقيع التطبيق المثبت.")
+        val candidateSigners = candidateSigning.apkContentsSigners.orEmpty()
+        val installedSigners = installedSigning.apkContentsSigners.orEmpty()
+        require(candidateSigners.isNotEmpty() && installedSigners.isNotEmpty()) {
+            "شهادة توقيع التطبيق غير متاحة؛ تم إلغاء التثبيت الآمن."
+        }
+        val matches = if (candidateSigning.hasMultipleSigners() || installedSigning.hasMultipleSigners()) {
+            candidateSigners.map { it.toByteArray().toList() }.toSet() ==
+                installedSigners.map { it.toByteArray().toList() }.toSet()
+        } else {
+            val installedHistory = installedSigning.signingCertificateHistory.orEmpty()
+            candidateSigners.all { candidateSigner ->
+                installedHistory.any { installedSigner ->
+                    candidateSigner.toByteArray().contentEquals(installedSigner.toByteArray())
+                }
+            }
+        }
+        require(matches) {
+            "شهادة توقيع التحديث لا تطابق النسخة المثبتة؛ تم إلغاء التثبيت لحماية بياناتك."
+        }
+    } else {
+        val candidateSigners = candidate.signatures.orEmpty()
+        val installedSigners = installed.signatures.orEmpty()
+        require(candidateSigners.isNotEmpty() && installedSigners.isNotEmpty() &&
+            candidateSigners.map { it.toByteArray().toList() }.toSet() ==
+            installedSigners.map { it.toByteArray().toList() }.toSet()) {
+            "شهادة توقيع التحديث لا تطابق النسخة المثبتة؛ تم إلغاء التثبيت لحماية بياناتك."
+        }
+    }
+}
+
 @Composable
 private fun TradeDashboard() {
     val context = LocalContext.current
@@ -2287,6 +2337,7 @@ private fun TradeDashboard() {
                                                 val file = File(context.cacheDir, "updates/trade-signal-lab-update.apk")
                                                 file.parentFile?.mkdirs()
                                                 FileOutputStream(file).use { it.write(bytes); it.fd.sync() }
+                                                verifyUpdatePackageIdentity(context, file)
                                                 file
                                             } }
                                             result.onSuccess { file ->
