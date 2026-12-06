@@ -73,6 +73,13 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Require the existing release signing key
+        shell: bash
+        run: |
+          test -n "$ANDROID_KEYSTORE_BASE64" || { echo "Release APK blocked: existing signing keystore secret is not configured."; exit 1; }
+          test -n "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" || { echo "Release APK blocked: keystore password secret is missing."; exit 1; }
+          test -n "${{ secrets.ANDROID_KEY_ALIAS }}" || { echo "Release APK blocked: key alias secret is missing."; exit 1; }
+          test -n "${{ secrets.ANDROID_KEY_PASSWORD }}" || { echo "Release APK blocked: key password secret is missing."; exit 1; }
       - name: Checkout
         uses: actions/checkout@v4
       - name: Set up JDK 17
@@ -197,7 +204,8 @@ jobs:
             android-apk-sha256.txt
           make_latest: true
   android-apk:
-    if: github.event_name == 'push' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'build-apk')) || (github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true)
+    # Debug-signed APKs are test-only and must never be presented as upgrade packages.
+    if: github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true
     runs-on: ubuntu-latest
     timeout-minutes: 40
     needs: [android-kotlin-compile]
@@ -232,7 +240,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: trade-signal-lab-final-debug-apk
+          name: trade-signal-lab-debug-test-only
           path: |
             android/app/build/outputs/apk/debug/app-debug.apk
             android-apk-sha256.txt
