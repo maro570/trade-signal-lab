@@ -264,6 +264,7 @@ private fun TradeDashboard() {
     var supervisorJournalText by remember { mutableStateOf("سجل التعلم لم يتم تحميله بعد.") }
     var supervisorReviewText by remember { mutableStateOf("ستظهر هنا مراجعة مزودي AI المجهزين لحالة الخادم والمحركات والتجارب.") }
     var supervisorReviewBusy by remember { mutableStateOf(false) }
+    var supervisorReviewStage by remember { mutableStateOf("لم يبدأ التحليل بعد.") }
     var chatProvider by remember { mutableStateOf(prefs.getString("ai_chat_provider", "local")?.takeIf { it in setOf("auto", "local", "gemini", "groq", "cloudflare", "zai") } ?: "local") }
     var eligibleAiProviders by remember { mutableStateOf(emptySet<String>()) }
     var aiProviderSnapshot by remember { mutableStateOf<JSONObject?>(null) }
@@ -1515,15 +1516,20 @@ private fun TradeDashboard() {
                                 OutlinedButton(enabled = !supervisorReviewBusy && appConfigToken.isNotBlank() && serverConnected,
                                     onClick = {
                                         supervisorReviewBusy = true
-                                        supervisorReviewText = "جارٍ مراجعة النظام والمحركات ونتائج Demo وReal..."
+                                        supervisorReviewStage = "تم إرسال طلب التحليل إلى الخادم؛ جارٍ انتظار نتيجة المراجعة."
+                                        supervisorReviewText = "التحليل قيد التنفيذ. ستظهر النتيجة فور اكتمال استجابة الخادم."
                                         scope.launch {
                                             val result = withContext(Dispatchers.IO) { runCatching {
                                                 TradeApiClient.runAISupervisorReview(baseUrl, appConfigToken)
                                             } }
                                             result.onSuccess { payload ->
+                                                supervisorReviewStage = "اكتمل التحليل واستُلمت النتيجة."
                                                 supervisorReviewText = "اكتملت المراجعة • المزود: ${payload.optString("selected_provider", "متعدد")} • راجع سجل التنبيهات لمعرفة التفاصيل."
                                                 statsRefreshTrigger++
-                                            }.onFailure { supervisorReviewText = "تعذرت المراجعة: ${it.message}" }
+                                            }.onFailure {
+                                                supervisorReviewStage = "توقف التحليل بسبب خطأ في الطلب أو استجابة الخادم."
+                                                supervisorReviewText = "تعذرت المراجعة: ${it.message}"
+                                            }
                                             supervisorReviewBusy = false
                                         }
                                     }, modifier = Modifier.weight(1f)) {
@@ -1776,7 +1782,23 @@ private fun TradeDashboard() {
                                             }
                                         }, modifier = Modifier.weight(1f)) { Text(if (learningProposalBusy) "يتعلم..." else "اقتراح تعلّم") }
                                 }
-                                if (supervisorReviewText.isNotBlank()) Text(supervisorReviewText, style = MaterialTheme.typography.bodySmall)
+                                Surface(shape = RoundedCornerShape(14.dp), color = Color(0xFF102238),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF294B63)),
+                                    modifier = Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                            Text("تقدم التحليل", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                            Text(if (supervisorReviewBusy) "قيد التنفيذ" else if (supervisorReviewStage.startsWith("اكتمل")) "مكتمل" else "متوقف",
+                                                color = if (supervisorReviewBusy) Color(0xFF70C7FF) else if (supervisorReviewStage.startsWith("اكتمل")) Color(0xFF55E7B5) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                style = MaterialTheme.typography.labelSmall)
+                                        }
+                                        if (supervisorReviewBusy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFF42DDAA))
+                                        Text(supervisorReviewStage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(supervisorReviewText, style = MaterialTheme.typography.bodySmall)
+                                        Text("المؤشر يوضح حالة الطلب والرد؛ المراحل الداخلية لا تُعرض لحظيًا من واجهة الخادم الحالية.",
+                                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                                    }
+                                }
                                 Text(learningProposalStatus, style = MaterialTheme.typography.bodySmall)
                                 if (learningProposalItems.length() == 0) {
                                     Text("لا توجد اقتراحات معلقة.", style = MaterialTheme.typography.bodySmall)
