@@ -75,12 +75,7 @@ class MainActivity : ComponentActivity() {
 
     fun setNotificationNavigationHandler(handler: ((String, String) -> Unit)?) {
         notificationNavigationHandler = handler
-    }
-
-    fun clearInitialNavigationExtras() {
-        intent?.removeExtra("open_screen")
-        intent?.removeExtra("event_id")
-        intent?.removeExtra("candidate_id")
+        if (handler != null) dispatchNavigationIntent(intent)
     }
 
     private fun dispatchNavigationIntent(source: Intent?) {
@@ -239,7 +234,6 @@ private fun TradeDashboard() {
             activeScreen = if (screen in setOf("home", "trades", "ai_chat", "stats", "notifications", "settings")) screen else "home"
             selectedNotificationEventId = eventId
         }
-        activity?.clearInitialNavigationExtras()
         onDispose { activity?.setNotificationNavigationHandler(null) }
     }
     BackHandler(
