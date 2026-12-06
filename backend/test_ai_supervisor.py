@@ -440,3 +440,46 @@ def test_server_error_diagnostics_are_retained_without_secrets(tmp_path, monkeyp
     assert "deals_history" in payload["diagnostic_summary"]
     assert "api_key" not in json.dumps(payload)
     assert "must-not-persist" not in json.dumps(payload)
+
+
+def test_operational_ai_review_excludes_real_account_event_details(monkeypatch):
+    import asyncio
+    import main
+
+    captured = {}
+    providers = ["gemini", "groq", "cloudflare", "zai"]
+    monkeypatch.setattr(main, "_require_supervisor_admin", lambda token: None)
+    monkeypatch.setattr(main, "ai_provider_status", lambda: {
+        name: {"configured": True} for name in providers
+    })
+    monkeypatch.setattr(main.ai_provider_router, "available_providers", lambda configured: providers)
+    monkeypatch.setattr(main.ai_supervisor, "status", lambda: {"enabled": True})
+    monkeypatch.setattr(main.ai_supervisor, "list_strategies", lambda: [])
+    monkeypatch.setattr(main.ai_supervisor, "recent_events", lambda mode, limit: [
+        {"account_mode": mode, "event_type": "server_health", "payload": {"status": "ok"}}
+    ] if mode != "real" else [
+        {"account_mode": "real", "event_type": "execution_status",
+         "payload": {"instrument": "EURUSD", "account_balance": "must-not-be-shared"}}
+    ])
+
+    async def fake_review(snapshot, operational=False, preferred_provider=None):
+        captured.update(snapshot)
+        return {
+            "attempts": {name: {"status": "ok", "review": {"severity": "low"}}
+                         for name in providers},
+            "selected_provider": "zai",
+            "provider_router": {},
+            "fallback_exhausted": False,
+        }
+
+    monkeypatch.setattr(main, "_run_routed_ai_review", fake_review)
+    monkeypatch.setattr(main.ai_supervisor, "record_event", lambda **kwargs: True)
+    result = asyncio.run(main.ai_supervisor_review(x_admin_token="test-admin"))
+
+    assert "recent_real_events" not in captured
+    assert captured["real_account_event_details_shared"] is False
+    assert "must-not-be-shared" not in json.dumps(captured)
+    assert set(providers).issubset(result)
+    assert result["execution"] == "advisory_only"
+    assert result["can_execute_orders"] is False
+    assert result["can_enable_real_trading"] is False
