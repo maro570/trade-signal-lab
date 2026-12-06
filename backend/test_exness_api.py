@@ -896,3 +896,40 @@ def test_auto_live_candles_still_rejects_malformed_ohlc():
 
     with pytest.raises(ValueError, match="Invalid OHLC"):
         main._auto_live_candles(FakeClient(), "AUDCAD", "1m", count=60)
+
+
+
+def test_exness_deals_502_keeps_one_detailed_event_without_generic_duplicate(tmp_path, monkeypatch):
+    import main
+    import ai_supervisor
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("TSL_AI_LEARNING_DB_PATH", str(tmp_path / "diagnostics.sqlite3"))
+
+    class FakeClient:
+        account_id = "123456"
+
+        @classmethod
+        def from_profile(cls, mode):
+            return cls()
+
+        def read_account(self):
+            raise ExnessAPIError("Exness upstream HTTP 502")
+
+    monkeypatch.setattr(
+        main, "exness_profile_status",
+        lambda: {"demo": {"configured": True}, "real": {"configured": True}},
+    )
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeClient)
+
+    response = TestClient(main.app).get("/exness/accounts/demo/deals")
+    assert response.status_code == 502
+
+    events = ai_supervisor.recent_events("demo", 20)
+    errors = [event for event in events if event.get("event_type") == "exception"
+              and event.get("payload", {}).get("request_path") == "/exness/accounts/demo/deals"]
+    assert len(errors) == 1
+    payload = errors[0]["payload"]
+    assert payload["error_type"] == "exness_upstream_error"
+    assert payload["stack_signature"]
+    assert "account_verification" in payload["diagnostic_summary"]
