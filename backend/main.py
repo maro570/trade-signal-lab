@@ -346,7 +346,7 @@ class AIProviderTestRequest(BaseModel):
     @model_validator(mode="after")
     def validate_provider(self):
         if self.provider not in {"gemini", "groq", "cloudflare", "zai"}:
-            raise ValueError("provider must be one of the six supported AI reviewers")
+            raise ValueError("provider must be one of the four supported AI providers")
         return self
 
 
