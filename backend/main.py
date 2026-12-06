@@ -2706,7 +2706,11 @@ def _auto_live_cycle() -> dict:
             if scan_context:
                 auto_live.set_state(scan_skipped=int(st.get("scan_skipped", "0")) + 1)
                 advance_scan()
-                return done("SKIPPED", "invalid_market_candle_payload:" + type(exc).__name__)
+                # Preserve the validator's bounded, non-secret reason so a
+                # skipped symbol/timeframe can be diagnosed from the event log.
+                reason_detail = re.sub(r"[^A-Za-z0-9_.:-]+", "_", str(exc))[:120]
+                return done("SKIPPED", "invalid_market_candle_payload:"
+                            + type(exc).__name__ + ":" + reason_detail)
             raise
         interval = auto_live.INTERVALS[timeframe]
         now_epoch = int(time.time())
