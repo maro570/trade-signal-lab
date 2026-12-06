@@ -2347,7 +2347,7 @@ def _auto_scan_universe(client, account_mode: str) -> list[str]:
     universe = sorted(symbol for symbol in set(found)
                       if is_market_data_scan_candidate(symbol))
     if not universe:
-        raise ValueError("Exness returned no recognized supported market instruments for this account")
+        raise ValueError("Exness returned no supported instrument symbols in recognized market categories for this account")
     _AUTO_SCAN_UNIVERSE_CACHE[cache_key] = (time.time(), universe)
     return universe
 
