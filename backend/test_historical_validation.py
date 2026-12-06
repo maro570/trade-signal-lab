@@ -37,3 +37,19 @@ def test_walk_forward_rejects_unrealistic_cost_and_timeframe():
         walk_forward_evaluate(candles(), "EURUSD", "5m", round_trip_cost_bps=900)
     with pytest.raises(ValueError, match="timeframe"):
         walk_forward_evaluate(candles(), "EURUSD", "D1")
+
+
+def test_walk_forward_requires_explicit_cost_instead_of_assuming_a_spread():
+    with pytest.raises(ValueError, match="round_trip_cost_required"):
+        walk_forward_evaluate(candles(), "EURUSD", "5m")
+
+
+def test_walk_forward_reports_interval_gaps_without_calling_them_verified_missing_ticks():
+    rows = candles()
+    rows[90]["timestamp"] += 600
+    for index in range(91, len(rows)):
+        rows[index]["timestamp"] += 600
+    result = walk_forward_evaluate(rows, "EURUSD", "5m", round_trip_cost_bps=2.5)
+    assert result["data_quality"]["gap_count"] == 1
+    assert result["data_quality"]["estimated_missing_intervals"] == 1
+    assert result["data_quality"]["promotion_blocked"] is True
