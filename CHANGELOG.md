@@ -1,3 +1,10 @@
+## Android 1.34.26
+- Open the existing Performance window on app launch; no duplicate performance screen was added.
+- Add a live status panel for the eight configured engines, four external AI providers, and the server-to-trade execution path.
+- Add notification filters for errors/risks, AI reviews, and trade events.
+- Route notification details to the relevant in-app section.
+- Keep trade execution and learning approval safeguards unchanged.
+
 ## توحيد مزودي الذكاء الاصطناعي
 - اعتماد أربعة مزودين خارجيين فقط مع الإبقاء على العقل المحلي كخيار مستقل.
 - إزالة إعدادات وموصلات ووثائق واختبارات المزودين غير المعتمدين.
