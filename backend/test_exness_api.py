@@ -427,6 +427,42 @@ def test_exness_account_deals_route_is_profile_scoped_and_read_only(monkeypatch)
     assert payload["items"][0]["deal"]["profit"]["amount"] == "2.10"
 
 
+def test_exness_account_deals_defaults_to_recent_window_and_accepts_empty_demo_history(monkeypatch):
+    import main
+    from datetime import datetime, timedelta, timezone
+    from fastapi.testclient import TestClient
+
+    class FakeClient:
+        account_id = "123456"
+
+        @classmethod
+        def from_profile(cls, mode):
+            assert mode == "demo"
+            return cls()
+
+        def read_account(self):
+            return {"account_id": "123456"}
+
+        def read_deals(self, **kwargs):
+            start = datetime.fromisoformat(kwargs["from_time"].replace("Z", "+00:00"))
+            age = datetime.now(timezone.utc) - start
+            assert timedelta(days=29) <= age <= timedelta(days=31)
+            assert kwargs["cursor"] is None
+            return {"items": [], "next_cursor": None, "has_more": False}
+
+    monkeypatch.setattr(main, "exness_profile_status",
+                        lambda: {"demo": {"configured": True}, "real": {"configured": True}})
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeClient)
+    response = TestClient(main.app).get("/exness/accounts/demo/deals")
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["items"] == []
+    assert payload["has_more"] is False
+    assert payload["execution"] == "read_only_history_no_orders_sent"
+    assert payload["demo_learning_sync"]["closed_deals_observed"] == 0
+    assert payload["demo_learning_sync"]["outcomes_imported"] == 0
+
+
 def test_exness_account_deals_rejects_profile_identity_mismatch(monkeypatch):
     import main
     from fastapi.testclient import TestClient
