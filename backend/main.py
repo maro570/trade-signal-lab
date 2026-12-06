@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field, model_validator
 from cryptography.fernet import Fernet
 import math
 import re
+import traceback
 from datetime import datetime, timezone, timedelta
 from indicators import calculate_indicators, calculate_indicator_series, detect_divergences
 from advanced import (classify_regime, risk_decision, monte_carlo_risk)
@@ -53,13 +54,19 @@ app.add_middleware(GZipMiddleware, minimum_size=1024)
 install_security(app)
 
 
-def _record_server_error_event(request: Request, error_type: str, http_status: int) -> None:
-    """Persist sanitized server failures so Android can request local diagnosis."""
+def _record_server_error_event(request: Request, error_type: str, http_status: int,
+                              exc: Exception | None = None) -> None:
+    """Persist sanitized, actionable server failure metadata without secrets or query strings."""
     try:
         route = request.scope.get("route")
         component = getattr(route, "path", None) or "unmatched_route"
         mode = request.path_params.get("account_mode") if isinstance(request.path_params, dict) else None
         account_mode = mode if mode in {"demo", "real"} else "system"
+        frames = traceback.extract_tb(exc.__traceback__) if exc is not None and exc.__traceback__ else []
+        stack_signature = "|".join(
+            f"{frame.filename.rsplit('/', 1)[-1]}:{frame.name}:{frame.lineno}"
+            for frame in frames[-4:]
+        )[:500]
         ai_supervisor.record_event(
             event_id=f"http-error:{time.time_ns()}",
             account_mode=account_mode,
@@ -69,6 +76,7 @@ def _record_server_error_event(request: Request, error_type: str, http_status: i
                      "request_path": str(request.url.path)[:180],
                      "error_type": str(error_type)[:80],
                      "http_status": int(http_status),
+                     "stack_signature": stack_signature,
                      "status": "server_error",
                      "reason": "server_returned_http_5xx"},
         )
@@ -82,7 +90,7 @@ async def capture_server_errors(request: Request, call_next):
     try:
         response = await call_next(request)
     except Exception as exc:
-        _record_server_error_event(request, type(exc).__name__, 500)
+        _record_server_error_event(request, type(exc).__name__, 500, exc)
         raise
     if response.status_code >= 500:
         _record_server_error_event(request, "http_5xx_response", response.status_code)
@@ -4677,43 +4685,85 @@ async def ai_supervisor_diagnose_errors(
                 "orders_sent": False, "settings_changed": False,
                 "can_execute_orders": False, "can_change_settings": False}
 
-    evidence = json.dumps(source_events, ensure_ascii=False, sort_keys=True)
-    prompt = (
-        "حلل سجلات الخادم الفعلية التالية فقط. هذه هي الأدلة المتاحة لك، ولا توجد أدوات بحث أو استدعاء أدوات في هذه الجلسة. "
-        "ممنوع اختراع رموز أخطاء أو أسماء مكونات أو أدلة أو فريمات أو أسباب. انسخ المعرّفات والقيم كما هي فقط. "
-        "ميّز بين خطأ خادم HTTP 5xx وبين تحديد معدل Exness HTTP 429 وبين أداة/فريم غير متاح. "
-        "إذا لم يثبت السجل السبب الجذري فقل صراحة: السبب الجذري غير محسوم من السجل، وحدد البيانات الناقصة. "
-        "اعرض لكل حدث: الحدث والحساب والمكوّن والمسار ورمز HTTP والسبب المسجل، ثم خطوة تحقق آمنة. "
-        "لا تدّع إصلاح أي شيء ولا تغيّر إعدادات أو تنفذ أوامر أو صفقات. أجب بالعربية وباختصار.\n"
-        "سجلات الأدلة (JSON): " + evidence
-    )
-    result = await local_ai_runtime.chat(
-        [{"role": "user", "content": prompt}], max_tokens=320
-    )
-    summary = str(result.get("reply", "")).strip()[:1400]
-    diagnosis_event_id = f"local-ai-error-diagnosis:{time.time_ns()}"
-    if summary:
-        ai_supervisor.record_event(
-            event_id=diagnosis_event_id,
-            account_mode="system", event_type="ai_review",
-            payload={
-                "status": "diagnosed",
-                "component": "local_ai_error_diagnostics",
-                "reason": "evidence_linked_error_diagnosis",
-                "details": {
-                    "summary": summary,
-                    "source_event_ids": [item["event_id"] for item in source_events],
-                    "orders_sent": False, "settings_changed": False,
-                    "internet_search_status": "not_used_no_local_search_tool",
+    # Produce deterministic, evidence-bound diagnostics. The local LLM previously
+    # returned generic or contradictory claims despite the explicit evidence prompt.
+    diagnoses = []
+    for event in source_events:
+        payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
+        details = payload.get("details") if isinstance(payload.get("details"), dict) else {}
+        reason = str(payload.get("reason", ""))
+        status = payload.get("http_status", details.get("http_status"))
+        if reason == "server_returned_http_5xx" or (isinstance(status, int) and status >= 500):
+            diagnoses.append({
+                "event_id": event.get("event_id"),
+                "type": "server_5xx",
+                "message": "الخادم أعاد خطأ HTTP 5xx. السبب الجذري غير محسوم من سجل التنبيه وحده.",
+                "evidence": {
+                    "method": payload.get("request_method"),
+                    "path": payload.get("request_path"),
+                    "http_status": status,
+                    "error_type": payload.get("error_type"),
+                    "stack_signature": payload.get("stack_signature"),
                 },
+                "next_step": "مطابقة المسار وبصمة الاستدعاء مع سجل تشغيل Blitz في نفس وقت الحدث؛ لا يمكن الجزم بالإصلاح قبل ذلك.",
+            })
+        elif "rate_limited" in reason or "HTTP 429" in reason:
+            match = re.search(r"(?:retry_in_|retry_after_seconds=)(\\d+)", reason)
+            retry = int(match.group(1)) if match else details.get("retry_after_seconds")
+            diagnoses.append({
+                "event_id": event.get("event_id"),
+                "type": "exness_rate_limit",
+                "message": "Exness فرضت حدًا مؤقتًا على طلبات بيانات السوق؛ هذا ليس إشارة تداول ولا خطأ محرك.",
+                "evidence": {"instrument": payload.get("instrument"),
+                             "timeframe": payload.get("timeframe"),
+                             "retry_after_seconds": retry},
+                "next_step": "احترام مهلة الانتظار ثم استئناف طلبات السوق تدريجيًا.",
+            })
+        elif event.get("event_type") == "ai_review" and (
+                payload.get("status") == "unavailable" or details.get("status") == "unavailable"):
+            diagnoses.append({
+                "event_id": event.get("event_id"),
+                "type": "ai_provider_unavailable",
+                "message": "مراجعة مزود الذكاء الاصطناعي لم تكتمل؛ لا توجد نتيجة تحليل صالحة لهذا الحدث.",
+                "evidence": {"component": payload.get("component"),
+                             "error_type": details.get("error_type", payload.get("error_type")),
+                             "http_status": details.get("http_status", payload.get("http_status")),
+                             "retry_after_seconds": details.get("retry_after_seconds")},
+                "next_step": "فحص حالة المزود والحصة والمهلة؛ لا تُعرض مراجعة غير مكتملة كتشخيص.",
+            })
+        else:
+            diagnoses.append({
+                "event_id": event.get("event_id"),
+                "type": str(event.get("event_type", "unknown")),
+                "message": "الحدث مسجل، لكن البيانات المتاحة لا تثبت سببًا جذريًا.",
+                "evidence": {"component": payload.get("component"),
+                             "reason": reason, "status": payload.get("status"),
+                             "error_type": payload.get("error_type")},
+                "next_step": "جمع سجل الخادم المرتبط بالحدث قبل اقتراح إصلاح.",
+            })
+    summary = json.dumps(diagnoses[:12], ensure_ascii=False, separators=(",", ":"))[:1400]
+    diagnosis_event_id = f"local-ai-error-diagnosis:{time.time_ns()}"
+    ai_supervisor.record_event(
+        event_id=diagnosis_event_id,
+        account_mode="system", event_type="ai_review",
+        payload={
+            "status": "evidence_diagnosis",
+            "component": "local_ai_error_diagnostics",
+            "reason": "deterministic_source_event_diagnosis",
+            "details": {
+                "summary": summary,
+                "diagnoses": diagnoses[:12],
+                "source_event_ids": [item["event_id"] for item in source_events],
+                "orders_sent": False, "settings_changed": False,
+                "internet_search_status": "not_used",
             },
-        )
-    return {"status": "diagnosed" if summary else "empty_diagnosis",
-            "event_id": diagnosis_event_id if summary else None,
-            "reply": summary, "source_events": source_events,
-            "provider": "local", "orders_sent": False,
-            "settings_changed": False, "can_execute_orders": False,
-            "can_change_settings": False}
+        },
+    )
+    return {"status": "diagnosed", "event_id": diagnosis_event_id,
+            "reply": summary, "diagnoses": diagnoses[:12],
+            "source_events": source_events, "provider": "local",
+            "orders_sent": False, "settings_changed": False,
+            "can_execute_orders": False, "can_change_settings": False}
 
 
 @app.post("/ai/supervisor/local-demo-review")
