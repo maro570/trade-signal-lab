@@ -1040,7 +1040,10 @@ private fun TradeDashboard() {
                 destinations.forEach { (route, label, destinationIcon) ->
                     NavigationBarItem(
                         selected = activeScreen == route,
-                        onClick = { activeScreen = route },
+                        onClick = {
+                            if (route != "notifications" || activeScreen == route) selectedNotificationEventId = ""
+                            activeScreen = route
+                        },
                         icon = { Icon(destinationIcon, contentDescription = label, modifier = Modifier.size(21.dp)) },
                         label = { Text(label, maxLines = 1, fontSize = 10.sp, fontWeight = if (activeScreen == route) FontWeight.Bold else FontWeight.Medium) },
                         alwaysShowLabel = true,
