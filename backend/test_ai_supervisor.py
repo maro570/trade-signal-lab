@@ -483,3 +483,47 @@ def test_operational_ai_review_excludes_real_account_event_details(monkeypatch):
     assert result["execution"] == "advisory_only"
     assert result["can_execute_orders"] is False
     assert result["can_enable_real_trading"] is False
+
+
+
+def test_real_history_without_optional_profile_does_not_create_alert(monkeypatch):
+    import main
+
+    recorded = []
+    monkeypatch.setattr(main.ai_supervisor, "record_event",
+                        lambda **kwargs: recorded.append(kwargs) or True)
+
+    assert main._record_real_history_poll_event({
+        "status": "skipped_no_real_profile", "account_mode": "real",
+        "pages_read": 0, "items_scanned": 0,
+    }) is False
+    assert recorded == []
+
+
+def test_real_history_progress_is_still_recorded(monkeypatch):
+    import main
+
+    recorded = []
+    monkeypatch.setattr(main.ai_supervisor, "record_event",
+                        lambda **kwargs: recorded.append(kwargs) or True)
+
+    assert main._record_real_history_poll_event({
+        "status": "completed", "pages_read": 2, "items_scanned": 4,
+        "outcomes_imported": 0, "outcomes_skipped": 0,
+    }) is True
+    assert len(recorded) == 1
+    assert recorded[0]["account_mode"] == "real"
+    assert recorded[0]["payload"]["status"] == "completed"
+
+
+def test_exception_stack_signature_contains_source_location_not_exception_text():
+    import main
+
+    try:
+        raise RuntimeError("private token must never be persisted")
+    except RuntimeError as exc:
+        signature = main._exception_stack_signature(exc)
+
+    assert "test_ai_supervisor.py" in signature
+    assert "RuntimeError" not in signature
+    assert "private token" not in signature
