@@ -83,7 +83,7 @@ def walk_forward_evaluate(candles: list[Any], symbol: str, timeframe: str,
     timestamp_gaps = []
     for previous, current in zip(stamps, stamps[1:]):
         delta = current - previous
-        if delta > interval:
+        if delta > interval * 1.5:
             missing_intervals = max(1, int(round(delta / interval)) - 1)
             timestamp_gaps.append({
                 "from_timestamp": previous,
