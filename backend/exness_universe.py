@@ -138,4 +138,5 @@ def is_market_data_scan_candidate(symbol: str, conditions: dict[str, Any] | None
         "forex", "forex_candidate",
         "commodities", "commodities_candidate", "metals", "energies",
         "crypto", "crypto_candidate",
+        "indices", "indices_candidate",
     }
