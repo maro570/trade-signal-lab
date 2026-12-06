@@ -788,12 +788,9 @@ async def exness_api_configure(request: Request, x_admin_token: str = Header(def
     if not re.fullmatch(r"[1-9][0-9]{0,19}", account_id) or int(account_id) > 2**64 - 1:
         raise HTTPException(422, "Exness account ID must be a positive uint64 decimal string")
     try:
-        from exness_api import _load_private_key, _base_url
+        from exness_api import _load_private_key, _discovery_gateway_url
         _load_private_key(private_key)
-        gateway = _base_url(gateway, "Exness Gateway")
-        if not ((gateway.endswith(".exness.com") or gateway.endswith(".exness-api.com") or
-                 gateway in {"https://api.exness.com", "https://api.exness-api.com"})):
-            raise ValueError("Gateway must be an Exness API DNS host")
+        gateway = _discovery_gateway_url(gateway)
         _persist_exness_credentials(api_key, private_key, account_id, gateway)
     except (ValueError, OSError) as exc:
         raise HTTPException(422 if isinstance(exc, ValueError) else 500,
@@ -847,12 +844,9 @@ async def exness_account_profile_configure(account_mode: str, request: Request,
     if not re.fullmatch(r"[1-9][0-9]{0,19}", account_id) or int(account_id) > 2**64 - 1:
         raise HTTPException(422, detail="Exness account ID must be a positive uint64 decimal string")
     try:
-        from exness_api import _load_private_key, _base_url
+        from exness_api import _load_private_key, _discovery_gateway_url
         _load_private_key(private_key)
-        gateway = _base_url(gateway, "Exness Gateway")
-        host = (httpx.URL(gateway).host or "").lower()
-        if not (host == "exness.com" or host.endswith(".exness.com") or host == "exness-api.com" or host.endswith(".exness-api.com")):
-            raise ValueError("Gateway must use an official Exness API domain")
+        gateway = _discovery_gateway_url(gateway)
         save_exness_profile(account_mode, api_key, private_key, account_id, gateway)
     except (ValueError, OSError) as exc:
         raise HTTPException(422 if isinstance(exc, ValueError) else 500,
