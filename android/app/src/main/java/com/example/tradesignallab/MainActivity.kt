@@ -280,6 +280,10 @@ private fun TradeDashboard() {
                         exnessStreamStatusText = "تعذر بث أحداث Exness: ${t.javaClass.simpleName}؛ إعادة المحاولة بعد 5 ثوانٍ."
                         scope.launch { delay(5_000); exnessStreamReconnectTrigger++ }
                     }
+                    override fun onClosed(webSocket: okhttp3.WebSocket, code: Int, reason: String) {
+                        exnessStreamStatusText = "انقطع بث أحداث Exness؛ إعادة الاتصال تلقائيًا."
+                        scope.launch { delay(5_000); exnessStreamReconnectTrigger++ }
+                    }
                 }
             )
             onDispose {
