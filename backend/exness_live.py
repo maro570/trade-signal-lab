@@ -26,7 +26,7 @@ def signed_mutation_headers(api_key: str, private_key, method: str, path: str,
         "EXN-TIMESTAMP": str(timestamp), "EXN-SIGN-VERSION": "1",
         "EXN-DATA": _b64url(payload), "EXN-SIGN": _b64url(private_key.sign(payload)),
         "Content-Type": "application/json", "Accept": "application/json",
-        "User-Agent": "TradeSignalLab/1.34.28",
+        "User-Agent": "TradeSignalLab/1.34.29",
     }
 
 
