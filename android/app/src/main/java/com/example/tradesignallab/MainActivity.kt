@@ -25,6 +25,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.draw.clip
@@ -1271,7 +1273,25 @@ private fun TradeDashboard() {
                     }
                     if (showTradeHistoryDetails) {
                     Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)),
+                        modifier = Modifier.fillMaxWidth().pointerInput(safeNotificationPage, notificationPageCount) {
+                            var verticalDrag = 0f
+                            detectVerticalDragGestures(
+                                onVerticalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    verticalDrag += dragAmount
+                                },
+                                onDragEnd = {
+                                    if (verticalDrag < -48f && safeNotificationPage < notificationPageCount - 1) {
+                                        notificationPage = safeNotificationPage + 1
+                                    } else if (verticalDrag > 48f && safeNotificationPage > 0) {
+                                        notificationPage = safeNotificationPage - 1
+                                    }
+                                    verticalDrag = 0f
+                                },
+                                onDragCancel = { verticalDrag = 0f }
+                            )
+                        }) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("سجل التنفيذ", fontWeight = FontWeight.Bold)
                             if (filteredJournal.isEmpty()) {
@@ -1927,24 +1947,12 @@ private fun TradeDashboard() {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else {
                                 if (visibleSupervisorEvents.size > notificationPageSize) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                        OutlinedButton(
-                                            enabled = safeNotificationPage > 0,
-                                            onClick = { notificationPage = (safeNotificationPage - 1).coerceAtLeast(0) },
-                                            modifier = Modifier.weight(1f)
-                                        ) { Text("↑ الأحدث") }
-                                        Text(
-                                            "${pageStart + 1}–${minOf(pageStart + notificationPageSize, visibleSupervisorEvents.size)} من ${visibleSupervisorEvents.size}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color(0xFF62DDB4)
-                                        )
-                                        OutlinedButton(
-                                            enabled = safeNotificationPage < notificationPageCount - 1,
-                                            onClick = { notificationPage = (safeNotificationPage + 1).coerceAtMost(notificationPageCount - 1) },
-                                            modifier = Modifier.weight(1f)
-                                        ) { Text("↓ الأقدم") }
-                                    }
+                                    Text(
+                                        "اسحب لأعلى لعرض الأقدم • اسحب لأسفل لعرض الأحدث  (${pageStart + 1}–${minOf(pageStart + notificationPageSize, visibleSupervisorEvents.size)} من ${visibleSupervisorEvents.size})",
+                                        modifier = Modifier.fillMaxWidth(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF62DDB4)
+                                    )
                                 }
                                 pageEvents.forEachIndexed { eventIndex, event ->
                                     val payload = event.optJSONObject("payload") ?: JSONObject()
