@@ -1,3 +1,9 @@
+## Alert Center and supervisor diagnostics
+- Stop emitting repeated Real history poll events when the optional Real profile is not configured; Demo monitoring remains independent.
+- Preserve sanitized source traceback fingerprints for routed AI review failures and local Demo optimizer failures.
+- Add regression tests for optional-profile alert suppression, real history progress events, and non-sensitive traceback fingerprints.
+- No trading configuration changes, broker orders, or Android build triggered.
+
 ## Android 1.34.28 / Exness connectivity hardening
 - Remove the misleading api.exness.com default from Exness Gateway setup; require the actual DNS-widget Gateway from Exness Key Management.
 - Reject documentation-only Exness example hosts instead of saving them as account Gateways.
