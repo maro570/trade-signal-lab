@@ -153,7 +153,13 @@ class ExnessReadOnlyClient:
                 raise ExnessAPIError(
                     f"Exness request failed with HTTP 429 retry_after_seconds={retry_seconds}"
                 ) from None
-            raise ExnessAPIError(f"Exness request failed with HTTP {response.status_code}")
+            # Surface upstream status and a sanitized route for alert diagnosis. Never log
+            # response bodies, signatures, credentials, or account identifiers.
+            safe_path = re.sub(r"(/accounts/)[0-9]+(/)", r"\1<account>\2", path)
+            upstream_host = urlsplit(host).hostname or "unknown-host"
+            raise ExnessAPIError(
+                f"Exness upstream HTTP {response.status_code} at {upstream_host}{safe_path}"
+            )
         try:
             data = response.json()
         except ValueError:
@@ -218,10 +224,12 @@ class ExnessReadOnlyClient:
             raise ExnessConfigError("price_type must be bid, ask or both")
         if not isinstance(count, int) or count == 0 or abs(count) > 1000:
             raise ExnessConfigError("count must be a non-zero integer between -1000 and 1000")
-        if not isinstance(start, str) or len(start) < 10 or len(start) > 40:
-            raise ExnessConfigError("start must be an ISO-8601 date-time")
+        try:
+            normalized_start = self._history_datetime(start, "start")
+        except ExnessConfigError:
+            raise
         query = urlencode({"instrument": instrument, "timeframe": timeframe,
-                           "price_type": price_type, "from": start, "count": count})
+                           "price_type": price_type, "from": normalized_start, "count": count})
         path = f"/v1/market-data/accounts/{self.account_id}/candles?{query}"
         access_point = self.access_point or self.discover_access_point()
         result = self._get_json(access_point, path)

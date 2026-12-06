@@ -27,3 +27,12 @@ def test_walk_forward_api_is_authenticated_and_never_live(tmp_path, monkeypatch)
     assert data["live_eligible"] is False
     assert data["execution"] == "research_only_no_orders_sent"
     assert len(data["results"]) == 6
+
+
+def test_walk_forward_api_rejects_implicit_cost_assumption(monkeypatch):
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "w" * 40)
+    payload = {"symbol": "EURUSD", "timeframe": "5m", "market": "forex", "candles": _candles()}
+    response = TestClient(main.app).post("/research/walk-forward",
+        headers={"X-Admin-Token": "w" * 40}, json=payload)
+    assert response.status_code == 422
+    assert "cost must be supplied explicitly" in response.text

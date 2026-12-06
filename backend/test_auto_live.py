@@ -532,3 +532,49 @@ def test_incomplete_eight_engine_batch_does_not_advance_candle_cursor(tmp_path, 
     assert "eight_engine_ensemble_incomplete" in result["reason"]
     assert al.get_state()["last_candle_ts"] == "0"
     assert al.get_state()["orders_sent"] == "0"
+
+
+def test_auto_live_candles_excludes_forming_bar_and_requires_fresh_closed_history(monkeypatch):
+    import main, time
+    from datetime import datetime, timezone
+    interval = 300
+    now = int(time.time())
+    last_closed_open = (now // interval) * interval - interval
+    first_open = last_closed_open - 511 * interval
+    rows = []
+    for index in range(513):
+        stamp = first_open + index * interval
+        price = 1.1 + index * 0.00001
+        rows.append({"time": datetime.fromtimestamp(stamp, timezone.utc).isoformat(),
+            "open": price, "high": price + 0.0001, "low": price - 0.0001,
+            "close": price + 0.00002, "volume": 10})
+    class FakeClient:
+        def read_candles(self, instrument, timeframe, start, count, price_type):
+            assert timeframe == "M5" and count == 513 and price_type == "bid"
+            return {"candles": rows}
+    result = main._auto_live_candles(FakeClient(), "EURUSD", "5m", 512)
+    assert len(result) == 512
+    assert result[-1].timestamp == last_closed_open
+    assert result[-1].timestamp + interval <= now
+
+
+def test_auto_live_candles_blocks_stale_or_recently_gapped_series():
+    import main, time
+    from datetime import datetime, timezone
+    interval = 300
+    now = int(time.time())
+    last_closed_open = (now // interval) * interval - interval
+    first_open = last_closed_open - 512 * interval
+    rows = []
+    for index in range(513):
+        stamp = first_open + index * interval
+        if index >= 511:
+            stamp += interval
+        price = 1.1 + index * 0.00001
+        rows.append({"time": datetime.fromtimestamp(stamp, timezone.utc).isoformat(),
+            "open": price, "high": price + 0.0001, "low": price - 0.0001,
+            "close": price + 0.00002})
+    class FakeClient:
+        def read_candles(self, *args): return {"candles": rows}
+    with pytest.raises(ValueError, match="recent_candle_gap"):
+        main._auto_live_candles(FakeClient(), "EURUSD", "5m", 512)

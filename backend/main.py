@@ -197,7 +197,7 @@ class HistoricalValidationRequest(BaseModel):
     market: str = "forex"
     candles: List[Candle] = Field(min_length=120, max_length=2000)
     split_ratio: float = Field(default=0.6, ge=0.5, le=0.85)
-    round_trip_cost_bps: float = Field(default=2.0, ge=0.0, le=500.0)
+    round_trip_cost_bps: Optional[float] = Field(default=None, ge=0.0, le=500.0)
 
     @model_validator(mode="after")
     def validate_historical_request(self):
@@ -210,6 +210,8 @@ class HistoricalValidationRequest(BaseModel):
         _validate_request_candles(self.candles)
         if any(c.timestamp is None for c in self.candles):
             raise ValueError("historical candles require timestamps")
+        if self.round_trip_cost_bps is None:
+            raise ValueError("historical round-trip cost must be supplied explicitly; estimates are not inferred")
         return self
 
 
@@ -2056,7 +2058,11 @@ def exness_api_analyze(instrument: str, timeframe: str, start: str,
             raise ValueError("account_mode must be demo or real")
         client = ExnessReadOnlyClient.from_profile(account_mode) if account_mode else ExnessReadOnlyClient.from_env()
         raw = client.read_candles(instrument, timeframe_map[timeframe], start, count, price_type)
+        expected_seconds = TIMEFRAME_SECONDS[timeframe]
+        now_ts = int(datetime.now(timezone.utc).timestamp())
         normalized = []
+        spread_close_values = []
+        forming_candles_excluded = 0
         for item in raw.get("candles", []):
             if not isinstance(item, dict):
                 raise ValueError("Unexpected Exness candle item")
@@ -2064,25 +2070,99 @@ def exness_api_analyze(instrument: str, timeframe: str, start: str,
             if isinstance(stamp, str):
                 parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
                 if parsed.tzinfo is None:
-                    parsed = parsed.replace(tzinfo=timezone.utc)
+                    raise ValueError("Exness candle timestamps must include a timezone")
                 stamp = int(parsed.timestamp())
-            elif isinstance(stamp, (int, float)):
+            elif isinstance(stamp, (int, float)) and not isinstance(stamp, bool) and math.isfinite(stamp) and stamp > 0:
                 stamp = int(stamp / 1000) if stamp > 10_000_000_000 else int(stamp)
             else:
-                raise ValueError("Exness candle is missing a supported time field")
+                raise ValueError("Exness candle is missing a valid time field")
+            if stamp > now_ts + 5:
+                raise ValueError("Exness returned a future-dated candle")
+            if stamp + expected_seconds > now_ts:
+                forming_candles_excluded += 1
+                continue
+            if price_type == "both":
+                bid, ask = item.get("bid"), item.get("ask")
+                if not isinstance(bid, dict) or not isinstance(ask, dict):
+                    raise ValueError("Exness bid/ask candle payload is incomplete")
+                values = {key: (float(bid[key]) + float(ask[key])) / 2.0
+                          for key in ("open", "high", "low", "close")}
+                spread_close = float(ask["close"]) - float(bid["close"])
+                if not math.isfinite(spread_close) or spread_close < 0:
+                    raise ValueError("Exness bid/ask spread is invalid")
+                spread_close_values.append(spread_close)
+            else:
+                side = item.get(price_type)
+                values = side if isinstance(side, dict) else item
             normalized.append(Candle(
                 timestamp=stamp,
-                open=float(item["open"]), high=float(item["high"]),
-                low=float(item["low"]), close=float(item["close"]),
+                open=float(values["open"]), high=float(values["high"]),
+                low=float(values["low"]), close=float(values["close"]),
                 volume=float(item["volume"]) if item.get("volume") is not None else None,
             ))
+        if len(normalized) < 60:
+            raise ValueError("Exness returned fewer than 60 completed candles")
+        if len(normalized) > count:
+            raise ValueError("Exness returned more candles than requested")
         _validate_request_candles(normalized)
+        timestamp_gaps = []
+        for previous, current in zip(normalized, normalized[1:]):
+            delta = current.timestamp - previous.timestamp
+            if delta < expected_seconds * 0.9:
+                raise ValueError("Exness candle timestamps do not match the requested timeframe")
+            if delta > expected_seconds * 1.5:
+                timestamp_gaps.append({
+                    "from_timestamp": previous.timestamp,
+                    "to_timestamp": current.timestamp,
+                    "elapsed_seconds": delta,
+                    "expected_interval_seconds": expected_seconds,
+                    "missing_intervals_estimate": max(1, int(round(delta / expected_seconds)) - 1),
+                })
         request = AnalyzeRequest(symbol=instrument, timeframe=timeframe, mode=mode, candles=normalized)
         result = analyze(request, source="Exness Trader API historical candles", live=False)
         payload = result.model_dump()
-        payload.update({"broker": "Exness", "account_mode": account_mode, "price_type": price_type,
+        latest_age_seconds = max(0, now_ts - (normalized[-1].timestamp + expected_seconds))
+        recent_window_start = normalized[max(0, len(normalized) - 20)].timestamp
+        recent_gap_count = sum(1 for gap in timestamp_gaps if gap["to_timestamp"] >= recent_window_start)
+        quality_blockers = []
+        if latest_age_seconds > expected_seconds * 2:
+            quality_blockers.append("stale_latest_completed_candle")
+        if recent_gap_count:
+            quality_blockers.append("recent_candle_gap_unclassified")
+        payload.update({"broker": "Exness", "account_mode": account_mode,
+                        "price_type": "mid" if price_type == "both" else price_type,
                         "candles_received": len(normalized), "execution": "disabled",
-                        "data_is_historical": True})
+                        "data_is_historical": True,
+                        "analysis_blocked_by_data_quality": bool(quality_blockers),
+                        "data_quality": {
+                            "source": "Exness Trader API",
+                            "timestamp_semantics": "candle_open_time",
+                            "timestamps_strictly_increasing": True,
+                            "completed_candles_only": True,
+                            "expected_interval_seconds": expected_seconds,
+                            "latest_completed_candle_age_seconds": latest_age_seconds,
+                            "freshness_status": "fresh" if latest_age_seconds <= expected_seconds * 2 else "stale",
+                            "gap_count": len(timestamp_gaps),
+                            "recent_gap_count": recent_gap_count,
+                            "estimated_missing_intervals": sum(gap["missing_intervals_estimate"] for gap in timestamp_gaps),
+                            "timestamp_gaps": timestamp_gaps[:100],
+                            "gap_classification": "unknown_without_instrument_session_calendar" if timestamp_gaps else "no_gaps_detected",
+                            "quality_blockers": quality_blockers,
+                            "broker_source_verified": True,
+                            "spread_observations": len(spread_close_values),
+                            "average_close_spread_price": (sum(spread_close_values) / len(spread_close_values)
+                                if spread_close_values else None),
+                        }})
+        if quality_blockers:
+            payload["direction"] = "WAIT"
+            payload["score"] = 0
+            payload["quality"] = "rejected"
+            payload["reasons"] = list(payload.get("reasons", [])) + [
+                "تم حجب الإشارة: أحدث شمعة مكتملة قديمة أو توجد فجوة حديثة غير مصنفة في بيانات Exness."
+            ]
+            payload["risk_notes"] = list(payload.get("risk_notes", [])) + [
+                "لا تعتمد على إشارة قبل وصول شموع مكتملة وحديثة واجتياز فحص الفجوات."
+            ]
         return payload
     except ExnessConfigError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
@@ -2142,26 +2222,53 @@ def _auto_live_flags(account_mode: str) -> Optional[str]:
 
 
 def _auto_live_candles(client, instrument: str, timeframe: str, count: int = 512):
+    """Fetch only closed, correctly spaced, fresh Exness candles for live evaluation."""
+    if timeframe not in EXNESS_CANDLE_TIMEFRAMES or not isinstance(count, int) or not 60 <= count <= 999:
+        raise ValueError("invalid_live_candle_request")
     tf = EXNESS_CANDLE_TIMEFRAMES[timeframe]
-    seconds = auto_live.INTERVALS[timeframe]
-    start = (datetime.now(timezone.utc) - timedelta(seconds=seconds * (count + 1))).isoformat()
-    raw = client.read_candles(instrument, tf, start, count, "bid")
+    seconds = TIMEFRAME_SECONDS[timeframe]
+    now_ts = int(datetime.now(timezone.utc).timestamp())
+    start = (datetime.fromtimestamp(now_ts, timezone.utc) - timedelta(seconds=seconds * (count + 3))).isoformat()
+    # Request one extra bar because Exness may include the currently forming candle.
+    raw = client.read_candles(instrument, tf, start, count + 1, "bid")
     out = []
     for item in raw.get("candles", []):
+        if not isinstance(item, dict):
+            raise ValueError("invalid_exness_candle_item")
         stamp = item.get("timestamp", item.get("time", item.get("datetime")))
         if isinstance(stamp, str):
             parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
-            if parsed.tzinfo is None: parsed = parsed.replace(tzinfo=timezone.utc)
+            if parsed.tzinfo is None:
+                raise ValueError("exness_candle_timezone_missing")
             stamp = int(parsed.timestamp())
-        elif isinstance(stamp, (int, float)):
+        elif isinstance(stamp, (int, float)) and not isinstance(stamp, bool) and math.isfinite(stamp) and stamp > 0:
             stamp = int(stamp / 1000) if stamp > 10_000_000_000 else int(stamp)
         else:
-            raise ValueError("Exness candle is missing a supported time field")
+            raise ValueError("exness_candle_timestamp_invalid")
+        if stamp > now_ts + 5:
+            raise ValueError("exness_candle_timestamp_in_future")
+        if stamp + seconds > now_ts:
+            continue
         out.append(Candle(timestamp=int(stamp), open=float(item["open"]), high=float(item["high"]),
                           low=float(item["low"]), close=float(item["close"]),
                           volume=float(item["volume"]) if item.get("volume") is not None else None))
     _validate_request_candles(out)
-    return out
+    if len(out) < count:
+        raise ValueError("insufficient_completed_exness_candles")
+    for previous, current in zip(out, out[1:]):
+        if current.timestamp - previous.timestamp < seconds * 0.9:
+            raise ValueError("exness_candle_timeframe_mismatch")
+    recent = out[-3:]
+    for previous, current in zip(recent, recent[1:]):
+        delta = current.timestamp - previous.timestamp
+        if delta < seconds * 0.9:
+            raise ValueError("exness_candle_timeframe_mismatch")
+        if delta > seconds * 1.5:
+            raise ValueError("exness_recent_candle_gap_detected")
+    age_after_close = now_ts - (out[-1].timestamp + seconds)
+    if age_after_close < -5 or age_after_close > seconds * 2:
+        raise ValueError("exness_latest_closed_candle_is_stale")
+    return out[-count:]
 
 
 def _auto_scan_universe(client, account_mode: str) -> list[str]:
@@ -4459,6 +4566,30 @@ def create_ai_learning_proposal(x_admin_token: str = Header(default="", alias="X
         "real_data_used": False,
         "orders_sent": False,
     }
+    # Do not create an approval button for a no-evidence/no-op proposal.
+    # A user click is not a substitute for the minimum Demo evidence gates.
+    qualified_strategy = any(
+        isinstance(row, dict) and str(row.get("action", "")).startswith("suggest_")
+        for row in evidence["strategy_suggestions"]
+    )
+    qualified_engine = any(
+        isinstance(row, dict) and str(row.get("action", "")).startswith("suggest_")
+        for row in evidence["engine_suggestions"]
+    )
+    if not (qualified_strategy or qualified_engine):
+        return {
+            "status": "not_eligible", "proposal_id": None, "account_mode": "demo",
+            "reason": "insufficient_demo_evidence",
+            "closed_demo_samples": sum(
+                int(row.get("closed_demo_trades", 0) or 0)
+                for row in review["suggestions"] if isinstance(row, dict)
+            ),
+            "forward_forecast_samples": evidence["forward_forecast_samples"],
+            "qualified_comparable_engine_groups": evidence["qualified_comparable_engine_groups"],
+            "approval_available": False, "proposal_saved": False,
+            "automatic_changes_applied": False, "orders_sent": False,
+            "real_trading_enabled": False,
+        }
     proposal = learning_approval_store.create_proposal(
         strategy_revision=strategy["revision"], engine_revision=engines["revision"],
         strategy_config=proposed_strategy, engine_config=proposed_engines, evidence=evidence)
@@ -4511,6 +4642,21 @@ def decide_ai_learning_proposal(req: LearningProposalDecisionRequest,
                                      "summary": "تم رفض اقتراح التعلم؛ لم تتغير إعدادات المحركات أو الاستراتيجيات."}})
             return {"status": rejected["status"], "settings_changed": False,
                     "orders_sent": False, "real_trading_enabled": False}
+        evidence = proposal.get("evidence", {})
+        strategy_suggestions = evidence.get("strategy_suggestions", [])
+        engine_suggestions = evidence.get("engine_suggestions", [])
+        qualified_strategy = any(
+            isinstance(row, dict) and str(row.get("action", "")).startswith("suggest_")
+            for row in strategy_suggestions if isinstance(strategy_suggestions, list)
+        )
+        qualified_engine = any(
+            isinstance(row, dict) and str(row.get("action", "")).startswith("suggest_")
+            for row in engine_suggestions if isinstance(engine_suggestions, list)
+        )
+        if evidence.get("account_mode") != "demo" or evidence.get("real_data_used") is not False:
+            raise HTTPException(status_code=409, detail="proposal_demo_evidence_invalid")
+        if not (qualified_strategy or qualified_engine):
+            raise HTTPException(status_code=409, detail="insufficient_demo_evidence_approval_blocked")
         strategy_now = strategy_config_store.get_config()
         engines_now = engine_config_store.get_config()
         if (strategy_now["revision"] != proposal["base_strategy_revision"]
@@ -4662,9 +4808,13 @@ async def ai_supervisor_diagnose_errors(
     journal = ai_supervisor.recent_events(limit=100)
     source_events = []
     for event in journal:
-        if event.get("event_type") not in {"exception", "risk_gate", "ai_review"}:
-            continue
+        event_type = str(event.get("event_type", event.get("type", "")))
         payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
+        # Skip prior diagnostic summaries; include normalized 5xx events as first-class sources.
+        if payload.get("component") == "local_ai_error_diagnostics":
+            continue
+        if event_type not in {"exception", "risk_gate", "ai_review", "server_5xx"}:
+            continue
         source_events.append({
             "event_id": event.get("event_id"),
             "account_mode": event.get("account_mode"),
@@ -4689,18 +4839,21 @@ async def ai_supervisor_diagnose_errors(
         payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
         details = payload.get("details") if isinstance(payload.get("details"), dict) else {}
         reason = str(payload.get("reason", ""))
-        status = payload.get("http_status", details.get("http_status"))
-        if reason == "server_returned_http_5xx" or (isinstance(status, int) and status >= 500):
+        evidence = payload.get("evidence") if isinstance(payload.get("evidence"), dict) else {}
+        status = payload.get("http_status", details.get("http_status", evidence.get("http_status")))
+        event_kind = str(event.get("event_type", event.get("type", "")))
+        if (event_kind == "server_5xx" or reason == "server_returned_http_5xx"
+                or (isinstance(status, int) and status >= 500)):
             diagnoses.append({
                 "event_id": event.get("event_id"),
                 "type": "server_5xx",
                 "message": "الخادم أعاد خطأ HTTP 5xx. السبب الجذري غير محسوم من سجل التنبيه وحده.",
                 "evidence": {
-                    "method": payload.get("request_method"),
-                    "path": payload.get("request_path"),
+                    "method": payload.get("request_method", evidence.get("method")),
+                    "path": payload.get("request_path", evidence.get("path")),
                     "http_status": status,
-                    "error_type": payload.get("error_type"),
-                    "stack_signature": payload.get("stack_signature"),
+                    "error_type": payload.get("error_type", evidence.get("error_type")),
+                    "stack_signature": payload.get("stack_signature", evidence.get("stack_signature")),
                 },
                 "next_step": "مطابقة المسار وبصمة الاستدعاء مع سجل تشغيل Blitz في نفس وقت الحدث؛ لا يمكن الجزم بالإصلاح قبل ذلك.",
             })
@@ -4738,6 +4891,14 @@ async def ai_supervisor_diagnose_errors(
                              "error_type": payload.get("error_type")},
                 "next_step": "جمع سجل الخادم المرتبط بالحدث قبل اقتراح إصلاح.",
             })
+    if source_events and not diagnoses:
+        diagnoses.append({
+            "event_id": source_events[0].get("event_id"),
+            "type": "unclassified_source_event",
+            "message": "تم العثور على أحداث مصدرية، لكن بنيتها لا تحتوي حقول تشخيص قابلة للتصنيف.",
+            "evidence": {"source_event_count": len(source_events)},
+            "next_step": "فحص مخطط الحدث المسجل وتوحيد حقول payload قبل تحديد السبب الجذري.",
+        })
     summary = json.dumps(diagnoses[:12], ensure_ascii=False, separators=(",", ":"))[:1400]
     diagnosis_event_id = f"local-ai-error-diagnosis:{time.time_ns()}"
     ai_supervisor.record_event(

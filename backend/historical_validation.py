@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from strategy_engine import STRATEGIES, TIMEFRAMES, evaluate_strategies
+from timeframe_catalog import TIMEFRAME_SECONDS
 
 
 def _get(row: Any, key: str) -> float:
@@ -23,6 +24,8 @@ def _timestamp(row: Any) -> int:
     value = row.get("timestamp") if isinstance(row, dict) else getattr(row, "timestamp")
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
         raise ValueError("historical_timestamp_required")
+    if not float(value).is_integer():
+        raise ValueError("historical_timestamp_must_be_integer_seconds")
     return int(value)
 
 
@@ -52,7 +55,7 @@ def _metrics(returns: list[float], cost_bps: float) -> dict[str, Any]:
 
 def walk_forward_evaluate(candles: list[Any], symbol: str, timeframe: str,
                           *, market: str = "forex", split_ratio: float = 0.6,
-                          round_trip_cost_bps: float = 2.0,
+                          round_trip_cost_bps: float | None = None,
                           strategy_config: dict[str, Any] | None = None) -> dict[str, Any]:
     if timeframe not in TIMEFRAMES:
         raise ValueError("historical_unsupported_timeframe")
@@ -62,8 +65,6 @@ def walk_forward_evaluate(candles: list[Any], symbol: str, timeframe: str,
         raise ValueError("historical_market_invalid")
     if not isinstance(split_ratio, (int, float)) or isinstance(split_ratio, bool) or not 0.5 <= split_ratio <= 0.85:
         raise ValueError("historical_split_ratio_must_be_0_5_to_0_85")
-    if not isinstance(round_trip_cost_bps, (int, float)) or isinstance(round_trip_cost_bps, bool) or not math.isfinite(round_trip_cost_bps) or not 0 <= round_trip_cost_bps <= 500:
-        raise ValueError("historical_round_trip_cost_invalid")
     if not isinstance(candles, list) or not 120 <= len(candles) <= 2000:
         raise ValueError("historical_requires_120_to_2000_candles")
     rows = []
@@ -72,10 +73,37 @@ def walk_forward_evaluate(candles: list[Any], symbol: str, timeframe: str,
         row = {key: _get(item, key) for key in ("open", "high", "low", "close")}
         if min(row.values()) <= 0 or row["low"] > min(row["open"], row["close"]) or row["high"] < max(row["open"], row["close"]) or row["low"] > row["high"]:
             raise ValueError("historical_invalid_ohlc_geometry")
+        volume = item.get("volume") if isinstance(item, dict) else getattr(item, "volume", None)
+        if volume is not None:
+            try:
+                volume = float(volume)
+            except (TypeError, ValueError):
+                raise ValueError("historical_volume_invalid") from None
+            if not math.isfinite(volume) or volume < 0:
+                raise ValueError("historical_volume_invalid")
         rows.append(row)
         stamps.append(_timestamp(item))
     if any(b <= a for a, b in zip(stamps, stamps[1:])):
         raise ValueError("historical_timestamps_not_strictly_increasing")
+    if round_trip_cost_bps is None:
+        raise ValueError("historical_round_trip_cost_required")
+    if isinstance(round_trip_cost_bps, bool) or not isinstance(round_trip_cost_bps, (int, float)) or not math.isfinite(round_trip_cost_bps) or not 0 <= round_trip_cost_bps <= 500:
+        raise ValueError("historical_round_trip_cost_invalid")
+    interval = TIMEFRAME_SECONDS[timeframe]
+    timestamp_gaps = []
+    for previous, current in zip(stamps, stamps[1:]):
+        delta = current - previous
+        if delta < interval * 0.9:
+            raise ValueError("historical_timeframe_interval_mismatch")
+        if delta > interval * 1.5:
+            missing_intervals = max(1, int(round(delta / interval)) - 1)
+            timestamp_gaps.append({
+                "from_timestamp": previous,
+                "to_timestamp": current,
+                "elapsed_seconds": delta,
+                "expected_interval_seconds": interval,
+                "missing_intervals_estimate": missing_intervals,
+            })
     split = int(len(rows) * float(split_ratio))
     if split < 60 or len(rows) - split < 30:
         raise ValueError("historical_insufficient_walk_forward_windows")
@@ -115,6 +143,15 @@ def walk_forward_evaluate(candles: list[Any], symbol: str, timeframe: str,
         "out_of_sample_bars": len(rows) - split,
         "test_start_timestamp": stamps[split],
         "test_end_timestamp": stamps[-1],
+        "data_quality": {
+            "timestamp_order": "strictly_increasing",
+            "expected_interval_seconds": interval,
+            "gap_count": len(timestamp_gaps),
+            "estimated_missing_intervals": sum(item["missing_intervals_estimate"] for item in timestamp_gaps),
+            "timestamp_gaps": timestamp_gaps[:100],
+            "gaps_may_reflect_market_closures": market in {"forex", "metals", "energies", "indices"},
+            "promotion_blocked": True,
+        },
         "round_trip_cost_bps": float(round_trip_cost_bps),
         "results": results,
         "execution": "research_only_no_orders_sent",
