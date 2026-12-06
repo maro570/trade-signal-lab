@@ -219,7 +219,13 @@ async def review_with_provider(name: str, snapshot: dict[str, Any],
               "response_format":{"type":"text","mime_type":"application/json","schema":schema}}
     else:
         headers["Authorization"]="Bearer "+key
-        body={"model":model,"temperature":0,"max_tokens":500,"messages":[{"role":"system","content":instructions},{"role":"user","content":user}]}
+        body={"model":model,"temperature":0,
+              "messages":[{"role":"system","content":instructions},{"role":"user","content":user}]}
+        # Cloudflare's configured Qwen 3.8 27B model advertises
+        # supports_max_tokens=false; sending max_tokens makes the API reject
+        # otherwise valid requests with HTTP 400. Let Workers AI use its model default.
+        if name != "cloudflare":
+            body["max_tokens"] = 500
     started = time.monotonic()
     async with httpx.AsyncClient(timeout=httpx.Timeout(25.0, connect=8.0)) as client:
         response = await client.post(endpoint, headers=headers, json=body)
@@ -305,7 +311,11 @@ async def chat_with_provider(name: str, messages: list[dict[str, str]]) -> dict[
     else:
         headers["Authorization"] = "Bearer " + key
         chat_messages = [{"role": "system", "content": CHAT_SYSTEM}] + safe_messages
-        body = {"model": model, "messages": chat_messages, "max_tokens": 900, "temperature": 0.4}
+        body = {"model": model, "messages": chat_messages, "temperature": 0.4}
+        # The configured Cloudflare Qwen 3.8 27B model does not support
+        # max_tokens in its OpenAI-compatible request schema.
+        if name != "cloudflare":
+            body["max_tokens"] = 900
         if name == "cloudflare":
             account_id = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
             if not account_id:
