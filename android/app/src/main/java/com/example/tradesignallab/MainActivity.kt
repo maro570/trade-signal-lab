@@ -28,6 +28,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -222,12 +228,13 @@ private fun TradeDashboard() {
         onDispose { activity?.setNotificationNavigationHandler(null) }
     }
     BackHandler(
-        enabled = activeScreen != "home" || showAccountSettings || showLiveTradingSettings || showLiveActivationConfirm
+        enabled = selectedNotificationEventId.isNotBlank() || activeScreen != "home" || showAccountSettings || showLiveTradingSettings || showLiveActivationConfirm
     ) {
         when {
             showLiveActivationConfirm -> showLiveActivationConfirm = false
             showLiveTradingSettings -> showLiveTradingSettings = false
             showAccountSettings -> showAccountSettings = false
+            selectedNotificationEventId.isNotBlank() -> selectedNotificationEventId = ""
             activeScreen != "home" -> activeScreen = "home"
         }
     }
@@ -1870,149 +1877,232 @@ private fun TradeDashboard() {
                                 details.optString("error_type")
                             ).joinToString("|")
                         }
-                    val notificationPageSize = 5
-                    var notificationPage by remember { mutableStateOf(0) }
-                    val notificationPageCount = maxOf(1, (visibleSupervisorEvents.size + notificationPageSize - 1) / notificationPageSize)
-                    val safeNotificationPage = notificationPage.coerceIn(0, notificationPageCount - 1)
-                    val pageStart = safeNotificationPage * notificationPageSize
-                    val pageEvents = visibleSupervisorEvents.drop(pageStart).take(notificationPageSize)
                     val selectedEvent = allSupervisorEvents
                         .firstOrNull { it.optString("event_id") == selectedNotificationEventId }
-                    if (selectedEvent != null) {
-                        val eventPayload = selectedEvent.optJSONObject("payload") ?: JSONObject()
-                        val eventDetails = eventPayload.optJSONObject("details") ?: JSONObject()
-                        Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF102238),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF25C995)),
-                            modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("التفاصيل الكاملة • ${selectedEvent.optString("event_type")}", fontWeight = FontWeight.Bold)
-                                Text("الحساب: ${selectedEvent.optString("account_mode")} • الوقت: ${selectedEvent.optString("occurred_at")}",
-                                    style = MaterialTheme.typography.labelSmall, color = Color(0xFF62DDB4))
-                                val detailReason = eventDetails.optString("summary").ifBlank {
-                                    eventPayload.optString("reason").ifBlank { eventPayload.optString("status", "لا يوجد ملخص") }
-                                }
-                                val detailReasonArabic = when {
-                                    detailReason.startsWith("exness_market_data_rate_limited") ->
-                                        "Exness فرضت حدًا مؤقتًا على طلبات بيانات السوق. أوقف النظام إعادة الطلبات وينتظر قبل المحاولة التالية."
-                                    detailReason == "server_returned_http_5xx" ->
-                                        "الخادم أعاد خطأ داخليًا (HTTP 5xx). راجع مسار الطلب ونوع الاستثناء أدناه لتحديد نقطة العطل."
-                                    detailReason.startsWith("market_data_unavailable_for_instrument") ->
-                                        "بيانات هذه الأداة أو هذا الفريم غير متاحة لحساب Exness الحالي. راجع رمز HTTP والأداة والفريم أدناه."
-                                    else -> detailReason
-                                }
-                                Text(detailReasonArabic, style = MaterialTheme.typography.bodyLarge)
-                                listOf(
-                                    "component" to "المكوّن",
-                                    "request_method" to "طريقة الطلب",
-                                    "request_path" to "مسار الطلب",
-                                    "http_status" to "HTTP",
-                                    "error_type" to "نوع الاستثناء",
-                                    "stack_signature" to "بصمة موضع الخطأ",
-                                    "retry_after_seconds" to "مهلة إعادة المحاولة بالثواني",
-                                    "reason" to "السبب المسجل",
-                                    "instrument" to "الأداة",
-                                    "timeframe" to "الفريم",
-                                    "decision" to "القرار",
-                                    "status" to "الحالة"
-                                ).forEach { (key, label) ->
-                                    val value = eventPayload.optString(key)
-                                    if (value.isNotBlank() && value != "null") {
-                                        Text("$label: $value", style = MaterialTheme.typography.bodyMedium)
-                                    }
-                                }
-                                Text("البيانات المسجلة كاملة:\n${eventPayload.toString(2)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(onClick = { selectedNotificationEventId = "" }, modifier = Modifier.weight(1f)) { Text("إغلاق") }
-                                    Button(onClick = { activeScreen = if (selectedEvent.optString("event_type") == "execution_status") "trades" else "ai_chat" },
-                                        modifier = Modifier.weight(1f)) { Text("فتح الموافقات") }
-                                }
-                            }
-                        }
-                    }
-                    Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth().pointerInput(safeNotificationPage, notificationPageCount) {
-                            var verticalDrag = 0f
-                            detectVerticalDragGestures(
-                                onVerticalDrag = { change, dragAmount ->
-                                    change.consume()
-                                    verticalDrag += dragAmount
-                                },
-                                onDragEnd = {
-                                    if (verticalDrag < -48f && safeNotificationPage < notificationPageCount - 1) {
-                                        notificationPage = safeNotificationPage + 1
-                                    } else if (verticalDrag > 48f && safeNotificationPage > 0) {
-                                        notificationPage = safeNotificationPage - 1
-                                    }
-                                    verticalDrag = 0f
-                                },
-                                onDragCancel = { verticalDrag = 0f }
-                            )
-                        }) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(if (supervisorReviewBusy) "المشرف يفحص النظام" else "مراقبة النظام", fontWeight = FontWeight.Bold)
-                                    Text(supervisorStatusText.ifBlank { "لا توجد مشكلة حالية مسجلة." }, style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-                                }
-                                Text(visibleSupervisorEvents.size.toString(), color = Color(0xFF55E7B5), fontWeight = FontWeight.Bold)
-                            }
-                            if (visibleSupervisorEvents.isEmpty()) {
-                                Text("ستظهر التنبيهات عند حدوث تغيير مهم.", style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    AnimatedContent(
+                        targetState = selectedNotificationEventId.isNotBlank(),
+                        transitionSpec = {
+                            if (targetState) {
+                                slideInVertically(initialOffsetY = { it }) + fadeIn() togetherWith
+                                    slideOutVertically(targetOffsetY = { -it / 4 }) + fadeOut()
                             } else {
-                                if (visibleSupervisorEvents.size > notificationPageSize) {
+                                slideInVertically(initialOffsetY = { -it / 4 }) + fadeIn() togetherWith
+                                    slideOutVertically(targetOffsetY = { it }) + fadeOut()
+                            }
+                        },
+                        label = "notification-screen-navigation"
+                    ) { showingDetails ->
+                        if (showingDetails && selectedEvent != null) {
+                            val eventPayload = selectedEvent.optJSONObject("payload") ?: JSONObject()
+                            val eventDetails = eventPayload.optJSONObject("details") ?: JSONObject()
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = Color(0xFF0B1B2B),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF25C995)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                                    ) {
+                                        TextButton(onClick = { selectedNotificationEventId = "" }) {
+                                            Text("‹  كل التنبيهات")
+                                        }
+                                        Spacer(Modifier.weight(1f))
+                                        Text(
+                                            selectedEvent.optString("account_mode").uppercase(),
+                                            color = Color(0xFF62DDB4),
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
                                     Text(
-                                        "اسحب لأعلى لعرض الأقدم • اسحب لأسفل لعرض الأحدث  (${pageStart + 1}–${minOf(pageStart + notificationPageSize, visibleSupervisorEvents.size)} من ${visibleSupervisorEvents.size})",
-                                        modifier = Modifier.fillMaxWidth(),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF62DDB4)
+                                        "تفاصيل التنبيه",
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = FontWeight.Bold
                                     )
+                                    Text(
+                                        selectedEvent.optString("event_type").replace('_', ' '),
+                                        color = Color(0xFF62DDB4),
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                    Text(
+                                        selectedEvent.optString("occurred_at"),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                    HorizontalDivider(color = Color(0xFF244256))
+                                    val detailReason = eventDetails.optString("summary").ifBlank {
+                                        eventPayload.optString("reason").ifBlank {
+                                            eventPayload.optString("status", "لا يوجد ملخص")
+                                        }
+                                    }
+                                    val detailReasonArabic = when {
+                                        detailReason.startsWith("exness_market_data_rate_limited") ->
+                                            "Exness فرضت حدًا مؤقتًا على طلبات بيانات السوق. أوقف النظام إعادة الطلبات وينتظر قبل المحاولة التالية."
+                                        detailReason == "server_returned_http_5xx" ->
+                                            "الخادم أعاد خطأ داخليًا (HTTP 5xx). راجع مسار الطلب ونوع الاستثناء أدناه لتحديد نقطة العطل."
+                                        detailReason.startsWith("market_data_unavailable_for_instrument") ->
+                                            "بيانات هذه الأداة أو هذا الفريم غير متاحة لحساب Exness الحالي. راجع رمز HTTP والأداة والفريم أدناه."
+                                        else -> detailReason
+                                    }
+                                    Text(detailReasonArabic, style = MaterialTheme.typography.bodyLarge)
+                                    listOf(
+                                        "component" to "المكوّن",
+                                        "request_method" to "طريقة الطلب",
+                                        "request_path" to "مسار الطلب",
+                                        "http_status" to "HTTP",
+                                        "error_type" to "نوع الاستثناء",
+                                        "stack_signature" to "بصمة موضع الخطأ",
+                                        "retry_after_seconds" to "مهلة إعادة المحاولة بالثواني",
+                                        "reason" to "السبب المسجل",
+                                        "instrument" to "الأداة",
+                                        "timeframe" to "الفريم",
+                                        "decision" to "القرار",
+                                        "status" to "الحالة"
+                                    ).forEach { (key, label) ->
+                                        val value = eventPayload.optString(key)
+                                        if (value.isNotBlank() && value != "null") {
+                                            Surface(
+                                                color = Color(0xFF102238),
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                    Text(label, color = Color(0xFF62DDB4), style = MaterialTheme.typography.labelSmall)
+                                                    Text(value, style = MaterialTheme.typography.bodyMedium)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Surface(
+                                        color = Color(0xFF081521),
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text("البيانات المسجلة كاملة", fontWeight = FontWeight.SemiBold)
+                                            Text(
+                                                eventPayload.toString(2),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    Button(
+                                        onClick = {
+                                            activeScreen = if (selectedEvent.optString("event_type") == "execution_status") "trades" else "ai_chat"
+                                            selectedNotificationEventId = ""
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(if (selectedEvent.optString("event_type") == "execution_status") "عرض الصفقات" else "فتح مساعد AI")
+                                    }
                                 }
-                                pageEvents.forEachIndexed { eventIndex, event ->
-                                    val payload = event.optJSONObject("payload") ?: JSONObject()
-                                    val details = payload.optJSONObject("details") ?: JSONObject()
-                                    val kind = event.optString("event_type", "system")
-                                    val title = when {
-                                        payload.optString("component").startsWith("local_ai_") -> "مراجعة الذكاء الاصطناعي"
-                                        kind == "risk_gate" -> "تنبيه مخاطر"
-                                        kind == "engine_health" -> "حالة المحركات"
-                                        kind == "exception" -> "خطأ بالنظام"
-                                        else -> "تحديث النظام"
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = Color(0xFF0B1B2B),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                                        ) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(
+                                                    if (supervisorReviewBusy) "المشرف يفحص النظام" else "مراقبة النظام",
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Text(
+                                                    supervisorStatusText.ifBlank { "لا توجد مشكلة حالية مسجلة." },
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 2
+                                                )
+                                            }
+                                            Text(
+                                                visibleSupervisorEvents.size.toString(),
+                                                color = Color(0xFF55E7B5),
+                                                fontWeight = FontWeight.Bold,
+                                                style = MaterialTheme.typography.headlineSmall
+                                            )
+                                        }
                                     }
-                                    val rawSummary = details.optString("summary").ifBlank {
-                                        payload.optString("reason").ifBlank {
-                                            payload.optString("status").ifBlank {
-                                                payload.optString("error_type").ifBlank { payload.optString("component") }
+                                }
+                                if (visibleSupervisorEvents.isEmpty()) {
+                                    Text(
+                                        "ستظهر التنبيهات عند حدوث تغيير مهم.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else {
+                                    visibleSupervisorEvents.forEachIndexed { eventIndex, event ->
+                                        val payload = event.optJSONObject("payload") ?: JSONObject()
+                                        val details = payload.optJSONObject("details") ?: JSONObject()
+                                        val kind = event.optString("event_type", "system")
+                                        val title = when {
+                                            payload.optString("component").startsWith("local_ai_") -> "مراجعة الذكاء الاصطناعي"
+                                            kind == "risk_gate" -> "تنبيه مخاطر"
+                                            kind == "engine_health" -> "حالة المحركات"
+                                            kind == "exception" -> "خطأ بالنظام"
+                                            else -> "تحديث النظام"
+                                        }
+                                        val rawSummary = details.optString("summary").ifBlank {
+                                            payload.optString("reason").ifBlank {
+                                                payload.optString("status").ifBlank {
+                                                    payload.optString("error_type").ifBlank { payload.optString("component") }
+                                                }
+                                            }
+                                        }
+                                        val summary = when {
+                                            rawSummary.startsWith("exness_market_data_rate_limited") ->
+                                                "تحديد مؤقت لمعدل طلبات بيانات السوق من Exness؛ تم تفعيل فترة انتظار آمنة"
+                                            rawSummary == "server_returned_http_5xx" ->
+                                                "خطأ داخلي من الخادم؛ اضغط لعرض المسار ونوع الاستثناء"
+                                            rawSummary.startsWith("market_data_unavailable_for_instrument") ->
+                                                "بيانات الأداة أو الفريم غير متاحة لهذا الحساب"
+                                            else -> rawSummary
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(18.dp),
+                                            color = Color(0xFF102238),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)),
+                                            modifier = Modifier.fillMaxWidth().clickable {
+                                                selectedNotificationEventId = event.optString("event_id")
+                                            }
+                                        ) {
+                                            Row(
+                                                Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+                                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                                            ) {
+                                                Column(
+                                                    Modifier.weight(1f),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Text(title, fontWeight = FontWeight.SemiBold)
+                                                    if (summary.isNotBlank()) {
+                                                        Text(
+                                                            summary,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 2
+                                                        )
+                                                    }
+                                                    Text(
+                                                        event.optString("account_mode").uppercase() + " • " + event.optString("occurred_at"),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = Color(0xFF62DDB4)
+                                                    )
+                                                }
+                                                Text("‹", style = MaterialTheme.typography.headlineMedium, color = Color(0xFF62DDB4))
                                             }
                                         }
                                     }
-                                    val summary = when {
-                                        rawSummary.startsWith("exness_market_data_rate_limited") ->
-                                            "تحديد مؤقت لمعدل طلبات بيانات السوق من Exness؛ تم تفعيل فترة انتظار آمنة"
-                                        rawSummary == "server_returned_http_5xx" ->
-                                            "خطأ داخلي من الخادم؛ اضغط لعرض المسار ونوع الاستثناء"
-                                        rawSummary.startsWith("market_data_unavailable_for_instrument") ->
-                                            "بيانات الأداة أو الفريم غير متاحة لهذا الحساب"
-                                        else -> rawSummary
-                                    }
-                                    Surface(shape = RoundedCornerShape(13.dp),
-                                        color = if (event.optString("event_id") == selectedNotificationEventId) Color(0xFF153B39) else Color(0xFF102238),
-                                        modifier = Modifier.fillMaxWidth().clickable { selectedNotificationEventId = event.optString("event_id") }) {
-                                        Row(Modifier.padding(10.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                Text(title, fontWeight = FontWeight.SemiBold)
-                                                if (summary.isNotBlank()) Text(summary, style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-                                                Text(event.optString("account_mode").uppercase() + " • " + event.optString("occurred_at"),
-                                                    style = MaterialTheme.typography.labelSmall, color = Color(0xFF62DDB4))
-                                            }
-                                            Text("›", style = MaterialTheme.typography.titleLarge, color = Color(0xFF62DDB4))
-                                        }
-                                    }
-                                    if (eventIndex < pageEvents.size - 1) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                 }
                             }
                         }
