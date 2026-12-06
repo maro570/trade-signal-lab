@@ -443,6 +443,29 @@ def test_exness_account_deals_rejects_profile_identity_mismatch(monkeypatch):
     assert response.status_code == 409
 
 
+def test_upstream_5xx_error_reports_sanitized_route_without_account_id(monkeypatch):
+    client = _test_client()
+    class FakeResponse:
+        status_code = 502
+        is_redirect = False
+        headers = {}
+    class FakeHttpxClient:
+        def __init__(self, **kwargs): pass
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def get(self, url, headers):
+            return FakeResponse()
+    monkeypatch.setattr("exness_api.httpx.Client", FakeHttpxClient)
+    with pytest.raises(ExnessAPIError) as exc:
+        client._get_json("https://ap-test.exness.com",
+                         "/v1/history/accounts/123456/deals?limit=10")
+    message = str(exc.value)
+    assert "upstream HTTP 502" in message
+    assert "ap-test.exness.com" in message
+    assert "/accounts/<account>/deals" in message
+    assert "123456" not in message
+
+
 def test_read_orders_builds_account_scoped_signed_history_path(monkeypatch):
     client = _test_client()
     client.access_point = "https://ap-test.exness.com"
