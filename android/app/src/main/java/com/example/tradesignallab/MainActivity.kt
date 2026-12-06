@@ -1129,7 +1129,7 @@ private fun TradeDashboard() {
                                 }
                                 Text(
                                     if (liveAccountMode == "real") "بيانات الحساب الحقيقي للعرض والمتابعة فقط حتى اجتياز بوابات الأمان."
-                                    else "نتائج هذا الحساب تُستخدم في التعلم والتحسين التجريبي.",
+                                    else "نتائج هذا الحساب تُستخدم في التعلم والتحسين المستمر.",
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Button(
