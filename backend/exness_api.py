@@ -168,9 +168,10 @@ class ExnessReadOnlyClient:
     def _get_json(self, host: str, path: str) -> dict[str, Any]:
         # A broker 429 applies account-wide; avoid requests until Retry-After expires.
         _check_rate_limit(self._state_key)
-        headers = signed_get_headers(self.api_key, self.private_key, path)
         response = None
         for attempt in range(2):
+            # Every signed request, including a retry, must carry a fresh timestamp/signature.
+            headers = signed_get_headers(self.api_key, self.private_key, path)
             try:
                 with httpx.Client(timeout=self.timeout, follow_redirects=False) as client:
                     response = client.get(host + path, headers=headers)
@@ -218,12 +219,36 @@ class ExnessReadOnlyClient:
                 raise ExnessAPIError(
                     f"Exness request failed with HTTP 429 retry_after_seconds={retry_seconds}"
                 ) from None
-            # Surface upstream status and a sanitized route for alert diagnosis. Never log
-            # response bodies, signatures, credentials, or account identifiers.
+            # Extract only documented, bounded diagnostics; never retain arbitrary body text.
+            metadata = []
+            content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+            if re.fullmatch(r"[a-z0-9.+-]{1,40}/[a-z0-9.+-]{1,40}", content_type):
+                metadata.append(f"content_type={content_type}")
+            if content_type == "application/json" or content_type.endswith("+json"):
+                try:
+                    error_payload = response.json()
+                except (TypeError, ValueError):
+                    error_payload = None
+                if isinstance(error_payload, dict):
+                    code = error_payload.get("code")
+                    error_message = error_payload.get("error_message")
+                    if isinstance(code, int) and not isinstance(code, bool) and 0 <= code <= 9999:
+                        metadata.append(f"broker_code={code}")
+                    if isinstance(error_message, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{0,79}", error_message):
+                        metadata.append(f"broker_error={error_message}")
+            request_id = (
+                response.headers.get("x-request-id")
+                or response.headers.get("x-correlation-id")
+                or response.headers.get("cf-ray")
+            )
+            if isinstance(request_id, str) and re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", request_id):
+                metadata.append(f"request_id={request_id}")
+            # Never log arbitrary response bodies, signatures, credentials, or account identifiers.
             safe_path = re.sub(r"(/accounts/)[0-9]+(/)", r"\1<account>\2", path)
             upstream_host = urlsplit(host).hostname or "unknown-host"
+            suffix = " " + " ".join(metadata) if metadata else ""
             raise ExnessAPIError(
-                f"Exness upstream HTTP {response.status_code} at {upstream_host}{safe_path}"
+                f"Exness upstream HTTP {response.status_code} at {upstream_host}{safe_path}{suffix}"
             )
         try:
             data = response.json()
