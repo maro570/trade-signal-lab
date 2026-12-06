@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
@@ -146,7 +148,7 @@ fun StrategyEngineControlCenter(
                         onValueChange = { strength -> updateStrategy(id) { it.put("minimum_strength", strength.toInt()) } },
                         valueRange = 0f..5f, steps = 4)
                     Text("الأسواق")
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TSL_MARKETS.forEach { market ->
                             FilterChip(selected = (0 until (row.optJSONArray("markets")?.length() ?: 0)).any { row.optJSONArray("markets")?.optString(it) == market },
                                 onClick = { updateStrategy(id) { toggleArrayValue(it, "markets", market, TSL_MARKETS) } },
