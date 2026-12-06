@@ -1765,7 +1765,13 @@ private fun TradeDashboard() {
                                 Text("مزودو الذكاء الاصطناعي", fontWeight = FontWeight.Bold)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     providerNames.forEach { provider ->
-                                        val ready = statsProviders?.optJSONObject(provider)?.optBoolean("configured", false) == true
+                                        val providerData = statsProviders?.optJSONObject(provider) ?: JSONObject()
+                                        val ready = providerData.optBoolean("configured", false)
+                                        val metrics = providerData.optJSONObject("metrics") ?: JSONObject()
+                                        val requests = metrics.optInt("requests", 0)
+                                        val successes = metrics.optInt("successes", 0)
+                                        val failures = metrics.optInt("failures", 0)
+                                        val latency = metrics.optInt("last_latency_ms", -1)
                                         Surface(Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
                                             color = if (ready) Color(0xFF10382F) else Color(0xFF332B25)) {
                                             Column(Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
@@ -1775,6 +1781,10 @@ private fun TradeDashboard() {
                                                 Text(if (ready) "مهيأ" else "غير مهيأ",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = if (ready) Color(0xFF55E7B5) else Color(0xFFFFC36B))
+                                                Text("طلبات $requests • نجاح $successes • فشل $failures",
+                                                    style = MaterialTheme.typography.labelSmall, color = Color(0xFFB6CBD8), maxLines = 2)
+                                                Text(if (latency >= 0) "آخر زمن $latency ms" else "لم يُسجل طلب بعد",
+                                                    style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD), maxLines = 1)
                                             }
                                         }
                                     }
@@ -1909,7 +1919,9 @@ private fun TradeDashboard() {
                                                     else -> "استراتيجية"
                                                 }
                                                 Text(strategyName, fontWeight = FontWeight.SemiBold)
-                                                Text("${item.optInt("closed_demo_trades")} صفقة • صافي ${item.opt("net_profit")?.toString() ?: "—"} ${item.optString("currency")}",
+                                                Text("${item.optString("instrument", "كل الأدوات")} • ${item.optString("timeframe", "كل الفريمات")} • ${item.optInt("closed_demo_trades")} صفقة",
+                                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text("صافي ${item.opt("net_profit")?.toString() ?: "—"} ${item.optString("currency")}",
                                                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
                                             val raw = item.optDouble("win_rate", 0.0)
