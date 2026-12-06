@@ -138,7 +138,17 @@ def run_engine_forecast(engine_id: str, candles: list[Any], timeframe: str,
     change = (values[-1] / last - 1.0) * 100.0
     if not math.isfinite(change):
         raise RuntimeError(engine_id + ": invalid_forecast_return")
-    result.update({"return_pct":change,"latency_seconds":round(time.monotonic()-started,3)})
+    result.update({
+        "return_pct": change,
+        "latency_seconds": round(time.monotonic() - started, 3),
+        "memory_budget": {
+            "headroom_before_mb": available_mb,
+            "observed_peak_rss_mb": ENGINE_PEAK_RSS_MB[engine_id],
+            "reserve_mb": reserve_mb,
+            "required_headroom_mb": required_mb,
+            "policy": "sequential_isolated_process_fail_closed",
+        },
+    })
     return result
 
 def _weighted_median(values: list[tuple[float, float]]) -> float | None:
