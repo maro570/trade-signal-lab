@@ -655,7 +655,9 @@ def test_transient_upstream_502_is_retried_once_then_succeeds(monkeypatch):
     client = _test_client()
     client.access_point = "https://ap-test.exness.com"
     assert client._get_json(client.access_point, "/v1/trading/test") == {"ok": True}
-    assert Client.calls == 2
+    # One failed Access Point request, one failed discovery payload, then the
+    # bounded retry against the original host.
+    assert Client.calls == 3
 
 
 def test_http_429_is_not_retried(monkeypatch):
