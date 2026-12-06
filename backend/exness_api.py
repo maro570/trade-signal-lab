@@ -153,7 +153,13 @@ class ExnessReadOnlyClient:
                 raise ExnessAPIError(
                     f"Exness request failed with HTTP 429 retry_after_seconds={retry_seconds}"
                 ) from None
-            raise ExnessAPIError(f"Exness request failed with HTTP {response.status_code}")
+            # Surface upstream status and a sanitized route for alert diagnosis. Never log
+            # response bodies, signatures, credentials, or account identifiers.
+            safe_path = re.sub(r"(/accounts/)[0-9]+(/)", r"\\1<account>\\2", path)
+            upstream_host = urlsplit(host).hostname or "unknown-host"
+            raise ExnessAPIError(
+                f"Exness upstream HTTP {response.status_code} at {upstream_host}{safe_path}"
+            )
         try:
             data = response.json()
         except ValueError:
