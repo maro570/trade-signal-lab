@@ -322,7 +322,7 @@ def test_auto_chat_uses_only_the_four_approved_providers(monkeypatch, tmp_path):
     assert calls == ["gemini"]
 
 
-def test_primary_free_providers_have_finite_local_default_caps(monkeypatch):
+def test_primary_free_providers_have_no_app_imposed_default_caps(monkeypatch):
     import ai_provider_router as router
 
     for provider in ("gemini", "groq", "cloudflare", "zai"):
