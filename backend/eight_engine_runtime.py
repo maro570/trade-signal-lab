@@ -144,7 +144,8 @@ def _run_eight_engine_ensemble_locked(candles: list[Any], timeframe: str,
               if rules.get(engine_id, {}).get("enabled", True)
               and timeframe in rules.get(engine_id, {}).get("timeframes", list(TIMEFRAMES))
               and float(rules.get(engine_id, {}).get("weight", 1.0)) > 0]
-    minimum_active = int(global_rules.get("minimum_active_engines", 5))
+    # The production contract is all eight engines; persisted legacy settings cannot weaken this gate.
+    minimum_active = len(ENGINE_IDS)
     outputs, failures = [], []
     started = time.monotonic()
     if len(active) < minimum_active:
