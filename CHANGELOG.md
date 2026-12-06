@@ -4,6 +4,7 @@
 - Refresh stale account Access Points on 500/502/503/504; do not retry a known-failing Access Point when Gateway refresh fails.
 - Parse Retry-After as delta-seconds or HTTP-date with bounded waits; preserve 429 cooldown behavior.
 - Add a clear User-Agent and verify the account_id echoed by Access Point discovery.
+- Expose a secret-free gateway validity flag for previously saved Demo/Real profiles, so legacy example hosts can be identified without returning credentials or host details.
 - Add regression tests for stale Access Point recovery, failed refresh, account identity mismatch, and documentation-host rejection.
 - All verification remains signed GET/read-only; no broker orders are sent.
 
