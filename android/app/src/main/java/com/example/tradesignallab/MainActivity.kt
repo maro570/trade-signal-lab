@@ -1762,10 +1762,18 @@ private fun TradeDashboard() {
                                     OutlinedButton(enabled = !supervisorReviewBusy && appConfigToken.isNotBlank() && serverConnected,
                                         onClick = {
                                             supervisorReviewBusy = true
+                                            supervisorReviewStage = "تم إرسال طلب التحليل إلى الخادم؛ جارٍ انتظار النتيجة."
+                                            supervisorReviewText = "التحليل قيد التنفيذ؛ ستظهر النتيجة فور استجابة الخادم."
                                             scope.launch {
                                                 val result = withContext(Dispatchers.IO) { runCatching { TradeApiClient.runAISupervisorReview(baseUrl, appConfigToken) } }
-                                                result.onSuccess { supervisorReviewText = "اكتمل التحليل؛ راجع التفاصيل في سجل الأحداث." }
-                                                    .onFailure { supervisorReviewText = "تعذر التحليل: " + it.message }
+                                                result.onSuccess {
+                                                    supervisorReviewStage = "اكتمل التحليل واستُلمت النتيجة."
+                                                    supervisorReviewText = "اكتمل التحليل؛ راجع التفاصيل في سجل الأحداث."
+                                                    statsRefreshTrigger++
+                                                }.onFailure {
+                                                    supervisorReviewStage = "توقف التحليل بسبب خطأ في الطلب أو استجابة الخادم."
+                                                    supervisorReviewText = "تعذر التحليل: " + it.message
+                                                }
                                                 supervisorReviewBusy = false
                                             }
                                         }, modifier = Modifier.weight(1f)) { Text(if (supervisorReviewBusy) "جارٍ التحليل..." else "تحليل شامل") }
