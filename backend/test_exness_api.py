@@ -55,9 +55,9 @@ def test_client_requires_valid_uint64_account_id():
     pub = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     key_hex = (seed + pub).hex()
     with pytest.raises(ExnessConfigError):
-        ExnessReadOnlyClient("key", key_hex, "0", "https://api.exness.com")
+        ExnessReadOnlyClient("key", key_hex, "0", "https://gateway-test.exness.com")
     with pytest.raises(ExnessConfigError):
-        ExnessReadOnlyClient("key", key_hex, str(2**64), "https://api.exness.com")
+        ExnessReadOnlyClient("key", key_hex, str(2**64), "https://gateway-test.exness.com")
 
 
 def test_rejects_non_https_gateway():
@@ -117,7 +117,7 @@ def _test_client():
     from cryptography.hazmat.primitives import serialization
     seed = key.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
     pub = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
-    return ExnessReadOnlyClient("synthetic-key", (seed + pub).hex(), "123456", "https://api.exness.com")
+    return ExnessReadOnlyClient("synthetic-key", (seed + pub).hex(), "123456", "https://gateway-test.exness.com")
 
 
 def test_read_candles_builds_signed_exact_query(monkeypatch):
@@ -200,7 +200,7 @@ def test_exness_api_analyze_feeds_historical_candles_into_engine(monkeypatch):
 def test_exness_candle_client_accepts_only_the_six_selected_intraday_frames(monkeypatch):
     from exness_api import ExnessReadOnlyClient, ExnessConfigError
     client = object.__new__(ExnessReadOnlyClient)
-    client.access_point = "https://api.exness.com"
+    client.access_point = "https://gateway-test.exness.com"
     client.account_id = "123"
     client._get_json = lambda host, path: {"candles": []}
     for frame in ("M1", "M5", "M15", "M30", "H1", "H4"):
@@ -229,7 +229,7 @@ def test_exness_credentials_configure_requires_admin_token(monkeypatch):
     monkeypatch.setenv("APP_CONFIG_TOKEN", "a" * 40)
     monkeypatch.setattr(main, "_persist_exness_credentials", lambda *args: None)
     payload = {"api_key": "exnsk-synthetic-key", "private_key": "bad", "account_id": "123456",
-               "gateway": "https://api.exness.com"}
+               "gateway": "https://gateway-test.exness.com"}
     client = TestClient(main.app)
     assert client.post("/exness/api/configure", json=payload,
                        headers={"X-Admin-Token": "wrong"}).status_code == 403
@@ -249,13 +249,13 @@ def test_exness_credentials_configure_validates_key_without_echoing_secret(monke
     monkeypatch.setenv("APP_CONFIG_TOKEN", "b" * 40)
     monkeypatch.setattr(main, "_persist_exness_credentials", lambda *args: captured.update(values=args))
     payload = {"api_key": "exnsk-synthetic-key", "private_key": private_hex, "account_id": "123456",
-               "gateway": "https://api.exness.com"}
+               "gateway": "https://gateway-test.exness.com"}
     response = TestClient(main.app).post("/exness/api/configure", json=payload,
                                          headers={"X-Admin-Token": "b" * 40})
     assert response.status_code == 200, response.text
     assert response.json()["credentials_returned"] is False
     assert private_hex not in response.text
-    assert captured["values"] == ("exnsk-synthetic-key", private_hex, "123456", "https://api.exness.com")
+    assert captured["values"] == ("exnsk-synthetic-key", private_hex, "123456", "https://gateway-test.exness.com")
 
 
 def test_exness_client_loads_base64_private_key_from_environment(monkeypatch):
@@ -271,7 +271,7 @@ def test_exness_client_loads_base64_private_key_from_environment(monkeypatch):
     monkeypatch.setenv("EXN_PRIVATE_KEY_B64", base64.b64encode(private_hex.encode()).decode())
     monkeypatch.delenv("EXN_PRIVATE_KEY", raising=False)
     monkeypatch.setenv("EXN_ACCOUNT_ID", "123456")
-    monkeypatch.setenv("EXN_DISCOVERY_BASE_URL", "https://api.exness.com")
+    monkeypatch.setenv("EXN_DISCOVERY_BASE_URL", "https://gateway-test.exness.com")
     client = ExnessReadOnlyClient.from_env()
     assert client.account_id == "123456"
 
@@ -288,7 +288,7 @@ def test_encrypted_exness_credentials_are_decrypted_from_backend_environment(mon
     pub = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     private_hex = (seed + pub).hex()
     clear = json.dumps({"api_key": "encrypted-test-key", "private_key": private_hex,
-                        "account_id": "123456", "gateway": "https://api.exness.com"}).encode()
+                        "account_id": "123456", "gateway": "https://gateway-test.exness.com"}).encode()
     fkey = base64.urlsafe_b64encode(hashlib.sha256(master.encode()).digest())
     encrypted = Fernet(fkey).encrypt(clear).decode()
     monkeypatch.setenv("APP_CONFIG_TOKEN", master)
@@ -1005,7 +1005,7 @@ def test_account_read_refreshes_access_point_after_upstream_502(monkeypatch):
             calls.append(url)
             if url.startswith("https://ap-old.exness.com/"):
                 return FakeResponse(502, {}, {"Retry-After": "0"})
-            if url.startswith("https://api.exness.com/v1/trading/access-point"):
+            if url.startswith("https://gateway-test.exness.com/v1/trading/access-point"):
                 return FakeResponse(200, {"access_point": "https://ap-new.exness.com"})
             if url.startswith("https://ap-new.exness.com/"):
                 return FakeResponse(200, {"account_id": "123456", "settings": {}})
@@ -1019,7 +1019,7 @@ def test_account_read_refreshes_access_point_after_upstream_502(monkeypatch):
     assert result["account_id"] == "123456"
     assert client.access_point == "https://ap-new.exness.com"
     assert len([url for url in calls if url.startswith("https://ap-old.exness.com/")]) == 1
-    assert len([url for url in calls if url.startswith("https://api.exness.com/")]) == 1
+    assert len([url for url in calls if url.startswith("https://gateway-test.exness.com/")]) == 1
     assert len([url for url in calls if url.startswith("https://ap-new.exness.com/")]) == 1
 
 
@@ -1054,7 +1054,7 @@ def test_account_read_does_not_retry_stale_access_point_if_refresh_fails(monkeyp
             calls.append(url)
             if url.startswith("https://ap-stale.exness.com/"):
                 return FakeResponse(502, {}, {"Retry-After": "0"})
-            if url.startswith("https://api.exness.com/"):
+            if url.startswith("https://gateway-test.exness.com/"):
                 return FakeResponse(503, {}, {"Retry-After": "0"})
             raise AssertionError("Stale Access Point must not be retried")
 
@@ -1065,7 +1065,7 @@ def test_account_read_does_not_retry_stale_access_point_if_refresh_fails(monkeyp
         client.read_account()
 
     assert len([url for url in calls if url.startswith("https://ap-stale.exness.com/")]) == 1
-    assert len([url for url in calls if url.startswith("https://api.exness.com/")]) == 2
+    assert len([url for url in calls if url.startswith("https://gateway-test.exness.com/")]) == 2
 
 
 def test_retry_after_supports_http_date_and_bounds_wait():
