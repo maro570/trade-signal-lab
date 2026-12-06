@@ -12,6 +12,7 @@ import threading
 from typing import Any
 from timeframe_catalog import EXNESS_CANDLE_TIMEFRAMES
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit, urlencode
 
 import httpx
@@ -48,6 +49,26 @@ def _cached_access_point(key: tuple[str, str, str]) -> str | None:
             _ACCESS_POINT_CACHE.pop(key, None)
             return None
         return value
+
+
+def _retry_delay_seconds(headers: Any, *, maximum: float = 5.0) -> float:
+    """Parse Retry-After as delta-seconds or HTTP-date, with a bounded wait."""
+    raw = str(headers.get("Retry-After", "") or "").strip()
+    if not raw:
+        return 0.25
+    try:
+        seconds = float(raw)
+    except (TypeError, ValueError, OverflowError):
+        try:
+            retry_at = parsedate_to_datetime(raw)
+            if retry_at.tzinfo is None:
+                retry_at = retry_at.replace(tzinfo=timezone.utc)
+            seconds = (retry_at - datetime.now(timezone.utc)).total_seconds()
+        except (TypeError, ValueError, OverflowError):
+            return 0.25
+    if not math.isfinite(seconds):
+        return 0.25
+    return max(0.25, min(maximum, seconds))
 
 
 def _check_rate_limit(key: tuple[str, str, str]) -> None:
@@ -166,60 +187,55 @@ class ExnessReadOnlyClient:
                    os.environ["EXN_DISCOVERY_BASE_URL"])
 
     def _get_json(self, host: str, path: str) -> dict[str, Any]:
-        # A broker 429 applies account-wide; avoid requests until Retry-After expires.
+        # A broker 429 applies account-wide; never retry it automatically.
         _check_rate_limit(self._state_key)
         response = None
+        access_point_refresh = "not_needed"
         for attempt in range(2):
-            # Every signed request, including a retry, must carry a fresh timestamp/signature.
+            # Every signed request, including a retry, gets a fresh timestamp/signature.
             headers = signed_get_headers(self.api_key, self.private_key, path)
             try:
                 with httpx.Client(timeout=self.timeout, follow_redirects=False) as client:
                     response = client.get(host + path, headers=headers)
             except httpx.HTTPError as exc:
                 raise ExnessAPIError(f"Exness network request failed: {type(exc).__name__}") from None
+
             if response.status_code in {500, 502, 503, 504} and attempt == 0:
-                # A 502/503/504 from a cached Access Point can mean that the
-                # broker moved or retired that gateway. Invalidate it and ask
-                # the official discovery endpoint for a fresh Access Point
-                # before the one bounded retry. Gateway discovery itself is
-                # never recursively refreshed.
-                if response.status_code in {502, 503, 504} and host != self.gateway:
-                    with _EXNESS_STATE_LOCK:
-                        _ACCESS_POINT_CACHE.pop(self._state_key, None)
-                        self.access_point = None
+                retry_host = host
+                if host != self.gateway:
+                    # An account Access Point may have moved or become unhealthy.
+                    # Refresh from the configured official Gateway exactly once.
                     try:
-                        host = self.discover_access_point(force=True)
+                        retry_host = self.discover_access_point(force=True)
+                        access_point_refresh = "succeeded"
                     except ExnessAPIError:
-                        # Preserve bounded retry behavior against the current
-                        # host if discovery is temporarily unavailable.
-                        pass
-                retry_after = response.headers.get("Retry-After", "").strip()
-                try:
-                    delay = max(0.25, min(2.0, float(retry_after)))
-                except (TypeError, ValueError, OverflowError):
-                    delay = 0.25
-                # Never retry 429: Exness rate limits must be respected.
+                        # Do not send a second request to an Access Point already
+                        # returning 5xx when its official refresh could not be resolved.
+                        access_point_refresh = "failed"
+                        break
+                else:
+                    access_point_refresh = "gateway_retry"
+
+                delay = _retry_delay_seconds(response.headers)
                 time.sleep(delay)
+                host = retry_host
                 continue
             break
+
         if response is None:
             raise ExnessAPIError("Exness request failed without a response")
         if response.is_redirect:
             raise ExnessAPIError("Exness returned a redirect; signed credentials were not forwarded")
         if response.status_code != 200:
-            # Preserve only the bounded Retry-After duration; never reflect broker response bodies.
             if response.status_code == 429:
-                retry_after = response.headers.get("Retry-After", "").strip()
-                try:
-                    retry_seconds = max(1, min(900, int(float(retry_after))))
-                except (TypeError, ValueError, OverflowError):
-                    retry_seconds = 60
+                retry_seconds = int(math.ceil(_retry_delay_seconds(response.headers, maximum=900.0)))
                 with _EXNESS_STATE_LOCK:
                     _RATE_LIMIT_UNTIL[self._state_key] = time.monotonic() + retry_seconds
                 raise ExnessAPIError(
                     f"Exness request failed with HTTP 429 retry_after_seconds={retry_seconds}"
                 ) from None
-            # Extract only documented, bounded diagnostics; never retain arbitrary body text.
+
+            # Extract only documented, bounded diagnostics; never reflect arbitrary body text.
             metadata = []
             content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
             if re.fullmatch(r"[a-z0-9.+-]{1,40}/[a-z0-9.+-]{1,40}", content_type):
@@ -243,9 +259,12 @@ class ExnessReadOnlyClient:
             )
             if isinstance(request_id, str) and re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", request_id):
                 metadata.append(f"request_id={request_id}")
-            # Never log arbitrary response bodies, signatures, credentials, or account identifiers.
+            if access_point_refresh == "failed":
+                metadata.append("access_point_refresh=failed")
+            elif access_point_refresh == "succeeded":
+                metadata.append("access_point_refresh=succeeded")
             safe_path = re.sub(r"(/accounts/)[0-9]+(/)", r"\1<account>\2", path)
-            upstream_host = urlsplit(host).hostname or "unknown-host"
+            upstream_host = urlsplit(host if access_point_refresh != "failed" else self.access_point or self.gateway).hostname or "unknown-host"
             suffix = " " + " ".join(metadata) if metadata else ""
             raise ExnessAPIError(
                 f"Exness upstream HTTP {response.status_code} at {upstream_host}{safe_path}{suffix}"
