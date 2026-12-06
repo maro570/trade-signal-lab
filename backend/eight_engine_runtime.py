@@ -201,7 +201,12 @@ def _run_eight_engine_ensemble_locked(candles: list[Any], timeframe: str,
             result["decision_weight"] = float(rule.get("weight", 1.0))
             outputs.append(result)
         except Exception as exc:
-            failures.append({"engine_id": engine_id, "error": str(exc)[:500]})
+            message = str(exc)[:500]
+            failures.append({"engine_id": engine_id, "error": message})
+            # A resource gate failure means the remaining batch cannot be safely
+            # completed in this cycle. Stop immediately and let the scheduler retry.
+            if "memory_budget_blocked" in message or "memory_headroom_unavailable" in message:
+                break
     returns = [float(row["return_pct"]) for row in outputs]
     complete = len(outputs) == len(active) and not failures
     up = sum(value > 0 for value in returns)
