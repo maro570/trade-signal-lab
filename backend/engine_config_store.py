@@ -65,7 +65,7 @@ def _validate(payload: dict[str, Any]) -> dict[str, Any]:
         frames = row["timeframes"]
         if row["enabled"] is not True:
             raise ValueError("all_eight_engines_must_remain_enabled:" + key)
-        if isinstance(weight, bool) or not isinstance(weight, (int, float)) or not math.isfinite(weight) or not 0 <= weight <= 5:
+        if isinstance(weight, bool) or not isinstance(weight, (int, float)) or not math.isfinite(weight) or not 0 < weight <= 5:
             raise ValueError("invalid_engine_weight:" + key)
         if (not isinstance(frames, list) or not frames or any(not isinstance(x, str) for x in frames)
                 or len(frames) != len(set(frames)) or any(x not in TIMEFRAMES for x in frames)):
