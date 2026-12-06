@@ -687,3 +687,44 @@ def test_http_429_is_not_retried(monkeypatch):
     with pytest.raises(exness_api.ExnessAPIError, match="HTTP 429"):
         client._get_json(client.access_point, "/v1/trading/test")
     assert Client.calls == 1
+
+
+@pytest.mark.parametrize(
+    ("error_message", "expected_status", "expected_retry_after"),
+    [
+        ("Exness upstream HTTP 429 retry_after_seconds=45", 429, "45"),
+        ("Exness HTTP 429 cooldown active retry_after_seconds=60", 429, "60"),
+        ("Exness upstream HTTP 502", 502, None),
+    ],
+)
+def test_exness_deals_route_maps_rate_limit_without_masking_upstream_5xx(
+    monkeypatch, error_message, expected_status, expected_retry_after
+):
+    import main
+    from fastapi.testclient import TestClient
+
+    class FakeClient:
+        account_id = "123456"
+
+        @classmethod
+        def from_profile(cls, mode):
+            assert mode == "demo"
+            return cls()
+
+        def read_account(self):
+            raise ExnessAPIError(error_message)
+
+    monkeypatch.setattr(
+        main, "exness_profile_status",
+        lambda: {"demo": {"configured": True}, "real": {"configured": True}},
+    )
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeClient)
+    response = TestClient(main.app).get("/exness/accounts/demo/deals")
+
+    assert response.status_code == expected_status, response.text
+    if expected_retry_after:
+        assert response.headers.get("retry-after") == expected_retry_after
+        assert response.json()["detail"] == "Exness rate limit active; retry after the indicated delay."
+    else:
+        assert "upstream HTTP 502" in response.json()["detail"]
+        assert "retry-after" not in response.headers

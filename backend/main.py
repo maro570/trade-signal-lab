@@ -116,6 +116,20 @@ INTERVALS = TIMEFRAME_SECONDS
 MONITOR_AI_CACHE: Dict[str, tuple[float, dict]] = {}
 _AUTO_SCAN_UNIVERSE_CACHE: Dict[str, tuple[float, list[str]]] = {}
 _EXNESS_UNIVERSE_AUDIT_CACHE: Dict[str, tuple[float, dict]] = {}
+
+def _raise_exness_api_http_error(exc: ExnessAPIError) -> None:
+    """Map broker throttling to HTTP 429; preserve genuine upstream failures as 502."""
+    message = str(exc)
+    if "HTTP 429" in message or "cooldown active" in message.lower():
+        match = re.search(r"retry_after_seconds=(\d+)", message)
+        retry_after = max(1, min(3600, int(match.group(1)))) if match else 30
+        raise HTTPException(
+            status_code=429,
+            detail="Exness rate limit active; retry after the indicated delay.",
+            headers={"Retry-After": str(retry_after)},
+        ) from None
+    raise HTTPException(status_code=502, detail=message) from None
+
 _ai_supervisor_task: Optional[asyncio.Task] = None
 
 
@@ -952,7 +966,7 @@ def exness_account_profile_preflight(account_mode: str, instrument: str):
     except ExnessConfigError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from None
     except ExnessAPIError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from None
+        _raise_exness_api_http_error(exc)
 
 
 
@@ -1020,7 +1034,7 @@ def exness_execution_cost_diagnostics(
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
     except ExnessAPIError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from None
+        _raise_exness_api_http_error(exc)
 
 
 def _ingest_demo_closed_deals(items: list[dict[str, Any]]) -> dict[str, Any]:
@@ -1498,7 +1512,7 @@ def exness_account_deals(account_mode: str, from_time: Optional[str] = None,
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
     except ExnessAPIError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from None
+        _raise_exness_api_http_error(exc)
 
 
 @app.post("/exness/api/test-connection")
@@ -1521,7 +1535,7 @@ def exness_api_test_connection():
     except ExnessConfigError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from None
     except ExnessAPIError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from None
+        _raise_exness_api_http_error(exc)
 
 
 class ExnessLiveOrderRequest(BaseModel):
@@ -1788,7 +1802,7 @@ def exness_live_preflight(instrument: str, account_mode: Optional[str] = None):
     except ExnessConfigError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from None
     except ExnessAPIError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from None
+        _raise_exness_api_http_error(exc)
 
 
 @app.get("/exness/live/operations/{operation_id}")
@@ -1807,7 +1821,7 @@ def exness_live_operation_status(operation_id: str, account_mode: Optional[str] 
     except ExnessConfigError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     except ExnessAPIError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from None
+        _raise_exness_api_http_error(exc)
 
 
 @app.delete("/exness/live/positions/{position_id}")
@@ -1874,7 +1888,7 @@ def exness_live_close_position(position_id: str, account_mode: Optional[str] = N
     except (ExnessConfigError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     except ExnessAPIError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from None
+        _raise_exness_api_http_error(exc)
 
 
 @app.get("/exness/live/journal")
@@ -1892,7 +1906,7 @@ def exness_api_instruments():
     except ExnessConfigError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from None
     except ExnessAPIError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from None
+        _raise_exness_api_http_error(exc)
 
 
 @app.get("/exness/accounts/{account_mode}/universe")
@@ -1951,7 +1965,7 @@ def exness_account_instrument_universe(
                 instruments.append(item)
                 next_cursor = absolute_index if rate_limited else absolute_index + 1
             except ExnessAPIError as exc:
-                if "HTTP 429" in str(exc):
+                if "HTTP 429" in str(exc) or "cooldown active" in str(exc).lower():
                     rate_limited = True
                     instruments.append({
                         "instrument": symbol, "category": "unknown",
@@ -2015,7 +2029,7 @@ def exness_account_instrument_universe(
     except ExnessConfigError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from None
     except ExnessAPIError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from None
+        _raise_exness_api_http_error(exc)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
 
@@ -2034,7 +2048,7 @@ def exness_api_candles(instrument: str, timeframe: str, start: str,
     except ExnessConfigError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     except ExnessAPIError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from None
+        _raise_exness_api_http_error(exc)
 
 
 @app.get("/exness/api/analyze")
@@ -2167,7 +2181,7 @@ def exness_api_analyze(instrument: str, timeframe: str, start: str,
     except ExnessConfigError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     except ExnessAPIError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from None
+        _raise_exness_api_http_error(exc)
     except (KeyError, TypeError, ValueError) as exc:
         raise HTTPException(status_code=502, detail=f"Invalid Exness candle payload: {type(exc).__name__}") from None
 
@@ -4729,7 +4743,7 @@ async def ai_supervisor_local_real_review(
             raise ValueError("Exness Real account identity did not match the saved profile")
         report = real_history_sync.evidence_report(client.account_id)
     except (ExnessConfigError, ExnessAPIError, ValueError) as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from None
+        _raise_exness_api_http_error(exc)
     state = await local_ai_runtime.readiness()
     if not state.get("ready"):
         raise HTTPException(status_code=503, detail={
