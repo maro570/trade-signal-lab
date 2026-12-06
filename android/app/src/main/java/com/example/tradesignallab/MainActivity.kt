@@ -229,6 +229,20 @@ private fun TradeDashboard() {
         onDispose { activity?.setNotificationNavigationHandler(null) }
     }
 
+
+    BackHandler(
+        enabled = activeScreen != "home" || showAccountSettings || showLiveTradingSettings || showLiveActivationConfirm
+    ) {
+        when {
+            showLiveActivationConfirm -> showLiveActivationConfirm = false
+            showLiveTradingSettings -> showLiveTradingSettings = false
+            showAccountSettings -> showAccountSettings = false
+            activeScreen != "home" -> activeScreen = "home"
+        }
+    }
+    var liveInstrument by remember { mutableStateOf("EURUSD") }
+    var liveTimeframe by remember { mutableStateOf("5m") }
+
     // Keep the read-only Exness live feeds tied to the visible dashboard lifecycle.
     DisposableEffect(serverConnected, baseUrl, backendApiToken, liveInstrument, liveAccountMode, activeScreen) {
         if (!serverConnected || backendApiToken.isBlank() || activeScreen != "home") {
@@ -270,18 +284,6 @@ private fun TradeDashboard() {
             }
         }
     }
-    BackHandler(
-        enabled = activeScreen != "home" || showAccountSettings || showLiveTradingSettings || showLiveActivationConfirm
-    ) {
-        when {
-            showLiveActivationConfirm -> showLiveActivationConfirm = false
-            showLiveTradingSettings -> showLiveTradingSettings = false
-            showAccountSettings -> showAccountSettings = false
-            activeScreen != "home" -> activeScreen = "home"
-        }
-    }
-    var liveInstrument by remember { mutableStateOf("EURUSD") }
-    var liveTimeframe by remember { mutableStateOf("5m") }
     var scanAllAssets by remember { mutableStateOf(true) }
     var liveMinScore by remember { mutableStateOf("90") }
     var liveVolume by remember { mutableStateOf("100.00") }
