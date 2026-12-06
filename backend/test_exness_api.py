@@ -922,7 +922,9 @@ def test_exness_deals_502_keeps_one_detailed_event_without_generic_duplicate(tmp
     )
     monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeClient)
 
-    response = TestClient(main.app).get("/exness/accounts/demo/deals")
+    response = TestClient(main.app).get(
+        "/exness/accounts/demo/deals", headers={"x-tsl-request-id": "edge-test-502"}
+    )
     assert response.status_code == 502
 
     events = ai_supervisor.recent_events("demo", 20)
@@ -932,4 +934,5 @@ def test_exness_deals_502_keeps_one_detailed_event_without_generic_duplicate(tmp
     payload = errors[0]["payload"]
     assert payload["error_type"] == "exness_upstream_error"
     assert payload["stack_signature"]
+    assert payload["edge_request_id"] == "edge-test-502"
     assert "account_verification" in payload["diagnostic_summary"]
