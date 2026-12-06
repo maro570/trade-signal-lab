@@ -2,6 +2,7 @@
 from __future__ import annotations
 import base64, hashlib, json, os, tempfile
 from pathlib import Path
+from urllib.parse import urlsplit
 from cryptography.fernet import Fernet, InvalidToken
 
 VALID_MODES = {"demo", "real"}
@@ -94,6 +95,21 @@ def profile_status() -> dict:
         profiles = _read_profiles()
     except ValueError:
         return {mode: {"configured": False, "error": "decrypt_failed"} for mode in sorted(VALID_MODES)}
-    return {mode: {"configured": isinstance(profiles.get(mode), dict),
-                    "account_id_suffix": str(profiles.get(mode, {}).get("account_id", ""))[-4:] if isinstance(profiles.get(mode), dict) else None}
-            for mode in ("demo", "real")}
+    result = {}
+    for mode in ("demo", "real"):
+        profile = profiles.get(mode)
+        configured = isinstance(profile, dict)
+        gateway = str(profile.get("gateway", "")).strip() if configured else ""
+        host = (urlsplit(gateway).hostname or "").lower() if gateway else ""
+        official_host = (
+            host == "exness.com" or host.endswith(".exness.com")
+            or host == "exness-api.com" or host.endswith(".exness-api.com")
+        )
+        documentation_host = host in {"api.exness.com", "api.exness-api.com"}
+        result[mode] = {
+            "configured": configured,
+            "account_id_suffix": str(profile.get("account_id", ""))[-4:] if configured else None,
+            "gateway_valid": bool(configured and official_host and not documentation_host),
+            "gateway_requires_update": bool(configured and (not official_host or documentation_host)),
+        }
+    return result
