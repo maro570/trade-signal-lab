@@ -4297,12 +4297,22 @@ def get_strategy_config_history(limit: int = 30,
 @app.put("/research/strategy-config")
 async def update_strategy_config(request: Request,
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    """Direct edits are disabled; only an explicitly approved learning proposal may promote settings."""
+    """Save an explicit, authenticated user edit to research-only strategy controls."""
     _require_supervisor_admin(x_admin_token)
-    raise HTTPException(
-        status_code=409,
-        detail="direct_strategy_edits_disabled_use_demo_learning_proposal_and_explicit_approval",
-    )
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict):
+            raise ValueError("strategy_config_payload_must_be_object")
+        allowed = {"global", "strategies", "expected_revision", "reason"}
+        if set(payload) - allowed or not {"global", "strategies", "expected_revision"}.issubset(payload):
+            raise ValueError("strategy_config_requires_global_strategies_and_expected_revision")
+        expected_revision = payload["expected_revision"]
+        reason = payload.get("reason", "android_strategy_center")
+        config = {"global": payload["global"], "strategies": payload["strategies"]}
+        return strategy_config_store.save_config(config, expected_revision=expected_revision, reason=reason)
+    except ValueError as exc:
+        status = 409 if "revision_conflict" in str(exc) else 422
+        raise HTTPException(status, str(exc)) from None
 
 
 @app.post("/research/strategy-config/rollback")
@@ -5547,12 +5557,20 @@ def get_engine_config_history(limit: int = 30,
 @app.put("/research/engine-config")
 async def update_engine_config(request: Request,
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    """Direct edits are disabled; only an explicitly approved learning proposal may promote settings."""
+    """Save explicit, authenticated research-only engine weights and timeframe coverage."""
     _require_supervisor_admin(x_admin_token)
-    raise HTTPException(
-        status_code=409,
-        detail="direct_engine_edits_disabled_use_demo_learning_proposal_and_explicit_approval",
-    )
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict):
+            raise ValueError("engine_config_payload_must_be_object")
+        allowed = {"global", "engines", "expected_revision"}
+        if set(payload) != allowed:
+            raise ValueError("engine_config_requires_global_engines_and_expected_revision")
+        config = {"global": payload["global"], "engines": payload["engines"]}
+        return engine_config_store.save_config(config, payload["expected_revision"], "android_engine_center")
+    except ValueError as exc:
+        status = 409 if "revision_conflict" in str(exc) else 422
+        raise HTTPException(status, str(exc)) from None
 
 
 @app.post("/research/engine-config/rollback")
