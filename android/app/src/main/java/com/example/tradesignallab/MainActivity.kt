@@ -1274,24 +1274,7 @@ private fun TradeDashboard() {
                     if (showTradeHistoryDetails) {
                     Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B),
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)),
-                        modifier = Modifier.fillMaxWidth().pointerInput(safeNotificationPage, notificationPageCount) {
-                            var verticalDrag = 0f
-                            detectVerticalDragGestures(
-                                onVerticalDrag = { change, dragAmount ->
-                                    change.consume()
-                                    verticalDrag += dragAmount
-                                },
-                                onDragEnd = {
-                                    if (verticalDrag < -48f && safeNotificationPage < notificationPageCount - 1) {
-                                        notificationPage = safeNotificationPage + 1
-                                    } else if (verticalDrag > 48f && safeNotificationPage > 0) {
-                                        notificationPage = safeNotificationPage - 1
-                                    }
-                                    verticalDrag = 0f
-                                },
-                                onDragCancel = { verticalDrag = 0f }
-                            )
-                        }) {
+                        modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("سجل التنفيذ", fontWeight = FontWeight.Bold)
                             if (filteredJournal.isEmpty()) {
@@ -1323,7 +1306,25 @@ private fun TradeDashboard() {
                         }
                     }
                     Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)),
+                        modifier = Modifier.fillMaxWidth().pointerInput(safeNotificationPage, notificationPageCount) {
+                            var verticalDrag = 0f
+                            detectVerticalDragGestures(
+                                onVerticalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    verticalDrag += dragAmount
+                                },
+                                onDragEnd = {
+                                    if (verticalDrag < -48f && safeNotificationPage < notificationPageCount - 1) {
+                                        notificationPage = safeNotificationPage + 1
+                                    } else if (verticalDrag > 48f && safeNotificationPage > 0) {
+                                        notificationPage = safeNotificationPage - 1
+                                    }
+                                    verticalDrag = 0f
+                                },
+                                onDragCancel = { verticalDrag = 0f }
+                            )
+                        }) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                             Text("سجل Exness", fontWeight = FontWeight.Bold)
                             if (filteredBrokerDeals.isEmpty()) {
