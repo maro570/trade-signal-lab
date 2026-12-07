@@ -90,6 +90,7 @@ PROVIDER_ROLES = {
     "groq": "المراجع السريع: يفحص اتساق الإشارة بسرعة، ويلتقط التناقضات والمخاطر الواضحة عند الحاجة للاحتياط.",
     "cloudflare": "المراجع المستقل الثاني: يتحدى الافتراضات، ويبحث عن تفسير بديل أو بيانات ناقصة قبل قبول النتيجة.",
     "zai": "المراجع النقدي والمشرف: يراجع الاستنتاج النهائي ويكشف التعارضات؛ وهو المشرف التشغيلي الأساسي للنظام.",
+    "freellmapi": "مراجع فني إضافي عبر بوابة موحدة؛ يراجع الملخصات الفنية فقط ولا يراجع السجلات التشغيلية أو بيانات الحسابات.",
 }
 
 
@@ -103,6 +104,7 @@ def provider_system_prompt(name: str, operational: bool = False) -> str:
             "gemini": "You are the first backup operations auditor. Independently verify readiness evidence and identify missing proof; do not discuss market direction.",
             "groq": "You are the rapid backup operations checker. Focus on urgent service, quota, and reconciliation failures; do not discuss market direction.",
             "cloudflare": "You are the second independent backup operations auditor. Challenge optimistic assumptions and identify durability, monitoring, or evidence gaps; do not discuss market direction.",
+            "freellmapi": "You are not authorized to review operational journals, account history, credentials, or system internals. If given such data, refuse and request a sanitized technical-only snapshot.",
         }[name]
         return SUPERVISOR_SYSTEM + " Assigned role: " + role
     role = {
@@ -110,6 +112,7 @@ def provider_system_prompt(name: str, operational: bool = False) -> str:
         "groq": "You are the rapid independent signal checker. Check internal consistency, obvious contradictions, stale or missing inputs, and immediate risk flags.",
         "cloudflare": "You are the second independent market reviewer. Challenge the initial interpretation, consider a plausible alternative reading, and identify evidence that would invalidate the bias.",
         "zai": "You are the senior critical reviewer. Audit the prior technical conclusion for hidden assumptions, conflicting evidence, and reasons to abstain; be conservative and favor neutral when evidence is incomplete.",
+        "freellmapi": "You are an additional independent technical reviewer. Check the indicators and engine conclusion for contradictions, missing inputs, and reasons to abstain. Do not infer account or operational information.",
     }[name]
     return SYSTEM + " Assigned role: " + role
 
