@@ -265,7 +265,7 @@ private fun TradeDashboard() {
     var supervisorReviewText by remember { mutableStateOf("ستظهر هنا مراجعة مزودي AI المجهزين لحالة الخادم والمحركات والتجارب.") }
     var supervisorReviewBusy by remember { mutableStateOf(false) }
     var supervisorReviewStage by remember { mutableStateOf("لم يبدأ التحليل بعد.") }
-    var chatProvider by remember { mutableStateOf(prefs.getString("ai_chat_provider", "local")?.takeIf { it in setOf("auto", "local", "gemini", "groq", "cloudflare", "zai") } ?: "local") }
+    var chatProvider by remember { mutableStateOf(prefs.getString("ai_chat_provider", "local")?.takeIf { it in setOf("auto", "local", "gemini", "groq", "cloudflare", "zai", "freellmapi") } ?: "local") }
     var eligibleAiProviders by remember { mutableStateOf(emptySet<String>()) }
     var aiProviderSnapshot by remember { mutableStateOf<JSONObject?>(null) }
     var chatInput by remember { mutableStateOf("") }
@@ -362,7 +362,7 @@ private fun TradeDashboard() {
                     val policy = payload.optJSONObject("free_tier_policy") ?: JSONObject()
                     val allowed = policy.optJSONArray("eligible_providers") ?: JSONArray()
                     val providerRows = payload.optJSONObject("providers") ?: JSONObject()
-                    val primary = setOf("local", "gemini", "groq", "cloudflare", "zai")
+                    val primary = setOf("local", "gemini", "groq", "cloudflare", "zai", "freellmapi")
                     eligibleAiProviders = (0 until allowed.length()).mapNotNull { allowed.optString(it) }
                         .filter { it in primary && providerRows.optJSONObject(it)?.optBoolean("configured", false) == true }
                         .toSet()
@@ -1411,7 +1411,7 @@ private fun TradeDashboard() {
                                             color = if (localReady) Color(0xFF55E7B5) else Color(0xFFFFB86B))
                                     }
                                 }
-                                listOf("gemini" to "Gemini", "groq" to "Groq", "cloudflare" to "Cloudflare", "zai" to "Z.AI")
+                                listOf("gemini" to "Gemini", "groq" to "Groq", "cloudflare" to "Cloudflare", "zai" to "Z.AI", "freellmapi" to "FreeLLMAPI")
                                     .forEach { (id, label) ->
                                         val configured = providerRows.optJSONObject(id)?.optBoolean("configured", false) == true
                                         val eligible = id in eligibleAiProviders
@@ -1438,7 +1438,7 @@ private fun TradeDashboard() {
                                         chatProvider = "local"; prefs.edit().putString("ai_chat_provider", "local").apply()
                                     }, label = { Text("العقل المحلي") })
                                 }
-                                listOf("gemini" to "Gemini", "groq" to "Groq", "cloudflare" to "Cloudflare", "zai" to "Z.AI")
+                                listOf("gemini" to "Gemini", "groq" to "Groq", "cloudflare" to "Cloudflare", "zai" to "Z.AI", "freellmapi" to "FreeLLMAPI")
                                     .filter { it.first in eligibleAiProviders }.forEach { (id, label) ->
                                         FilterChip(selected = chatProvider == id, onClick = {
                                             chatProvider = id; prefs.edit().putString("ai_chat_provider", id).apply()
@@ -1620,7 +1620,7 @@ private fun TradeDashboard() {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                         val headline = statsForecast?.optJSONObject("metrics")
                         val engines = statsRuntime?.optJSONArray("active_eight_engines")
-                        val providerNames = listOf("gemini", "groq", "cloudflare", "zai")
+                        val providerNames = listOf("gemini", "groq", "cloudflare", "zai", "freellmapi")
                         val configuredProviders = providerNames.count { statsProviders?.optJSONObject(it)?.optBoolean("configured", false) == true }
                         UiSectionHeading("الأداء والتعلّم", "متابعة تلقائية مختصرة للمحركات والاستراتيجيات ومزودي AI")
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
