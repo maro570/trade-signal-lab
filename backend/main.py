@@ -326,7 +326,7 @@ class AIChatRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_chat(self):
-        if self.provider not in {"auto", "local", "gemini", "groq", "cloudflare", "zai"}:
+        if self.provider not in {"auto", "local", "gemini", "groq", "cloudflare", "zai", "freellmapi"}:
             raise ValueError("unsupported AI chat provider")
         if any(item.role not in {"user", "assistant"} for item in self.messages):
             raise ValueError("chat roles must be user or assistant")
@@ -5207,8 +5207,7 @@ async def _run_routed_ai_chat(messages: list[dict[str, str]],
                               requested_provider: str = "auto") -> dict:
     """Route chat through configured primary providers with atomic quota reservations and fallback."""
     configured = ai_provider_status()
-    candidates = [name for name in ai_provider_router.available_providers(configured)
-                  if name in {"gemini", "groq", "cloudflare", "zai"}]
+    candidates = ai_provider_router.available_chat_providers(configured)
     if requested_provider != "auto":
         candidates = [name for name in candidates if name == requested_provider]
     remaining = list(candidates)
@@ -5341,9 +5340,9 @@ def ai_providers_endpoint():
                           "internet_search_provider": "DuckDuckGo",
                           "runtime": "llama.cpp", "location": "backend_server_only",
                           "model_weights_in_android_app": False}
-    confirmed_free_tier = [name for name in ai_provider_router.PROVIDER_ORDER
+    confirmed_free_tier = [name for name in ai_provider_router.CHAT_PROVIDER_ORDER
                            if ai_provider_router.provider_api_allowed(name)]
-    eligible = ai_provider_router.available_providers(providers)
+    eligible = ai_provider_router.available_chat_providers(providers)
     if local_state.get("ready"):
         eligible = ["local"] + eligible
     return {"providers": providers,
@@ -5356,7 +5355,7 @@ def ai_providers_endpoint():
             },
             "provider_usage_policy": {
                 "confirmed_free_tier_providers": confirmed_free_tier,
-                "eligible_providers": ai_provider_router.available_providers(providers),
+                "eligible_providers": ai_provider_router.available_chat_providers(providers),
                 "paid_usage_allowed_by_default": False
             },
             "role": "independent_advisory_review_only",
