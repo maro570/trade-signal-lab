@@ -3,15 +3,25 @@ import time
 import ai_provider_router as router
 
 
-def test_only_four_approved_external_providers_are_routable(monkeypatch, tmp_path):
+def test_primary_providers_and_separately_confirmed_freellmapi_chat_are_routable(monkeypatch, tmp_path):
     monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
-    configured = {name: {"configured": True} for name in ("gemini", "groq", "cloudflare", "zai")}
+    configured = {name: {"configured": True} for name in ("gemini", "groq", "cloudflare", "zai", "freellmapi")}
     monkeypatch.delenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", raising=False)
     assert router.available_providers(configured) == []
-    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "cloudflare,groq,zai,gemini")
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "cloudflare,groq,zai,gemini,freellmapi")
     assert router.available_providers(configured) == ["gemini", "groq", "cloudflare", "zai"]
+    assert router.available_chat_providers(configured) == ["gemini", "groq", "cloudflare", "zai", "freellmapi"]
+    assert router.provider_api_allowed("freellmapi") is True
     assert router.provider_api_allowed("gemini") is True
     assert router.provider_api_allowed("zai") is True
+
+
+def test_freellmapi_is_excluded_from_sensitive_primary_review_pool(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "freellmapi")
+    configured = {"freellmapi": {"configured": True}}
+    assert router.available_providers(configured) == []
+    assert router.available_chat_providers(configured) == ["freellmapi"]
 
 
 def test_provider_rotation_uses_persistent_usage_counts(monkeypatch, tmp_path):
@@ -335,3 +345,33 @@ def test_primary_free_providers_have_no_app_imposed_default_caps(monkeypatch):
     monkeypatch.setenv("TSL_AI_GEMINI_DAILY_REQUEST_CAP", "7")
     assert router._cap("gemini", "request") == 7
 
+
+
+def test_freellmapi_chat_uses_openai_compatible_gateway(monkeypatch):
+    import asyncio
+    import ai_advisors
+    captured = {}
+    class FakeResponse:
+        status_code = 200
+        headers = {}
+        def json(self):
+            return {"choices": [{"message": {"content": "تم الرد من FreeLLMAPI"}}], "usage": {"prompt_tokens": 12, "completion_tokens": 8}}
+    class FakeClient:
+        def __init__(self, *args, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def post(self, url, headers=None, json=None):
+            captured.update({"url": url, "headers": headers, "json": json})
+            return FakeResponse()
+    monkeypatch.setenv("FREELLMAPI_API_KEY", "test-freellmapi-key-not-real")
+    monkeypatch.setenv("FREELLMAPI_BASE_URL", "https://gateway.example/v1")
+    monkeypatch.setenv("FREELLMAPI_MODEL", "auto")
+    monkeypatch.setattr(ai_advisors.httpx, "AsyncClient", FakeClient)
+    result = asyncio.run(ai_advisors.chat_with_provider("freellmapi", [{"role": "user", "content": "مرحبا"}]))
+    assert result["status"] == "ok" and result["provider"] == "freellmapi"
+    assert result["usage"] == {"input_tokens": 12, "output_tokens": 8}
+    assert captured["url"] == "https://gateway.example/v1/chat/completions"
+    assert captured["headers"]["Authorization"] == "Bearer test-freellmapi-key-not-real"
+    assert captured["json"]["model"] == "auto"
+    monkeypatch.setenv("FREELLMAPI_BASE_URL", "http://gateway.example/v1")
+    assert ai_advisors.provider_status()["freellmapi"]["configured"] is False
