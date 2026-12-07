@@ -223,12 +223,14 @@ def test_gemini_is_primary_and_groq_is_fallback_when_both_free_confirmed(monkeyp
 def test_provider_roles_are_distinct_and_zai_leads_supervision():
     from ai_advisors import PROVIDER_ROLES, provider_system_prompt
 
-    assert set(PROVIDER_ROLES) == {"gemini", "groq", "cloudflare", "zai"}
-    assert len(set(PROVIDER_ROLES.values())) == 4
+    assert set(PROVIDER_ROLES) == {"gemini", "groq", "cloudflare", "zai", "freellmapi"}
+    assert len(set(PROVIDER_ROLES.values())) == 5
     assert "lead technical market analyst" in provider_system_prompt("gemini")
     assert "rapid independent signal checker" in provider_system_prompt("groq")
     assert "second independent market reviewer" in provider_system_prompt("cloudflare")
     assert "senior critical reviewer" in provider_system_prompt("zai")
+    assert "additional independent technical reviewer" in provider_system_prompt("freellmapi")
+    assert "not authorized to review operational journals" in provider_system_prompt("freellmapi", operational=True)
     assert "lead read-only production supervisor" in provider_system_prompt("zai", operational=True)
     assert "backup operations auditor" in provider_system_prompt("gemini", operational=True)
 
@@ -243,6 +245,8 @@ def test_routed_review_prefers_gemini_for_market_and_zai_for_supervision(monkeyp
     monkeypatch.setattr(main, "ai_provider_status", lambda: configured)
     monkeypatch.setattr(main.ai_provider_router, "available_providers",
                         lambda _configured: ["gemini", "groq", "cloudflare", "zai"])
+    monkeypatch.setattr(main.ai_provider_router, "available_chat_providers",
+                        lambda _configured: ["gemini", "groq", "cloudflare", "zai", "freellmapi"])
     monkeypatch.setattr(main.ai_provider_router, "select_provider",
                         lambda providers: providers[0] if providers else None)
     monkeypatch.setattr(main.ai_provider_router, "reserve_request", lambda *_args: True)
@@ -375,3 +379,30 @@ def test_freellmapi_chat_uses_openai_compatible_gateway(monkeypatch):
     assert captured["json"]["model"] == "auto"
     monkeypatch.setenv("FREELLMAPI_BASE_URL", "http://gateway.example/v1")
     assert ai_advisors.provider_status()["freellmapi"]["configured"] is False
+
+
+def test_freellmapi_is_available_for_market_review_but_not_operational_review(monkeypatch, tmp_path):
+    import asyncio
+    import main
+    monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
+    configured = {name: {"configured": True} for name in ("gemini", "groq", "cloudflare", "zai", "freellmapi")}
+    monkeypatch.setattr(main, "ai_provider_status", lambda: configured)
+    monkeypatch.setattr(main.ai_provider_router, "available_providers",
+                        lambda _configured: ["gemini", "groq", "cloudflare", "zai"])
+    monkeypatch.setattr(main.ai_provider_router, "available_chat_providers",
+                        lambda _configured: ["gemini", "groq", "cloudflare", "zai", "freellmapi"])
+    monkeypatch.setattr(main.ai_provider_router, "select_provider", lambda providers: providers[0] if providers else None)
+    monkeypatch.setattr(main.ai_provider_router, "reserve_request", lambda *_args: True)
+    monkeypatch.setattr(main.ai_provider_router, "record_result", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(main.ai_provider_router, "status", lambda: {})
+    calls = []
+    async def fake_review(provider, snapshot, system_prompt=None):
+        calls.append((provider, system_prompt))
+        return {"provider": provider, "status": "ok", "review": {"bias": "neutral", "risk_level": "low", "red_flags": [], "missing_data": [], "summary": "ok"}}
+    monkeypatch.setattr(main, "review_with_provider", fake_review)
+    market = asyncio.run(main._run_routed_ai_review({}, preferred_provider="freellmapi"))
+    operational = asyncio.run(main._run_routed_ai_review({}, operational=True, preferred_provider="zai"))
+    assert market["selected_provider"] == "freellmapi"
+    assert "additional independent technical reviewer" in calls[0][1]
+    assert operational["selected_provider"] == "zai"
+    assert all(provider != "freellmapi" for provider, _prompt in calls[1:])
