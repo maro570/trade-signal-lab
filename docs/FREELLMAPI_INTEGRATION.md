@@ -16,7 +16,7 @@ The marketing site is not assumed to be an API endpoint. FreeLLMAPI is normally 
 ## Routing and local model
 
 - The existing four primary providers remain the only providers used for sensitive operational-supervisor snapshots and operational journals.
-- FreeLLMAPI joins the quota-aware chat routing pool, with a conservative local cap of 25 requests and 40,000 tokens per UTC day. Provider-side limits remain authoritative.
+- FreeLLMAPI joins the quota-aware chat routing pool. The environment template includes optional conservative local caps of 25 requests and 40,000 tokens per UTC day; the code leaves local caps disabled unless those variables are set. Provider-side limits remain authoritative.
 - The existing `auto` chat route tries eligible remote providers sequentially. If all remote routes are unavailable or exhausted, it uses the already-installed loopback llama.cpp/LFM2.5 model only when its existing memory/readiness guard passes.
 - Selecting `local` continues to call only the local llama.cpp server. Local prompts and model weights are not forwarded through FreeLLMAPI.
 - No new model, proxy process, Docker sidecar, or dependency is installed on the Blitz host.
