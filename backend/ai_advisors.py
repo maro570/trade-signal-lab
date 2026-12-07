@@ -11,12 +11,29 @@ PROVIDERS = {
     "groq": {"env": "GROQ_API_KEY", "default_model": "openai/gpt-oss-20b", "endpoint": "https://api.groq.com/openai/v1/chat/completions"},
     "cloudflare": {"env": "CLOUDFLARE_API_TOKEN", "default_model": "@cf/qwen/qwen3.8-27b", "endpoint": ""},
     "zai": {"env": "ZAI_API_KEY", "default_model": "glm-4.7-flash", "endpoint": "https://api.z.ai/api/paas/v4/chat/completions"},
+    "freellmapi": {"env": "FREELLMAPI_API_KEY", "default_model": "auto", "endpoint": ""},
 }
 
 # In-process telemetry is deliberately non-persistent and resets on backend restart.
 # It never stores prompts, credentials, or provider response bodies.
 _PROVIDER_METRICS: dict[str, dict[str, Any]] = {}
 _PROVIDER_METRICS_LOCK = __import__("threading").Lock()
+
+
+def _freellmapi_endpoint() -> str | None:
+    """Return a validated OpenAI-compatible FreeLLMAPI /v1 base URL."""
+    from urllib.parse import urlparse
+    raw = os.getenv("FREELLMAPI_BASE_URL", "").strip().rstrip("/")
+    if not raw:
+        return None
+    parsed = urlparse(raw)
+    path = parsed.path.rstrip("/")
+    if (parsed.scheme not in {"https", "http"} or not parsed.hostname
+            or parsed.username or parsed.password or parsed.query or parsed.fragment
+            or not path.endswith("/v1")
+            or (parsed.scheme == "http" and parsed.hostname not in {"127.0.0.1", "localhost", "::1"})):
+        return None
+    return raw
 
 
 def _record_provider_metric(name: str, status: str, elapsed_ms: int,
@@ -101,6 +118,8 @@ def provider_status() -> dict[str, Any]:
     result={}
     for name,cfg in PROVIDERS.items():
         configured = bool(os.getenv(cfg["env"], "").strip())
+        if name == "freellmapi":
+            configured = configured and _freellmapi_endpoint() is not None
         result[name]={"configured": configured,
                       "model": os.getenv("CLOUDFLARE_AI_MODEL" if name == "cloudflare" else name.upper()+"_MODEL", cfg["default_model"]),
                       "execution":"advisory_only",
@@ -110,6 +129,8 @@ def provider_status() -> dict[str, Any]:
                       "metrics_scope": "process_since_restart"}
         if name=="cloudflare":
             result[name]["account_id_configured"]=bool(os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip())
+        if name == "freellmapi":
+            result[name]["base_url_configured"] = _freellmapi_endpoint() is not None
             result[name]["configured"] = configured and result[name]["account_id_configured"]
     return result
 
@@ -193,13 +214,21 @@ def _validate_review(text: str) -> dict[str, Any]:
 
 async def review_with_provider(name: str, snapshot: dict[str, Any],
                                system_prompt: str | None = None) -> dict[str, Any]:
-    if name not in PROVIDERS: raise ValueError("unsupported AI provider")
+    if name not in {"gemini", "groq", "cloudflare", "zai"}: raise ValueError("unsupported AI review provider")
     cfg=PROVIDERS[name]; key=os.getenv(cfg["env"], "").strip()
     instructions = system_prompt or SYSTEM
     if not key: return {"provider":name,"configured":False,"status":"skipped_no_api_key"}
     model=os.getenv("CLOUDFLARE_AI_MODEL" if name == "cloudflare" else name.upper()+"_MODEL", cfg["default_model"])
-    if name=="cloudflare":
-        account_id=os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
+    if name == "freellmapi":
+        base_url = _freellmapi_endpoint()
+        if not base_url:
+            return {"provider": name, "configured": False, "status": "skipped_invalid_or_missing_base_url"}
+        endpoint = base_url + "/chat/completions"
+        headers["Authorization"] = "Bearer " + key
+        body = {"model": model, "temperature": 0,
+                "messages": [{"role": "system", "content": instructions},
+                             {"role": "user", "content": user}], "max_tokens": 500}
+    elif name=="cloudflare":
         if not account_id:
             return {"provider":name,"configured":False,"status":"skipped_missing_account_id"}
         endpoint=f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions"
@@ -294,7 +323,7 @@ def compact_chat_messages(messages: list[dict[str, str]]) -> list[dict[str, str]
 
 async def chat_with_provider(name: str, messages: list[dict[str, str]]) -> dict[str, Any]:
     """Bounded conversational adapter. The model has no tools and cannot execute actions."""
-    if name not in {"gemini", "groq", "cloudflare", "zai"}:
+    if name not in {"gemini", "groq", "cloudflare", "zai", "freellmapi"}:
         raise ValueError("unsupported AI chat provider")
     cfg = PROVIDERS[name]
     key = os.getenv(cfg["env"], "").strip()
@@ -320,8 +349,12 @@ async def chat_with_provider(name: str, messages: list[dict[str, str]]) -> dict[
         # max_tokens in its OpenAI-compatible request schema.
         if name != "cloudflare":
             body["max_tokens"] = 900
-        if name == "cloudflare":
-            account_id = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
+        if name == "freellmapi":
+            base_url = _freellmapi_endpoint()
+            if not base_url:
+                return {"provider": name, "status": "skipped_invalid_or_missing_base_url"}
+            endpoint = base_url + "/chat/completions"
+        elif name == "cloudflare":
             if not account_id:
                 return {"provider": name, "status": "skipped_missing_account_id"}
             endpoint = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions"
