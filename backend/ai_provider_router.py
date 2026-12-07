@@ -11,8 +11,10 @@ import time
 from pathlib import Path
 from typing import Iterable
 
-# Only the four approved external providers are supported.
+# The four primary providers remain the only reviewers for sensitive operational data.
 PROVIDER_ORDER = ("gemini", "groq", "cloudflare", "zai")
+# FreeLLMAPI is an additional chat gateway, not an operational-journal reviewer.
+CHAT_PROVIDER_ORDER = PROVIDER_ORDER + ("freellmapi",)
 
 
 def _db_path() -> Path:
@@ -80,6 +82,7 @@ def _cap(provider: str, kind: str) -> int:
         ("groq", "request"): "0", ("groq", "token"): "0",
         ("cloudflare", "request"): "0", ("cloudflare", "token"): "0",
         ("zai", "request"): "0", ("zai", "token"): "0",
+        ("freellmapi", "request"): "25", ("freellmapi", "token"): "40000",
     }
     raw = os.getenv(key)
     if raw is None:
@@ -114,12 +117,12 @@ def _confirmed_set(env_name: str) -> set[str]:
 
 def provider_api_allowed(name: str) -> bool:
     """Only the four explicitly confirmed primary providers may use external APIs."""
-    return name in PROVIDER_ORDER and name in _confirmed_set("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS")
+    return name in CHAT_PROVIDER_ORDER and name in _confirmed_set("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS")
 
 
 
 def available_providers(configured: dict[str, dict]) -> list[str]:
-    """Return configured providers in safe priority order after explicit free-tier allowlisting."""
+    """Return the four primary providers approved for market and operational review."""
     result = []
     for name in PROVIDER_ORDER:
         if not provider_api_allowed(name):
@@ -129,9 +132,15 @@ def available_providers(configured: dict[str, dict]) -> list[str]:
     return result
 
 
+def available_chat_providers(configured: dict[str, dict]) -> list[str]:
+    """Return chat-capable providers, including the separately approved FreeLLMAPI gateway."""
+    return [name for name in CHAT_PROVIDER_ORDER
+            if provider_api_allowed(name) and configured.get(name, {}).get("configured", False)]
+
+
 def select_provider(providers: Iterable[str], now: float | None = None) -> str | None:
     """Prefer providers with more quota headroom and healthier recent outcomes."""
-    candidates = [p for p in providers if p in PROVIDER_ORDER and provider_api_allowed(p)]
+    candidates = [p for p in providers if p in CHAT_PROVIDER_ORDER and provider_api_allowed(p)]
     if not candidates:
         return None
     moment = time.time() if now is None else float(now)
@@ -178,7 +187,7 @@ def select_provider(providers: Iterable[str], now: float | None = None) -> str |
 def reserve_request(provider: str, estimated_tokens: int = 0,
                     now: float | None = None) -> bool:
     """Atomically reserve daily request/token headroom before contacting a provider."""
-    if provider not in PROVIDER_ORDER or not provider_api_allowed(provider):
+    if provider not in CHAT_PROVIDER_ORDER or not provider_api_allowed(provider):
         return False
     moment = time.time() if now is None else float(now)
     day = time.strftime("%Y-%m-%d", time.gmtime(moment))
@@ -230,7 +239,7 @@ def record_result(provider: str, status: str, http_status: int | None = None,
                   latency_ms: int | None = None, now: float | None = None,
                   usage: dict | None = None, estimated_tokens: int = 0,
                   reserved: bool = False, retry_after_seconds: int | None = None) -> None:
-    if provider not in PROVIDER_ORDER:
+    if provider not in CHAT_PROVIDER_ORDER:
         raise ValueError("unsupported_provider")
     moment = time.time() if now is None else float(now)
     day = time.strftime("%Y-%m-%d", time.gmtime(moment))
@@ -300,7 +309,7 @@ def status(now: float | None = None) -> dict[str, dict]:
         rows = {item["provider"]: item for item in db.execute("SELECT * FROM provider_state").fetchall()}
         durable = os.getenv("TSL_AI_ROUTER_PERSISTENT", "false").strip().lower() in {"1", "true", "yes", "on"}
         result = {}
-        for name in PROVIDER_ORDER:
+        for name in CHAT_PROVIDER_ORDER:
             row = rows.get(name)
             same_day = bool(row and row["request_day"] == day)
             request_cap, token_cap = _cap(name, "request"), _cap(name, "token")
