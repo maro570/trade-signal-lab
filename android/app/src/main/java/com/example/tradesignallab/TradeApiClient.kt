@@ -543,7 +543,7 @@ object TradeApiClient {
 
     fun chatWithAI(baseUrl: String, adminToken: String, provider: String, messages: List<JSONObject>): JSONObject {
         require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب للمحادثة." }
-        require(provider in setOf("auto", "local", "gemini", "groq", "cloudflare", "zai"))
+        require(provider in setOf("auto", "local", "gemini", "groq", "cloudflare", "zai", "freellmapi"))
         require(messages.isNotEmpty() && messages.size <= 16)
         requireServerReady(baseUrl)
         val rows = JSONArray()
@@ -909,7 +909,7 @@ object TradeApiClient {
     fun chatWithAI(baseUrl: String, adminToken: String, provider: String,
                    messages: JSONArray): JSONObject {
         require(adminToken.isNotBlank()) { "أدخل APP_CONFIG_TOKEN في إعدادات الخادم لاستخدام محادثة AI." }
-        require(provider in setOf("auto", "local", "gemini", "groq", "cloudflare", "zai")) { "اختر الذكاء المحلي على الخادم أو التوجيه التلقائي أو أحد مزودي AI الأساسيين الأربعة." }
+        require(provider in setOf("auto", "local", "gemini", "groq", "cloudflare", "zai", "freellmapi")) { "اختر الذكاء المحلي أو التوجيه التلقائي أو أحد مزودي AI أو FreeLLMAPI." }
         require(messages.length() in 1..16) { "سياق المحادثة غير صالح." }
         requireServerReady(baseUrl)
         val body = JSONObject().put("provider", provider).put("messages", messages)
