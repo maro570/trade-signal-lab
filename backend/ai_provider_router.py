@@ -116,7 +116,7 @@ def _confirmed_set(env_name: str) -> set[str]:
 
 
 def provider_api_allowed(name: str) -> bool:
-    """Only the four explicitly confirmed primary providers may use external APIs."""
+    """Only explicitly confirmed external providers, including the optional chat gateway, may be called."""
     return name in CHAT_PROVIDER_ORDER and name in _confirmed_set("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS")
 
 
