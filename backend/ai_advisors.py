@@ -214,13 +214,17 @@ def _validate_review(text: str) -> dict[str, Any]:
 
 async def review_with_provider(name: str, snapshot: dict[str, Any],
                                system_prompt: str | None = None) -> dict[str, Any]:
-    if name not in PROVIDERS: raise ValueError("unsupported AI provider")
+    if name not in {"gemini", "groq", "cloudflare", "zai", "freellmapi"}: raise ValueError("unsupported AI review provider")
     cfg=PROVIDERS[name]; key=os.getenv(cfg["env"], "").strip()
     instructions = system_prompt or SYSTEM
     if not key: return {"provider":name,"configured":False,"status":"skipped_no_api_key"}
     model=os.getenv("CLOUDFLARE_AI_MODEL" if name == "cloudflare" else name.upper()+"_MODEL", cfg["default_model"])
-    if name=="cloudflare":
-        account_id=os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
+    if name=="freellmapi":
+        base_url = _freellmapi_endpoint()
+        if not base_url:
+            return {"provider": name, "configured": False, "status": "skipped_invalid_or_missing_base_url"}
+        endpoint = base_url + "/chat/completions"
+    elif name=="cloudflare":
         if not account_id:
             return {"provider":name,"configured":False,"status":"skipped_missing_account_id"}
         endpoint=f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions"
