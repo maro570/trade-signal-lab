@@ -82,7 +82,7 @@ def _cap(provider: str, kind: str) -> int:
         ("groq", "request"): "0", ("groq", "token"): "0",
         ("cloudflare", "request"): "0", ("cloudflare", "token"): "0",
         ("zai", "request"): "0", ("zai", "token"): "0",
-        ("freellmapi", "request"): "25", ("freellmapi", "token"): "40000",
+        ("freellmapi", "request"): "0", ("freellmapi", "token"): "0",
     }
     raw = os.getenv(key)
     if raw is None:
