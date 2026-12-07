@@ -225,6 +225,7 @@ async def review_with_provider(name: str, snapshot: dict[str, Any],
             return {"provider": name, "configured": False, "status": "skipped_invalid_or_missing_base_url"}
         endpoint = base_url + "/chat/completions"
     elif name=="cloudflare":
+        account_id = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
         if not account_id:
             return {"provider":name,"configured":False,"status":"skipped_missing_account_id"}
         endpoint=f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions"
