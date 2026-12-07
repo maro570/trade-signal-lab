@@ -309,7 +309,7 @@ class AIReviewRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_providers(self):
-        allowed={"gemini", "groq", "cloudflare", "zai"}
+        allowed={"gemini", "groq", "cloudflare", "zai", "freellmapi"}
         if len(set(self.providers)) != len(self.providers) or any(p not in allowed for p in self.providers):
             raise ValueError("providers must be a unique list of supported AI providers; an empty list uses the quota-aware router")
         return self
@@ -4495,7 +4495,8 @@ async def _run_routed_ai_review(snapshot: dict, requested: Optional[List[str]] =
                               preferred_provider: Optional[str] = None) -> dict:
     """Route independent operational reviews to every eligible provider; market routing remains fallback-based."""
     configured = ai_provider_status()
-    candidates = ai_provider_router.available_providers(configured)
+    candidates = (ai_provider_router.available_providers(configured) if operational
+                  else ai_provider_router.available_chat_providers(configured))
     if operational:
         # Never send operational journals, account history or system internals to newly added providers.
         candidates = [name for name in candidates if name in ai_provider_router.PROVIDER_ORDER]
