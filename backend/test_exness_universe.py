@@ -2,10 +2,17 @@ from exness_universe import classify_instrument, infer_category
 
 def test_otc_and_real_market_are_separately_classified():
     otc = classify_instrument("EURUSD-OTC", {"category": "forex"})
-    real = classify_instrument("EURUSD", {"category": "forex"})
+    real = classify_instrument("EURUSD", {"category": "forex", "market_type": "real_market"})
+    unknown = classify_instrument("GBPUSD", {"category": "forex"})
+    non_otc_flag = classify_instrument("USDJPY", {"category": "forex", "is_otc": False})
     assert otc["market_class"] == "otc"
     assert otc["market_class_source"] == "explicit_symbol_suffix"
     assert real["market_class"] == "real_market"
+    assert real["market_class_source"] == "exness_conditions:market_type"
+    assert unknown["market_class"] == "unverified"
+    assert unknown["market_class_source"] == "insufficient_market_class_metadata"
+    assert non_otc_flag["market_class"] == "unverified"
+    assert non_otc_flag["market_class_source"] == "exness_conditions:is_otc_false_not_exchange_proof"
     assert real["market_class"] != otc["market_class"]
 
 
