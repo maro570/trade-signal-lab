@@ -2163,7 +2163,7 @@ def exness_account_instrument_universe(
                         except ExnessAPIError as probe_exc:
                             if "HTTP 429" in str(probe_exc) or "cooldown active" in str(probe_exc).lower():
                                 rate_limited = True
-                                retry_match = re.search(r"retry_after_seconds=(\\d+)", str(probe_exc))
+                                retry_match = re.search(r"retry_after_seconds=(\d+)", str(probe_exc))
                                 retry_after_seconds = max(1, min(900, int(retry_match.group(1)))) if retry_match else 60
                                 timeframe_results[display_timeframe] = None
                                 break
@@ -2187,7 +2187,7 @@ def exness_account_instrument_universe(
             except ExnessAPIError as exc:
                 if "HTTP 429" in str(exc) or "cooldown active" in str(exc).lower():
                     rate_limited = True
-                    retry_match = re.search(r"retry_after_seconds=(\\d+)", str(exc))
+                    retry_match = re.search(r"retry_after_seconds=(\d+)", str(exc))
                     retry_after_seconds = max(1, min(900, int(retry_match.group(1)))) if retry_match else 60
                     instruments.append({
                         "instrument": symbol, "category": "unknown",
