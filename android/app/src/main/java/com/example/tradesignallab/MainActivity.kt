@@ -608,7 +608,22 @@ private fun TradeDashboard() {
         var cursor = prefs.getInt("exness_universe_cursor_$exnessAccountMode", 0)
         var refresh = cursor == 0
         exnessUniverseNextCursor = cursor
-        exnessUniverseAuditText = if (cursor > 0) "استكمال فحص أدوات Exness تلقائيًا من الرمز $cursor..." else "بدء فحص أدوات Exness تلقائيًا..."
+        exnessUniverseAuditText = if (cursor > 0) "استكمال فحص أدوات Exness تلقائيًا من الرمز $cursor..." else "بدء فحص اتصال Exness واكتشاف الحساب والأسواق..."
+        val discoveryText = withContext(Dispatchers.IO) {
+            runCatching { TradeApiClient.exnessAccountConnectivity(baseUrl, exnessAccountMode) }
+        }.fold(
+            onSuccess = { info ->
+                val checks = info.optJSONObject("checks")?.toString() ?: "{}"
+                val account = info.optJSONObject("account")?.toString() ?: "{}"
+                val names = info.optJSONArray("instruments") ?: JSONArray()
+                val preview = (0 until minOf(names.length(), 30)).map { names.optString(it) }.joinToString(", ")
+                "اتصال Exness الأولي: ${info.optString("status")} | تم التحقق من الحساب: ${info.optBoolean("connection_verified")} | " +
+                    "عدد الأدوات: ${info.optInt("instrument_count")} | الحساب: $account | الفحوصات: $checks | " +
+                    "عينة الأدوات: $preview | ${info.optString("execution")}"
+            },
+            onFailure = { "تعذر جرد اتصال Exness الأولي: ${it.message ?: "خطأ اتصال"}" }
+        )
+        exnessUniverseAuditText = discoveryText
         while (true) {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
@@ -651,7 +666,7 @@ private fun TradeDashboard() {
                 "\nالفئات: " + (payload.optJSONObject("category_counts")?.toString() ?: "{}") + "\nتصنيف السوق (منفصل): " + (payload.optJSONObject("market_class_counts")?.toString() ?: "{}") +
                 "\n" + rows.joinToString("\n") +
                 "\n\nالأسهم والمؤشرات غير مدعومة في Trader API الحالية. نجاح الشموع التاريخية لا يثبت بث ticks الحي. الفحص للقراءة فقط ولا يرسل أوامر تداول."
-            exnessUniverseAuditText = if (cursor == 0) pageText else exnessUniverseAuditText + "\n\n" + pageText
+            exnessUniverseAuditText = if (cursor == 0) discoveryText + "\n\n" + pageText else exnessUniverseAuditText + "\n\n" + pageText
             if (complete) {
                 prefs.edit().remove("exness_universe_cursor_$exnessAccountMode").apply()
                 exnessUniverseNextCursor = 0
