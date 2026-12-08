@@ -74,3 +74,47 @@ def test_exness_connectivity_rejects_invalid_account_mode():
 
     response = TestClient(main.app).get("/exness/accounts/paper/connectivity")
     assert response.status_code == 422
+
+
+def test_exness_universe_honors_requested_historical_candle_probe(monkeypatch):
+    import main
+
+    class FakeClient:
+        account_id = "123456"
+
+        @classmethod
+        def from_profile(cls, mode):
+            return cls()
+
+        def read_account(self):
+            return {"account_id": self.account_id, "settings": {
+                "trade_mode": "enabled", "account_status": "active"
+            }}
+
+        def read_instrument_conditions(self, symbol):
+            return {"category": "forex", "trade_mode": "enabled",
+                    "contract_size": "100000", "volume_min": "0.01",
+                    "volume_max": "100", "volume_step": "0.01", "point_digits": 5}
+
+        def read_candles(self, instrument, timeframe, start, count, price_type):
+            assert instrument == "EURUSD"
+            assert timeframe == "M1"
+            assert count == 1
+            return {"candles": [{"time": "2026-12-08T00:00:00Z"}]}
+
+    monkeypatch.setattr(main, "exness_profile_status", lambda: {
+        "demo": {"configured": True}, "real": {"configured": False}
+    })
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeClient)
+    monkeypatch.setattr(main, "_auto_scan_universe", lambda client, mode: ["EURUSD"])
+    main._EXNESS_UNIVERSE_AUDIT_CACHE.clear()
+
+    response = TestClient(main.app).get(
+        "/exness/accounts/demo/universe?refresh=true&probe_historical_data=true"
+    )
+
+    assert response.status_code == 200, response.text
+    item = response.json()["instruments"][0]
+    assert item["historical_data_supported"] is True
+    assert item["historical_probe_timeframe"] == "M1"
+    assert item["historical_probe_candle_count"] == 1
