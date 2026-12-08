@@ -128,6 +128,10 @@ def test_read_candles_builds_signed_exact_query(monkeypatch):
         captured["host"], captured["path"] = host, path
         return {"candles": [{"time": "2026-01-01T00:00:00Z", "open": 1, "high": 2, "low": 0.5, "close": 1.5, "volume": 10}]}
     monkeypatch.setattr(client, "_get_json", fake_get)
+    monkeypatch.setattr(client, "read_limits", lambda: {"limits": {"rest": {"methods": [
+        {"http_method": "GET", "path": "/v1/market-data/accounts/:account_id/candles",
+         "limits": {"max_candles_per_request": 512}}
+    ]}}})
     result = client.read_candles("EURUSD", "M5", "2026-01-01T00:00:00Z", 100, "bid")
     assert result["candles"][0]["close"] == 1.5
     assert captured["host"] == "https://ap-test.exness.com"
@@ -203,6 +207,10 @@ def test_exness_candle_client_accepts_only_the_six_selected_intraday_frames(monk
     client.access_point = "https://gateway-test.exness.com"
     client.account_id = "123"
     client._get_json = lambda host, path: {"candles": []}
+    client.read_limits = lambda: {"limits": {"rest": {"methods": [
+        {"http_method": "GET", "path": "/v1/market-data/accounts/:account_id/candles",
+         "limits": {"max_candles_per_request": 1000}}
+    ]}}}
     for frame in ("M1", "M5", "M15", "M30", "H1", "H4"):
         client.read_candles("EURUSD", frame, "2026-01-01T00:00:00Z", 60, "bid")
     for frame in ("D1", "W1", "MN", "M3", "H2"):
@@ -1116,3 +1124,29 @@ def test_access_point_discovery_rejects_account_id_mismatch(monkeypatch):
     monkeypatch.setattr(exness_api.httpx, "Client", FakeHttpClient)
     with pytest.raises(ExnessAPIError, match="account_id did not match"):
         client.discover_access_point(force=True)
+
+def test_read_candles_respects_effective_exness_account_limit(monkeypatch):
+    client = _test_client()
+    client.access_point = "https://ap-test.exness.com"
+    from exness_api import _CANDLE_LIMIT_CACHE
+    _CANDLE_LIMIT_CACHE.pop(client._state_key, None)
+    calls = {"candles": 0, "limits": 0}
+
+    def fake_get(host, path):
+        calls["candles"] += 1
+        return {"candles": []}
+
+    def fake_limits():
+        calls["limits"] += 1
+        return {"limits": {"rest": {"methods": [
+            {"http_method": "GET", "path": "/v1/market-data/accounts/:account_id/candles",
+             "limits": {"max_candles_per_request": 512}}
+        ]}}}
+
+    monkeypatch.setattr(client, "_get_json", fake_get)
+    monkeypatch.setattr(client, "read_limits", fake_limits)
+    client.read_candles("EURUSD", "H1", "2026-01-01T00:00:00Z", 512, "bid")
+    with pytest.raises(ExnessConfigError, match="account limit \(512\)"):
+        client.read_candles("EURUSD", "H1", "2026-01-01T00:00:00Z", 513, "bid")
+    assert calls == {"candles": 1, "limits": 1}
+
