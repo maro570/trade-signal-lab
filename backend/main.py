@@ -4072,6 +4072,11 @@ async def exness_api_transaction_events(websocket: WebSocket, account_mode: str 
                                        close_timeout=3, ping_interval=20, proxy=None) as upstream:
             await upstream.send(_json.dumps({"id": f"tsl-{account_mode}-transactions", "subscribe": {
                 "event": "transactions"}}, separators=(",", ":")))
+            # The transactions subscription supplies the initial trading snapshot and
+            # finalized deltas. Account-state events add the periodic equity/margin
+            # updates needed by the live account dashboard.
+            await upstream.send(_json.dumps({"id": f"tsl-{account_mode}-account-state", "subscribe": {
+                "event": "account_state"}}, separators=(",", ":")))
             async for message in upstream:
                 raw_message = message if isinstance(message, str) else message.decode("utf-8")
                 # A transaction_event is a finalized delta, not a full account snapshot.
