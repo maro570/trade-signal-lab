@@ -2009,8 +2009,19 @@ def exness_account_connectivity(account_mode: str):
     def safe_fields(payload, allowed):
         if not isinstance(payload, dict):
             return {}
-        return {key: payload[key] for key in allowed if key in payload
-                and isinstance(payload[key], (str, int, float, bool, type(None)))}
+        summary = {}
+        scalar_types = (str, int, float, bool, type(None))
+        for key in allowed:
+            value = payload.get(key)
+            if isinstance(value, scalar_types):
+                summary[key] = value
+            elif key == "rate_limits" and isinstance(value, dict):
+                summary[key] = {
+                    str(nested_key): nested_value
+                    for nested_key, nested_value in value.items()
+                    if isinstance(nested_value, scalar_types)
+                }
+        return summary
 
     try:
         client = ExnessReadOnlyClient.from_profile(account_mode)
