@@ -349,3 +349,63 @@ def test_demo_profile_can_close_confirmed_position_when_demo_gate_is_enabled(mon
     assert response.status_code == 200, response.text
     assert response.json()["account_mode"] == "demo"
     assert captured == {"mode": "demo", "close": ("777", "demo-close-001")}
+
+def test_mutation_upstream_5xx_exposes_only_safe_diagnostics_without_retry(monkeypatch):
+    from exness_live import ExnessLiveClient
+    from exness_api import ExnessAPIError
+    from cryptography.hazmat.primitives import serialization
+
+    key = Ed25519PrivateKey.generate()
+    seed = key.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw,
+                             serialization.NoEncryption())
+    pub = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    client = ExnessLiveClient("synthetic-key", (seed + pub).hex(), "123456",
+                              "https://gateway-test.exness.com")
+    client.access_point = "https://ap-test.exness.com"
+    calls = {"count": 0}
+
+    class FakeResponse:
+        status_code = 503
+        headers = {
+            "content-type": "application/json",
+            "x-request-id": "exn-request-503",
+        }
+        is_redirect = False
+
+        @staticmethod
+        def json():
+            return {
+                "code": 2,
+                "error_message": "SYSTEM_TEMPORARY_UNAVAILABLE",
+                "private_detail": "must-never-be-reflected",
+            }
+
+    class FakeHTTPClient:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def request(self, *args, **kwargs):
+            calls["count"] += 1
+            return FakeResponse()
+
+    monkeypatch.setattr("exness_live.httpx.Client", lambda **kwargs: FakeHTTPClient())
+    with pytest.raises(ExnessAPIError) as error:
+        client._mutate_json(
+            "POST", "/v1/trading/accounts/123456/positions", b'{"instrument":"EURUSD"}',
+            "diagnostic-order-001",
+        )
+
+    message = str(error.value)
+    assert "HTTP 503" in message
+    assert "ap-test.exness.com" in message
+    assert "/accounts/<account>/positions" in message
+    assert "broker_code=2" in message
+    assert "broker_error=SYSTEM_TEMPORARY_UNAVAILABLE" in message
+    assert "request_id=exn-request-503" in message
+    assert "must-never-be-reflected" not in message
+    assert calls["count"] == 1
+    assert "outcome_not_confirmed_reconcile_before_retry" in message
+
