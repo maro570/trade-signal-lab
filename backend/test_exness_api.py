@@ -1147,7 +1147,7 @@ def test_read_candles_respects_effective_exness_account_limit(monkeypatch):
     monkeypatch.setattr(client, "_get_json", fake_get)
     monkeypatch.setattr(client, "read_limits", fake_limits)
     client.read_candles("EURUSD", "H1", "2026-01-01T00:00:00Z", 512, "bid")
-    with pytest.raises(ExnessConfigError, match="account limit \(512\)"):
+    with pytest.raises(ExnessConfigError, match=r"account limit \(512\)"):
         client.read_candles("EURUSD", "H1", "2026-01-01T00:00:00Z", 513, "bid")
     assert calls == {"candles": 1, "limits": 1}
 
