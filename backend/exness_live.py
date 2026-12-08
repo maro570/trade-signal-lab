@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib, json, re, time
 from decimal import Decimal, InvalidOperation
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 import httpx
 from exness_api import ExnessReadOnlyClient, ExnessAPIError, _b64url
 
@@ -81,7 +81,39 @@ class ExnessLiveClient(ExnessReadOnlyClient):
         if response.is_redirect:
             raise ExnessAPIError("Exness returned a redirect; mutation was not followed")
         if response.status_code != 202:
-            raise ExnessAPIError(f"Exness mutation rejected with HTTP {response.status_code}")
+            # Never retry a mutation automatically: a transport/server failure can
+            # leave the broker outcome uncertain. Surface only bounded, documented
+            # diagnostics so the operator can reconcile before any retry.
+            metadata = []
+            content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+            if re.fullmatch(r"[a-z0-9.+-]{1,40}/[a-z0-9.+-]{1,40}", content_type):
+                metadata.append(f"content_type={content_type}")
+            if content_type == "application/json" or content_type.endswith("+json"):
+                try:
+                    error_payload = response.json()
+                except (TypeError, ValueError):
+                    error_payload = None
+                if isinstance(error_payload, dict):
+                    code = error_payload.get("code")
+                    error_message = error_payload.get("error_message")
+                    if isinstance(code, int) and not isinstance(code, bool) and 0 <= code <= 9999:
+                        metadata.append(f"broker_code={code}")
+                    if isinstance(error_message, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{0,79}", error_message):
+                        metadata.append(f"broker_error={error_message}")
+            request_id = (
+                response.headers.get("x-request-id")
+                or response.headers.get("x-correlation-id")
+                or response.headers.get("cf-ray")
+            )
+            if isinstance(request_id, str) and re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", request_id):
+                metadata.append(f"request_id={request_id}")
+            safe_path = re.sub(r"(/accounts/)[0-9]+(/)", r"\\1<account>\\2", path)
+            upstream_host = urlsplit(access_point).hostname or "unknown-host"
+            suffix = " " + " ".join(metadata) if metadata else ""
+            raise ExnessAPIError(
+                f"Exness mutation upstream HTTP {response.status_code} at {upstream_host}{safe_path}{suffix}; "
+                "outcome_not_confirmed_reconcile_before_retry"
+            )
         try:
             data = response.json()
         except ValueError:
