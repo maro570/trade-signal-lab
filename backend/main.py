@@ -1510,6 +1510,76 @@ async def ai_supervisor_demo_history_review(
         _raise_exness_api_http_error(exc)
 
 
+_EXNESS_DEALS_HISTORY_LIMIT_CACHE: dict[str, tuple[float, int, int]] = {}
+_EXNESS_DEALS_HISTORY_LIMIT_CACHE_TTL_SECONDS = 15 * 60
+_EXNESS_DEALS_HISTORY_SAFETY_MARGIN = timedelta(minutes=5)
+
+
+def _exness_history_datetime(value: str, label: str) -> datetime:
+    if not isinstance(value, str) or not value.strip():
+        raise ExnessConfigError(f"{label} must be a valid ISO-8601 date-time")
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        raise ExnessConfigError(f"{label} must be a valid ISO-8601 date-time") from None
+    if parsed.tzinfo is None:
+        raise ExnessConfigError(f"{label} must include a timezone")
+    return parsed.astimezone(timezone.utc)
+
+
+def _exness_deal_history_limits(client: ExnessReadOnlyClient) -> tuple[int, int]:
+    key = str(client.account_id)
+    now_monotonic = time.monotonic()
+    cached = _EXNESS_DEALS_HISTORY_LIMIT_CACHE.get(key)
+    if cached and cached[0] > now_monotonic:
+        return cached[1], cached[2]
+    if cached:
+        _EXNESS_DEALS_HISTORY_LIMIT_CACHE.pop(key, None)
+    try:
+        age_days, range_days = demo_history_sync.extract_deal_history_limits(client.read_limits())
+    except (ExnessAPIError, ExnessConfigError):
+        raise
+    except ValueError:
+        raise HTTPException(
+            status_code=503,
+            detail="Exness deal-history age/range limits are unavailable; retry later.",
+        ) from None
+    _EXNESS_DEALS_HISTORY_LIMIT_CACHE[key] = (
+        now_monotonic + _EXNESS_DEALS_HISTORY_LIMIT_CACHE_TTL_SECONDS,
+        age_days,
+        range_days,
+    )
+    return age_days, range_days
+
+
+def _bounded_exness_deal_history_window(
+        client: ExnessReadOnlyClient, from_time: Optional[str], to_time: Optional[str]
+) -> tuple[str, str, dict[str, Any]]:
+    now = datetime.now(timezone.utc)
+    requested_start = _exness_history_datetime(from_time, "from_time") if from_time else now - timedelta(days=30)
+    effective_end = _exness_history_datetime(to_time, "to_time") if to_time else now
+    if requested_start >= effective_end:
+        raise ExnessConfigError("from_time must be earlier than to_time")
+    age_days, range_days = _exness_deal_history_limits(client)
+    earliest_allowed = max(
+        now - timedelta(days=age_days) + _EXNESS_DEALS_HISTORY_SAFETY_MARGIN,
+        effective_end - timedelta(days=range_days) + _EXNESS_DEALS_HISTORY_SAFETY_MARGIN,
+    )
+    effective_start = max(requested_start, earliest_allowed)
+    if effective_start >= effective_end:
+        raise ExnessConfigError("The Exness permitted deal-history window is too small for this request")
+    iso = lambda value: value.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return iso(effective_start), iso(effective_end), {
+        "requested_from_time": iso(requested_start),
+        "from_time": iso(effective_start),
+        "to_time": iso(effective_end),
+        "clamped_to_exness_limits": effective_start > requested_start,
+        "history_age_days": age_days,
+        "history_range_days": range_days,
+        "safety_margin_seconds": int(_EXNESS_DEALS_HISTORY_SAFETY_MARGIN.total_seconds()),
+    }
+
+
 @app.get("/exness/accounts/{account_mode}/deals")
 def exness_account_deals(request: Request, account_mode: str,
                          from_time: Optional[str] = None, to_time: Optional[str] = None,
@@ -1538,21 +1608,25 @@ def exness_account_deals(request: Request, account_mode: str,
             raise ValueError("Exness account identity did not match the selected profile")
 
         stage = "deals_history"
-        # Exness requires a lower time bound for the first history page.
-        # When the client opens the history screen without an explicit range,
-        # use a bounded 30-day window; cursor pages remain cursor-only.
+        # Cursor pages remain cursor-only. Initial/range requests are clamped to
+        # the account's published history-age and history-range limits, with a
+        # small margin for device/server clock skew.
+        history_window = None
         effective_from_time = from_time
-        if cursor is None and effective_from_time is None:
-            effective_from_time = (
-                datetime.now(timezone.utc) - timedelta(days=30)
-            ).isoformat(timespec="seconds").replace("+00:00", "Z")
+        effective_to_time = to_time
+        if cursor is None:
+            effective_from_time, effective_to_time, history_window = _bounded_exness_deal_history_window(
+                client, from_time, to_time
+            )
         try:
             data = client.read_deals(
-                from_time=effective_from_time, to_time=to_time, cursor=cursor,
+                from_time=effective_from_time, to_time=effective_to_time, cursor=cursor,
                 limit=limit, deal_type=deal_type, instrument=instrument
             )
         except ExnessAPIError as exc:
             raise ExnessAPIError(f"Exness deals pipeline failed during deals_history: {exc}") from None
+        if history_window is not None:
+            data["range"] = history_window
         stage = "demo_learning_sync"
         learning_sync = _ingest_demo_closed_deals(data["items"]) if account_mode == "demo" else {
             "closed_deals_observed": 0, "outcomes_imported": 0, "outcomes_skipped": 0
