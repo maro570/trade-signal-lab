@@ -206,6 +206,7 @@ def test_exness_candle_client_accepts_only_the_six_selected_intraday_frames(monk
     client = object.__new__(ExnessReadOnlyClient)
     client.access_point = "https://gateway-test.exness.com"
     client.account_id = "123"
+    client._state_key = ("gateway-test.exness.com", "123", "timeframe-test")
     client._get_json = lambda host, path: {"candles": []}
     client.read_limits = lambda: {"limits": {"rest": {"methods": [
         {"http_method": "GET", "path": "/v1/market-data/accounts/:account_id/candles",
