@@ -2107,6 +2107,7 @@ def exness_account_instrument_universe(
     refresh: bool = False,
     cursor: int = 0,
     batch_size: int = 10,
+    probe_historical_data: bool = False,
 ):
     """Read-only, resumable account-scoped Exness instrument audit."""
     if account_mode not in {"demo", "real"}:
@@ -2126,7 +2127,7 @@ def exness_account_instrument_universe(
         account_settings = account.get("settings") if isinstance(account.get("settings"), dict) else {}
         account_trade_mode = account_settings.get("trade_mode")
         account_status = account_settings.get("account_status")
-        cache_key = f"{account_mode}:{client.account_id}:{account_trade_mode}:{account_status}:conditions:{cursor}:{batch_size}"
+        cache_key = f"{account_mode}:{client.account_id}:{account_trade_mode}:{account_status}:conditions:{cursor}:{batch_size}:history:{int(probe_historical_data)}"
         cached = _EXNESS_UNIVERSE_AUDIT_CACHE.get(cache_key)
         if cached and not refresh and time.time() - cached[0] < 900:
             result = dict(cached[1])
@@ -2140,12 +2141,39 @@ def exness_account_instrument_universe(
         page_symbols = symbols[cursor:cursor + batch_size]
         instruments = []
         rate_limited = False
+        retry_after_seconds = 60
         next_cursor = cursor
         for offset, symbol in enumerate(page_symbols):
             absolute_index = cursor + offset
             try:
                 conditions = client.read_instrument_conditions(symbol)
                 item = classify_instrument(symbol, conditions)
+                if probe_historical_data:
+                    from datetime import datetime, timedelta, timezone
+                    from timeframe_catalog import EXNESS_CANDLE_TIMEFRAMES
+                    history_start = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+                    timeframe_results = {}
+                    for display_timeframe, api_timeframe in EXNESS_CANDLE_TIMEFRAMES.items():
+                        try:
+                            history = client.read_candles(
+                                symbol, api_timeframe, history_start, count=1, price_type="bid"
+                            )
+                            candles = history.get("candles", []) if isinstance(history, dict) else []
+                            timeframe_results[display_timeframe] = bool(candles)
+                        except ExnessAPIError as probe_exc:
+                            if "HTTP 429" in str(probe_exc) or "cooldown active" in str(probe_exc).lower():
+                                rate_limited = True
+                                retry_match = re.search(r"retry_after_seconds=(\\d+)", str(probe_exc))
+                                retry_after_seconds = max(1, min(900, int(retry_match.group(1)))) if retry_match else 60
+                                timeframe_results[display_timeframe] = None
+                                break
+                            timeframe_results[display_timeframe] = False
+                    item["historical_data_by_timeframe"] = timeframe_results
+                    item["historical_data_supported"] = (
+                        all(value is True for value in timeframe_results.values())
+                        if len(timeframe_results) == len(EXNESS_CANDLE_TIMEFRAMES) else None
+                    )
+                    item["historical_probe_timeframes_checked"] = list(timeframe_results)
                 item["account_trade_mode"] = account_trade_mode
                 item["account_status"] = account_status
                 if account_trade_mode is not None and account_trade_mode != "enabled":
@@ -2159,6 +2187,8 @@ def exness_account_instrument_universe(
             except ExnessAPIError as exc:
                 if "HTTP 429" in str(exc) or "cooldown active" in str(exc).lower():
                     rate_limited = True
+                    retry_match = re.search(r"retry_after_seconds=(\\d+)", str(exc))
+                    retry_after_seconds = max(1, min(900, int(retry_match.group(1)))) if retry_match else 60
                     instruments.append({
                         "instrument": symbol, "category": "unknown",
                         "category_source": "not_checked_rate_limit",
@@ -2206,6 +2236,7 @@ def exness_account_instrument_universe(
             "cursor": cursor, "next_cursor": next_cursor,
             "batch_size": batch_size, "has_more": next_cursor < len(symbols),
             "audit_complete": audit_complete, "rate_limited": rate_limited,
+            "retry_after_seconds": retry_after_seconds if rate_limited else None,
             "category_counts": counts, "market_class_counts": market_class_counts, "instruments": instruments,
             "api_documented_exclusions": {
                 "stocks": "not_supported_for_trading_or_market_data_by_current_Trader_API",
