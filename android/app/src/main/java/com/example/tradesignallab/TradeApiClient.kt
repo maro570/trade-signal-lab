@@ -409,6 +409,11 @@ object TradeApiClient {
         return getJson(baseUrl, "/exness/accounts/$accountMode/universe$query")
     }
 
+    fun exnessAccountConnectivity(baseUrl: String, accountMode: String): JSONObject {
+        require(accountMode in setOf("demo", "real")) { "اختر حساب Exness Demo أو Real." }
+        return getJson(baseUrl, "/exness/accounts/$accountMode/connectivity")
+    }
+
     fun exnessAccountProfilesStatus(baseUrl: String): JSONObject = getJson(baseUrl, "/exness/accounts/status")
 
     fun autoLiveStatus(baseUrl: String): JSONObject = getJson(baseUrl, "/exness/live/auto/status")
