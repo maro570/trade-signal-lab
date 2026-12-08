@@ -33,6 +33,8 @@ _ACCESS_POINT_CACHE: dict[tuple[str, str, str], tuple[float, str]] = {}
 _RATE_LIMIT_UNTIL: dict[tuple[str, str, str], float] = {}
 _EXNESS_STATE_LOCK = threading.RLock()
 _ACCESS_POINT_TTL_SECONDS = 6 * 60 * 60
+_CANDLE_LIMIT_CACHE: dict[tuple[str, str, str], tuple[float, int]] = {}
+_CANDLE_LIMIT_TTL_SECONDS = 5 * 60
 
 
 def _client_state_key(api_key: str, account_id: str, gateway: str) -> tuple[str, str, str]:
@@ -363,6 +365,40 @@ class ExnessReadOnlyClient:
         access_point = self.access_point or self.discover_access_point()
         return self._get_json(access_point, f"/v1/configuration/accounts/{self.account_id}/instruments")
 
+    def _candle_request_limit(self) -> int:
+        """Read and briefly cache the account-specific Exness candle request limit."""
+        with _EXNESS_STATE_LOCK:
+            cached = _CANDLE_LIMIT_CACHE.get(self._state_key)
+            if cached and cached[0] > time.monotonic():
+                return cached[1]
+            if cached:
+                _CANDLE_LIMIT_CACHE.pop(self._state_key, None)
+
+        payload = self.read_limits()
+        limits_root = payload.get("limits", payload)
+        rest = limits_root.get("rest", {}) if isinstance(limits_root, dict) else {}
+        methods = rest.get("methods", []) if isinstance(rest, dict) else []
+        candle_limit = None
+        if isinstance(methods, list):
+            for method in methods:
+                if not isinstance(method, dict) or method.get("http_method") != "GET":
+                    continue
+                path = method.get("path")
+                shape = method.get("limits")
+                if isinstance(path, str) and "/market-data/accounts/" in path and path.endswith("/candles") and isinstance(shape, dict):
+                    value = shape.get("max_candles_per_request")
+                    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+                        candle_limit = value
+                        break
+        if candle_limit is None:
+            raise ExnessAPIError("Exness account limits did not include max_candles_per_request for candle history")
+        candle_limit = min(candle_limit, 1000)
+        with _EXNESS_STATE_LOCK:
+            _CANDLE_LIMIT_CACHE[self._state_key] = (
+                time.monotonic() + _CANDLE_LIMIT_TTL_SECONDS, candle_limit
+            )
+        return candle_limit
+
     def read_candles(self, instrument: str, timeframe: str, start: str,
                      count: int = 300, price_type: str = "bid") -> dict[str, Any]:
         """Fetch bounded historical OHLC candles; GET-only and account scoped."""
@@ -373,8 +409,13 @@ class ExnessReadOnlyClient:
             raise ExnessConfigError("Unsupported Exness candle timeframe")
         if price_type not in {"bid", "ask", "both"}:
             raise ExnessConfigError("price_type must be bid, ask or both")
-        if not isinstance(count, int) or count == 0 or abs(count) > 1000:
+        if not isinstance(count, int) or isinstance(count, bool) or count == 0 or abs(count) > 1000:
             raise ExnessConfigError("count must be a non-zero integer between -1000 and 1000")
+        account_limit = self._candle_request_limit()
+        if abs(count) > account_limit:
+            raise ExnessConfigError(
+                f"Requested candle count exceeds this Exness account limit ({account_limit})"
+            )
         try:
             normalized_start = self._history_datetime(start, "start")
         except ExnessConfigError:
