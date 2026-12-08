@@ -195,7 +195,7 @@ def test_transaction_stream_uses_selected_encrypted_profile_and_subscribes(monke
         async def __aexit__(self, *args):
             return False
         async def send(self, payload):
-            captured["subscription"] = json.loads(payload)
+            captured.setdefault("subscriptions", []).append(json.loads(payload))
         def __aiter__(self):
             async def gen():
                 yield json.dumps({"event_type": "trading_state_snapshot", "payload": {"positions": []}})
@@ -212,7 +212,7 @@ def test_transaction_stream_uses_selected_encrypted_profile_and_subscribes(monke
         final_event = json.loads(ws.receive_text())
     assert captured["mode"] == "demo"
     assert captured["signed_path"] == "/v1/server-events/accounts/987654/ws/events"
-    assert captured["subscription"]["subscribe"]["event"] == "transactions"
+    assert [item["subscribe"]["event"] for item in captured["subscriptions"]] == ["transactions", "account_state"]
     assert event["event_type"] == "trading_state_snapshot"
     assert final_event["event_type"] == "transaction_event"
     assert journal_updates == [("demo:demo-order-01", "confirmed", "777", "success")]
