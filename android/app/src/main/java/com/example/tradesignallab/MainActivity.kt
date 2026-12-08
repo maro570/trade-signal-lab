@@ -603,18 +603,34 @@ private fun TradeDashboard() {
         }
     }
 
-    LaunchedEffect(baseUrl, backendApiToken, exnessAccountMode, exnessUniverseAuditTrigger) {
+    LaunchedEffect(serverConnected, baseUrl, backendApiToken, exnessAccountMode, exnessUniverseAuditTrigger) {
+        if (!serverConnected || backendApiToken.isBlank()) return@LaunchedEffect
         TradeApiClient.setApiToken(backendApiToken)
         var cursor = prefs.getInt("exness_universe_cursor_$exnessAccountMode", 0)
         var refresh = cursor == 0
         exnessUniverseNextCursor = cursor
-        exnessUniverseAuditText = if (cursor > 0) "استكمال فحص أدوات Exness تلقائيًا من الرمز $cursor..." else "بدء فحص أدوات Exness تلقائيًا..."
+        exnessUniverseAuditText = if (cursor > 0) "استكمال فحص أدوات Exness تلقائيًا من الرمز $cursor..." else "بدء فحص اتصال Exness واكتشاف الحساب والأسواق..."
+        val discoveryText = withContext(Dispatchers.IO) {
+            runCatching { TradeApiClient.exnessAccountConnectivity(baseUrl, exnessAccountMode) }
+        }.fold(
+            onSuccess = { info ->
+                val checks = info.optJSONObject("checks")?.toString() ?: "{}"
+                val account = info.optJSONObject("account")?.toString() ?: "{}"
+                val names = info.optJSONArray("instruments") ?: JSONArray()
+                val preview = (0 until minOf(names.length(), 30)).map { names.optString(it) }.joinToString(", ")
+                "اتصال Exness الأولي: ${info.optString("status")} | تم التحقق من الحساب: ${info.optBoolean("connection_verified")} | " +
+                    "عدد الأدوات: ${info.optInt("instrument_count")} | الحساب: $account | الفحوصات: $checks | " +
+                    "عينة الأدوات: $preview | ${info.optString("execution")}"
+            },
+            onFailure = { "تعذر جرد اتصال Exness الأولي: ${it.message ?: "خطأ اتصال"}" }
+        )
+        exnessUniverseAuditText = discoveryText
         while (true) {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     TradeApiClient.exnessInstrumentUniverse(
                         baseUrl, exnessAccountMode, cursor = cursor,
-                        batchSize = 10, refresh = refresh,
+                        batchSize = 1, refresh = refresh,
                         probeHistoricalData = true
                     )
                 }
@@ -640,9 +656,10 @@ private fun TradeDashboard() {
                     "$symbolName | ${item.optString("market_class", "unverified")} | $category | $tradeLabel | شموع تاريخية: $history"
                 }
             }
+            val retryAfterSeconds = payload.optInt("retry_after_seconds", 60).coerceIn(1, 900)
             val state = when {
-                complete -> "اكتمل الفحص التلقائي لجميع الرموز"
-                rateLimited -> "حد طلبات Exness؛ سيستأنف تلقائيًا بعد 60 ثانية"
+                complete -> "اكتمل الفحص التلقائي لجميع الرموز والفريمات"
+                rateLimited -> "حد طلبات Exness؛ سيستأنف تلقائيًا بعد $retryAfterSeconds ثانية"
                 else -> "الفحص التلقائي مستمر"
             }
             val pageText = state + "\nالحساب " + payload.optString("account_mode") +
@@ -651,7 +668,7 @@ private fun TradeDashboard() {
                 "\nالفئات: " + (payload.optJSONObject("category_counts")?.toString() ?: "{}") + "\nتصنيف السوق (منفصل): " + (payload.optJSONObject("market_class_counts")?.toString() ?: "{}") +
                 "\n" + rows.joinToString("\n") +
                 "\n\nالأسهم والمؤشرات غير مدعومة في Trader API الحالية. نجاح الشموع التاريخية لا يثبت بث ticks الحي. الفحص للقراءة فقط ولا يرسل أوامر تداول."
-            exnessUniverseAuditText = if (cursor == 0) pageText else exnessUniverseAuditText + "\n\n" + pageText
+            exnessUniverseAuditText = if (cursor == 0) discoveryText + "\n\n" + pageText else exnessUniverseAuditText + "\n\n" + pageText
             if (complete) {
                 prefs.edit().remove("exness_universe_cursor_$exnessAccountMode").apply()
                 exnessUniverseNextCursor = 0
@@ -664,7 +681,8 @@ private fun TradeDashboard() {
             cursor = nextCursor
             exnessUniverseNextCursor = cursor
             prefs.edit().putInt("exness_universe_cursor_$exnessAccountMode", cursor).apply()
-            if (rateLimited) delay(60_000L)
+            if (rateLimited) delay(retryAfterSeconds * 1_000L)
+            else if (!complete) delay(2_000L)
         }
     }
 
