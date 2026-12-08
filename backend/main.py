@@ -2095,6 +2095,7 @@ def exness_account_instrument_universe(
     refresh: bool = False,
     cursor: int = 0,
     batch_size: int = 10,
+    probe_historical_data: bool = False,
 ):
     """Read-only, resumable account-scoped Exness instrument audit."""
     if account_mode not in {"demo", "real"}:
@@ -2114,7 +2115,7 @@ def exness_account_instrument_universe(
         account_settings = account.get("settings") if isinstance(account.get("settings"), dict) else {}
         account_trade_mode = account_settings.get("trade_mode")
         account_status = account_settings.get("account_status")
-        cache_key = f"{account_mode}:{client.account_id}:{account_trade_mode}:{account_status}:conditions:{cursor}:{batch_size}"
+        cache_key = f"{account_mode}:{client.account_id}:{account_trade_mode}:{account_status}:conditions:{cursor}:{batch_size}:history:{int(probe_historical_data)}"
         cached = _EXNESS_UNIVERSE_AUDIT_CACHE.get(cache_key)
         if cached and not refresh and time.time() - cached[0] < 900:
             result = dict(cached[1])
@@ -2134,6 +2135,20 @@ def exness_account_instrument_universe(
             try:
                 conditions = client.read_instrument_conditions(symbol)
                 item = classify_instrument(symbol, conditions)
+                if probe_historical_data:
+                    try:
+                        history_start = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+                        history = client.read_candles(symbol, "M1", history_start, count=1, price_type="bid")
+                        candles = history.get("candles", []) if isinstance(history, dict) else []
+                        item["historical_data_supported"] = bool(candles)
+                        item["historical_probe_timeframe"] = "M1"
+                        item["historical_probe_candle_count"] = len(candles) if isinstance(candles, list) else 0
+                    except ExnessAPIError as probe_exc:
+                        if "HTTP 429" in str(probe_exc) or "cooldown active" in str(probe_exc).lower():
+                            raise
+                        item["historical_data_supported"] = False
+                        item["historical_probe_timeframe"] = "M1"
+                        item["historical_data_error"] = str(probe_exc)[:240]
                 item["account_trade_mode"] = account_trade_mode
                 item["account_status"] = account_status
                 if account_trade_mode is not None and account_trade_mode != "enabled":
