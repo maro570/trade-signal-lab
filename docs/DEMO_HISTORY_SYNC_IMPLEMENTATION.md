@@ -4,6 +4,7 @@
 
 - The backend now reads the saved **Demo** profile only and verifies that the returned account identity matches that profile before syncing.
 - It reads the current account's `getDealsHistory` request-shape limits from `GET /v1/configuration/accounts/{account_id}/limits`.
+- The interactive `GET /exness/accounts/{account_mode}/deals` history view uses the same published `history_age_days` and `history_range_days` values, caches them briefly, and clamps the requested window with a five-minute clock-skew margin; the response reports the effective range and whether it was clamped.
 - It requires both published `history_age_days` and `history_range_days`; missing limits stop the sync instead of guessing an unlimited range.
 - It walks the full currently API-permitted age window in date chunks no longer than the published range limit, then follows opaque cursors without combining filters.
 - Every deal type returned by Exness is persisted, including open/close and balance/fee-related deal types. This is broader than the strategy-learning cohort.
