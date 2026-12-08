@@ -1975,6 +1975,132 @@ def exness_api_instruments():
         _raise_exness_api_http_error(exc)
 
 
+@app.get("/exness/accounts/{account_mode}/connectivity")
+def exness_account_connectivity(account_mode: str):
+    """Bounded, account-scoped, read-only Exness connectivity inventory."""
+    if account_mode not in {"demo", "real"}:
+        raise HTTPException(status_code=422, detail="account_mode must be demo or real")
+    if not exness_profile_status().get(account_mode, {}).get("configured", False):
+        return {
+            "broker": "Exness", "account_mode": account_mode,
+            "configured": False, "connection_verified": False,
+            "status": "not_configured", "checks": {},
+            "execution": "read_only_discovery_no_orders_sent",
+        }
+
+    checks: dict[str, dict] = {}
+    result = {
+        "broker": "Exness", "api": "Trader API", "account_mode": account_mode,
+        "configured": True, "connection_verified": False,
+        "account_id_suffix": None, "access_point_host": None,
+        "account": {}, "limits": {}, "snapshot": {},
+        "instrument_count": 0, "instruments": [],
+        "checks": checks, "execution": "read_only_discovery_no_orders_sent",
+    }
+
+    def safe_fields(payload: dict, allowed: tuple[str, ...]) -> dict:
+        if not isinstance(payload, dict):
+            return {}
+        scalar_types = (str, int, float, bool, type(None))
+        summary = {}
+        for key in allowed:
+            value = payload.get(key)
+            if isinstance(value, scalar_types):
+                summary[key] = value
+            elif key == "rate_limits" and isinstance(value, dict):
+                summary[key] = {
+                    str(nested_key): nested_value
+                    for nested_key, nested_value in value.items()
+                    if isinstance(nested_value, scalar_types)
+                }
+        return summary
+
+    try:
+        client = ExnessReadOnlyClient.from_profile(account_mode)
+        result["account_id_suffix"] = client.account_id[-4:]
+        try:
+            access_point = client.discover_access_point()
+            result["access_point_host"] = urlsplit(access_point).hostname
+            checks["access_point"] = {"status": "ok"}
+        except ExnessAPIError as exc:
+            checks["access_point"] = {"status": "error", "error": str(exc)[:240]}
+            result["status"] = "partially_connected"
+            return result
+
+        try:
+            account = client.read_account()
+            if str(account.get("account_id", "")) != client.account_id:
+                raise ValueError("Exness account identity did not match selected profile")
+            settings = account.get("settings") if isinstance(account.get("settings"), dict) else {}
+            result["account"] = {
+                **safe_fields(account, (
+                    "currency", "balance", "equity", "margin", "free_margin",
+                    "leverage", "account_type", "name", "trade_mode", "account_status",
+                )),
+                "settings": safe_fields(settings, (
+                    "trade_mode", "account_status", "leverage",
+                    "margin_call_level", "stop_out_level",
+                )),
+            }
+            checks["account"] = {"status": "ok", "identity_verified": True}
+        except (ExnessAPIError, ValueError) as exc:
+            checks["account"] = {"status": "error", "error": str(exc)[:240]}
+
+        for name, reader, allowed in (
+            ("limits", client.read_limits, ("rate_limits", "limits", "history", "market_data")),
+            ("snapshot", client.read_snapshot, (
+                "balance", "equity", "margin", "free_margin", "positions", "orders", "pending_orders", "account",
+            )),
+        ):
+            try:
+                payload = reader()
+                summary = safe_fields(payload, allowed)
+                if name == "snapshot":
+                    for collection in ("positions", "orders", "pending_orders"):
+                        if isinstance(payload.get(collection), list):
+                            summary[collection + "_count"] = len(payload[collection])
+                            summary.pop(collection, None)
+                result[name] = summary
+                checks[name] = {"status": "ok", "fields": sorted(str(key) for key in payload.keys())}
+            except ExnessAPIError as exc:
+                checks[name] = {"status": "error", "error": str(exc)[:240]}
+
+        try:
+            payload = client.read_instruments()
+            raw = payload.get("instruments", [])
+            symbols = []
+            if isinstance(raw, list):
+                for item in raw:
+                    symbol = item if isinstance(item, str) else (
+                        item.get("instrument") or item.get("symbol") if isinstance(item, dict) else None
+                    )
+                    if isinstance(symbol, str) and re.fullmatch(r"[A-Za-z0-9._-]{1,32}", symbol):
+                        symbols.append(symbol.upper())
+            result["instruments"] = sorted(set(symbols))
+            result["instrument_count"] = len(result["instruments"])
+            checks["instruments"] = {
+                "status": "ok",
+                "returned_count": len(raw) if isinstance(raw, list) else 0,
+                "valid_symbol_count": result["instrument_count"],
+            }
+        except ExnessAPIError as exc:
+            checks["instruments"] = {"status": "error", "error": str(exc)[:240]}
+
+        result["connection_verified"] = checks.get("account", {}).get("identity_verified") is True
+        statuses = [item.get("status") for item in checks.values()]
+        result["status"] = (
+            "connected" if statuses and all(status == "ok" for status in statuses)
+            else "partially_connected"
+        )
+        result["next_step"] = (
+            "Audit instrument conditions, historical candles and live ticks separately; "
+            "instrument listing alone does not prove market-data or execution support."
+        )
+        return result
+    except ExnessConfigError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+
+
 @app.get("/exness/accounts/{account_mode}/universe")
 def exness_account_instrument_universe(
     account_mode: str,
