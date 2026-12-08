@@ -930,9 +930,9 @@ private fun TradeDashboard() {
 
     // Historical broker deals are fetched separately for the currently selected
     // account profile. This is not the execution-request journal.
-    LaunchedEffect(serverConnected, baseUrl, backendApiToken, historyAccountMode, manualRefreshTrigger) {
+    LaunchedEffect(serverConnected, baseUrl, backendApiToken, historyAccountMode, manualRefreshTrigger, activeScreen) {
         while (true) {
-            if (serverConnected && baseUrl.isNotBlank() && backendApiToken.isNotBlank()) {
+            if (activeScreen == "trades" && serverConnected && baseUrl.isNotBlank() && backendApiToken.isNotBlank()) {
                 val mode = if (historyAccountMode == "real") "real" else "demo"
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
@@ -948,10 +948,16 @@ private fun TradeDashboard() {
                         items.optJSONObject(i)?.let { loaded.add(it) }
                     }
                     brokerDealItems = loaded
+                    val range = response.optJSONObject("range")
+                    val rangeLabel = if (range?.optBoolean("clamped_to_exness_limits") == true) {
+                        "الفترة المتاحة وفق حدود Exness"
+                    } else {
+                        "آخر 30 يومًا"
+                    }
                     brokerDealsMessage = if (loaded.isEmpty()) {
                         "لا توجد أحداث تاريخية في الفترة المعروضة لحساب ${mode.uppercase()}."
                     } else {
-                        "حساب ${mode.uppercase()} • ${loaded.size} حدثًا • آخر 30 يومًا."
+                        "حساب ${mode.uppercase()} • ${loaded.size} حدثًا • $rangeLabel."
                     }
                 }.onFailure { error ->
                     brokerDealsMessage = "تعذر تحميل سجل Exness التاريخي: ${error.message ?: "خطأ اتصال"}"
