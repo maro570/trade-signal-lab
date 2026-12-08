@@ -60,10 +60,10 @@ def _market_class(symbol: str, conditions: dict[str, Any]) -> tuple[str, str]:
         if conditions.get(key) is True:
             return "otc", "exness_conditions:" + key
         if conditions.get(key) is False:
-            return "real_market", "exness_conditions:" + key
+            return "unverified", "exness_conditions:" + key + "_false_not_exchange_proof"
     if re.search(r"(?:[._-]OTC|OTC)$", symbol.upper()):
         return "otc", "explicit_symbol_suffix"
-    return "real_market", "exness_account_instrument_universe"
+    return "unverified", "insufficient_market_class_metadata"
 
 
 def classify_instrument(symbol: str, conditions: dict[str, Any] | None) -> dict[str, Any]:
