@@ -107,7 +107,7 @@ class ExnessLiveClient(ExnessReadOnlyClient):
             )
             if isinstance(request_id, str) and re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", request_id):
                 metadata.append(f"request_id={request_id}")
-            safe_path = re.sub(r"(/accounts/)[0-9]+(/)", r"\\1<account>\\2", path)
+            safe_path = re.sub(r"(/accounts/)[0-9]+(/)", r"\1<account>\2", path)
             upstream_host = urlsplit(access_point).hostname or "unknown-host"
             suffix = " " + " ".join(metadata) if metadata else ""
             raise ExnessAPIError(
