@@ -1568,7 +1568,9 @@ def _bounded_exness_deal_history_window(
     effective_start = max(requested_start, earliest_allowed)
     if effective_start >= effective_end:
         raise ExnessConfigError("The Exness permitted deal-history window is too small for this request")
-    iso = lambda value: value.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    def iso(value: datetime) -> str:
+        return value.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
     return iso(effective_start), iso(effective_end), {
         "requested_from_time": iso(requested_start),
         "from_time": iso(effective_start),
