@@ -603,7 +603,8 @@ private fun TradeDashboard() {
         }
     }
 
-    LaunchedEffect(baseUrl, backendApiToken, exnessAccountMode, exnessUniverseAuditTrigger) {
+    LaunchedEffect(serverConnected, baseUrl, backendApiToken, exnessAccountMode, exnessUniverseAuditTrigger) {
+        if (!serverConnected || backendApiToken.isBlank()) return@LaunchedEffect
         TradeApiClient.setApiToken(backendApiToken)
         var cursor = prefs.getInt("exness_universe_cursor_$exnessAccountMode", 0)
         var refresh = cursor == 0
