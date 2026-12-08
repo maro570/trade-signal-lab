@@ -410,6 +410,12 @@ def test_exness_account_deals_route_is_profile_scoped_and_read_only(monkeypatch)
         def read_account(self):
             return {"account_id": "123456"}
 
+        def read_limits(self):
+            return {"limits": {"rest": {"methods": [{
+                "api_operation_id": "getDealsHistory",
+                "limits": {"history_age_days": 365, "history_range_days": 365}
+            }]}}}
+
         def read_deals(self, **kwargs):
             assert kwargs["limit"] == 30
             assert kwargs["from_time"] == "2026-01-01T00:00:00Z"
@@ -452,6 +458,12 @@ def test_exness_account_deals_defaults_to_recent_window_and_accepts_empty_demo_h
         def read_account(self):
             return {"account_id": "123456"}
 
+        def read_limits(self):
+            return {"limits": {"rest": {"methods": [{
+                "api_operation_id": "getDealsHistory",
+                "limits": {"history_age_days": 30, "history_range_days": 30}
+            }]}}}
+
         def read_deals(self, **kwargs):
             start = datetime.fromisoformat(kwargs["from_time"].replace("Z", "+00:00"))
             age = datetime.now(timezone.utc) - start
@@ -467,6 +479,10 @@ def test_exness_account_deals_defaults_to_recent_window_and_accepts_empty_demo_h
     payload = response.json()
     assert payload["items"] == []
     assert payload["has_more"] is False
+    assert payload["range"]["clamped_to_exness_limits"] is True
+    assert payload["range"]["history_age_days"] == 30
+    assert payload["range"]["history_range_days"] == 30
+    assert payload["range"]["safety_margin_seconds"] == 300
     assert payload["execution"] == "read_only_history_no_orders_sent"
     assert payload["demo_learning_sync"]["closed_deals_observed"] == 0
     assert payload["demo_learning_sync"]["outcomes_imported"] == 0
