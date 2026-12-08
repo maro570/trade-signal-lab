@@ -211,6 +211,7 @@ private fun TradeDashboard() {
     var exnessStreamStatusText by remember { mutableStateOf("بث Exness غير متصل.") }
     var latestExnessTick by remember { mutableStateOf("") }
     var latestExnessEvent by remember { mutableStateOf("") }
+    var latestExnessAccountState by remember { mutableStateOf<Pair<String, JSONObject>?>(null) }
     var exnessStreamReconnectTrigger by remember { mutableIntStateOf(0) }
     var startStopMessage by remember { mutableStateOf("جاهز. اضغط تشغيل لتهيئة محرك التداول.") }
     var showAccountSettings by remember { mutableStateOf(false) }
@@ -280,7 +281,17 @@ private fun TradeDashboard() {
                         exnessStreamStatusText = "بث Exness للأسعار والأحداث متصل (${liveAccountMode.uppercase()})."
                     }
                     override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {
-                        latestExnessEvent = text.take(1200)
+                        val accountState = runCatching {
+                            val event = JSONObject(text)
+                            val payload = event.optJSONObject("payload") ?: event
+                            payload.optJSONObject("account_state")
+                        }.getOrNull()
+                        scope.launch(Dispatchers.Main) {
+                            latestExnessEvent = text.take(1200)
+                            if (accountState != null) {
+                                latestExnessAccountState = liveAccountMode to accountState
+                            }
+                        }
                     }
                     override fun onFailure(webSocket: okhttp3.WebSocket, t: Throwable, response: okhttp3.Response?) {
                         exnessStreamStatusText = "تعذر بث أحداث Exness: ${t.javaClass.simpleName}؛ إعادة المحاولة بعد 5 ثوانٍ."
@@ -322,6 +333,19 @@ private fun TradeDashboard() {
     var accountSaveStatus by remember { mutableStateOf("بيانات الحساب تُحفظ على الخادم المشفر.") }
     var realAccountSummary by remember { mutableStateOf("لم يتم تحميل رصيد الحساب الحقيقي بعد.") }
     var demoAccountSummary by remember { mutableStateOf("لم يتم تحميل رصيد الحساب التجريبي بعد.") }
+
+    LaunchedEffect(latestExnessAccountState) {
+        val update = latestExnessAccountState ?: return@LaunchedEffect
+        val (accountMode, accountState) = update
+        val balance = accountState.optString("balance")
+        val equity = accountState.optString("equity")
+        val margin = accountState.optString("used_margin")
+        if (balance.isNotBlank() && equity.isNotBlank()) {
+            val summary = "Exness ${accountMode.uppercase()} • الرصيد $balance $liveAccountCurrency • حقوق الملكية $equity • الهامش المستخدم $margin"
+            if (accountMode == "demo") demoAccountSummary = summary
+            else if (accountMode == "real") realAccountSummary = summary
+        }
+    }
     var supervisorStatusText by remember { mutableStateOf("مراقبة الذكاء الاصطناعي لم تبدأ بعد.") }
     var supervisorJournalText by remember { mutableStateOf("سجل التعلم لم يتم تحميله بعد.") }
     var supervisorReviewText by remember { mutableStateOf("ستظهر هنا مراجعة مزودي AI المجهزين لحالة الخادم والمحركات والتجارب.") }
