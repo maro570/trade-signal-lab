@@ -4007,7 +4007,6 @@ async def _ai_supervisor_start_loop():
                     research_optimizer_packet = _research_optimizer_review_packet()
                     learning_packet = {
                         "account_mode": "demo",
-                        "research_optimizer": research_optimizer_packet,
                         "closed_demo_trades": demo_trade_count,
                         "forward_forecast_samples": forward_forecast_samples,
                         "research_optimizer": research_optimizer_packet,
