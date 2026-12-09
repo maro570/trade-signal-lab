@@ -89,3 +89,23 @@ the only path for saving approved changes; Real stays monitoring-only.
 The optimizer currently searches only the existing signal-strength threshold.
 It does not yet tune undocumented RSI/EMA/MACD/ATR indicator periods or claim
 that any public internet preset is optimal for Exness instruments.
+
+
+## Demo-only adaptive signal-strength proposals
+
+The normal in-app learning proposal now evaluates higher `minimum_strength`
+thresholds from saved decision-time strategy signatures joined to fully closed,
+broker-reconciled Demo outcomes with explicit execution costs. It compares the
+current threshold with stricter observed-signal cohorts, requires at least 30
+closed Demo outcomes over seven days, positive net expectancy, profit factor at
+least 1.2, win rate at least 52%, no material drawdown worsening, and at least
+two instrument/timeframe cohorts with positive results. It only raises the
+threshold; it never lowers it based on missing below-threshold observations.
+
+The candidate is included in the existing versioned learning proposal together
+with engine-weight and strategy-weight suggestions. The Performance and
+Notifications screens show current and proposed thresholds, sample counts,
+net expectancy and the reason. The existing explicit approve/reject action is
+the only way to save the new configuration; stale revisions are rejected and
+the saved configuration remains rollback-capable. This changes research signal
+filtering only, not lot size, risk limits, trade execution, or Real eligibility.
