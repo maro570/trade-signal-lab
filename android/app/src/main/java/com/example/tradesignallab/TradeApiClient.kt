@@ -862,6 +862,18 @@ object TradeApiClient {
         }
     }
 
+    fun latestResearchEvidence(baseUrl: String, adminToken: String): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لعرض تقرير البحث." }
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/ai/supervisor/research-evidence")
+            .header("X-Admin-Token", adminToken.trim()).get().build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(400)}")
+            return JSONObject(body)
+        }
+    }
+
     fun realHistoryStatus(baseUrl: String, adminToken: String): JSONObject {
         require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لعرض سجل Real." }
         requireServerReady(baseUrl)
