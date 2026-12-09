@@ -3980,8 +3980,10 @@ async def _ai_supervisor_start_loop():
                             for segment in row.get("by_instrument_timeframe", [])[:12]
                         ],
                     } for row in demo_rows]
+                    research_optimizer_packet = _research_optimizer_review_packet()
                     learning_packet = {
                         "account_mode": "demo",
+                        "research_optimizer": research_optimizer_packet,
                         "closed_demo_trades": demo_trade_count,
                         "attribution_basis": demo_evidence.get("attribution_basis"),
                         "strategies": compact_rows,
@@ -4000,7 +4002,8 @@ async def _ai_supervisor_start_loop():
                         },
                     }
                     learning_prompt = (
-                        "أنت العقل المحلي المسؤول عن تحسين الاستراتيجيات في Trade Signal Lab. "
+                        "أنت العقل المحلي المسؤول عن تنسيق المحركات والاستراتيجيات ومحرك البحث في Trade Signal Lab. " +
+                        "راجع أيضًا research_optimizer المرفق كدليل بحثي فقط؛ لا تعتبر مرشحيه إعدادات قابلة للاعتماد، ولا تخلط نتائج البحث ببيانات Demo الموثقة. " +
                         "حلل نتائج الصفقات المغلقة في Demo فقط للاستراتيجيات الست. "
                         "لكل استراتيجية حدد: زيادة وزن صغيرة أو خفض وزن صغير أو تثبيت أو بيانات غير كافية، "
                         "مع ذكر الأرقام والسوق والإطار الزمني. لا تعتبر الارتباط سببية. "
@@ -4943,6 +4946,57 @@ def ai_supervisor_strategy_family_performance(
     return ai_supervisor.strategy_family_metrics()
 
 
+def _research_optimizer_review_packet() -> dict[str, Any]:
+    """Expose isolated optimizer findings to AI and approval review without trusting them as broker evidence."""
+    bundle = research_evidence_store.latest_bundle()
+    reports = bundle.get("reports", {}) if isinstance(bundle, dict) else {}
+    envelope = reports.get("strategy_parameter_optimizer", {}) if isinstance(reports, dict) else {}
+    if not isinstance(envelope, dict) or envelope.get("status") != "available":
+        return {"status": "not_provided", "candidate_count": 0,
+                "approval_eligible": False,
+                "block_reason": "research_optimizer_report_not_available"}
+    summary = envelope.get("summary", {})
+    if not isinstance(summary, dict):
+        summary = {}
+    changes = summary.get("changes", [])
+    if not isinstance(changes, list):
+        changes = []
+    candidates = []
+    for row in changes[:6]:
+        if not isinstance(row, dict):
+            continue
+        candidates.append({
+            "strategy_key": str(row.get("strategy_key", ""))[:64],
+            "status": str(row.get("status", "unknown"))[:64],
+            "current_minimum_strength": row.get("current_minimum_strength"),
+            "candidate_minimum_strength": row.get("candidate_minimum_strength"),
+            "validation_samples": row.get("validation_samples"),
+            "holdout_samples": row.get("holdout_samples"),
+            "baseline_holdout_expectancy_bps": row.get("baseline_holdout_expectancy_bps"),
+            "candidate_holdout_expectancy_bps": row.get("candidate_holdout_expectancy_bps"),
+        })
+    qualified = sum(1 for row in changes if isinstance(row, dict)
+                    and row.get("status") == "candidate_passed_holdout_research_only")
+    # The isolated research worker exports summaries, not a broker-verifiable attestation.
+    # Therefore its output can inform AI review but can never independently authorize a setting change.
+    return {
+        "status": str(summary.get("status", "available"))[:64],
+        "generated_at_utc": str(bundle.get("generated_at_utc", ""))[:40],
+        "candidate_count": len(changes),
+        "holdout_passed_research_candidates": qualified,
+        "account_mode": str(summary.get("account_mode", "unknown"))[:32],
+        "data_provenance": str(summary.get("data_provenance", "unknown"))[:80],
+        "cost_source": str(summary.get("cost_source", "unknown"))[:80],
+        "round_trip_cost_bps": summary.get("round_trip_cost_bps"),
+        "candidates": candidates,
+        "approval_eligible": False,
+        "block_reason": "research_worker_summary_is_not_server_verified_exness_demo_cost_evidence",
+        "production_settings_changed": False,
+        "real_data_used": False,
+        "orders_sent": False,
+    }
+
+
 @app.get("/ai/supervisor/optimization/proposals")
 def ai_supervisor_demo_optimization_proposals(
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
@@ -5002,8 +5056,10 @@ def create_ai_learning_proposal(x_admin_token: str = Header(default="", alias="X
     forward_report = forecast_monitor.performance_report(limit=5000, minimum_samples=30, account_mode="demo")
     proposed_engines, engine_suggestions = suggest_engine_weights(
         forward_report.get("records", []), engines, minimum_samples=30, account_mode="demo")
+    research_optimizer_packet = _research_optimizer_review_packet()
     evidence = {
         "account_mode": "demo",
+        "research_optimizer": research_optimizer_packet,
         "source": "closed_demo_cost_inclusive_outcomes_and_forward_forecasts",
         "strategy_suggestions": review["suggestions"],
         "strategy_parameter_suggestions": strategy_parameter_suggestions,
