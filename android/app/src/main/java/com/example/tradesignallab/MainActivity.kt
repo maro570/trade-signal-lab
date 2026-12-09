@@ -1873,8 +1873,28 @@ private fun TradeDashboard() {
                                     for (i in 0 until minOf(learningProposalItems.length(), 8)) {
                                         val proposal = learningProposalItems.optJSONObject(i) ?: continue
                                         val pending = proposal.optString("status", "pending") == "pending"
+                                        Text("اقتراح " + proposal.optString("proposal_id", "—"), fontWeight = FontWeight.SemiBold)
+                                        val evidence = proposal.optJSONObject("evidence") ?: JSONObject()
+                                        val strategyRows = evidence.optJSONArray("strategy_suggestions") ?: JSONArray()
+                                        val engineRows = evidence.optJSONArray("engine_suggestions") ?: JSONArray()
+                                        Text("أدلة Demo فقط • " + evidence.optInt("forward_forecast_samples") + " توقعًا أماميًا • " + evidence.optInt("qualified_comparable_engine_groups") + " مجموعات محركات قابلة للمقارنة",
+                                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        for (j in 0 until minOf(strategyRows.length(), 6)) {
+                                            val item = strategyRows.optJSONObject(j) ?: continue
+                                            val current = item.optDouble("current_weight", Double.NaN)
+                                            val suggested = item.optDouble("suggested_weight", Double.NaN)
+                                            Text("استراتيجية " + item.optString("strategy_key") + ": " + (if (current.isFinite()) "%.2f".format(current) else "—") + " ← " + (if (suggested.isFinite()) "%.2f".format(suggested) else "—") + " • " + item.optString("reason"),
+                                                style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        for (j in 0 until minOf(engineRows.length(), 8)) {
+                                            val item = engineRows.optJSONObject(j) ?: continue
+                                            val current = item.optDouble("current_weight", Double.NaN)
+                                            val suggested = item.optDouble("suggested_weight", Double.NaN)
+                                            Text("محرك " + item.optString("engine") + ": " + (if (current.isFinite()) "%.2f".format(current) else "—") + " ← " + (if (suggested.isFinite()) "%.2f".format(suggested) else "—") + " • " + item.optString("reason"),
+                                                style = MaterialTheme.typography.bodySmall)
+                                        }
                                         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                            Text("اقتراح " + proposal.optString("proposal_id", "—"), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                            Spacer(Modifier.weight(1f))
                                             TextButton(enabled = pending && !learningProposalBusy, onClick = {
                                                 learningProposalBusy = true
                                                 scope.launch {
@@ -2167,9 +2187,23 @@ private fun TradeDashboard() {
                                     val proposal = learningProposalItems.optJSONObject(index) ?: continue
                                     val evidence = proposal.optJSONObject("evidence") ?: JSONObject()
                                     Text("اقتراح Demo: " + proposal.optString("proposal_id", "—"), fontWeight = FontWeight.SemiBold)
-                                    Text("عينات التقييم: " + evidence.optInt("forward_forecast_samples") +
-                                        " • مجموعات مؤهلة: " + evidence.optInt("qualified_comparable_engine_groups"),
+                                    Text("أدلة Demo فقط • " + evidence.optInt("forward_forecast_samples") +
+                                        " توقعًا أماميًا • " + evidence.optInt("qualified_comparable_engine_groups") + " مجموعات محركات مؤهلة",
                                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    val strategyRows = evidence.optJSONArray("strategy_suggestions") ?: JSONArray()
+                                    val engineRows = evidence.optJSONArray("engine_suggestions") ?: JSONArray()
+                                    for (j in 0 until minOf(strategyRows.length(), 6)) {
+                                        val item = strategyRows.optJSONObject(j) ?: continue
+                                        Text("استراتيجية " + item.optString("strategy_key") + ": " + item.optDouble("current_weight", 0.0) + " ← " + item.optDouble("suggested_weight", 0.0) + " • " + item.optString("reason"),
+                                            style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    for (j in 0 until minOf(engineRows.length(), 8)) {
+                                        val item = engineRows.optJSONObject(j) ?: continue
+                                        Text("محرك " + item.optString("engine") + ": " + item.optDouble("current_weight", 0.0) + " ← " + item.optDouble("suggested_weight", 0.0) + " • " + item.optString("reason"),
+                                            style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    Text("الموافقة تحفظ إعدادات البحث فقط؛ لا ترسل أوامر تداول ولا تفعّل Real.",
+                                        style = MaterialTheme.typography.labelSmall, color = Color(0xFF70E8C0))
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Button(enabled = !learningProposalBusy, onClick = {
                                             learningProposalBusy = true
