@@ -1540,85 +1540,30 @@ private fun TradeDashboard() {
                                     style = MaterialTheme.typography.labelSmall, color = Color(0xFF9CB5C4))
                             }
                         }
-                        StrategyEngineControlCenter(
-                            strategyConfig = strategyConfig,
-                            engineConfig = engineConfig,
-                            strategyHistory = strategyConfigHistory,
-                            engineHistory = engineConfigHistory,
-                            busy = strategyConfigBusy || engineConfigBusy,
-                            strategyStatus = strategyConfigStatus,
-                            engineStatus = engineConfigStatus,
-                            onSaveStrategy = { payload ->
-                                strategyConfigBusy = true
-                                strategyConfigStatus = "جارٍ حفظ إعدادات الاستراتيجيات بإصدار جديد..."
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) { runCatching {
-                                        TradeApiClient.saveStrategyConfig(baseUrl, appConfigToken, payload,
-                                            strategyConfig?.optInt("revision", 0) ?: 0)
-                                    } }
-                                    result.onSuccess { saved ->
-                                        strategyConfig = saved
-                                        strategyConfigStatus = "تم حفظ الإصدار ${saved.optInt("revision")} • بحث فقط • لا يفعّل التداول."
-                                        statsRefreshTrigger++
-                                    }.onFailure { error ->
-                                        strategyConfigStatus = "فشل الحفظ دون استبدال الإعدادات: ${error.message ?: "خطأ اتصال"}"
-                                    }
-                                    strategyConfigBusy = false
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color(0xFF0B1B2B),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1B4B55)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("الإدارة التلقائية للمحركات والاستراتيجيات", fontWeight = FontWeight.Bold)
+                                Text(
+                                    "محرك التعلّم يراجع نتائج Demo والتوقعات المحسومة ويقترح التغييرات المؤهلة. لا توجد منزلقات أو تعديلات يدوية هنا؛ كل تغيير محفوظ ينتظر موافقتك أولاً.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    UiMetricCard("المحركات", "${engines?.length() ?: 0}/8", "شرط اكتمال التحليل", Color(0xFF6BBEFF), Modifier.weight(1f))
+                                    UiMetricCard("الاستراتيجيات", "${strategyConfig?.optJSONObject("strategies")?.length() ?: 0}/6", "إدارة بالتعلّم", Color(0xFF42DDAA), Modifier.weight(1f))
                                 }
-                            },
-                            onSaveEngine = { payload ->
-                                engineConfigBusy = true
-                                engineConfigStatus = "جارٍ حفظ أوزان المحركات والفريمات..."
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) { runCatching {
-                                        TradeApiClient.saveEngineConfig(baseUrl, appConfigToken, payload,
-                                            engineConfig?.optInt("revision", 0) ?: 0)
-                                    } }
-                                    result.onSuccess { saved ->
-                                        engineConfig = saved
-                                        engineConfigStatus = "تم حفظ إصدار المحركات ${saved.optInt("revision")} • المحركات الثمانية ما زالت مطلوبة."
-                                        statsRefreshTrigger++
-                                    }.onFailure { error ->
-                                        engineConfigStatus = "فشل حفظ إعدادات المحركات: ${error.message ?: "خطأ اتصال"}"
-                                    }
-                                    engineConfigBusy = false
-                                }
-                            },
-                            onRollbackStrategy = { revision ->
-                                strategyConfigBusy = true
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) { runCatching {
-                                        TradeApiClient.rollbackStrategyConfig(baseUrl, appConfigToken, revision,
-                                            strategyConfig?.optInt("revision", 0) ?: 0)
-                                    } }
-                                    result.onSuccess { saved ->
-                                        strategyConfig = saved
-                                        strategyConfigStatus = "تم إنشاء إصدار جديد باستعادة إعدادات الاستراتيجيات من الإصدار ${revision}."
-                                        statsRefreshTrigger++
-                                    }.onFailure { error ->
-                                        strategyConfigStatus = "تعذرت الاستعادة: ${error.message ?: "خطأ اتصال"}"
-                                    }
-                                    strategyConfigBusy = false
-                                }
-                            },
-                            onRollbackEngine = { revision ->
-                                engineConfigBusy = true
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) { runCatching {
-                                        TradeApiClient.rollbackEngineConfig(baseUrl, appConfigToken, revision,
-                                            engineConfig?.optInt("revision", 0) ?: 0)
-                                    } }
-                                    result.onSuccess { saved ->
-                                        engineConfig = saved
-                                        engineConfigStatus = "تم إنشاء إصدار جديد باستعادة إعدادات المحركات من الإصدار ${revision}."
-                                        statsRefreshTrigger++
-                                    }.onFailure { error ->
-                                        engineConfigStatus = "تعذرت استعادة المحركات: ${error.message ?: "خطأ اتصال"}"
-                                    }
-                                    engineConfigBusy = false
+                                Text("إصدار المحركات: ${engineConfig?.optInt("revision", 0) ?: "—"} • إصدار الاستراتيجيات: ${strategyConfig?.optInt("revision", 0) ?: "—"}",
+                                    style = MaterialTheme.typography.labelSmall, color = Color(0xFF9CB5C4))
+                                OutlinedButton(onClick = { activeScreen = "notifications" }, modifier = Modifier.fillMaxWidth()) {
+                                    Text("مراجعة مقترحات التعديل والموافقة عليها")
                                 }
                             }
-                        )
+                        }
                         run {
                             val optimizerEnvelope = researchEvidence?.optJSONObject("reports")?.optJSONObject("strategy_parameter_optimizer")
                             val optimizerStatus = optimizerEnvelope?.optString("status", "not_provided") ?: "not_provided"
