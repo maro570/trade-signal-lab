@@ -69,6 +69,7 @@ def optimize_strategy_parameters(
 
     from strategy_config_store import _defaults
     base = current_config or _defaults()
+    config_source = "provided_saved_configuration" if current_config else "safe_defaults"
     config = {
         "global": dict(base["global"]),
         "strategies": {key: dict(value) for key, value in base["strategies"].items()},
@@ -171,6 +172,8 @@ def optimize_strategy_parameters(
     return {
         "status": "candidates_available" if accepted else "no_qualified_parameter_changes",
         "symbol": symbol.upper(), "timeframe": timeframe, "market": market,
+        "configuration_baseline": config_source,
+        "base_config_revision": base.get("revision") if isinstance(base.get("revision"), int) else None,
         "account_mode": "research_dataset_unverified",
         "data_provenance": "caller_supplied_ohlc_not_broker_verified",
         "data_rows": len(candles),
