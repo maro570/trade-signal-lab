@@ -1229,6 +1229,33 @@ private fun TradeDashboard() {
                             onOpenTrades = { activeScreen = "trades" }
                         )
                         Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color(0xFF0B1B29),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1D4051))
+                        ) {
+                            Row(
+                                Modifier.padding(15.dp),
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(11.dp)
+                            ) {
+                                Surface(shape = RoundedCornerShape(13.dp), color = Color(0xFF123B37)) {
+                                    Icon(Icons.Filled.AutoAwesome, contentDescription = null,
+                                        tint = Color(0xFF63E7BD), modifier = Modifier.padding(10.dp).size(21.dp))
+                                }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("آخر تحليل مسجل", fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFEAF3F7), style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        analysisText.take(180).ifBlank { "لا توجد نتيجة تحليل مسجلة حتى الآن." },
+                                        color = Color(0xFF9BB2C1), style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
+                                }
+                                TextButton(onClick = { activeScreen = "stats" }) { Text("التفاصيل") }
+                            }
+                        }
+                        Surface(
                             shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B),
                             border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)),
                             modifier = Modifier.fillMaxWidth()
@@ -2925,7 +2952,7 @@ private fun OperationalPipelineCard(
     val stages = listOf(
         Triple("الخادم", serverConnected, if (serverConnected) "متصل ويستجيب" else "بانتظار الاتصال"),
         Triple("Exness", brokerConnected, if (brokerConnected) "بيانات الوسيط متاحة" else "لم يثبت اتصال البيانات"),
-        Triple("المحركات", engineCount == 8, "$engineCount من 8 محركات ظاهرة"),
+        Triple("المحركات", engineCount == 8, "$engineCount من 8 محركات مسجلة"),
         Triple("التحليل", analysisReady, if (analysisReady) "توجد نتيجة تحليل" else "لم تُسجل نتيجة بعد")
     )
     val completed = stages.count { it.second }
@@ -2982,7 +3009,7 @@ private fun OperationalPipelineCard(
                         Text(stage.third, color = if (stage.second) Color(0xFF65DDB5) else Color(0xFFA4B5C2),
                             style = MaterialTheme.typography.labelSmall)
                     }
-                    Text(if (stage.second) "جاهز" else "انتظار",
+                    Text(if (stage.second) "تم" else "انتظار",
                         color = if (stage.second) Color(0xFF65DDB5) else Color(0xFFFFC36B),
                         style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                 }
