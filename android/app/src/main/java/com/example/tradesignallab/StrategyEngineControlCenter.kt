@@ -230,7 +230,7 @@ fun StrategyEngineControlCenter(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TSL_FRAMES.forEach { frame ->
                             FilterChip(selected = (0 until (row.optJSONArray("timeframes")?.length() ?: 0)).any { row.optJSONArray("timeframes")?.optString(it) == frame },
-                                onClick = { updateEngine(id) { toggleArrayValue(it, "timeframes", frame, TSL_FRAMES).put("enabled", true) } },
+                                onClick = { updateEngine(id) { row -> toggleArrayValue(row, "timeframes", frame, TSL_FRAMES); row.put("enabled", true) } },
                                 label = { Text(frame) })
                         }
                     }
