@@ -133,9 +133,13 @@ def run_cycle(args: argparse.Namespace) -> dict[str, Any]:
             from .strategy_parameter_optimizer import _load_candles, optimize_strategy_parameters
         else:
             from strategy_parameter_optimizer import _load_candles, optimize_strategy_parameters
+        saved_strategy_config = None
+        if getattr(args, "strategy_config", None):
+            saved_strategy_config = json.loads(args.strategy_config.read_text(encoding="utf-8"))
         parameter_optimizer = optimize_strategy_parameters(
             _load_candles(args.strategy_candles), args.strategy_symbol,
-            args.strategy_timeframe, args.strategy_market, args.strategy_cost_bps)
+            args.strategy_timeframe, args.strategy_market, args.strategy_cost_bps,
+            current_config=saved_strategy_config)
     _write_json(output_dir / "strategy-parameter-optimizer.json", parameter_optimizer)
     drift = _run_drift(args.drift_reference, args.drift_current, output_dir)
     statsforecast = {"status": "not_provided"}
@@ -228,6 +232,7 @@ def main() -> int:
     parser.add_argument("--windows", type=int, default=5)
     parser.add_argument("--duckdb-input", type=Path)
     parser.add_argument("--strategy-candles", type=Path)
+    parser.add_argument("--strategy-config", type=Path)
     parser.add_argument("--strategy-symbol")
     parser.add_argument("--strategy-timeframe", choices=("1m", "5m", "15m", "30m", "1h", "4h"))
     parser.add_argument("--strategy-market", choices=("forex", "metals", "energies", "indices", "crypto"))
