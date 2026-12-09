@@ -393,7 +393,7 @@ private fun TradeDashboard() {
     var statsLoading by remember { mutableStateOf(false) }
     var statsRefreshTrigger by remember { mutableIntStateOf(0) }
     LaunchedEffect(activeScreen, baseUrl, appConfigToken, manualRefreshTrigger) {
-        if (activeScreen == "notifications" && appConfigToken.isNotBlank()) {
+        if (activeScreen in setOf("notifications", "stats") && appConfigToken.isNotBlank()) {
             while (true) {
                 val pending = withContext(Dispatchers.IO) {
                     runCatching {
