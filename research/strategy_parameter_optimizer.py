@@ -148,6 +148,7 @@ def optimize_strategy_parameters(
             and candidate_hold_score is not None
             and baseline_hold_score is not None
             and candidate_hold_score > baseline_hold_score
+            and candidate_holdout["expectancy_bps"] > 0
             and candidate_holdout["max_drawdown_bps"] <= max(0.0, baseline_hold["max_drawdown_bps"]) * 1.10
         )
         if not holdout_pass:
