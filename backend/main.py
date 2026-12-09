@@ -5012,6 +5012,10 @@ def _research_optimizer_review_packet() -> dict[str, Any]:
     engine_groups = engine_summary.get("proposals", [])
     if not isinstance(engine_groups, list):
         engine_groups = []
+    try:
+        engine_cohort_count = max(0, int(engine_summary.get("cohort_count", 0) or 0))
+    except (TypeError, ValueError):
+        engine_cohort_count = 0
     compact_engine_groups = []
     for group in engine_groups[:4]:
         if not isinstance(group, dict):
@@ -5035,7 +5039,7 @@ def _research_optimizer_review_packet() -> dict[str, Any]:
         "status": str(summary.get("status", "available" if optimizer_available else "not_provided"))[:64],
         "engine_weight_research": {
             "status": str(engine_summary.get("status", engine_envelope.get("status", "not_provided")))[:64],
-            "cohort_count": int(engine_summary.get("cohort_count", 0) or 0),
+            "cohort_count": engine_cohort_count,
             "groups": compact_engine_groups,
             "approval_eligible": False,
         },
