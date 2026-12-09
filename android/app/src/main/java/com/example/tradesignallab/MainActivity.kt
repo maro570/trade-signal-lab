@@ -437,6 +437,7 @@ private fun TradeDashboard() {
                 }
                 supervisorStatusLoaded = result.isSuccess
                 result.onSuccess { payload ->
+                    statsProviders = JSONObject(payload.toString())
                     val journal = payload.optJSONObject("supervisor") ?: JSONObject()
                     val automaticReview = payload.optJSONObject("automatic_review") ?: JSONObject()
                     val configuredProviders = automaticReview.optJSONObject("providers") ?: JSONObject()
