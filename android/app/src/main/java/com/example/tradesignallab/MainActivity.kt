@@ -221,7 +221,7 @@ private fun TradeDashboard() {
     var liveConfirmToken by remember { mutableStateOf(SecureTokenStore.readAppConfigToken(context).ifBlank { SecureTokenStore.readTradeConfirmation(context) }) }
     var activeScreen by remember {
         mutableStateOf(activity?.intent?.getStringExtra("open_screen")
-            ?.takeIf { it in setOf("home", "trades", "stats", "notifications", "settings") } ?: "home")
+            ?.takeIf { it in setOf("home", "trades", "stats", "analysis", "notifications", "settings") } ?: "home")
     }
     var selectedNotificationEventId by remember { mutableStateOf(activity?.intent?.getStringExtra("event_id").orEmpty()) }
     DisposableEffect(activity) {
@@ -380,6 +380,10 @@ private fun TradeDashboard() {
     var localStrategyReviewBusy by remember { mutableStateOf(false) }
     var localStrategyReviewCompleted by remember { mutableStateOf(false) }
     var statsAiEvents by remember { mutableStateOf<JSONArray?>(null) }
+    var analysisHistoryItems by remember { mutableStateOf(JSONArray()) }
+    var analysisHistoryStatus by remember { mutableStateOf("سجل التحليل لم يتم تحميله بعد.") }
+    var analysisHistoryLoading by remember { mutableStateOf(false) }
+    var analysisHistoryRefreshTrigger by remember { mutableIntStateOf(0) }
     var supervisorEvents by remember { mutableStateOf(JSONArray()) }
     var statsLoadText by remember { mutableStateOf("لم يتم تحميل تقارير الأداء بعد.") }
     var statsLoading by remember { mutableStateOf(false) }
@@ -620,6 +624,27 @@ private fun TradeDashboard() {
                 statsLoadText = "تعذر تحميل بعض تقارير الأداء: ${error.message ?: "خطأ اتصال"}"
             }
             statsLoading = false
+        }
+    }
+
+    LaunchedEffect(activeScreen, baseUrl, appConfigToken, analysisHistoryRefreshTrigger) {
+        if (activeScreen == "analysis") {
+            if (appConfigToken.isBlank()) {
+                analysisHistoryStatus = "أدخل APP_CONFIG_TOKEN لقراءة سجل التحليل المحفوظ على الخادم."
+            } else {
+                analysisHistoryLoading = true
+                analysisHistoryStatus = "جارٍ تحميل آخر 200 حدث محفوظ..."
+                val result = withContext(Dispatchers.IO) { runCatching {
+                    TradeApiClient.aiSupervisorEvents(baseUrl, appConfigToken, "all", 200)
+                } }
+                result.onSuccess { response ->
+                    analysisHistoryItems = response.optJSONArray("items") ?: JSONArray()
+                    analysisHistoryStatus = "تم تحميل ${analysisHistoryItems.length()} حدثًا من سجل الخادم."
+                }.onFailure { error ->
+                    analysisHistoryStatus = "تعذر تحميل سجل التحليل: ${error.message ?: "خطأ اتصال"}"
+                }
+                analysisHistoryLoading = false
+            }
         }
     }
 
@@ -1074,6 +1099,7 @@ private fun TradeDashboard() {
                     Triple("home", "الرئيسية", Icons.Filled.Home),
                     Triple("trades", "الصفقات", Icons.Filled.ShowChart),
                     Triple("stats", "الأداء", Icons.Filled.QueryStats),
+                    Triple("analysis", "التحليل", Icons.Filled.AutoAwesome),
                     Triple("notifications", "التنبيهات", Icons.Filled.Notifications)
                 )
                 destinations.forEach { (route, label, destinationIcon) ->
@@ -1473,6 +1499,14 @@ private fun TradeDashboard() {
                         }
                     }
                     }
+                }
+                "analysis" -> {
+                    AnalysisHistoryScreen(
+                        events = analysisHistoryItems,
+                        loading = analysisHistoryLoading,
+                        status = analysisHistoryStatus,
+                        onRefresh = { analysisHistoryRefreshTrigger++ }
+                    )
                 }
                 "stats" -> {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
@@ -2837,6 +2871,7 @@ private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
         "home" -> "نظرة عامة"
         "trades" -> "الصفقات والتنفيذ"
         "stats" -> "مركز الأداء والتحليل"
+        "analysis" -> "سجل التحليل والفرص"
         "notifications" -> "مركز التنبيهات"
         else -> "إعدادات المنصة"
     }
@@ -2844,6 +2879,7 @@ private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
         "home" -> "كل ما تحتاجه لمتابعة حسابك ومحركاتك"
         "trades" -> "متابعة الفرص والصفقات وسجل Exness"
         "stats" -> "قياس أداء المحركات والاستراتيجيات ومزودي AI"
+        "analysis" -> "الإشارات المرصودة والقرارات وبوابات المخاطر من سجل الخادم"
         "notifications" -> "حالة النظام ومراجعات المخاطر والأحداث المهمة"
         else -> "إدارة الاتصال والحساب وضوابط التشغيل"
     }
@@ -2851,6 +2887,7 @@ private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
         "home" -> Icons.Filled.Home
         "trades" -> Icons.Filled.ShowChart
         "stats" -> Icons.Filled.QueryStats
+        "analysis" -> Icons.Filled.AutoAwesome
         "notifications" -> Icons.Filled.Notifications
         else -> Icons.Filled.Settings
     }
