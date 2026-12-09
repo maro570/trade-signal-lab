@@ -221,12 +221,12 @@ private fun TradeDashboard() {
     var liveConfirmToken by remember { mutableStateOf(SecureTokenStore.readAppConfigToken(context).ifBlank { SecureTokenStore.readTradeConfirmation(context) }) }
     var activeScreen by remember {
         mutableStateOf(activity?.intent?.getStringExtra("open_screen")
-            ?.takeIf { it in setOf("home", "trades", "stats", "analysis", "notifications", "settings") } ?: "home")
+            ?.takeIf { it in setOf("home", "trades", "stats", "analysis", "ai", "notifications", "settings") } ?: "home")
     }
     var selectedNotificationEventId by remember { mutableStateOf(activity?.intent?.getStringExtra("event_id").orEmpty()) }
     DisposableEffect(activity) {
         activity?.setNotificationNavigationHandler { screen, eventId ->
-            activeScreen = if (screen in setOf("home", "trades", "stats", "notifications", "settings")) screen else "home"
+            activeScreen = if (screen in setOf("home", "trades", "stats", "ai", "notifications", "settings")) screen else "home"
             if (eventId.isNotBlank()) selectedNotificationEventId = eventId
         }
         onDispose { activity?.setNotificationNavigationHandler(null) }
@@ -369,6 +369,11 @@ private fun TradeDashboard() {
     var learningProposalItems by remember { mutableStateOf(JSONArray()) }
     var learningProposalBusy by remember { mutableStateOf(false) }
     var learningProposalStatus by remember { mutableStateOf("لم يتم تحميل مقترحات التعلم بعد.") }
+    var aiChatProvider by remember { mutableStateOf("local") }
+    var aiChatMessages by remember { mutableStateOf(listOf<Pair<String, String>>()) }
+    var aiChatInput by remember { mutableStateOf("") }
+    var aiChatBusy by remember { mutableStateOf(false) }
+    var aiChatStatus by remember { mutableStateOf("العقل المحلي على الخادم هو الاختيار الافتراضي. المحادثة استشارية فقط.") }
     var realHistorySnapshot by remember { mutableStateOf<JSONObject?>(null) }
     var realHistoryStatusText by remember { mutableStateOf("سجل Real لم يُفحص بعد.") }
     var realHistoryBusy by remember { mutableStateOf(false) }
@@ -1099,6 +1104,7 @@ private fun TradeDashboard() {
                     Triple("home", "الرئيسية", Icons.Filled.Home),
                     Triple("trades", "الصفقات", Icons.Filled.ShowChart),
                     Triple("stats", "الأداء", Icons.Filled.QueryStats),
+                    Triple("ai", "الذكاء", Icons.Filled.AutoAwesome),
                     Triple("notifications", "التنبيهات", Icons.Filled.Notifications)
                 )
                 destinations.forEach { (route, label, destinationIcon) ->
@@ -1298,6 +1304,125 @@ private fun TradeDashboard() {
                                 }
                                 TextButton(onClick = { activeScreen = "stats" }) { Text("الأداء") }
                             }
+                        }
+                    }
+                }
+                "ai" -> {
+                    UiSectionHeading("محادثة الذكاء الاصطناعي", "العقل المحلي أولاً • مزودو AI الاحتياطيون • استشارة بلا صلاحية تداول")
+                    val providerStatus = statsProviders?.optJSONObject("providers") ?: JSONObject()
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = Color(0xFF0B1B2B),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1B4B55)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Text("حالة مزودي الذكاء الاصطناعي", fontWeight = FontWeight.Bold)
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                listOf("local" to "العقل المحلي", "gemini" to "Gemini", "groq" to "Groq",
+                                    "cloudflare" to "Cloudflare", "zai" to "Z.AI").forEach { (id, label) ->
+                                    val state = providerStatus.optJSONObject(id)
+                                    val ready = state?.optBoolean("ready", state.optBoolean("configured", false)) == true
+                                    Surface(shape = RoundedCornerShape(50),
+                                        color = if (ready) Color(0xFF123F35) else Color(0xFF263342)) {
+                                        Text("$label • ${if (ready) "جاهز" else "غير جاهز"}",
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (ready) Color(0xFF65E8B9) else Color(0xFFB4C2CF))
+                                    }
+                                }
+                            }
+                            Text("اختر مسار الرد", fontWeight = FontWeight.SemiBold)
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf("local" to "محلي", "auto" to "تلقائي", "gemini" to "Gemini",
+                                    "groq" to "Groq", "cloudflare" to "Cloudflare", "zai" to "Z.AI").forEach { (id, label) ->
+                                    FilterChip(selected = aiChatProvider == id, onClick = { aiChatProvider = id },
+                                        enabled = !aiChatBusy, label = { Text(label) })
+                                }
+                            }
+                            Text("المحلي يرسل الرسائل إلى llama.cpp على الخادم. التلقائي يستخدم التوجيه المتاح ثم يحاول المحلي عند تعذر المزودين. لا يستطيع أي مزود تنفيذ صفقة أو تغيير إعدادات.",
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF081522),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)),
+                        modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (aiChatMessages.isEmpty()) {
+                                Text("ابدأ بسؤال عن حالة المحركات أو نتائج Demo أو تفسير إشارة. لن تُرسل بيانات اعتماد Exness إلى المحادثة.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                aiChatMessages.takeLast(16).forEach { (role, message) ->
+                                    Surface(shape = RoundedCornerShape(14.dp),
+                                        color = if (role == "user") Color(0xFF123A37) else Color(0xFF14283A),
+                                        modifier = Modifier.fillMaxWidth()) {
+                                        Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(if (role == "user") "أنت" else "الذكاء الاصطناعي",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (role == "user") Color(0xFF6AE7BD) else Color(0xFF82C7FF))
+                                            SelectionContainer {
+                                                Text(message, style = MaterialTheme.typography.bodyMedium,
+                                                    color = Color(0xFFE7F1F7))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            OutlinedTextField(
+                                value = aiChatInput,
+                                onValueChange = { aiChatInput = it.take(4000) },
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !aiChatBusy,
+                                label = { Text("اكتب رسالتك") },
+                                placeholder = { Text("مثال: راجع أداء المحركات الثمانية من بيانات Demo…") },
+                                minLines = 2,
+                                maxLines = 5
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    enabled = !aiChatBusy && aiChatInput.isNotBlank() && appConfigToken.isNotBlank() && serverConnected,
+                                    onClick = {
+                                        val prompt = aiChatInput.trim()
+                                        val nextMessages = aiChatMessages + ("user" to prompt)
+                                        aiChatMessages = nextMessages
+                                        aiChatInput = ""
+                                        aiChatBusy = true
+                                        aiChatStatus = "جارٍ إرسال الرسالة إلى ${aiChatProvider}…"
+                                        scope.launch {
+                                            val payload = JSONArray().apply {
+                                                nextMessages.takeLast(14).forEach { (role, message) ->
+                                                    put(JSONObject().put("role", role).put("content", message))
+                                                }
+                                            }
+                                            val result = withContext(Dispatchers.IO) {
+                                                runCatching { TradeApiClient.chatWithAI(baseUrl, appConfigToken, aiChatProvider, payload) }
+                                            }
+                                            result.onSuccess { response ->
+                                                val reply = response.optString("reply").ifBlank { "لم يصل نص رد من المزود." }
+                                                aiChatMessages = aiChatMessages + ("assistant" to reply)
+                                                val provider = response.optString("provider", aiChatProvider)
+                                                val model = response.optString("model")
+                                                aiChatStatus = "ردّ: $provider" + if (model.isNotBlank()) " • $model" else ""
+                                            }.onFailure { error ->
+                                                aiChatStatus = "فشل الرد: ${error.message ?: "خطأ اتصال"}"
+                                            }
+                                            aiChatBusy = false
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    if (aiChatBusy) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp)
+                                    else Text("إرسال")
+                                }
+                                OutlinedButton(enabled = !aiChatBusy, onClick = {
+                                    aiChatMessages = emptyList()
+                                    aiChatStatus = "تم مسح المحادثة من الشاشة فقط."
+                                }) { Text("محادثة جديدة") }
+                            }
+                            Text(aiChatStatus, style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -2832,6 +2957,7 @@ private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
         "home" -> "نظرة عامة"
         "trades" -> "الصفقات والتنفيذ"
         "stats" -> "مركز الأداء والتحليل"
+        "ai" -> "محادثة الذكاء الاصطناعي"
         "notifications" -> "مركز التنبيهات"
         else -> "إعدادات المنصة"
     }
@@ -2839,6 +2965,7 @@ private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
         "home" -> "كل ما تحتاجه لمتابعة حسابك ومحركاتك"
         "trades" -> "متابعة الفرص والصفقات وسجل Exness"
         "stats" -> "أداء المحركات والاستراتيجيات وسجل التحليل والفرص"
+        "ai" -> "المساعد المحلي ومزودو الذكاء الاصطناعي"
         "notifications" -> "حالة النظام ومراجعات المخاطر والأحداث المهمة"
         else -> "إدارة الاتصال والحساب وضوابط التشغيل"
     }
@@ -2846,6 +2973,7 @@ private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
         "home" -> Icons.Filled.Home
         "trades" -> Icons.Filled.ShowChart
         "stats" -> Icons.Filled.QueryStats
+        "ai" -> Icons.Filled.AutoAwesome
         "notifications" -> Icons.Filled.Notifications
         else -> Icons.Filled.Settings
     }
