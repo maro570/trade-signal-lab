@@ -365,6 +365,7 @@ private fun TradeDashboard() {
     var engineConfigBusy by remember { mutableStateOf(false) }
     var demoOptimization by remember { mutableStateOf<JSONObject?>(null) }
     var demoOptimizationStatus by remember { mutableStateOf("اقتراحات التحسين لم تُحمّل بعد.") }
+    var researchEvidence by remember { mutableStateOf<JSONObject?>(null) }
     var learningProposalItems by remember { mutableStateOf(JSONArray()) }
     var learningProposalBusy by remember { mutableStateOf(false) }
     var learningProposalStatus by remember { mutableStateOf("لم يتم تحميل مقترحات التعلم بعد.") }
@@ -565,6 +566,7 @@ private fun TradeDashboard() {
                     var engineHistory = JSONArray()
                     var optimization: JSONObject? = null
                     var realHistory: JSONObject? = null
+                    var researchBundle: JSONObject? = null
                     if (appConfigToken.isNotBlank()) {
                         runCatching { TradeApiClient.aiSupervisorStrategyFamilyPerformance(baseUrl, appConfigToken) }
                             .onSuccess { strategies = it.optJSONArray("results") ?: JSONArray() }
@@ -586,8 +588,10 @@ private fun TradeDashboard() {
                         runCatching { TradeApiClient.realHistoryStatus(baseUrl, appConfigToken) }
                             .onSuccess { realHistory = it }
                             .onFailure { realHistoryStatusText = "تعذر تحميل سجل Real: ${it.message}" }
+                        runCatching { TradeApiClient.latestResearchEvidence(baseUrl, appConfigToken) }
+                            .onSuccess { researchBundle = it }
                     }
-                    arrayOf(forecast, runtime, providers, strategies, events, controls, controlHistory, engines, engineHistory, optimization, realHistory)
+                    arrayOf(forecast, runtime, providers, strategies, events, controls, controlHistory, engines, engineHistory, optimization, realHistory, researchBundle)
                 }
             }
             result.onSuccess { values ->
@@ -604,6 +608,7 @@ private fun TradeDashboard() {
                 engineConfigStatus = if (engineConfig != null) "تم تحميل إعدادات المحركات • الإصدار ${engineConfig?.optInt("revision", 0)}" else "تعذر تحميل إعدادات المحركات؛ تحقق من APP_CONFIG_TOKEN."
                 demoOptimization = values[9] as? JSONObject
                 realHistorySnapshot = values[10] as? JSONObject
+                researchEvidence = values[11] as? JSONObject
                 if (realHistorySnapshot != null) realHistoryStatusText = if (realHistorySnapshot?.optString("status") == "skipped_no_real_profile") "حساب Real غير مربوط بعد." else "تم تحميل سجل Real المنفصل؛ المزامنة للقراءة فقط."
                 demoOptimizationStatus = if (demoOptimization != null) "اقتراحات مبنية على صفقات Demo المغلقة فقط • لا تغييرات تلقائية" else "لا توجد بيانات كافية أو تعذر تحميل الاقتراحات."
                 statsLoadText = if (appConfigToken.isBlank()) {
@@ -1556,6 +1561,48 @@ private fun TradeDashboard() {
                                 }
                             }
                         )
+                        run {
+                            val optimizerEnvelope = researchEvidence?.optJSONObject("reports")?.optJSONObject("strategy_parameter_optimizer")
+                            val optimizerStatus = optimizerEnvelope?.optString("status", "not_provided") ?: "not_provided"
+                            val optimizerReport = optimizerEnvelope?.optJSONObject("summary")
+                            Surface(shape = RoundedCornerShape(18.dp), color = Color(0xFF0B1B2B),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1B4B55)),
+                                modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    Text("محرك تحسين إعدادات الاستراتيجيات", fontWeight = FontWeight.Bold)
+                                    Text(
+                                        when (optimizerStatus) {
+                                            "available" -> "وصل تقرير البحث المنفصل. راجع نتائج الاختبار قبل أي اعتماد."
+                                            "invalid" -> "آخر تقرير بحث غير صالح؛ لم يتم استخدامه."
+                                            else -> "لم يصل تقرير تحسين المعلمات من عامل البحث بعد."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (optimizerReport != null) {
+                                        Text("الحالة: " + optimizerReport.optString("status", "غير محدد") +
+                                            " • تغييرات اجتازت اختبار البحث: " +
+                                            (optimizerReport.optJSONArray("changes")?.let { rows ->
+                                                (0 until rows.length()).count { rows.optJSONObject(it)?.optString("status") == "candidate_passed_holdout_research_only" }
+                                            } ?: 0),
+                                            style = MaterialTheme.typography.bodySmall)
+                                        val changes = optimizerReport.optJSONArray("changes") ?: JSONArray()
+                                        for (j in 0 until minOf(changes.length(), 6)) {
+                                            val item = changes.optJSONObject(j) ?: continue
+                                            Text(item.optString("strategy_key") + " • قوة الإشارة: " +
+                                                item.optInt("current_minimum_strength", 0) + " ← " +
+                                                item.optInt("candidate_minimum_strength", 0) + " • " +
+                                                item.optString("status"),
+                                                style = MaterialTheme.typography.labelSmall)
+                                        }
+                                        Text("النتيجة بحثية فقط: مصدر الشموع وتكلفة التداول غير مثبتين من Exness، ولذلك الاعتماد معطّل.",
+                                            style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFC36B))
+                                    } else {
+                                        Text("عند رفع تقرير عامل البحث سيظهر هنا. لا تُعرض إعدادات على أنها الأفضل دون اختبار زمني وتكاليف موثقة.",
+                                            style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFC36B))
+                                    }
+                                }
+                            }
+                        }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val accuracy = headline?.optDouble("directional_accuracy_pct", Double.NaN)
                             val accuracyAccent = if (accuracy == null || !accuracy.isFinite()) Color(0xFF6BBEFF)
