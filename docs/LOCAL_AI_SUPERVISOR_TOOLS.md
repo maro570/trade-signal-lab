@@ -13,6 +13,19 @@ At most three tool calls are executed per chat turn. Tool names must match the c
 OpenAI-style tool calls falls back to ordinary chat. llama.cpp is started with \`--jinja\`;
 compatibility must still be smoke-tested on the actual server.
 
+## Cloudflare edge supervision
+
+The local AI exposes a read-only `get_cloudflare_edge_health` tool and includes its result
+in the project control-plane snapshot. It probes the fixed public Worker health route over
+HTTPS with a short timeout, no redirects, and no proxy environment variables. The Worker
+health route is deliberately independent of the upstream application: a healthy edge probe
+confirms that the Worker responds, not that Blitz or Exness is healthy. The endpoint returns
+only Worker identity, a request ID, timestamp, and whether the proxy origin is configured.
+No Cloudflare API token, broker credential, account data, or write action is exposed.
+
+The probe becomes available after the Worker update is deployed. Until then, the local AI
+reports the edge check as unreachable/unsupported rather than claiming success.
+
 ## Automatic chat fallback
 
 When the quota-aware remote chat route has no usable provider result, `provider=auto`
