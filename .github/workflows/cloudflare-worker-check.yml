@@ -32,6 +32,6 @@ jobs:
         with:
           node-version: '22'
       - name: Check Worker JavaScript syntax
-        run: node --check cloudflare/worker.js
+        run: node --input-type=module --check < cloudflare/worker.js
       - name: Validate Wrangler configuration and build
         run: npx --yes wrangler@4 deploy cloudflare/worker.js --name trade-signal-lab --compatibility-date 2026-12-06 --dry-run
