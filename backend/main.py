@@ -5006,7 +5006,9 @@ def _research_optimizer_review_packet() -> dict[str, Any]:
     qualified = sum(1 for row in changes if isinstance(row, dict)
                     and row.get("status") == "candidate_passed_holdout_research_only")
     engine_envelope = reports.get("engine_weight_proposals", {}) if isinstance(reports, dict) else {}
-    engine_summary = engine_envelope.get("summary", {}) if isinstance(engine_envelope, dict) else {}
+    if not isinstance(engine_envelope, dict):
+        engine_envelope = {}
+    engine_summary = engine_envelope.get("summary", {})
     if not isinstance(engine_summary, dict):
         engine_summary = {}
     engine_groups = engine_summary.get("proposals", [])
