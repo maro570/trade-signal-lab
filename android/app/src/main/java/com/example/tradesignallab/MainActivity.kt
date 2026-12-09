@@ -2575,7 +2575,7 @@ private fun TradeDashboard() {
                     OutlinedTextField(value = exnessGatewayInput, onValueChange = { exnessGatewayInput = it }, label = { Text("Exness Gateway من DNS widget") },
                         placeholder = { Text("الصق عنوان Gateway من Exness Key Management") },
                         singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Text("لا تستخدم https://api.exness.com أو https://api.exness-api.com؛ هذان عنوانان توضيحيان وليسا Gateway لحسابك. افتح Exness Key Management وانسخ العنوان الظاهر في DNS widget.",
+                    Text("استخدم أحد عناوين DNS الرسمية الظاهرة في Exness Key Management: https://api.exness.com أو https://api.exness-api.com. أدخل اسم المضيف أو رابط HTTPS الأساسي فقط دون مسار أو استعلام.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(exnessUniverseAuditText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(value = appConfigToken, onValueChange = { appConfigToken = it; SecureTokenStore.saveAppConfigToken(context, it) }, label = { Text("APP_CONFIG_TOKEN (مختلف عن TSL_API_TOKEN)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
@@ -2590,7 +2590,8 @@ private fun TradeDashboard() {
                                     runCatching {
                                         TradeApiClient.configureExnessAccountProfile(
                                             baseUrl, appConfigToken, exnessAccountMode,
-                                            exnessApiKeyInput, exnessPrivateKeyInput, exnessAccountIdInput, exnessGatewayInput
+                                            exnessApiKeyInput, exnessPrivateKeyInput, exnessAccountIdInput,
+                                            exnessGatewayInput.trim().let { if (it.startsWith("https://", ignoreCase = true)) it else "https://$it" }
                                         )
                                     }
                                 }
