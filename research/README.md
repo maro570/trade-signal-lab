@@ -189,6 +189,39 @@ equity curve, or fill missing reports with fabricated metrics. Evidently drift i
 reported as an HTML artifact plus sample metadata; the metadata is not a numeric
 drift score. DuckDB emits only aggregate row/column/null counts, not raw rows.
 
+### Strategy parameter optimizer (research worker only)
+
+The optional strategy parameter search tunes the six existing `minimum_strength`
+thresholds (0–3) without changing the production configuration. It uses the first
+60% of the supplied chronological data as warm-up/training, selects candidates on
+the next 20%, and evaluates the selected candidates once on the untouched final
+20%. The objective penalizes drawdown and requires at least 30 closed validation
+and holdout observations per strategy. It writes `strategy-parameter-optimizer.json`
+and the evidence aggregator includes that report in the sanitized handoff.
+
+The CSV must contain `timestamp,open,high,low,close` and optional `volume`.
+Timestamps are Unix seconds in strictly increasing order. At least 240 and at most
+2000 candles are required. Supply an explicit round-trip cost estimate; missing
+costs are never treated as zero.
+
+```bash
+python research/run_research_cycle.py \
+  --forecast-db /data/readonly/forecast_monitor.sqlite3 \
+  --output-dir research-output \
+  --strategy-candles /data/readonly/EURUSD-5m.csv \
+  --strategy-symbol EURUSD --strategy-timeframe 5m --strategy-market forex \
+  --strategy-cost-bps 2.5
+```
+
+The supplied CSV and cost estimate are **not** considered broker-verified by this
+tool. Even a candidate that passes the untouched holdout is marked
+`approval_eligible=false`; it cannot enter the Demo approval queue until its
+source is independently tied to Exness Demo and spread, commission, fees, swap,
+slippage, volume and account-currency semantics are reconciled. No production
+configuration is written, no Real data is used, and no orders are sent. The
+optimizer searches only an existing signal-strength control; it does not claim
+to optimize undocumented indicator constants such as RSI/EMA periods.
+
 ### Engine and strategy proposal reports
 
 The research cycle also emits `engine-weight-proposals.json`. It compares only the
