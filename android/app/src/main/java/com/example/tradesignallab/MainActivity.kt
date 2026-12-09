@@ -2410,6 +2410,36 @@ private fun TradeDashboard() {
                                         Text("محرك " + item.optString("engine") + ": " + item.optDouble("current_weight", 0.0) + " ← " + item.optDouble("suggested_weight", 0.0) + " • " + item.optString("reason"),
                                             style = MaterialTheme.typography.bodySmall)
                                     }
+                                    val optimizer = evidence.optJSONObject("research_optimizer") ?: JSONObject()
+                                    val optimizerStatus = optimizer.optString("status", "not_provided")
+                                    Text(
+                                        "محرك تحسين المعلمات: " + optimizerStatus +
+                                            " • مرشحو البحث: " + optimizer.optInt("candidate_count") +
+                                            " • اجتازوا الاختبار المحجوز: " + optimizer.optInt("holdout_passed_research_candidates"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFF9CCEFF)
+                                    )
+                                    if (optimizerStatus != "not_provided") {
+                                        Text(
+                                            "نتيجة المحرك البحثي للعرض والتحليل فقط؛ لا تدخل في الإعدادات المعتمدة قبل تحقق خادم Exness Demo من مصدر البيانات والتكاليف.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        val optimizerCandidates = optimizer.optJSONArray("candidates") ?: JSONArray()
+                                        for (k in 0 until minOf(optimizerCandidates.length(), 6)) {
+                                            val candidate = optimizerCandidates.optJSONObject(k) ?: continue
+                                            Text(
+                                                "بحث " + candidate.optString("strategy_key") + ": " +
+                                                    candidate.optInt("current_minimum_strength", -1) + " ← " +
+                                                    candidate.optInt("candidate_minimum_strength", -1) +
+                                                    " • " + candidate.optString("status"),
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                        Text("سبب الحظر: " + optimizer.optString("block_reason"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFFFFC36B))
+                                    }
                                     Text("الموافقة تحفظ إعدادات البحث فقط؛ لا ترسل أوامر تداول ولا تفعّل Real.",
                                         style = MaterialTheme.typography.labelSmall, color = Color(0xFF70E8C0))
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
