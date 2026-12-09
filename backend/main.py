@@ -1293,7 +1293,21 @@ def ai_supervisor_store_research_evidence(
     """Accept only a bounded, sanitized report from the isolated research worker."""
     _require_supervisor_admin(x_admin_token)
     try:
-        return research_evidence_store.save_bundle(req.bundle)
+        saved = research_evidence_store.save_bundle(req.bundle)
+        optimizer_envelope = req.bundle.get("reports", {}).get("strategy_parameter_optimizer", {})
+        optimizer_report = optimizer_envelope.get("summary", {}) if isinstance(optimizer_envelope, dict) else {}
+        changes = optimizer_report.get("changes", []) if isinstance(optimizer_report, dict) else []
+        qualified = [row for row in changes if isinstance(row, dict)
+                     and row.get("status") == "candidate_passed_holdout_research_only"]
+        if qualified:
+            generated = str(req.bundle.get("generated_at_utc", "latest"))[:48]
+            ai_supervisor.record_event(
+                event_id=f"strategy-parameter-research:{generated}",
+                account_mode="system", event_type="ai_review",
+                payload={"status": "review_required", "component": "strategy_parameter_optimizer",
+                         "reason": "research_candidates_require_verified_demo_cost_evidence",
+                         "details": {"summary": "وصل تقرير بحث لإعدادات الاستراتيجيات واجتاز بعض المرشحين اختبار البيانات المحجوزة. التقرير بحثي فقط؛ لا يمكن اعتماده قبل التحقق من مصدر Exness Demo والتكاليف."}})
+        return saved
     except (ValueError, TypeError) as exc:
         raise HTTPException(422, str(exc)) from None
 
