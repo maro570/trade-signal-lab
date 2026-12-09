@@ -201,6 +201,7 @@ def run_cycle(args: argparse.Namespace) -> dict[str, Any]:
         "forecast_benchmark": forecast,
         "engine_weight_proposals": engine_proposals,
         "strategy_proposals": strategy_proposals,
+        "strategy_parameter_optimizer": parameter_optimizer,
         "evidently_drift": drift,
         "statsforecast_baseline": statsforecast,
         "duckdb_quality": duckdb,
