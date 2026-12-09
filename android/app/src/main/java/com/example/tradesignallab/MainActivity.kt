@@ -1394,10 +1394,17 @@ private fun TradeDashboard() {
                             }
                         }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        UiMetricCard("طلبات", filteredJournal.size.toString(), "سجل التطبيق", Color(0xFF6BBEFF), Modifier.weight(1f))
-                        UiMetricCard("صفقات", filteredBrokerDeals.size.toString(), "سجل Exness", Color(0xFF42DDAA), Modifier.weight(1f))
+                    val closedExnessDeals = filteredBrokerDeals.count { event ->
+                        val deal = event.optJSONObject("deal") ?: event
+                        deal.optString("type").equals("close", ignoreCase = true)
                     }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        UiMetricCard("طلبات التطبيق", filteredJournal.size.toString(), "سجل الطلبات", Color(0xFF6BBEFF), Modifier.weight(1f))
+                        UiMetricCard("أحداث الوسيط", filteredBrokerDeals.size.toString(), "سجل Exness", Color(0xFF42DDAA), Modifier.weight(1f))
+                        UiMetricCard("إغلاقات", closedExnessDeals.toString(), "أحداث close", Color(0xFFFFC36B), Modifier.weight(1f))
+                    }
+                    Text("عدد الإغلاقات المرصودة لا يمثل صافي الربح؛ تفاصيل التكلفة والعملة ومطابقة الصفقة ما زالت قيد التحقق.",
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val confirmedRequests = filteredJournal.count {
                         it.optString("status").lowercase() in setOf("confirmed", "closed")
                     }
