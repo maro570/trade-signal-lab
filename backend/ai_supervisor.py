@@ -425,6 +425,158 @@ def strategy_family_metrics() -> dict[str, Any]:
     }
 
 
+def strategy_strength_parameter_suggestions(current_config: dict[str, Any],
+                                                   minimum_trades: int = 30,
+                                                   minimum_days: int = 7) -> list[dict[str, Any]]:
+    """Suggest only higher signal-strength thresholds from cost-inclusive Demo closes.
+
+    Candidate signatures are captured at decision time. Real outcomes are absent
+    from demo_trade_outcomes by construction. This is cohort evidence, not causal proof.
+    """
+    if not isinstance(current_config, dict) or not isinstance(current_config.get("strategies"), dict):
+        raise ValueError("strategy_config_required")
+    minimum_trades = max(30, int(minimum_trades))
+    minimum_days = max(7, int(minimum_days))
+    db = _connect()
+    try:
+        outcomes = db.execute(
+            """SELECT instrument,timeframe,direction,net_pnl,currency,closed_at,evidence_json
+               FROM demo_trade_outcomes WHERE execution_costs_included=1 ORDER BY closed_at ASC"""
+        ).fetchall()
+        attributions = {
+            row["client_request_id"]: row["strategy_json"]
+            for row in db.execute("SELECT client_request_id,strategy_json FROM demo_candidate_attributions")
+        }
+    finally:
+        db.close()
+
+    strategy_ids = (
+        "ema_directional_efficiency_trend", "donchian_atr_breakout",
+        "bollinger_rsi_mean_reversion", "macd_roc_momentum",
+        "volatility_expansion", "liquidity_sweep_reversal",
+    )
+    grouped: dict[str, list[dict[str, Any]]] = {key: [] for key in strategy_ids}
+    for outcome in outcomes:
+        try:
+            evidence = json.loads(outcome["evidence_json"] or "{}")
+            details = evidence.get("details", {}) if isinstance(evidence, dict) else {}
+            request_id = details.get("client_request_id")
+            signature = json.loads(attributions.get(request_id, "{}") or "{}")
+            signals = signature.get("strategy_signals", [])
+            if not isinstance(signals, list):
+                continue
+            for signal in signals:
+                if not isinstance(signal, dict):
+                    continue
+                key = signal.get("strategy")
+                strength = signal.get("strength")
+                if (key not in grouped or str(signal.get("direction", "")).lower() != outcome["direction"]
+                        or signal.get("enabled", True) is not True
+                        or signal.get("applicable", True) is not True
+                        or not isinstance(strength, int) or isinstance(strength, bool)
+                        or not 1 <= strength <= 5
+                        or float(signal.get("weight", 1.0)) <= 0):
+                    continue
+                grouped[key].append({
+                    "strength": strength, "instrument": outcome["instrument"],
+                    "timeframe": outcome["timeframe"], "net_pnl": float(outcome["net_pnl"]),
+                    "currency": outcome["currency"], "closed_at": outcome["closed_at"],
+                })
+        except (TypeError, ValueError, KeyError):
+            continue
+
+    def metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
+        count = len(rows)
+        currencies = sorted({row["currency"] for row in rows})
+        if not count or len(currencies) != 1:
+            return {"closed_demo_trades": count, "status": "mixed_currency_or_empty"}
+        pnls = [float(row["net_pnl"]) for row in rows]
+        wins = [value for value in pnls if value > 0]
+        losses = [value for value in pnls if value < 0]
+        gross_profit, gross_loss = sum(wins), abs(sum(losses))
+        equity = peak = drawdown = 0.0
+        for value in pnls:
+            equity += value
+            peak = max(peak, equity)
+            drawdown = max(drawdown, peak - equity)
+        first = datetime.fromisoformat(rows[0]["closed_at"])
+        last = datetime.fromisoformat(rows[-1]["closed_at"])
+        days = max(0.0, (last - first).total_seconds() / 86400.0)
+        pf = gross_profit / gross_loss if gross_loss else (999.0 if gross_profit else None)
+        return {
+            "closed_demo_trades": count, "currency": currencies[0],
+            "observed_days": round(days, 2),
+            "win_rate": round(len(wins) / count, 4),
+            "expectancy_per_trade": round(sum(pnls) / count, 6),
+            "profit_factor": round(pf, 4) if pf is not None else None,
+            "max_drawdown_currency": round(drawdown, 6),
+        }
+
+    suggestions = []
+    for key in strategy_ids:
+        settings = current_config["strategies"].get(key, {})
+        current_threshold = int(settings.get("minimum_strength", 1))
+        rows = grouped[key]
+        baseline_rows = [row for row in rows if row["strength"] >= current_threshold]
+        baseline = metrics(baseline_rows)
+        candidates = []
+        for threshold in range(current_threshold + 1, 6):
+            selected = [row for row in rows if row["strength"] >= threshold]
+            summary = metrics(selected)
+            if summary.get("closed_demo_trades", 0) < minimum_trades:
+                continue
+            if summary.get("observed_days", 0) < minimum_days:
+                continue
+            if (summary.get("expectancy_per_trade", 0) <= 0
+                    or (summary.get("profit_factor") or 0) < 1.2
+                    or summary.get("win_rate", 0) < 0.52):
+                continue
+            baseline_expectancy = float(baseline.get("expectancy_per_trade", 0) or 0)
+            material_gain = summary["expectancy_per_trade"] >= baseline_expectancy + max(
+                0.01, abs(baseline_expectancy) * 0.10)
+            if not material_gain:
+                continue
+            if summary["max_drawdown_currency"] > max(0.0, baseline.get("max_drawdown_currency", 0)) * 1.10:
+                continue
+            segments: dict[tuple[str, str], list[dict[str, Any]]] = {}
+            for row in selected:
+                segments.setdefault((row["instrument"], row["timeframe"]), []).append(row)
+            qualified_segments = 0
+            for segment_rows in segments.values():
+                segment = metrics(segment_rows)
+                if (segment.get("closed_demo_trades", 0) >= 10
+                        and segment.get("observed_days", 0) >= minimum_days
+                        and segment.get("expectancy_per_trade", 0) > 0
+                        and (segment.get("profit_factor") or 0) >= 1.1):
+                    qualified_segments += 1
+            if qualified_segments >= 2:
+                candidates.append((summary["expectancy_per_trade"], threshold, summary, qualified_segments))
+        if candidates:
+            _, threshold, selected_metrics, qualified_segments = max(
+                candidates, key=lambda item: (item[0], -item[1]))
+            suggestions.append({
+                "strategy_key": key, "action": "suggest_minimum_strength_increase",
+                "current_minimum_strength": current_threshold,
+                "suggested_minimum_strength": threshold,
+                "reason": "Higher-strength signals improved net Demo expectancy on at least two instrument/timeframe cohorts with sufficient cost-inclusive samples.",
+                "baseline": baseline, "candidate": selected_metrics,
+                "qualified_instrument_timeframe_segments": qualified_segments,
+                "search_direction": "increase_only_from_observed_signals",
+                "account_mode": "demo", "real_data_used": False,
+            })
+        else:
+            suggestions.append({
+                "strategy_key": key, "action": "hold_insufficient_or_mixed_strength_evidence",
+                "current_minimum_strength": current_threshold,
+                "suggested_minimum_strength": current_threshold,
+                "reason": "No higher threshold passed minimum samples, duration, net expectancy, profit factor, win rate, drawdown and two-cohort checks.",
+                "baseline": baseline, "qualified_instrument_timeframe_segments": 0,
+                "search_direction": "increase_only_from_observed_signals",
+                "account_mode": "demo", "real_data_used": False,
+            })
+    return suggestions
+
+
 def list_strategies(limit: int = 100) -> list[dict[str, Any]]:
     db = _connect()
     try:
