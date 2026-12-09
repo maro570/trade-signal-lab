@@ -531,6 +531,32 @@ def analyze(req: AnalyzeRequest, source="user_supplied", live=False):
     # Additional APK-catalogue strategies contribute modest confluence points.
     # Correlated indicators are deliberately weighted lightly; scores are not probabilities.
     iv = indicator_values
+    # SMC/ICT and Wyckoff confluence: low-weight confirmations only; never
+    # treat heuristic OHLC zones as actual order-book liquidity.
+    if iv.get("CHoCH") == "bullish":
+        up += 6; ur.append("CHoCH صاعد بعد كسر هيكل هابط"); used.append("SMC change of character")
+    elif iv.get("CHoCH") == "bearish":
+        down += 6; dr.append("CHoCH هابط بعد كسر هيكل صاعد"); used.append("SMC change of character")
+    elif iv.get("BOS") == "bullish":
+        up += 4; ur.append("BOS صاعد بإغلاق مؤكد"); used.append("SMC break of structure")
+    elif iv.get("BOS") == "bearish":
+        down += 4; dr.append("BOS هابط بإغلاق مؤكد"); used.append("SMC break of structure")
+    if iv.get("Liquidity_Sweep") == "sell_side":
+        up += 5; ur.append("سحب سيولة أسفل قاع مؤكد ثم استعادة المستوى"); used.append("ICT liquidity sweep")
+    elif iv.get("Liquidity_Sweep") == "buy_side":
+        down += 5; dr.append("سحب سيولة أعلى قمة مؤكدة ثم فقد المستوى"); used.append("ICT liquidity sweep")
+    if iv.get("FVG") == "bullish":
+        up += 2; ur.append("فجوة قيمة عادلة صاعدة مرصودة (FVG)")
+    elif iv.get("FVG") == "bearish":
+        down += 2; dr.append("فجوة قيمة عادلة هابطة مرصودة (FVG)")
+    if iv.get("Order_Block") == "bullish":
+        up += 2; ur.append("منطقة شمعة طلب سابقة لكسر صاعد (Order Block)")
+    elif iv.get("Order_Block") == "bearish":
+        down += 2; dr.append("منطقة شمعة عرض سابقة لكسر هابط (Order Block)")
+    if iv.get("Wyckoff_Event") == "spring":
+        up += 4; ur.append("Wyckoff spring: كسر قاع النطاق ثم إغلاق داخله"); used.append("Wyckoff range event")
+    elif iv.get("Wyckoff_Event") == "upthrust":
+        down += 4; dr.append("Wyckoff upthrust: تجاوز قمة النطاق ثم إغلاق دونه"); used.append("Wyckoff range event")
     if iv.get("Supertrend_direction") == "up":
         up += 5; ur.append("Supertrend يدعم الاتجاه الصاعد"); used.append("Supertrend")
     elif iv.get("Supertrend_direction") == "down":
