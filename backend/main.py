@@ -4036,6 +4036,33 @@ async def _ai_supervisor_start_loop():
                                 },
                             },
                         )
+
+                    # Turn the deterministic Demo-only learning result into a durable
+                    # approval item automatically. The AI review remains advisory;
+                    # only the deterministic evidence gates build the exact snapshot.
+                    try:
+                        admin_token = os.getenv("APP_CONFIG_TOKEN", "").strip()
+                        if len(admin_token) >= 32 and not await asyncio.to_thread(
+                                learning_approval_store.has_recent_proposal,
+                                int(strategy_cfg["revision"]), int(engine_cfg["revision"]), 24):
+                            proposal_result = await asyncio.to_thread(
+                                create_ai_learning_proposal, x_admin_token=admin_token)
+                            if proposal_result.get("status") == "pending":
+                                logging.info("Demo learning proposal queued for user approval")
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as proposal_exc:
+                        logging.warning("Scheduled Demo learning proposal was not created: %s",
+                                        type(proposal_exc).__name__)
+                        try:
+                            ai_supervisor.record_event(
+                                event_id=f"scheduled-learning-proposal-error:{time.time_ns()}",
+                                account_mode="system", event_type="exception",
+                                payload={"component": "scheduled_demo_learning_approval",
+                                         "error_type": type(proposal_exc).__name__,
+                                         "status": "proposal_creation_failed"})
+                        except Exception:
+                            pass
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
