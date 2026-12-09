@@ -1923,6 +1923,7 @@ private fun TradeDashboard() {
                                         Text("اقتراح " + proposal.optString("proposal_id", "—"), fontWeight = FontWeight.SemiBold)
                                         val evidence = proposal.optJSONObject("evidence") ?: JSONObject()
                                         val strategyRows = evidence.optJSONArray("strategy_suggestions") ?: JSONArray()
+                                        val parameterRows = evidence.optJSONArray("strategy_parameter_suggestions") ?: JSONArray()
                                         val engineRows = evidence.optJSONArray("engine_suggestions") ?: JSONArray()
                                         Text("أدلة Demo فقط • " + evidence.optInt("forward_forecast_samples") + " توقعًا أماميًا • " + evidence.optInt("qualified_comparable_engine_groups") + " مجموعات محركات قابلة للمقارنة",
                                             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1932,6 +1933,22 @@ private fun TradeDashboard() {
                                             val suggested = item.optDouble("suggested_weight", Double.NaN)
                                             Text("استراتيجية " + item.optString("strategy_key") + ": " + (if (current.isFinite()) "%.2f".format(current) else "—") + " ← " + (if (suggested.isFinite()) "%.2f".format(suggested) else "—") + " • " + item.optString("reason"),
                                                 style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        for (j in 0 until minOf(parameterRows.length(), 6)) {
+                                            val item = parameterRows.optJSONObject(j) ?: continue
+                                            if (item.optString("action") == "suggest_minimum_strength_increase") {
+                                                val baseline = item.optJSONObject("baseline") ?: JSONObject()
+                                                val candidate = item.optJSONObject("candidate") ?: JSONObject()
+                                                Text("تحسين " + item.optString("strategy_key") + ": الحد الأدنى للقوة " +
+                                                    item.optInt("current_minimum_strength") + " ← " +
+                                                    item.optInt("suggested_minimum_strength") + " • " +
+                                                    baseline.optInt("closed_demo_trades") + " إلى " +
+                                                    candidate.optInt("closed_demo_trades") + " صفقة • توقع " +
+                                                    candidate.optDouble("expectancy_per_trade", 0.0),
+                                                    style = MaterialTheme.typography.bodySmall)
+                                                Text(item.optString("reason"), style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
                                         }
                                         for (j in 0 until minOf(engineRows.length(), 8)) {
                                             val item = engineRows.optJSONObject(j) ?: continue
@@ -2238,11 +2255,27 @@ private fun TradeDashboard() {
                                         " توقعًا أماميًا • " + evidence.optInt("qualified_comparable_engine_groups") + " مجموعات محركات مؤهلة",
                                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     val strategyRows = evidence.optJSONArray("strategy_suggestions") ?: JSONArray()
+                                    val parameterRows = evidence.optJSONArray("strategy_parameter_suggestions") ?: JSONArray()
                                     val engineRows = evidence.optJSONArray("engine_suggestions") ?: JSONArray()
                                     for (j in 0 until minOf(strategyRows.length(), 6)) {
                                         val item = strategyRows.optJSONObject(j) ?: continue
                                         Text("استراتيجية " + item.optString("strategy_key") + ": " + item.optDouble("current_weight", 0.0) + " ← " + item.optDouble("suggested_weight", 0.0) + " • " + item.optString("reason"),
                                             style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    for (j in 0 until minOf(parameterRows.length(), 6)) {
+                                        val item = parameterRows.optJSONObject(j) ?: continue
+                                        if (item.optString("action") == "suggest_minimum_strength_increase") {
+                                            val baseline = item.optJSONObject("baseline") ?: JSONObject()
+                                            val candidate = item.optJSONObject("candidate") ?: JSONObject()
+                                            Text("إعداد " + item.optString("strategy_key") + ": قوة " +
+                                                item.optInt("current_minimum_strength") + " ← " +
+                                                item.optInt("suggested_minimum_strength") + " • " +
+                                                baseline.optInt("closed_demo_trades") + " إلى " +
+                                                candidate.optInt("closed_demo_trades") + " صفقة • صافي متوسط " +
+                                                candidate.optDouble("expectancy_per_trade", 0.0),
+                                                style = MaterialTheme.typography.bodySmall)
+                                            Text(item.optString("reason"), style = MaterialTheme.typography.labelSmall)
+                                        }
                                     }
                                     for (j in 0 until minOf(engineRows.length(), 8)) {
                                         val item = engineRows.optJSONObject(j) ?: continue
