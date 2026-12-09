@@ -9,6 +9,7 @@ RUN groupadd --system research && useradd --system --gid research --home-dir /op
 COPY research/requirements.txt ./requirements.txt
 RUN python -m pip install --upgrade pip && pip install -r requirements.txt
 COPY research/ ./research/
+COPY backend/strategy_engine.py backend/strategy_config_store.py backend/historical_validation.py backend/timeframe_catalog.py ./backend/
 USER research
 
 ENTRYPOINT ["python", "research/run_research_cycle.py"]
