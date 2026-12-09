@@ -4937,6 +4937,10 @@ def create_ai_learning_proposal(x_admin_token: str = Header(default="", alias="X
     engines = engine_config_store.get_config()
     review = ai_supervisor_demo_optimization_proposals(x_admin_token=x_admin_token)
     proposed_strategy = review["proposed_config"]
+    strategy_parameter_suggestions = ai_supervisor.strategy_strength_parameter_suggestions(strategy)
+    for suggestion in strategy_parameter_suggestions:
+        if suggestion.get("action") == "suggest_minimum_strength_increase":
+            proposed_strategy["strategies"][suggestion["strategy_key"]]["minimum_strength"] = suggestion["suggested_minimum_strength"]
     # Strategy weights use closed, cost-inclusive Demo deals. Engine weights use
     # only resolved forward forecasts, compared within identical symbol/timeframe/horizon.
     import forecast_monitor
@@ -4948,6 +4952,7 @@ def create_ai_learning_proposal(x_admin_token: str = Header(default="", alias="X
         "account_mode": "demo",
         "source": "closed_demo_cost_inclusive_outcomes_and_forward_forecasts",
         "strategy_suggestions": review["suggestions"],
+        "strategy_parameter_suggestions": strategy_parameter_suggestions,
         "engine_suggestions": engine_suggestions,
         "forward_forecast_samples": forward_report.get("metrics", {}).get("samples", 0),
         "qualified_comparable_engine_groups": sum(
@@ -4961,11 +4966,15 @@ def create_ai_learning_proposal(x_admin_token: str = Header(default="", alias="X
         isinstance(row, dict) and str(row.get("action", "")).startswith("suggest_")
         for row in evidence["strategy_suggestions"]
     )
+    qualified_parameter = any(
+        isinstance(row, dict) and row.get("action") == "suggest_minimum_strength_increase"
+        for row in evidence["strategy_parameter_suggestions"]
+    )
     qualified_engine = any(
         isinstance(row, dict) and str(row.get("action", "")).startswith("suggest_")
         for row in evidence["engine_suggestions"]
     )
-    if not (qualified_strategy or qualified_engine):
+    if not (qualified_strategy or qualified_parameter or qualified_engine):
         return {
             "status": "not_eligible", "proposal_id": None, "account_mode": "demo",
             "reason": "insufficient_demo_evidence",
@@ -5038,13 +5047,18 @@ def decide_ai_learning_proposal(req: LearningProposalDecisionRequest,
             isinstance(row, dict) and str(row.get("action", "")).startswith("suggest_")
             for row in strategy_suggestions if isinstance(strategy_suggestions, list)
         )
+        parameter_suggestions = evidence.get("strategy_parameter_suggestions", [])
+        qualified_parameter = any(
+            isinstance(row, dict) and row.get("action") == "suggest_minimum_strength_increase"
+            for row in parameter_suggestions if isinstance(parameter_suggestions, list)
+        )
         qualified_engine = any(
             isinstance(row, dict) and str(row.get("action", "")).startswith("suggest_")
             for row in engine_suggestions if isinstance(engine_suggestions, list)
         )
         if evidence.get("account_mode") != "demo" or evidence.get("real_data_used") is not False:
             raise HTTPException(status_code=409, detail="proposal_demo_evidence_invalid")
-        if not (qualified_strategy or qualified_engine):
+        if not (qualified_strategy or qualified_parameter or qualified_engine):
             raise HTTPException(status_code=409, detail="insufficient_demo_evidence_approval_blocked")
         strategy_now = strategy_config_store.get_config()
         engines_now = engine_config_store.get_config()
