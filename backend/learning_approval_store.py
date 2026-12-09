@@ -5,7 +5,7 @@ import json
 import os
 import sqlite3
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -62,6 +62,34 @@ def create_proposal(*, strategy_revision: int, engine_revision: int,
         db.close()
     return get_proposal(proposal_id)
 
+
+
+def has_recent_proposal(strategy_revision: int, engine_revision: int,
+                        cooldown_hours: int = 24) -> bool:
+    """Avoid duplicate approval prompts for the same config revisions.
+
+    Pending proposals always block another proposal. A decided proposal also
+    starts a cooldown so rejecting an unchanged candidate does not trigger
+    another notification every supervisor cycle.
+    """
+    if not isinstance(strategy_revision, int) or strategy_revision < 0:
+        raise ValueError("invalid_strategy_revision")
+    if not isinstance(engine_revision, int) or engine_revision < 0:
+        raise ValueError("invalid_engine_revision")
+    hours = max(1, min(int(cooldown_hours), 168))
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    db = _connect()
+    try:
+        row = db.execute(
+            """SELECT 1 FROM learning_proposals
+               WHERE base_strategy_revision=? AND base_engine_revision=?
+                 AND (status='pending' OR created_at>=?)
+               ORDER BY created_at DESC LIMIT 1""",
+            (strategy_revision, engine_revision, cutoff),
+        ).fetchone()
+        return row is not None
+    finally:
+        db.close()
 
 def get_proposal(proposal_id: str) -> dict[str, Any]:
     if not isinstance(proposal_id, str) or len(proposal_id) != 32:
