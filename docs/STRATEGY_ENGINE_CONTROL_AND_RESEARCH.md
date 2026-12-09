@@ -66,3 +66,26 @@ The /research/walk-forward endpoint requires 120–2000 timestamped candles and 
 - No endpoint here places, modifies or closes broker orders.
 - No AI provider can change these settings automatically.
 - Passing a walk-forward or Demo evidence threshold is not permission to activate Real trading.
+
+
+## Strategy parameter optimization handoff
+
+The isolated research worker now supports a bounded search over each of the six
+existing strategy `minimum_strength` controls. The candidate is selected using
+chronological validation data (60–80%) and checked once on the untouched final
+holdout (80–100%). The objective penalizes drawdown, requires at least 30 resolved
+signals in both windows, and requires positive holdout expectancy. The worker
+writes `strategy-parameter-optimizer.json`, and the sanitized evidence bundle
+carries it to `GET /ai/supervisor/research-evidence`.
+
+The Android Performance screen reads this report and displays candidate threshold
+changes and research status. These candidates are not automatically eligible for
+the existing approval queue: the supplied OHLC and round-trip cost must first be
+independently reconciled to Exness Demo, including spread, commission, fees, swap,
+slippage, volume and account-currency semantics. No report from an unverified CSV
+can change saved strategy settings. The existing Demo learning approval remains
+the only path for saving approved changes; Real stays monitoring-only.
+
+The optimizer currently searches only the existing signal-strength threshold.
+It does not yet tune undocumented RSI/EMA/MACD/ATR indicator periods or claim
+that any public internet preset is optimal for Exness instruments.
