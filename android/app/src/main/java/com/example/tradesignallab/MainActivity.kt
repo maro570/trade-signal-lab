@@ -1367,6 +1367,41 @@ private fun TradeDashboard() {
                         UiMetricCard("طلبات", filteredJournal.size.toString(), "سجل التطبيق", Color(0xFF6BBEFF), Modifier.weight(1f))
                         UiMetricCard("صفقات", filteredBrokerDeals.size.toString(), "سجل Exness", Color(0xFF42DDAA), Modifier.weight(1f))
                     }
+                    val confirmedRequests = filteredJournal.count {
+                        it.optString("status").lowercase() in setOf("confirmed", "closed")
+                    }
+                    val rejectedRequests = filteredJournal.count {
+                        it.optString("status").lowercase() in setOf("failed", "rejected")
+                    }
+                    val pendingRequests = filteredJournal.count {
+                        it.optString("status").lowercase() in setOf("pending", "reserved", "submitted", "accepted")
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color(0xFF0B1B29),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1B4051))
+                    ) {
+                        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Text("ملخص حالة الطلبات", fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFEAF3F7), modifier = Modifier.weight(1f))
+                                Text(historyAccountMode.uppercase(),
+                                    color = if (historyAccountMode == "real") Color(0xFFFFC36B) else Color(0xFF75C7FF),
+                                    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                UiMetricCard("مؤكدة", confirmedRequests.toString(), "بحسب سجل التطبيق",
+                                    Color(0xFF55E7B5), Modifier.weight(1f))
+                                UiMetricCard("مرفوضة", rejectedRequests.toString(), "فشل أو رفض",
+                                    Color(0xFFFF8B9A), Modifier.weight(1f))
+                                UiMetricCard("معلّقة", pendingRequests.toString(), "بانتظار الحالة",
+                                    Color(0xFFFFC36B), Modifier.weight(1f))
+                            }
+                            Text("الأرقام تلخص حالات طلبات التطبيق لهذا الحساب، ولا تعتبر تأكيدًا لصفقات الوسيط إلا عند ظهورها في سجل Exness.",
+                                style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD))
+                        }
+                    }
                     var showTradeHistoryDetails by remember { mutableStateOf(false) }
                     OutlinedButton(onClick = { showTradeHistoryDetails = !showTradeHistoryDetails },
                         modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
