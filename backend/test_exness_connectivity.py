@@ -39,7 +39,7 @@ def test_exness_connectivity_discovers_and_sanitizes_account_inventory(monkeypat
             }
 
         def read_limits(self):
-            return {"rate_limits": {"requests": 10}, "secret_field": "not-exposed"}
+            return {"rate_limits": {"requests": 10, "secret_field": "nested-secret"}, "secret_field": "not-exposed"}
 
         def read_snapshot(self):
             return {
@@ -68,6 +68,7 @@ def test_exness_connectivity_discovers_and_sanitizes_account_inventory(monkeypat
     assert payload["limits"]["rate_limits"] == {"requests": 10}
     assert payload["instruments"] == ["EURUSD", "XAUUSD"]
     assert "secret_field" not in response.text
+    assert "nested-secret" not in response.text
     assert "private-id" not in response.text
     assert payload["execution"] == "read_only_discovery_no_orders_sent"
 
