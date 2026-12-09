@@ -8,6 +8,27 @@ export default {
     const target = new URL(incoming.pathname + incoming.search, ORIGIN);
     const isWebSocket = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
 
+    // Public, read-only edge probe for the local AI supervisor. This route does not
+    // contact the application origin and never exposes secrets or account data.
+    if (request.method === "GET" && incoming.pathname === "/__tsl/edge-health") {
+      return Response.json({
+        status: "ok",
+        component: "cloudflare_worker",
+        worker: "trade-signal-lab",
+        request_id: edgeRequestId,
+        observed_at: new Date().toISOString(),
+        proxy_origin_configured: Boolean(ORIGIN),
+      }, {
+        status: 200,
+        headers: {
+          "cache-control": "no-store",
+          "x-tsl-edge-gateway": "cloudflare",
+          "x-tsl-request-id": edgeRequestId,
+          "x-tsl-upstream-status": "not_probed",
+        },
+      });
+    }
+
     // WebSocket upgrades must be forwarded intact. Do not rebuild the 101 response:
     // the Workers runtime owns the upgraded socket and returns the upstream response.
     if (isWebSocket) {
