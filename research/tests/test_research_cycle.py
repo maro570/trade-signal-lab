@@ -43,6 +43,8 @@ def test_cycle_runs_forecast_and_marks_blocked_analyses_without_fabricating(tmp_
     assert bundle["reports"]["forecast_benchmark"]["status"] == "available"
     assert bundle["reports"]["engine_weight_proposals"]["summary"]["status"] == "insufficient_matched_validation_evidence"
     assert bundle["reports"]["strategy_proposals"]["summary"]["optimization_started"] is False
+    assert bundle["reports"]["strategy_parameter_optimizer"]["status"] == "available"
+    assert bundle["reports"]["strategy_parameter_optimizer"]["summary"]["status"] == "not_provided"
     assert bundle["reports"]["optuna_search"]["summary"]["optimization_started"] is False
     assert bundle["safety"]["orders_sent"] is False
     assert bundle["safety"]["holdout_used_for_tuning"] is False
