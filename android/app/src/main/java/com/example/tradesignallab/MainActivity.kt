@@ -1514,6 +1514,13 @@ private fun TradeDashboard() {
                         val statsProviderRows = statsProviders?.optJSONObject("providers") ?: JSONObject()
                         val configuredProviders = providerNames.count { statsProviderRows.optJSONObject(it)?.optBoolean("configured", false) == true }
                         UiSectionHeading("الأداء والتعلّم", "متابعة تلقائية مختصرة للمحركات والاستراتيجيات ومزودي AI")
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            OutlinedButton(onClick = { activeScreen = "notifications" }) {
+                                Icon(Icons.Filled.Notifications, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text("الإشعارات والموافقات • ${learningProposalItems.length()}")
+                            }
+                        }
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(18.dp),
@@ -1934,25 +1941,10 @@ private fun TradeDashboard() {
                                                 supervisorReviewBusy = false
                                             }
                                         }, modifier = Modifier.weight(1f)) { Text(if (supervisorReviewBusy) "جارٍ التحليل..." else "تحليل شامل") }
-                                    Button(enabled = !learningProposalBusy && appConfigToken.isNotBlank() && serverConnected,
-                                        onClick = {
-                                            learningProposalBusy = true
-                                            scope.launch {
-                                                val result = withContext(Dispatchers.IO) { runCatching { TradeApiClient.createLearningProposal(baseUrl, appConfigToken) } }
-                                                result.onSuccess { response ->
-                                                    learningProposalStatus = when (response.optString("status")) {
-                                                        "pending" -> "اقتراح جديد بانتظار موافقتك؛ راجع أوزان المحركات والاستراتيجيات وحدود قوة الإشارة."
-                                                        "not_eligible" -> "لا توجد تغييرات مؤهلة الآن. صفقات Demo المغلقة: " +
-                                                            response.optInt("closed_demo_samples") + " • توقعات المحركات المحسومة: " +
-                                                            response.optInt("forward_forecast_samples") + " • لم تتغير أي إعدادات."
-                                                        else -> "نتيجة دورة التعلّم: " + response.optString("status", "غير محدد")
-                                                    }
-                                                }.onFailure { learningProposalStatus = "تعذر إنشاء الاقتراح: " + it.message }
-                                                val pending = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) } }
-                                                pending.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
-                                                learningProposalBusy = false
-                                            }
-                                        }, modifier = Modifier.weight(1f)) { Text(if (learningProposalBusy) "يتعلم..." else "اقتراح تعلّم") }
+                                    OutlinedButton(onClick = { activeScreen = "notifications" },
+                                        modifier = Modifier.weight(1f)) {
+                                        Text("مركز الإشعارات والموافقات")
+                                    }
                                 }
                                 Surface(shape = RoundedCornerShape(14.dp), color = Color(0xFF102238),
                                     border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF294B63)),
