@@ -1323,7 +1323,7 @@ private fun TradeDashboard() {
                                 listOf("local" to "العقل المحلي", "gemini" to "Gemini", "groq" to "Groq",
                                     "cloudflare" to "Cloudflare", "zai" to "Z.AI").forEach { (id, label) ->
                                     val state = providerStatus.optJSONObject(id)
-                                    val ready = state?.optBoolean("ready", state.optBoolean("configured", false)) == true
+                                    val ready = state?.let { it.optBoolean("ready", it.optBoolean("configured", false)) } == true
                                     Surface(shape = RoundedCornerShape(50),
                                         color = if (ready) Color(0xFF123F35) else Color(0xFF263342)) {
                                         Text("$label • ${if (ready) "جاهز" else "غير جاهز"}",
