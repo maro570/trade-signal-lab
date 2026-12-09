@@ -32,6 +32,14 @@ import org.json.JSONObject
 private val TSL_FRAMES = listOf("1m", "5m", "15m", "30m", "1h", "4h")
 private val TSL_MARKETS = listOf("forex", "metals", "indices", "energies", "crypto")
 private val TSL_REGIMES = listOf("trend", "range", "transition", "high_volatility")
+private val TSL_MARKET_LABELS = mapOf(
+    "forex" to "الفوركس", "metals" to "المعادن", "indices" to "المؤشرات",
+    "energies" to "الطاقة", "crypto" to "الأصول الرقمية"
+)
+private val TSL_REGIME_LABELS = mapOf(
+    "trend" to "اتجاه", "range" to "عرضي", "transition" to "انتقالي",
+    "high_volatility" to "تذبذب مرتفع"
+)
 private val TSL_STRATEGIES = listOf(
     "ema_directional_efficiency_trend" to "اتجاه المتوسطات",
     "donchian_atr_breakout" to "اختراق القنوات",
@@ -152,7 +160,7 @@ fun StrategyEngineControlCenter(
                         TSL_MARKETS.forEach { market ->
                             FilterChip(selected = (0 until (row.optJSONArray("markets")?.length() ?: 0)).any { row.optJSONArray("markets")?.optString(it) == market },
                                 onClick = { updateStrategy(id) { toggleArrayValue(it, "markets", market, TSL_MARKETS) } },
-                                label = { Text(market) })
+                                label = { Text(TSL_MARKET_LABELS[market] ?: market) })
                         }
                     }
                     Text("ظروف السوق")
@@ -160,7 +168,7 @@ fun StrategyEngineControlCenter(
                         TSL_REGIMES.forEach { regime ->
                             FilterChip(selected = (0 until (row.optJSONArray("regimes")?.length() ?: 0)).any { row.optJSONArray("regimes")?.optString(it) == regime },
                                 onClick = { updateStrategy(id) { toggleArrayValue(it, "regimes", regime, TSL_REGIMES) } },
-                                label = { Text(regime) })
+                                label = { Text(TSL_REGIME_LABELS[regime] ?: regime) })
                         }
                     }
                     Text("الفريمات")
