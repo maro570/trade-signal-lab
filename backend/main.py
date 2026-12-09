@@ -3957,10 +3957,16 @@ async def _ai_supervisor_start_loop():
                     for row in demo_rows if isinstance(row, dict)
                 )
                 import forecast_monitor
-                forward_report = forecast_monitor.performance_report(
-                    limit=5000, minimum_samples=30, account_mode="demo")
-                forward_forecast_samples = int(
-                    (forward_report.get("metrics") or {}).get("samples", 0) or 0)
+                try:
+                    forward_report = forecast_monitor.performance_report(
+                        limit=5000, minimum_samples=30, account_mode="demo")
+                    forward_forecast_samples = int(
+                        (forward_report.get("metrics") or {}).get("samples", 0) or 0)
+                except Exception as forecast_exc:
+                    forward_report = {"metrics": {"samples": 0}, "records": []}
+                    forward_forecast_samples = 0
+                    logging.warning("Demo forward-forecast evidence unavailable: %s",
+                                    type(forecast_exc).__name__)
                 research_optimizer_packet = _research_optimizer_review_packet()
                 research_candidates = int(research_optimizer_packet.get("holdout_passed_research_candidates", 0) or 0)
                 if local_state.get("ready") and (
