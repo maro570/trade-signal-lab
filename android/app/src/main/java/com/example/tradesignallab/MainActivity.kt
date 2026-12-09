@@ -1888,8 +1888,15 @@ private fun TradeDashboard() {
                                             learningProposalBusy = true
                                             scope.launch {
                                                 val result = withContext(Dispatchers.IO) { runCatching { TradeApiClient.createLearningProposal(baseUrl, appConfigToken) } }
-                                                result.onSuccess { learningProposalStatus = "اقتراح جديد بانتظار موافقتك." }
-                                                    .onFailure { learningProposalStatus = "تعذر إنشاء الاقتراح: " + it.message }
+                                                result.onSuccess { response ->
+                                                    learningProposalStatus = when (response.optString("status")) {
+                                                        "pending" -> "اقتراح جديد بانتظار موافقتك؛ راجع أوزان المحركات والاستراتيجيات وحدود قوة الإشارة."
+                                                        "not_eligible" -> "لا توجد تغييرات مؤهلة الآن. صفقات Demo المغلقة: " +
+                                                            response.optInt("closed_demo_samples") + " • توقعات المحركات المحسومة: " +
+                                                            response.optInt("forward_forecast_samples") + " • لم تتغير أي إعدادات."
+                                                        else -> "نتيجة دورة التعلّم: " + response.optString("status", "غير محدد")
+                                                    }
+                                                }.onFailure { learningProposalStatus = "تعذر إنشاء الاقتراح: " + it.message }
                                                 val pending = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) } }
                                                 pending.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
                                                 learningProposalBusy = false
