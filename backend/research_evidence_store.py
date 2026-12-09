@@ -75,7 +75,7 @@ def validate_bundle(bundle: dict[str, Any]) -> dict[str, Any]:
     reports = bundle.get("reports")
     allowed_reports = {"forecast_benchmark", "evidently_drift", "statsforecast_baseline",
                        "optuna_search", "mlflow_summary", "quantstats", "duckdb_quality",
-                       "engine_weight_proposals", "strategy_proposals"}
+                       "engine_weight_proposals", "strategy_proposals", "strategy_parameter_optimizer"}
     if not isinstance(reports, dict) or set(reports) - allowed_reports:
         raise ValueError("research_evidence_reports_invalid")
     clean = _clean(bundle)
