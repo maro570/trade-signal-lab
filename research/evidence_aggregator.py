@@ -26,6 +26,7 @@ REPORTS = {
     "duckdb_quality": "duckdb-quality-summary.json",
     "engine_weight_proposals": "engine-weight-proposals.json",
     "strategy_proposals": "strategy-proposals.json",
+    "strategy_parameter_optimizer": "strategy-parameter-optimizer.json",
 }
 FORBIDDEN = ("key", "token", "password", "secret", "account", "deal", "order",
              "position", "email", "phone", "credential", "authorization", "url", "path")
