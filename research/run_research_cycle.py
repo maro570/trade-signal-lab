@@ -122,6 +122,21 @@ def run_cycle(args: argparse.Namespace) -> dict[str, Any]:
         "production_settings_changed": False,
     }
     _write_json(output_dir / "strategy-proposals.json", strategy_proposals)
+
+    parameter_optimizer = {"status": "not_provided", "optimization_started": False,
+                           "production_settings_changed": False, "orders_sent": False}
+    if getattr(args, "strategy_candles", None):
+        if not all((getattr(args, "strategy_symbol", None), getattr(args, "strategy_timeframe", None),
+                    getattr(args, "strategy_market", None), getattr(args, "strategy_cost_bps", None) is not None)):
+            raise ValueError("strategy optimizer requires symbol, timeframe, market and explicit round-trip cost")
+        if __package__:
+            from .strategy_parameter_optimizer import _load_candles, optimize_strategy_parameters
+        else:
+            from strategy_parameter_optimizer import _load_candles, optimize_strategy_parameters
+        parameter_optimizer = optimize_strategy_parameters(
+            _load_candles(args.strategy_candles), args.strategy_symbol,
+            args.strategy_timeframe, args.strategy_market, args.strategy_cost_bps)
+    _write_json(output_dir / "strategy-parameter-optimizer.json", parameter_optimizer)
     drift = _run_drift(args.drift_reference, args.drift_current, output_dir)
     statsforecast = {"status": "not_provided"}
     if args.statsforecast_input:
@@ -211,6 +226,11 @@ def main() -> int:
     parser.add_argument("--horizon", type=int, default=1)
     parser.add_argument("--windows", type=int, default=5)
     parser.add_argument("--duckdb-input", type=Path)
+    parser.add_argument("--strategy-candles", type=Path)
+    parser.add_argument("--strategy-symbol")
+    parser.add_argument("--strategy-timeframe", choices=("1m", "5m", "15m", "30m", "1h", "4h"))
+    parser.add_argument("--strategy-market", choices=("forex", "metals", "energies", "indices", "crypto"))
+    parser.add_argument("--strategy-cost-bps", type=float)
     parser.add_argument("--mlflow", action="store_true")
     parser.add_argument("--upload", action="store_true")
     args = parser.parse_args()
