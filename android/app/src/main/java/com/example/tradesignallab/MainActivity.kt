@@ -226,7 +226,7 @@ private fun TradeDashboard() {
     var selectedNotificationEventId by remember { mutableStateOf(activity?.intent?.getStringExtra("event_id").orEmpty()) }
     DisposableEffect(activity) {
         activity?.setNotificationNavigationHandler { screen, eventId ->
-            activeScreen = if (screen in setOf("home", "trades", "stats", "analysis", "notifications", "settings")) screen else "home"
+            activeScreen = if (screen in setOf("home", "trades", "stats", "notifications", "settings")) screen else "home"
             if (eventId.isNotBlank()) selectedNotificationEventId = eventId
         }
         onDispose { activity?.setNotificationNavigationHandler(null) }
@@ -628,7 +628,7 @@ private fun TradeDashboard() {
     }
 
     LaunchedEffect(activeScreen, baseUrl, appConfigToken, analysisHistoryRefreshTrigger) {
-        if (activeScreen == "analysis") {
+        if (activeScreen == "stats") {
             if (appConfigToken.isBlank()) {
                 analysisHistoryStatus = "أدخل APP_CONFIG_TOKEN لقراءة سجل التحليل المحفوظ على الخادم."
             } else {
@@ -1099,7 +1099,6 @@ private fun TradeDashboard() {
                     Triple("home", "الرئيسية", Icons.Filled.Home),
                     Triple("trades", "الصفقات", Icons.Filled.ShowChart),
                     Triple("stats", "الأداء", Icons.Filled.QueryStats),
-                    Triple("analysis", "التحليل", Icons.Filled.AutoAwesome),
                     Triple("notifications", "التنبيهات", Icons.Filled.Notifications)
                 )
                 destinations.forEach { (route, label, destinationIcon) ->
@@ -1506,14 +1505,6 @@ private fun TradeDashboard() {
                         }
                     }
                     }
-                }
-                "analysis" -> {
-                    AnalysisHistoryScreen(
-                        events = analysisHistoryItems,
-                        loading = analysisHistoryLoading,
-                        status = analysisHistoryStatus,
-                        onRefresh = { analysisHistoryRefreshTrigger++ }
-                    )
                 }
                 "stats" -> {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
@@ -2088,6 +2079,13 @@ private fun TradeDashboard() {
                             }
                         }
                         }
+                        UiSectionHeading("سجل التحليل والفرص", "الإشارات المرصودة وقرارات النظام وبوابات المخاطر من سجل الخادم")
+                        AnalysisHistoryScreen(
+                            events = analysisHistoryItems,
+                            loading = analysisHistoryLoading,
+                            status = analysisHistoryStatus,
+                            onRefresh = { analysisHistoryRefreshTrigger++ }
+                        )
                     }
                 }
                 "notifications" -> {
@@ -2897,15 +2895,13 @@ private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
         "home" -> "نظرة عامة"
         "trades" -> "الصفقات والتنفيذ"
         "stats" -> "مركز الأداء والتحليل"
-        "analysis" -> "سجل التحليل والفرص"
         "notifications" -> "مركز التنبيهات"
         else -> "إعدادات المنصة"
     }
     val subtitle = when (activeScreen) {
         "home" -> "كل ما تحتاجه لمتابعة حسابك ومحركاتك"
         "trades" -> "متابعة الفرص والصفقات وسجل Exness"
-        "stats" -> "قياس أداء المحركات والاستراتيجيات ومزودي AI"
-        "analysis" -> "الإشارات المرصودة والقرارات وبوابات المخاطر من سجل الخادم"
+        "stats" -> "أداء المحركات والاستراتيجيات وسجل التحليل والفرص"
         "notifications" -> "حالة النظام ومراجعات المخاطر والأحداث المهمة"
         else -> "إدارة الاتصال والحساب وضوابط التشغيل"
     }
@@ -2913,7 +2909,6 @@ private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
         "home" -> Icons.Filled.Home
         "trades" -> Icons.Filled.ShowChart
         "stats" -> Icons.Filled.QueryStats
-        "analysis" -> Icons.Filled.AutoAwesome
         "notifications" -> Icons.Filled.Notifications
         else -> Icons.Filled.Settings
     }
