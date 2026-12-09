@@ -226,7 +226,7 @@ private fun TradeDashboard() {
     var selectedNotificationEventId by remember { mutableStateOf(activity?.intent?.getStringExtra("event_id").orEmpty()) }
     DisposableEffect(activity) {
         activity?.setNotificationNavigationHandler { screen, eventId ->
-            activeScreen = if (screen in setOf("home", "trades", "stats", "notifications", "settings")) screen else "home"
+            activeScreen = if (screen in setOf("home", "trades", "stats", "analysis", "notifications", "settings")) screen else "home"
             if (eventId.isNotBlank()) selectedNotificationEventId = eventId
         }
         onDispose { activity?.setNotificationNavigationHandler(null) }
@@ -1516,6 +1516,25 @@ private fun TradeDashboard() {
                         val statsProviderRows = statsProviders?.optJSONObject("providers") ?: JSONObject()
                         val configuredProviders = providerNames.count { statsProviderRows.optJSONObject(it)?.optBoolean("configured", false) == true }
                         UiSectionHeading("الأداء والتعلّم", "متابعة تلقائية مختصرة للمحركات والاستراتيجيات ومزودي AI")
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            color = Color(0xFF0B1B2B),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF6A5830))
+                        ) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Text("الأداء المالي للحسابات", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                    Text("قيد التحقق", color = Color(0xFFFFC36B), style = MaterialTheme.typography.labelMedium)
+                                }
+                                Text("صافي الربح ونسبة الفوز ومنحنى الرصيد غير معروضة حاليًا؛ سجل الإغلاق وحده لا يكفي لإثبات صافي النتيجة.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("يلزم التحقق من العمولة والرسوم والسواب وعملة الحساب ومطابقة كل إغلاق بصفقته. يظل Demo وReal منفصلين، ولا تُستخدم أرقام تقديرية.",
+                                    style = MaterialTheme.typography.labelSmall, color = Color(0xFFB8C9D8))
+                                Text("حالة Real: " + realHistoryStatusText,
+                                    style = MaterialTheme.typography.labelSmall, color = Color(0xFF9CB5C4))
+                            }
+                        }
                         StrategyEngineControlCenter(
                             strategyConfig = strategyConfig,
                             engineConfig = engineConfig,
