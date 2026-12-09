@@ -199,7 +199,7 @@ the next 20%, and evaluates the selected candidates once on the untouched final
 and holdout observations per strategy. It writes `strategy-parameter-optimizer.json`
 and the evidence aggregator includes that report in the sanitized handoff.
 
-The CSV must contain `timestamp,open,high,low,close` and optional `volume`.
+The CSV must contain `timestamp,open,high,low,close` and optional `volume`. Export the current saved strategy configuration to JSON and pass it with `--strategy-config`; without it the worker explicitly uses safe defaults rather than pretending it knows the live configuration.
 Timestamps are Unix seconds in strictly increasing order. At least 240 and at most
 2000 candles are required. Supply an explicit round-trip cost estimate; missing
 costs are never treated as zero.
@@ -209,6 +209,7 @@ python research/run_research_cycle.py \
   --forecast-db /data/readonly/forecast_monitor.sqlite3 \
   --output-dir research-output \
   --strategy-candles /data/readonly/EURUSD-5m.csv \
+  --strategy-config /data/readonly/strategy-config.json \
   --strategy-symbol EURUSD --strategy-timeframe 5m --strategy-market forex \
   --strategy-cost-bps 2.5
 ```
