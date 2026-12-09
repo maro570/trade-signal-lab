@@ -54,3 +54,19 @@ def test_secret_like_values_rejected():
     value["reports"]["forecast_benchmark"]["summary"] = {"note": "Bearer abcdefghijklmnopqrstuvwxyz"}
     with pytest.raises(ValueError):
         store.validate_bundle(value)
+
+
+def test_safe_account_mode_provenance_is_preserved(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_RESEARCH_EVIDENCE_DB_PATH", str(tmp_path / "evidence.sqlite3"))
+    value = bundle()
+    value["reports"]["strategy_parameter_optimizer"]["summary"] = {
+        "status": "candidates_available",
+        "account_mode": "research_dataset_unverified",
+        "data_provenance": "caller_supplied_ohlc_not_broker_verified",
+        "real_data_used": False,
+    }
+    store.save_bundle(value)
+    latest = store.latest_bundle()
+    summary = latest["reports"]["strategy_parameter_optimizer"]["summary"]
+    assert summary["account_mode"] == "research_dataset_unverified"
+    assert summary["data_provenance"] == "caller_supplied_ohlc_not_broker_verified"
