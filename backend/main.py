@@ -2102,7 +2102,7 @@ def exness_account_connectivity(account_mode: str):
                 summary[key] = {
                     str(nested_key): nested_value
                     for nested_key, nested_value in value.items()
-                    if isinstance(nested_value, scalar_types)
+                    if str(nested_key) == "requests" and isinstance(nested_value, scalar_types)
                 }
         return summary
 
@@ -2152,7 +2152,7 @@ def exness_account_connectivity(account_mode: str):
                             summary[collection + "_count"] = len(payload[collection])
                             summary.pop(collection, None)
                 result[name] = summary
-                checks[name] = {"status": "ok", "fields": sorted(str(key) for key in payload.keys())}
+                checks[name] = {"status": "ok", "fields": sorted(str(key) for key in allowed if key in payload)}
             except ExnessAPIError as exc:
                 checks[name] = {"status": "error", "error": str(exc)[:240]}
 
