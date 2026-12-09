@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -91,13 +93,13 @@ fun AnalysisHistoryScreen(
         }
 
         Text("الحساب", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("all" to "الكل", "system" to "النظام", "demo" to "Demo", "real" to "Real").forEach { (key, label) ->
                 FilterChip(selected = accountFilter == key, onClick = { accountFilter = key }, label = { Text(label) })
             }
         }
         Text("نوع الحدث", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("all" to "الكل", "analysis" to "تحليل", "risk_gate" to "مخاطر", "execution_status" to "تنفيذ").forEach { (key, label) ->
                 FilterChip(selected = typeFilter == key, onClick = { typeFilter = key }, label = { Text(label) })
             }
