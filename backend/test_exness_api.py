@@ -444,6 +444,8 @@ def test_exness_account_deals_route_is_profile_scoped_and_read_only(monkeypatch)
 
 def test_exness_account_deals_defaults_to_recent_window_and_accepts_empty_demo_history(monkeypatch):
     import main
+    # Keep this test independent from cached limits populated by earlier account tests.
+    main._EXNESS_DEALS_HISTORY_LIMIT_CACHE.pop("123456", None)
     from datetime import datetime, timedelta, timezone
     from fastapi.testclient import TestClient
 
