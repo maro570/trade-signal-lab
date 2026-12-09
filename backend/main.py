@@ -5005,10 +5005,40 @@ def _research_optimizer_review_packet() -> dict[str, Any]:
         })
     qualified = sum(1 for row in changes if isinstance(row, dict)
                     and row.get("status") == "candidate_passed_holdout_research_only")
+    engine_envelope = reports.get("engine_weight_proposals", {}) if isinstance(reports, dict) else {}
+    engine_summary = engine_envelope.get("summary", {}) if isinstance(engine_envelope, dict) else {}
+    if not isinstance(engine_summary, dict):
+        engine_summary = {}
+    engine_groups = engine_summary.get("proposals", [])
+    if not isinstance(engine_groups, list):
+        engine_groups = []
+    compact_engine_groups = []
+    for group in engine_groups[:4]:
+        if not isinstance(group, dict):
+            continue
+        cohort = group.get("cohort", {}) if isinstance(group.get("cohort"), dict) else {}
+        candidates = group.get("candidates", [])
+        compact_engine_groups.append({
+            "symbol": str(cohort.get("symbol", ""))[:24],
+            "timeframe": str(cohort.get("timeframe", ""))[:12],
+            "horizon_candles": cohort.get("horizon_candles"),
+            "candidates": [{
+                "engine": str(row.get("engine", ""))[:48],
+                "validation_samples": row.get("validation_samples"),
+                "proposed_weight_multiplier": row.get("proposed_weight_multiplier"),
+                "validation_directional_accuracy_pct": row.get("validation_directional_accuracy_pct"),
+            } for row in candidates[:8] if isinstance(row, dict)] if isinstance(candidates, list) else [],
+        })
     # The isolated research worker exports summaries, not a broker-verifiable attestation.
     # Therefore its output can inform AI review but can never independently authorize a setting change.
     return {
         "status": str(summary.get("status", "available"))[:64],
+        "engine_weight_research": {
+            "status": str(engine_summary.get("status", engine_envelope.get("status", "not_provided")))[:64],
+            "cohort_count": int(engine_summary.get("cohort_count", 0) or 0),
+            "groups": compact_engine_groups,
+            "approval_eligible": False,
+        },
         "generated_at_utc": str(bundle.get("generated_at_utc", ""))[:40],
         "candidate_count": len(changes),
         "holdout_passed_research_candidates": qualified,
