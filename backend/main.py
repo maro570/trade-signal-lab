@@ -19,6 +19,7 @@ import math
 import re
 import traceback
 from datetime import datetime, timezone, timedelta
+from urllib.parse import urlsplit
 from indicators import calculate_indicators, calculate_indicator_series, detect_divergences
 from advanced import (classify_regime, risk_decision, monte_carlo_risk)
 from ai_advisors import (provider_status as ai_provider_status, review_with_provider,
