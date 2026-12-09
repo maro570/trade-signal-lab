@@ -3956,7 +3956,16 @@ async def _ai_supervisor_start_loop():
                     int(row.get("closed_demo_trades", 0) or 0)
                     for row in demo_rows if isinstance(row, dict)
                 )
-                if local_state.get("ready") and demo_trade_count > 0:
+                import forecast_monitor
+                forward_report = forecast_monitor.performance_report(
+                    limit=5000, minimum_samples=30, account_mode="demo")
+                forward_forecast_samples = int(
+                    (forward_report.get("metrics") or {}).get("samples", 0) or 0)
+                research_optimizer_packet = _research_optimizer_review_packet()
+                research_candidates = int(research_optimizer_packet.get("holdout_passed_research_candidates", 0) or 0)
+                if local_state.get("ready") and (
+                    demo_trade_count > 0 or forward_forecast_samples > 0 or research_candidates > 0
+                ):
                     strategy_cfg = strategy_config_store.get_config()
                     engine_cfg = engine_config_store.get_config()
                     compact_rows = [{
@@ -3985,6 +3994,8 @@ async def _ai_supervisor_start_loop():
                         "account_mode": "demo",
                         "research_optimizer": research_optimizer_packet,
                         "closed_demo_trades": demo_trade_count,
+                        "forward_forecast_samples": forward_forecast_samples,
+                        "research_optimizer": research_optimizer_packet,
                         "attribution_basis": demo_evidence.get("attribution_basis"),
                         "strategies": compact_rows,
                         "strategy_config_revision": strategy_cfg.get("revision"),
@@ -4004,8 +4015,10 @@ async def _ai_supervisor_start_loop():
                     learning_prompt = (
                         "أنت العقل المحلي المسؤول عن تنسيق المحركات والاستراتيجيات ومحرك البحث في Trade Signal Lab. " +
                         "راجع أيضًا research_optimizer المرفق كدليل بحثي فقط؛ لا تعتبر مرشحيه إعدادات قابلة للاعتماد، ولا تخلط نتائج البحث ببيانات Demo الموثقة. " +
-                        "حلل نتائج الصفقات المغلقة في Demo فقط للاستراتيجيات الست. "
-                        "لكل استراتيجية حدد: زيادة وزن صغيرة أو خفض وزن صغير أو تثبيت أو بيانات غير كافية، "
+                        "حلل نتائج صفقات Demo المغلقة والتوقعات الأمامية المحسومة للمحركات الثمانية، "
+                        "واستخدم تقرير strategy_parameter_optimizer المرفق كدليل بحثي مساعد فقط. "
+                        "افصل بين أدلة Demo الموثقة وتقارير البحث غير الموثقة، ولا تعتبر تقرير البحث تصريحًا لتغيير الإعدادات. "
+                        "لكل استراتيجية ومحرك حدد: زيادة صغيرة أو خفض صغير أو تثبيت أو بيانات غير كافية، "
                         "مع ذكر الأرقام والسوق والإطار الزمني. لا تعتبر الارتباط سببية. "
                         "لا تقدم اقتراح تعديل إلا بعد تحقق 30 صفقة مغلقة و7 أيام وExpectancy موجب بعد التكاليف "
                         "وProfit Factor >= 1.2 وWin Rate >= 52%. "
