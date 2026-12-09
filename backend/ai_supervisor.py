@@ -520,9 +520,24 @@ def strategy_strength_parameter_suggestions(current_config: dict[str, Any],
         baseline_rows = [row for row in rows if row["strength"] >= current_threshold]
         baseline = metrics(baseline_rows)
         candidates = []
+        if (baseline.get("closed_demo_trades", 0) < minimum_trades
+                or baseline.get("observed_days", 0) < minimum_days
+                or not baseline.get("currency")):
+            suggestions.append({
+                "strategy_key": key, "action": "hold_insufficient_or_mixed_strength_evidence",
+                "current_minimum_strength": current_threshold,
+                "suggested_minimum_strength": current_threshold,
+                "reason": "The baseline cohort lacks the minimum duration, sample count or a single comparable currency.",
+                "baseline": baseline, "qualified_instrument_timeframe_segments": 0,
+                "search_direction": "increase_only_from_observed_signals",
+                "account_mode": "demo", "real_data_used": False,
+            })
+            continue
         for threshold in range(current_threshold + 1, 6):
             selected = [row for row in rows if row["strength"] >= threshold]
             summary = metrics(selected)
+            if summary.get("currency") != baseline.get("currency"):
+                continue
             if summary.get("closed_demo_trades", 0) < minimum_trades:
                 continue
             if summary.get("observed_days", 0) < minimum_days:
