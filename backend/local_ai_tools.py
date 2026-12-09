@@ -13,6 +13,7 @@ from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 import hashlib
+import time
 from typing import Any
 
 import ai_supervisor
@@ -31,9 +32,51 @@ TOOL_DEFINITIONS = [
     {"type": "function", "function": {"name": "get_demo_learning_summary", "description": "Read Demo-only closed-trade evidence and metrics; Real trades are excluded.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {"name": "get_real_activity_summary", "description": "Read minimal sanitized Real activity for monitoring only, never for learning.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {"name": "get_ai_provider_health", "description": "Read provider configuration and process metrics without secrets.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
-    {"type": "function", "function": {"name": "get_project_control_plane", "description": "Read one sanitized project-wide control-plane snapshot covering backend, local AI, Android observability limits, engines, strategies, Demo, Real, providers and recent errors. Read-only; does not edit source code, settings, accounts or trades.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "get_cloudflare_edge_health", "description": "Probe the public Trade Signal Lab Cloudflare Worker health route; read-only and contains no account or credential data.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "get_project_control_plane", "description": "Read one sanitized project-wide control-plane snapshot covering backend, local AI, Cloudflare edge health, Android observability limits, engines, strategies, Demo, Real, providers and recent errors. Read-only; does not edit source code, settings, accounts or trades.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {"name": "inspect_project_source", "description": "Read a small fixed allowlist of project source files for code review. No arbitrary paths, secrets are redacted, and no writes or command execution are possible.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
 ]
+
+CLOUDFLARE_EDGE_HEALTH_URL = "https://trade-signal-lab.maroahmed570.workers.dev/__tsl/edge-health"
+
+
+def _cloudflare_edge_health() -> dict[str, Any]:
+    """Probe only the fixed public Worker health endpoint; never follow redirects."""
+    started = time.monotonic()
+    try:
+        response = httpx.get(
+            CLOUDFLARE_EDGE_HEALTH_URL,
+            timeout=httpx.Timeout(2.5, connect=1.0),
+            follow_redirects=False,
+            trust_env=False,
+        )
+        latency_ms = round((time.monotonic() - started) * 1000, 2)
+        if response.status_code != 200:
+            return {"ok": False, "status": "unhealthy", "http_status": response.status_code,
+                    "latency_ms": latency_ms, "read_only": True}
+        payload = response.json()
+        valid = (isinstance(payload, dict)
+                 and payload.get("component") == "cloudflare_worker"
+                 and payload.get("worker") == "trade-signal-lab"
+                 and payload.get("status") == "ok")
+        if not valid:
+            return {"ok": False, "status": "invalid_health_response",
+                    "http_status": response.status_code, "latency_ms": latency_ms,
+                    "read_only": True}
+        return {
+            "ok": True, "status": "healthy", "http_status": response.status_code,
+            "latency_ms": latency_ms,
+            "request_id": str(response.headers.get("x-tsl-request-id", ""))[:100],
+            "observed_at": str(payload.get("observed_at", ""))[:40],
+            "proxy_origin_configured": bool(payload.get("proxy_origin_configured")),
+            "upstream_application_probed": False,
+            "read_only": True,
+        }
+    except (httpx.HTTPError, ValueError, TypeError):
+        return {"ok": False, "status": "unreachable",
+                "latency_ms": round((time.monotonic() - started) * 1000, 2),
+                "read_only": True}
+
 
 # These keys are intentionally narrower than the journal's storage allowlist.
 _EVENT_KEYS = {
@@ -464,6 +507,7 @@ def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[st
         demo = dispatch_tool("get_demo_learning_summary", {})
         real = dispatch_tool("get_real_activity_summary", {})
         providers = dispatch_tool("get_ai_provider_health", {})
+        cloudflare = dispatch_tool("get_cloudflare_edge_health", {})
         errors = dispatch_tool("get_recent_errors", {})
         system = dispatch_tool("get_system_overview", {})
         return {
@@ -479,6 +523,12 @@ def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[st
                     "runtime_ready": bool(local_status.get("ready")),
                     "internet_search_status": str(local_status.get("internet_search_status", "not_checked")),
                     "observation_limit": "status snapshot only; inference and outbound internet require readiness/chat execution"
+                },
+                "cloudflare": cloudflare if cloudflare.get("ok") else {
+                    "status": cloudflare.get("status", "unavailable"),
+                    "http_status": cloudflare.get("http_status"),
+                    "latency_ms": cloudflare.get("latency_ms"),
+                    "observation_limit": "edge Worker probe only; does not prove the upstream app or Cloudflare account configuration is healthy"
                 },
                 "android_app": {
                     "status": "not_runtime_observable_from_backend",
@@ -515,6 +565,8 @@ def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[st
             "read_only": True,
             "automatic_changes_applied": False
         }
+    if name == "get_cloudflare_edge_health":
+        return _cloudflare_edge_health()
     if name == "get_ai_provider_health":
         configured = provider_status()
         safe = {}

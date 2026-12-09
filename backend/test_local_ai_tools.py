@@ -2,7 +2,7 @@ import local_ai_tools
 def test_tool_catalog_keeps_management_tools_read_only_and_allows_public_search():
     names = {item["function"]["name"] for item in local_ai_tools.TOOL_DEFINITIONS}
     assert names == {"search_web", "get_system_overview", "get_recent_errors", "get_engine_configuration", "get_strategy_configuration",
-        "get_forward_engine_accuracy", "get_demo_learning_summary", "get_real_activity_summary", "get_ai_provider_health", "get_project_control_plane", "inspect_project_source"}
+        "get_forward_engine_accuracy", "get_demo_learning_summary", "get_real_activity_summary", "get_ai_provider_health", "get_cloudflare_edge_health", "get_project_control_plane", "inspect_project_source"}
     assert not any("set_" in name or "update_" in name or "trade" in name for name in names)
     assert local_ai_tools.dispatch_tool("get_system_overview", {})["ok"] is True
 def test_unknown_tool_rejected():
@@ -134,6 +134,10 @@ def test_recent_error_tool_is_sanitized_and_spans_demo_real_and_system(monkeypat
 def test_project_control_plane_is_read_only_and_reports_observability_limits(monkeypatch):
     import local_ai_runtime
 
+    monkeypatch.setattr(local_ai_tools, "_cloudflare_edge_health", lambda: {
+        "ok": True, "status": "healthy", "http_status": 200, "latency_ms": 12.0,
+        "read_only": True
+    })
     monkeypatch.setattr(local_ai_runtime, "readiness_sync", lambda: {
         "enabled": True, "ready": False, "model_configured": True,
         "memory_guard_passed": True, "internet_search_status": "not_checked"
@@ -171,3 +175,46 @@ def test_source_inspection_is_allowlisted_bounded_and_redacts_secrets(monkeypatc
 def test_source_inspection_unknown_tool_arguments_rejected():
     assert local_ai_tools.dispatch_tool("inspect_project_source", {"path": "/etc/passwd"}) == {
         "ok": False, "error": "tool_takes_no_arguments"}
+
+
+def test_cloudflare_edge_health_probe_is_read_only_and_validates_worker_identity(monkeypatch):
+    class FakeResponse:
+        status_code = 200
+        headers = {"x-tsl-request-id": "edge-test-123"}
+        def json(self):
+            return {"status": "ok", "component": "cloudflare_worker",
+                    "worker": "trade-signal-lab", "observed_at": "2026-12-10T12:00:00Z",
+                    "proxy_origin_configured": True}
+
+    calls = []
+    monkeypatch.setattr(local_ai_tools.httpx, "get", lambda *args, **kwargs: (calls.append((args, kwargs)) or FakeResponse()))
+    result = local_ai_tools.dispatch_tool("get_cloudflare_edge_health", {})
+    assert result["ok"] is True
+    assert result["status"] == "healthy"
+    assert result["request_id"] == "edge-test-123"
+    assert result["upstream_application_probed"] is False
+    assert calls[0][1]["follow_redirects"] is False
+    assert calls[0][1]["trust_env"] is False
+
+
+def test_cloudflare_edge_health_rejects_wrong_worker_identity(monkeypatch):
+    class FakeResponse:
+        status_code = 200
+        headers = {}
+        def json(self):
+            return {"status": "ok", "component": "cloudflare_worker",
+                    "worker": "another-worker"}
+    monkeypatch.setattr(local_ai_tools.httpx, "get", lambda *args, **kwargs: FakeResponse())
+    result = local_ai_tools.dispatch_tool("get_cloudflare_edge_health", {})
+    assert result["ok"] is False
+    assert result["status"] == "invalid_health_response"
+
+
+def test_cloudflare_edge_health_handles_network_failure(monkeypatch):
+    def fail(*args, **kwargs):
+        raise local_ai_tools.httpx.ConnectError("offline")
+    monkeypatch.setattr(local_ai_tools.httpx, "get", fail)
+    result = local_ai_tools.dispatch_tool("get_cloudflare_edge_health", {})
+    assert result["ok"] is False
+    assert result["status"] == "unreachable"
+    assert result["read_only"] is True
