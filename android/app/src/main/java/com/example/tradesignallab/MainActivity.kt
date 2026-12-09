@@ -1218,6 +1218,16 @@ private fun TradeDashboard() {
                             UiMetricCard("المحركات", "${statsRuntime?.optJSONArray("active_eight_engines")?.length() ?: 0}/8",
                                 "جاهزة على الخادم", Color(0xFF9DADFF), Modifier.weight(1f))
                         }
+                        OperationalPipelineCard(
+                            serverConnected = serverConnected,
+                            brokerConnected = exnessDataConnected,
+                            engineCount = statsRuntime?.optJSONArray("active_eight_engines")?.length() ?: 0,
+                            analysisReady = lastAnalysis != null,
+                            accountMode = liveAccountMode,
+                            liveArmed = liveArmed,
+                            onOpenPerformance = { activeScreen = "stats" },
+                            onOpenTrades = { activeScreen = "trades" }
+                        )
                         Surface(
                             shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B),
                             border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)),
@@ -2900,3 +2910,101 @@ private fun UiMetricCard(
         }
     }
 }
+
+@Composable
+private fun OperationalPipelineCard(
+    serverConnected: Boolean,
+    brokerConnected: Boolean,
+    engineCount: Int,
+    analysisReady: Boolean,
+    accountMode: String,
+    liveArmed: Boolean,
+    onOpenPerformance: () -> Unit,
+    onOpenTrades: () -> Unit
+) {
+    val stages = listOf(
+        Triple("الخادم", serverConnected, if (serverConnected) "متصل ويستجيب" else "بانتظار الاتصال"),
+        Triple("Exness", brokerConnected, if (brokerConnected) "بيانات الوسيط متاحة" else "لم يثبت اتصال البيانات"),
+        Triple("المحركات", engineCount == 8, "$engineCount من 8 محركات ظاهرة"),
+        Triple("التحليل", analysisReady, if (analysisReady) "توجد نتيجة تحليل" else "لم تُسجل نتيجة بعد")
+    )
+    val completed = stages.count { it.second }
+    val progress = completed / stages.size.toFloat()
+    val accent = if (completed == stages.size) Color(0xFF55E7B5) else Color(0xFFFFC36B)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        color = Color(0xFF0A1B29),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF214354))
+    ) {
+        Column(
+            Modifier.background(Brush.verticalGradient(listOf(Color(0xFF102638), Color(0xFF091824))))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("مسار التحليل", style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold, color = Color(0xFFF1F7FA))
+                    Text("متابعة مراحل النظام من الاتصال حتى صدور النتيجة",
+                        style = MaterialTheme.typography.bodySmall, color = Color(0xFF91AFC0))
+                }
+                Surface(shape = RoundedCornerShape(50), color = accent.copy(alpha = .13f)) {
+                    Text("$completed/${stages.size}",
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                        color = accent, fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelLarge)
+                }
+            }
+            LinearProgressIndicator(
+                progress = progress,
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)),
+                color = accent, trackColor = Color(0xFF20384A)
+            )
+            stages.forEachIndexed { index, stage ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        Modifier.size(27.dp).clip(RoundedCornerShape(9.dp))
+                            .background(if (stage.second) Color(0xFF123F35) else Color(0xFF243342)),
+                        contentAlignment = androidx.compose.ui.Alignment.Center
+                    ) {
+                        Text(if (stage.second) "✓" else "${index + 1}",
+                            color = if (stage.second) Color(0xFF63E6B9) else Color(0xFF9BB0C0),
+                            fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(stage.first, color = Color(0xFFEAF3F7),
+                            fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                        Text(stage.third, color = if (stage.second) Color(0xFF65DDB5) else Color(0xFFA4B5C2),
+                            style = MaterialTheme.typography.labelSmall)
+                    }
+                    Text(if (stage.second) "جاهز" else "انتظار",
+                        color = if (stage.second) Color(0xFF65DDB5) else Color(0xFFFFC36B),
+                        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            HorizontalDivider(color = Color(0xFF203A4B))
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("حالة التنفيذ", color = Color(0xFFEAF3F7), fontWeight = FontWeight.SemiBold)
+                    Text(
+                        when {
+                            accountMode == "real" && liveArmed -> "Real مفعّل — تظل موافقات التنفيذ وضوابط الخادم سارية"
+                            accountMode == "real" -> "Real للمتابعة — التنفيذ غير مفعّل"
+                            liveArmed -> "مراقبة Demo مفعّلة"
+                            else -> "Demo — بانتظار بدء المراقبة"
+                        },
+                        color = Color(0xFF9FB6C5), style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                TextButton(onClick = onOpenPerformance) { Text("الأداء") }
+                TextButton(onClick = onOpenTrades) { Text("الصفقات") }
+            }
+        }
+    }
+}
+
