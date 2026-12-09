@@ -1328,12 +1328,21 @@ def ai_supervisor_store_research_evidence(
                      and row.get("status") == "candidate_passed_holdout_research_only"]
         if qualified:
             generated = str(req.bundle.get("generated_at_utc", "latest"))[:48]
+            optimizer_packet = _research_optimizer_review_packet()
             ai_supervisor.record_event(
                 event_id=f"strategy-parameter-research:{generated}",
                 account_mode="system", event_type="ai_review",
                 payload={"status": "review_required", "component": "strategy_parameter_optimizer",
                          "reason": "research_candidates_require_verified_demo_cost_evidence",
-                         "details": {"summary": "وصل تقرير بحث لإعدادات الاستراتيجيات واجتاز بعض المرشحين اختبار البيانات المحجوزة. التقرير بحثي فقط؛ لا يمكن اعتماده قبل التحقق من مصدر Exness Demo والتكاليف."}})
+                         "details": {
+                             "summary": "محرك تحسين المعلمات وجد مرشحين اجتازوا اختبارًا بحثيًا؛ تمت إضافتهم لمراجعة AI، لكن لا يمكن اعتمادهم قبل تحقق خادم Exness Demo من مصدر البيانات والتكاليف.",
+                             "candidate_count": optimizer_packet.get("candidate_count", 0),
+                             "holdout_passed_research_candidates": optimizer_packet.get("holdout_passed_research_candidates", 0),
+                             "approval_available": False,
+                             "approval_block_reason": optimizer_packet.get("block_reason"),
+                             "real_data_used": False,
+                             "production_settings_changed": False,
+                         }})
         return saved
     except (ValueError, TypeError) as exc:
         raise HTTPException(422, str(exc)) from None
