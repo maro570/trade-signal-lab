@@ -70,3 +70,36 @@ def test_safe_account_mode_provenance_is_preserved(tmp_path, monkeypatch):
     summary = latest["reports"]["strategy_parameter_optimizer"]["summary"]
     assert summary["account_mode"] == "research_dataset_unverified"
     assert summary["data_provenance"] == "caller_supplied_ohlc_not_broker_verified"
+
+
+def test_research_optimizer_packet_is_visible_but_never_approval_authority(monkeypatch):
+    import main
+
+    monkeypatch.setattr(main.research_evidence_store, "latest_bundle", lambda: {
+        "status": "available",
+        "generated_at_utc": "2026-12-09T00:00:00Z",
+        "reports": {
+            "strategy_parameter_optimizer": {
+                "status": "available",
+                "summary": {
+                    "status": "candidates_available",
+                    "account_mode": "research_dataset_unverified",
+                    "data_provenance": "caller_supplied_ohlc_not_broker_verified",
+                    "cost_source": "caller_supplied_estimate_not_broker_reconciled",
+                    "changes": [{
+                        "strategy_key": "ema_directional_efficiency_trend",
+                        "status": "candidate_passed_holdout_research_only",
+                        "current_minimum_strength": 1,
+                        "candidate_minimum_strength": 2,
+                        "validation_samples": 31,
+                        "holdout_samples": 30,
+                    }],
+                },
+            }
+        },
+    })
+    packet = main._research_optimizer_review_packet()
+    assert packet["holdout_passed_research_candidates"] == 1
+    assert packet["candidates"][0]["candidate_minimum_strength"] == 2
+    assert packet["approval_eligible"] is False
+    assert packet["block_reason"] == "research_worker_summary_is_not_server_verified_exness_demo_cost_evidence"
