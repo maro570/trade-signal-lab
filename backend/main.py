@@ -4978,11 +4978,10 @@ def _research_optimizer_review_packet() -> dict[str, Any]:
     bundle = research_evidence_store.latest_bundle()
     reports = bundle.get("reports", {}) if isinstance(bundle, dict) else {}
     envelope = reports.get("strategy_parameter_optimizer", {}) if isinstance(reports, dict) else {}
-    if not isinstance(envelope, dict) or envelope.get("status") != "available":
-        return {"status": "not_provided", "candidate_count": 0,
-                "approval_eligible": False,
-                "block_reason": "research_optimizer_report_not_available"}
-    summary = envelope.get("summary", {})
+    optimizer_available = isinstance(envelope, dict) and envelope.get("status") == "available"
+    if not isinstance(envelope, dict):
+        envelope = {}
+    summary = envelope.get("summary", {}) if optimizer_available else {}
     if not isinstance(summary, dict):
         summary = {}
     changes = summary.get("changes", [])
@@ -5033,7 +5032,7 @@ def _research_optimizer_review_packet() -> dict[str, Any]:
     # The isolated research worker exports summaries, not a broker-verifiable attestation.
     # Therefore its output can inform AI review but can never independently authorize a setting change.
     return {
-        "status": str(summary.get("status", "available"))[:64],
+        "status": str(summary.get("status", "available" if optimizer_available else "not_provided"))[:64],
         "engine_weight_research": {
             "status": str(engine_summary.get("status", engine_envelope.get("status", "not_provided")))[:64],
             "cohort_count": int(engine_summary.get("cohort_count", 0) or 0),
@@ -5049,7 +5048,8 @@ def _research_optimizer_review_packet() -> dict[str, Any]:
         "round_trip_cost_bps": summary.get("round_trip_cost_bps"),
         "candidates": candidates,
         "approval_eligible": False,
-        "block_reason": "research_worker_summary_is_not_server_verified_exness_demo_cost_evidence",
+        "block_reason": ("research_worker_summary_is_not_server_verified_exness_demo_cost_evidence"
+                         if optimizer_available else "research_optimizer_report_not_available"),
         "production_settings_changed": False,
         "real_data_used": False,
         "orders_sent": False,
