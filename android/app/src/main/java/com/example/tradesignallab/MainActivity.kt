@@ -2418,6 +2418,13 @@ private fun TradeDashboard() {
                                         style = MaterialTheme.typography.bodySmall,
                                         color = Color(0xFF9CCEFF)
                                     )
+                                    val engineResearch = optimizer.optJSONObject("engine_weight_research") ?: JSONObject()
+                                    Text(
+                                        "بحث أوزان المحركات: " + engineResearch.optString("status", "not_provided") +
+                                            " • مجموعات المقارنة: " + engineResearch.optInt("cohort_count"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFF9CCEFF)
+                                    )
                                     if (optimizerStatus != "not_provided") {
                                         Text(
                                             "نتيجة المحرك البحثي للعرض والتحليل فقط؛ لا تدخل في الإعدادات المعتمدة قبل تحقق خادم Exness Demo من مصدر البيانات والتكاليف.",
