@@ -46,6 +46,60 @@ def _wma(v,n):
     w=list(range(1,n+1)); return sum(a*b for a,b in zip(v[-n:],w))/sum(w)
 
 
+
+def market_structure_context(candles):
+    """Return confirmed, non-repainting OHLC proxies for SMC/ICT/Wyckoff concepts.
+
+    FVG uses the three-candle gap definition. Swing levels require two right-side
+    candles. Order-block zones are the last opposite candle before a close-confirmed
+    break; they are heuristic zones, not exchange order-book data.
+    """
+    n=len(candles)
+    result={"Market_Structure":"insufficient_history","BOS":"none","CHoCH":"none",
+            "Liquidity_Sweep":"none","FVG":"none","FVG_low":None,"FVG_high":None,
+            "Order_Block":"none","Order_Block_low":None,"Order_Block_high":None,
+            "Premium_Discount":"unknown","Wyckoff_Event":"none"}
+    if n<12:
+        return result
+    last=candles[-1]
+    # Confirmed pivots only: exclude the two most recent bars from pivot candidates.
+    piv_hi=[]; piv_lo=[]
+    for i in range(2,n-2):
+        hs=[candles[j].high for j in range(i-2,i+3)]
+        ls=[candles[j].low for j in range(i-2,i+3)]
+        if candles[i].high==max(hs) and hs.count(candles[i].high)==1: piv_hi.append((i,candles[i].high))
+        if candles[i].low==min(ls) and ls.count(candles[i].low)==1: piv_lo.append((i,candles[i].low))
+    prior_high=piv_hi[-1][1] if piv_hi else max(x.high for x in candles[-12:-2])
+    prior_low=piv_lo[-1][1] if piv_lo else min(x.low for x in candles[-12:-2])
+    older_high=piv_hi[-2][1] if len(piv_hi)>1 else prior_high
+    older_low=piv_lo[-2][1] if len(piv_lo)>1 else prior_low
+    bias="bullish" if prior_high>older_high and prior_low>older_low else "bearish" if prior_high<older_high and prior_low<older_low else "range"
+    result["Market_Structure"]=bias
+    broke_up=last.close>prior_high; broke_down=last.close<prior_low
+    result["BOS"]="bullish" if broke_up and bias!="bearish" else "bearish" if broke_down and bias!="bullish" else "none"
+    result["CHoCH"]="bullish" if broke_up and bias=="bearish" else "bearish" if broke_down and bias=="bullish" else "none"
+    result["Liquidity_Sweep"]="buy_side" if last.high>prior_high and last.close<prior_high else "sell_side" if last.low<prior_low and last.close>prior_low else "none"
+    if last.low>candles[-3].high:
+        result.update({"FVG":"bullish","FVG_low":candles[-3].high,"FVG_high":last.low})
+    elif last.high<candles[-3].low:
+        result.update({"FVG":"bearish","FVG_low":last.high,"FVG_high":candles[-3].low})
+    # Last opposite body in the eight bars preceding a confirmed displacement.
+    if broke_up:
+        candidates=[x for x in candles[-9:-1] if x.close<x.open]
+        if candidates:
+            x=candidates[-1]; result.update({"Order_Block":"bullish","Order_Block_low":x.low,"Order_Block_high":max(x.open,x.close)})
+    elif broke_down:
+        candidates=[x for x in candles[-9:-1] if x.close>x.open]
+        if candidates:
+            x=candidates[-1]; result.update({"Order_Block":"bearish","Order_Block_low":min(x.open,x.close),"Order_Block_high":x.high})
+    mid=(prior_high+prior_low)/2
+    result["Premium_Discount"]="discount" if last.close<mid else "premium" if last.close>mid else "equilibrium"
+    # Wyckoff spring/upthrust proxies require a rejection back inside a recent range.
+    range_high=max(x.high for x in candles[-21:-1]); range_low=min(x.low for x in candles[-21:-1])
+    if last.low<range_low and last.close>range_low: result["Wyckoff_Event"]="spring"
+    elif last.high>range_high and last.close<range_high: result["Wyckoff_Event"]="upthrust"
+    return result
+
 def calculate_indicators(candles):
     """Return latest values for the APK's indicator catalogue where computable.
     Values are explicitly None when input history/volume is insufficient.
@@ -166,6 +220,10 @@ def calculate_indicators(candles):
     vols=[x.volume for x in c]
     put('Volume_latest',vols[-1] if vols and vols[-1] is not None else None)
     put('Volume_SMA_20',_sma(vols,20) if len(vols)>=20 and all(x is not None for x in vols[-20:]) else None)
+    # SMC / ICT / Wyckoff-style price-structure context. These are descriptive
+    # OHLC heuristics, not institutional order-flow or volume-profile claims.
+    structure = market_structure_context(c)
+    out.update(structure)
     # Moon phase is astronomical/calendar decoration, not a price-derived trading indicator.
     put('Moon_Phase',None)
     return out
