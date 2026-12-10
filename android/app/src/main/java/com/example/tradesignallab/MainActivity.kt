@@ -199,7 +199,6 @@ private fun TradeDashboard() {
     var exnessApiKeyInput by remember { mutableStateOf("") }
     var exnessPrivateKeyInput by remember { mutableStateOf("") }
     var exnessAccountIdInput by remember { mutableStateOf("") }
-    var exnessGatewayInput by remember { mutableStateOf("") }
     var exnessCredentialSaveText by remember { mutableStateOf("أدخل بيانات API من Exness لحفظها على الخادم.") }
     var autoLiveStatusText by remember { mutableStateOf("التداول التلقائي الحي متوقف.") }
     var autoLiveRealAck by remember { mutableStateOf(false) }
@@ -221,12 +220,12 @@ private fun TradeDashboard() {
     var liveConfirmToken by remember { mutableStateOf(SecureTokenStore.readAppConfigToken(context).ifBlank { SecureTokenStore.readTradeConfirmation(context) }) }
     var activeScreen by remember {
         mutableStateOf(activity?.intent?.getStringExtra("open_screen")
-            ?.takeIf { it in setOf("home", "trades", "stats", "analysis", "notifications", "settings") } ?: "home")
+            ?.takeIf { it in setOf("home", "trades", "stats", "analysis", "ai", "notifications", "settings") } ?: "home")
     }
     var selectedNotificationEventId by remember { mutableStateOf(activity?.intent?.getStringExtra("event_id").orEmpty()) }
     DisposableEffect(activity) {
         activity?.setNotificationNavigationHandler { screen, eventId ->
-            activeScreen = if (screen in setOf("home", "trades", "stats", "notifications", "settings")) screen else "home"
+            activeScreen = if (screen in setOf("home", "trades", "stats", "ai", "notifications", "settings")) screen else "home"
             if (eventId.isNotBlank()) selectedNotificationEventId = eventId
         }
         onDispose { activity?.setNotificationNavigationHandler(null) }
@@ -369,6 +368,11 @@ private fun TradeDashboard() {
     var learningProposalItems by remember { mutableStateOf(JSONArray()) }
     var learningProposalBusy by remember { mutableStateOf(false) }
     var learningProposalStatus by remember { mutableStateOf("لم يتم تحميل مقترحات التعلم بعد.") }
+    var aiChatProvider by remember { mutableStateOf("local") }
+    var aiChatMessages by remember { mutableStateOf(listOf<Pair<String, String>>()) }
+    var aiChatInput by remember { mutableStateOf("") }
+    var aiChatBusy by remember { mutableStateOf(false) }
+    var aiChatStatus by remember { mutableStateOf("العقل المحلي على الخادم هو الاختيار الافتراضي. المحادثة استشارية فقط.") }
     var realHistorySnapshot by remember { mutableStateOf<JSONObject?>(null) }
     var realHistoryStatusText by remember { mutableStateOf("سجل Real لم يُفحص بعد.") }
     var realHistoryBusy by remember { mutableStateOf(false) }
@@ -389,7 +393,7 @@ private fun TradeDashboard() {
     var statsLoading by remember { mutableStateOf(false) }
     var statsRefreshTrigger by remember { mutableIntStateOf(0) }
     LaunchedEffect(activeScreen, baseUrl, appConfigToken, manualRefreshTrigger) {
-        if (activeScreen == "notifications" && appConfigToken.isNotBlank()) {
+        if (activeScreen in setOf("notifications", "stats") && appConfigToken.isNotBlank()) {
             while (true) {
                 val pending = withContext(Dispatchers.IO) {
                     runCatching {
@@ -432,6 +436,7 @@ private fun TradeDashboard() {
                 }
                 supervisorStatusLoaded = result.isSuccess
                 result.onSuccess { payload ->
+                    statsProviders = JSONObject(payload.toString())
                     val journal = payload.optJSONObject("supervisor") ?: JSONObject()
                     val automaticReview = payload.optJSONObject("automatic_review") ?: JSONObject()
                     val configuredProviders = automaticReview.optJSONObject("providers") ?: JSONObject()
@@ -1099,6 +1104,7 @@ private fun TradeDashboard() {
                     Triple("home", "الرئيسية", Icons.Filled.Home),
                     Triple("trades", "الصفقات", Icons.Filled.ShowChart),
                     Triple("stats", "الأداء", Icons.Filled.QueryStats),
+                    Triple("ai", "الذكاء", Icons.Filled.AutoAwesome),
                     Triple("notifications", "التنبيهات", Icons.Filled.Notifications)
                 )
                 destinations.forEach { (route, label, destinationIcon) ->
@@ -1298,6 +1304,125 @@ private fun TradeDashboard() {
                                 }
                                 TextButton(onClick = { activeScreen = "stats" }) { Text("الأداء") }
                             }
+                        }
+                    }
+                }
+                "ai" -> {
+                    UiSectionHeading("محادثة الذكاء الاصطناعي", "العقل المحلي أولاً • مزودو AI الاحتياطيون • استشارة بلا صلاحية تداول")
+                    val providerStatus = statsProviders?.optJSONObject("providers") ?: JSONObject()
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = Color(0xFF0B1B2B),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1B4B55)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Text("حالة مزودي الذكاء الاصطناعي", fontWeight = FontWeight.Bold)
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                listOf("local" to "العقل المحلي", "gemini" to "Gemini", "groq" to "Groq",
+                                    "cloudflare" to "Cloudflare", "zai" to "Z.AI").forEach { (id, label) ->
+                                    val state = providerStatus.optJSONObject(id)
+                                    val ready = state?.let { it.optBoolean("ready", it.optBoolean("configured", false)) } == true
+                                    Surface(shape = RoundedCornerShape(50),
+                                        color = if (ready) Color(0xFF123F35) else Color(0xFF263342)) {
+                                        Text("$label • ${if (ready) "جاهز" else "غير جاهز"}",
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (ready) Color(0xFF65E8B9) else Color(0xFFB4C2CF))
+                                    }
+                                }
+                            }
+                            Text("اختر مسار الرد", fontWeight = FontWeight.SemiBold)
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf("local" to "محلي", "auto" to "تلقائي", "gemini" to "Gemini",
+                                    "groq" to "Groq", "cloudflare" to "Cloudflare", "zai" to "Z.AI").forEach { (id, label) ->
+                                    FilterChip(selected = aiChatProvider == id, onClick = { aiChatProvider = id },
+                                        enabled = !aiChatBusy, label = { Text(label) })
+                                }
+                            }
+                            Text("المحلي يرسل الرسائل إلى llama.cpp على الخادم. التلقائي يستخدم التوجيه المتاح ثم يحاول المحلي عند تعذر المزودين. لا يستطيع أي مزود تنفيذ صفقة أو تغيير إعدادات.",
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF081522),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)),
+                        modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (aiChatMessages.isEmpty()) {
+                                Text("ابدأ بسؤال عن حالة المحركات أو نتائج Demo أو تفسير إشارة. لن تُرسل بيانات اعتماد Exness إلى المحادثة.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                aiChatMessages.takeLast(16).forEach { (role, message) ->
+                                    Surface(shape = RoundedCornerShape(14.dp),
+                                        color = if (role == "user") Color(0xFF123A37) else Color(0xFF14283A),
+                                        modifier = Modifier.fillMaxWidth()) {
+                                        Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(if (role == "user") "أنت" else "الذكاء الاصطناعي",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (role == "user") Color(0xFF6AE7BD) else Color(0xFF82C7FF))
+                                            SelectionContainer {
+                                                Text(message, style = MaterialTheme.typography.bodyMedium,
+                                                    color = Color(0xFFE7F1F7))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            OutlinedTextField(
+                                value = aiChatInput,
+                                onValueChange = { aiChatInput = it.take(4000) },
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !aiChatBusy,
+                                label = { Text("اكتب رسالتك") },
+                                placeholder = { Text("مثال: راجع أداء المحركات الثمانية من بيانات Demo…") },
+                                minLines = 2,
+                                maxLines = 5
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    enabled = !aiChatBusy && aiChatInput.isNotBlank() && appConfigToken.isNotBlank() && serverConnected,
+                                    onClick = {
+                                        val prompt = aiChatInput.trim()
+                                        val nextMessages = aiChatMessages + ("user" to prompt)
+                                        aiChatMessages = nextMessages
+                                        aiChatInput = ""
+                                        aiChatBusy = true
+                                        aiChatStatus = "جارٍ إرسال الرسالة إلى ${aiChatProvider}…"
+                                        scope.launch {
+                                            val payload = JSONArray().apply {
+                                                nextMessages.takeLast(14).forEach { (role, message) ->
+                                                    put(JSONObject().put("role", role).put("content", message))
+                                                }
+                                            }
+                                            val result = withContext(Dispatchers.IO) {
+                                                runCatching { TradeApiClient.chatWithAI(baseUrl, appConfigToken, aiChatProvider, payload) }
+                                            }
+                                            result.onSuccess { response ->
+                                                val reply = response.optString("reply").ifBlank { "لم يصل نص رد من المزود." }
+                                                aiChatMessages = aiChatMessages + ("assistant" to reply)
+                                                val provider = response.optString("provider", aiChatProvider)
+                                                val model = response.optString("model")
+                                                aiChatStatus = "ردّ: $provider" + if (model.isNotBlank()) " • $model" else ""
+                                            }.onFailure { error ->
+                                                aiChatStatus = "فشل الرد: ${error.message ?: "خطأ اتصال"}"
+                                            }
+                                            aiChatBusy = false
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    if (aiChatBusy) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp)
+                                    else Text("إرسال")
+                                }
+                                OutlinedButton(enabled = !aiChatBusy, onClick = {
+                                    aiChatMessages = emptyList()
+                                    aiChatStatus = "تم مسح المحادثة من الشاشة فقط."
+                                }) { Text("محادثة جديدة") }
+                            }
+                            Text(aiChatStatus, style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -1514,6 +1639,13 @@ private fun TradeDashboard() {
                         val statsProviderRows = statsProviders?.optJSONObject("providers") ?: JSONObject()
                         val configuredProviders = providerNames.count { statsProviderRows.optJSONObject(it)?.optBoolean("configured", false) == true }
                         UiSectionHeading("الأداء والتعلّم", "متابعة تلقائية مختصرة للمحركات والاستراتيجيات ومزودي AI")
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            OutlinedButton(onClick = { activeScreen = "notifications" }) {
+                                Icon(Icons.Filled.Notifications, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text("الإشعارات والموافقات • ${learningProposalItems.length()}")
+                            }
+                        }
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(18.dp),
@@ -1533,85 +1665,30 @@ private fun TradeDashboard() {
                                     style = MaterialTheme.typography.labelSmall, color = Color(0xFF9CB5C4))
                             }
                         }
-                        StrategyEngineControlCenter(
-                            strategyConfig = strategyConfig,
-                            engineConfig = engineConfig,
-                            strategyHistory = strategyConfigHistory,
-                            engineHistory = engineConfigHistory,
-                            busy = strategyConfigBusy || engineConfigBusy,
-                            strategyStatus = strategyConfigStatus,
-                            engineStatus = engineConfigStatus,
-                            onSaveStrategy = { payload ->
-                                strategyConfigBusy = true
-                                strategyConfigStatus = "جارٍ حفظ إعدادات الاستراتيجيات بإصدار جديد..."
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) { runCatching {
-                                        TradeApiClient.saveStrategyConfig(baseUrl, appConfigToken, payload,
-                                            strategyConfig?.optInt("revision", 0) ?: 0)
-                                    } }
-                                    result.onSuccess { saved ->
-                                        strategyConfig = saved
-                                        strategyConfigStatus = "تم حفظ الإصدار ${saved.optInt("revision")} • بحث فقط • لا يفعّل التداول."
-                                        statsRefreshTrigger++
-                                    }.onFailure { error ->
-                                        strategyConfigStatus = "فشل الحفظ دون استبدال الإعدادات: ${error.message ?: "خطأ اتصال"}"
-                                    }
-                                    strategyConfigBusy = false
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color(0xFF0B1B2B),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1B4B55)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("الإدارة التلقائية للمحركات والاستراتيجيات", fontWeight = FontWeight.Bold)
+                                Text(
+                                    "محرك التعلّم يراجع نتائج Demo والتوقعات المحسومة ويقترح التغييرات المؤهلة. لا توجد منزلقات أو تعديلات يدوية هنا؛ كل تغيير محفوظ ينتظر موافقتك أولاً.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    UiMetricCard("المحركات", "${engines?.length() ?: 0}/8", "شرط اكتمال التحليل", Color(0xFF6BBEFF), Modifier.weight(1f))
+                                    UiMetricCard("الاستراتيجيات", "${strategyConfig?.optJSONObject("strategies")?.length() ?: 0}/6", "إدارة بالتعلّم", Color(0xFF42DDAA), Modifier.weight(1f))
                                 }
-                            },
-                            onSaveEngine = { payload ->
-                                engineConfigBusy = true
-                                engineConfigStatus = "جارٍ حفظ أوزان المحركات والفريمات..."
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) { runCatching {
-                                        TradeApiClient.saveEngineConfig(baseUrl, appConfigToken, payload,
-                                            engineConfig?.optInt("revision", 0) ?: 0)
-                                    } }
-                                    result.onSuccess { saved ->
-                                        engineConfig = saved
-                                        engineConfigStatus = "تم حفظ إصدار المحركات ${saved.optInt("revision")} • المحركات الثمانية ما زالت مطلوبة."
-                                        statsRefreshTrigger++
-                                    }.onFailure { error ->
-                                        engineConfigStatus = "فشل حفظ إعدادات المحركات: ${error.message ?: "خطأ اتصال"}"
-                                    }
-                                    engineConfigBusy = false
-                                }
-                            },
-                            onRollbackStrategy = { revision ->
-                                strategyConfigBusy = true
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) { runCatching {
-                                        TradeApiClient.rollbackStrategyConfig(baseUrl, appConfigToken, revision,
-                                            strategyConfig?.optInt("revision", 0) ?: 0)
-                                    } }
-                                    result.onSuccess { saved ->
-                                        strategyConfig = saved
-                                        strategyConfigStatus = "تم إنشاء إصدار جديد باستعادة إعدادات الاستراتيجيات من الإصدار ${revision}."
-                                        statsRefreshTrigger++
-                                    }.onFailure { error ->
-                                        strategyConfigStatus = "تعذرت الاستعادة: ${error.message ?: "خطأ اتصال"}"
-                                    }
-                                    strategyConfigBusy = false
-                                }
-                            },
-                            onRollbackEngine = { revision ->
-                                engineConfigBusy = true
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) { runCatching {
-                                        TradeApiClient.rollbackEngineConfig(baseUrl, appConfigToken, revision,
-                                            engineConfig?.optInt("revision", 0) ?: 0)
-                                    } }
-                                    result.onSuccess { saved ->
-                                        engineConfig = saved
-                                        engineConfigStatus = "تم إنشاء إصدار جديد باستعادة إعدادات المحركات من الإصدار ${revision}."
-                                        statsRefreshTrigger++
-                                    }.onFailure { error ->
-                                        engineConfigStatus = "تعذرت استعادة المحركات: ${error.message ?: "خطأ اتصال"}"
-                                    }
-                                    engineConfigBusy = false
+                                Text("إصدار المحركات: ${engineConfig?.optInt("revision", 0) ?: "—"} • إصدار الاستراتيجيات: ${strategyConfig?.optInt("revision", 0) ?: "—"}",
+                                    style = MaterialTheme.typography.labelSmall, color = Color(0xFF9CB5C4))
+                                OutlinedButton(onClick = { activeScreen = "notifications" }, modifier = Modifier.fillMaxWidth()) {
+                                    Text("مراجعة مقترحات التعديل والموافقة عليها")
                                 }
                             }
-                        )
+                        }
                         run {
                             val optimizerEnvelope = researchEvidence?.optJSONObject("reports")?.optJSONObject("strategy_parameter_optimizer")
                             val optimizerStatus = optimizerEnvelope?.optString("status", "not_provided") ?: "not_provided"
@@ -1934,25 +2011,10 @@ private fun TradeDashboard() {
                                                 supervisorReviewBusy = false
                                             }
                                         }, modifier = Modifier.weight(1f)) { Text(if (supervisorReviewBusy) "جارٍ التحليل..." else "تحليل شامل") }
-                                    Button(enabled = !learningProposalBusy && appConfigToken.isNotBlank() && serverConnected,
-                                        onClick = {
-                                            learningProposalBusy = true
-                                            scope.launch {
-                                                val result = withContext(Dispatchers.IO) { runCatching { TradeApiClient.createLearningProposal(baseUrl, appConfigToken) } }
-                                                result.onSuccess { response ->
-                                                    learningProposalStatus = when (response.optString("status")) {
-                                                        "pending" -> "اقتراح جديد بانتظار موافقتك؛ راجع أوزان المحركات والاستراتيجيات وحدود قوة الإشارة."
-                                                        "not_eligible" -> "لا توجد تغييرات مؤهلة الآن. صفقات Demo المغلقة: " +
-                                                            response.optInt("closed_demo_samples") + " • توقعات المحركات المحسومة: " +
-                                                            response.optInt("forward_forecast_samples") + " • لم تتغير أي إعدادات."
-                                                        else -> "نتيجة دورة التعلّم: " + response.optString("status", "غير محدد")
-                                                    }
-                                                }.onFailure { learningProposalStatus = "تعذر إنشاء الاقتراح: " + it.message }
-                                                val pending = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) } }
-                                                pending.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
-                                                learningProposalBusy = false
-                                            }
-                                        }, modifier = Modifier.weight(1f)) { Text(if (learningProposalBusy) "يتعلم..." else "اقتراح تعلّم") }
+                                    OutlinedButton(onClick = { activeScreen = "notifications" },
+                                        modifier = Modifier.weight(1f)) {
+                                        Text("مركز الإشعارات والموافقات")
+                                    }
                                 }
                                 Surface(shape = RoundedCornerShape(14.dp), color = Color(0xFF102238),
                                     border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF294B63)),
@@ -2347,6 +2409,43 @@ private fun TradeDashboard() {
                                         Text("محرك " + item.optString("engine") + ": " + item.optDouble("current_weight", 0.0) + " ← " + item.optDouble("suggested_weight", 0.0) + " • " + item.optString("reason"),
                                             style = MaterialTheme.typography.bodySmall)
                                     }
+                                    val optimizer = evidence.optJSONObject("research_optimizer") ?: JSONObject()
+                                    val optimizerStatus = optimizer.optString("status", "not_provided")
+                                    Text(
+                                        "محرك تحسين المعلمات: " + optimizerStatus +
+                                            " • مرشحو البحث: " + optimizer.optInt("candidate_count") +
+                                            " • اجتازوا الاختبار المحجوز: " + optimizer.optInt("holdout_passed_research_candidates"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFF9CCEFF)
+                                    )
+                                    val engineResearch = optimizer.optJSONObject("engine_weight_research") ?: JSONObject()
+                                    Text(
+                                        "بحث أوزان المحركات: " + engineResearch.optString("status", "not_provided") +
+                                            " • مجموعات المقارنة: " + engineResearch.optInt("cohort_count"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFF9CCEFF)
+                                    )
+                                    if (optimizerStatus != "not_provided") {
+                                        Text(
+                                            "نتيجة المحرك البحثي للعرض والتحليل فقط؛ لا تدخل في الإعدادات المعتمدة قبل تحقق خادم Exness Demo من مصدر البيانات والتكاليف.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        val optimizerCandidates = optimizer.optJSONArray("candidates") ?: JSONArray()
+                                        for (k in 0 until minOf(optimizerCandidates.length(), 6)) {
+                                            val candidate = optimizerCandidates.optJSONObject(k) ?: continue
+                                            Text(
+                                                "بحث " + candidate.optString("strategy_key") + ": " +
+                                                    candidate.optInt("current_minimum_strength", -1) + " ← " +
+                                                    candidate.optInt("candidate_minimum_strength", -1) +
+                                                    " • " + candidate.optString("status"),
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                        Text("سبب الحظر: " + optimizer.optString("block_reason"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFFFFC36B))
+                                    }
                                     Text("الموافقة تحفظ إعدادات البحث فقط؛ لا ترسل أوامر تداول ولا تفعّل Real.",
                                         style = MaterialTheme.typography.labelSmall, color = Color(0xFF70E8C0))
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2572,16 +2671,11 @@ private fun TradeDashboard() {
                     OutlinedTextField(value = exnessApiKeyInput, onValueChange = { exnessApiKeyInput = it }, label = { Text("API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = exnessPrivateKeyInput, onValueChange = { exnessPrivateKeyInput = it }, label = { Text("Private Key (الصق المفتاح كاملًا)") }, minLines = 3, maxLines = 6, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = exnessAccountIdInput, onValueChange = { exnessAccountIdInput = it }, label = { Text("Account ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = exnessGatewayInput, onValueChange = { exnessGatewayInput = it }, label = { Text("Exness Gateway من DNS widget") },
-                        placeholder = { Text("الصق عنوان Gateway من Exness Key Management") },
-                        singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Text("لا تستخدم https://api.exness.com أو https://api.exness-api.com؛ هذان عنوانان توضيحيان وليسا Gateway لحسابك. افتح Exness Key Management وانسخ العنوان الظاهر في DNS widget.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(exnessUniverseAuditText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(value = appConfigToken, onValueChange = { appConfigToken = it; SecureTokenStore.saveAppConfigToken(context, it) }, label = { Text("APP_CONFIG_TOKEN (مختلف عن TSL_API_TOKEN)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     Button(
                         enabled = !accountSaveBusy && appConfigToken.isNotBlank() && exnessApiKeyInput.isNotBlank() &&
-                            exnessPrivateKeyInput.isNotBlank() && exnessAccountIdInput.isNotBlank() && exnessGatewayInput.isNotBlank(),
+                            exnessPrivateKeyInput.isNotBlank() && exnessAccountIdInput.isNotBlank(),
                         onClick = {
                             accountSaveBusy = true
                             accountSaveStatus = "جارٍ حفظ ملف Exness ${exnessAccountMode.uppercase()} على الخادم..."
@@ -2590,7 +2684,8 @@ private fun TradeDashboard() {
                                     runCatching {
                                         TradeApiClient.configureExnessAccountProfile(
                                             baseUrl, appConfigToken, exnessAccountMode,
-                                            exnessApiKeyInput, exnessPrivateKeyInput, exnessAccountIdInput, exnessGatewayInput
+                                            exnessApiKeyInput, exnessPrivateKeyInput, exnessAccountIdInput,
+                                            "https://api.exness.com"
                                         )
                                     }
                                 }
@@ -2895,6 +2990,7 @@ private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
         "home" -> "نظرة عامة"
         "trades" -> "الصفقات والتنفيذ"
         "stats" -> "مركز الأداء والتحليل"
+        "ai" -> "محادثة الذكاء الاصطناعي"
         "notifications" -> "مركز التنبيهات"
         else -> "إعدادات المنصة"
     }
@@ -2902,6 +2998,7 @@ private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
         "home" -> "كل ما تحتاجه لمتابعة حسابك ومحركاتك"
         "trades" -> "متابعة الفرص والصفقات وسجل Exness"
         "stats" -> "أداء المحركات والاستراتيجيات وسجل التحليل والفرص"
+        "ai" -> "المساعد المحلي ومزودو الذكاء الاصطناعي"
         "notifications" -> "حالة النظام ومراجعات المخاطر والأحداث المهمة"
         else -> "إدارة الاتصال والحساب وضوابط التشغيل"
     }
@@ -2909,6 +3006,7 @@ private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
         "home" -> Icons.Filled.Home
         "trades" -> Icons.Filled.ShowChart
         "stats" -> Icons.Filled.QueryStats
+        "ai" -> Icons.Filled.AutoAwesome
         "notifications" -> Icons.Filled.Notifications
         else -> Icons.Filled.Settings
     }
