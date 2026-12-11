@@ -51,7 +51,7 @@ def test_live_status_reports_disabled(monkeypatch):
     assert data['automatic_execution'] is False
     assert data['automatic_execution_blocker']
     assert data['execution'] == 'disabled'
-    assert data['live_controls']['max_daily_requests_default'] is None
+    assert data['live_controls']['max_daily_requests_default'] == 3
     assert data['limits']['max_daily_loss_pct'] == 2
 
 
@@ -284,7 +284,7 @@ def test_real_order_ack_reconciliation_and_close_lifecycle(monkeypatch, tmp_path
     assert state["positions"] == []
 
 
-def test_demo_profile_can_submit_more_than_three_daily_open_requests(monkeypatch, tmp_path):
+def test_demo_profile_enforces_three_daily_open_requests(monkeypatch, tmp_path):
     import main
     from fastapi.testclient import TestClient
     # Test fixture explicitly simulates a verified durable host volume.
@@ -315,7 +315,7 @@ def test_demo_profile_can_submit_more_than_three_daily_open_requests(monkeypatch
             return {"operation_id": "12345", "status": "accepted"}
     monkeypatch.setattr(main, "ExnessLiveClient", FakeLiveClient)
     client = TestClient(main.app)
-    for index in range(1, 8):
+    for index in range(1, 4):
         response = client.post(
             "/exness/live/open-position?account_mode=demo",
             headers={"X-Live-Trade-Confirm": "d" * 40},
