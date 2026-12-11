@@ -1850,6 +1850,7 @@ def exness_live_status():
             "automatic_execution_by_account": {"demo": _auto_live_flags("demo") is None, "real": auto_real_enabled},
             "automatic_execution_blocker": auto_blocker,
             "required_api_scope": "Trading Full for the selected Exness profile; Demo and Real credentials remain separate",
+            "limits": {"max_daily_loss_pct": _live_daily_loss_limit()},
             "live_controls": {"max_volume_hard_cap": "0.01", "max_open_positions_default": 1,
                               "max_daily_requests_default": (_live_daily_open_limit() or None), "analysis_daily_request_cap": None,
                               "stop_loss_required": True,
