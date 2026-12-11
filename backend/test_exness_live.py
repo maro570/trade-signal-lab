@@ -49,6 +49,7 @@ def test_live_status_reports_disabled(monkeypatch):
     assert data['automatic_execution'] is False
     assert data['automatic_execution_blocker']
     assert data['execution'] == 'disabled'
+    assert data['live_controls']['max_daily_requests_default'] == 3
 
 
 def test_instrument_volume_and_price_rules_are_checked():
