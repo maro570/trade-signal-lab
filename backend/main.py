@@ -45,7 +45,7 @@ from exness_live import ExnessLiveClient
 from live_execution_store import (reserve_request, update_request, recent_requests, unresolved_requests,
     record_execution_quote, record_execution_fill, execution_cost_observations,
     execution_fill_for_position)
-from exness_profiles import save_profile as save_exness_profile, profile_status as exness_profile_status
+from exness_profiles import save_profile as save_exness_profile, get_profile as get_exness_profile, profile_status as exness_profile_status
 import auto_live
 
 app = FastAPI(title="Trade Signal Lab API", version="1.34.30")
@@ -846,6 +846,41 @@ def exness_accounts_status():
     """Return Demo/Real profile presence without exposing account identifiers or secrets."""
     return {"broker": "Exness", "profiles": exness_profile_status(),
             "secrets_returned": False, "execution": "not_changed"}
+
+
+@app.get("/exness/accounts/{account_mode}/gateway")
+def exness_account_gateway(account_mode: str, request: Request,
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Return only the saved DNS-widget Gateway to the authenticated app; never return credentials."""
+    if account_mode not in {"demo", "real"}:
+        raise HTTPException(422, detail="account_mode must be demo or real")
+    expected = os.getenv("APP_CONFIG_TOKEN", "").strip()
+    if len(expected) < 32:
+        raise HTTPException(503, detail="APP_CONFIG_TOKEN is not configured on the backend")
+    if not hmac.compare_digest(x_admin_token, expected):
+        raise HTTPException(403, detail="Invalid app configuration token")
+    if not _request_uses_https(request) and (request.client.host if request.client else "") not in {"127.0.0.1", "::1", "testclient"}:
+        raise HTTPException(400, detail="Exness Gateway may only be read over HTTPS")
+    profile_state = exness_profile_status().get(account_mode, {})
+    if not profile_state.get("configured", False):
+        return {"broker": "Exness", "account_mode": account_mode,
+                "configured": False, "gateway_valid": False, "gateway": None,
+                "credentials_returned": False}
+    if not profile_state.get("gateway_valid", False):
+        return {"broker": "Exness", "account_mode": account_mode,
+                "configured": True, "gateway_valid": False, "gateway": None,
+                "credentials_returned": False}
+    try:
+        from exness_api import _discovery_gateway_url
+        profile = get_exness_profile(account_mode)
+        gateway = _discovery_gateway_url(profile.get("gateway", ""))
+    except (ValueError, KeyError):
+        return {"broker": "Exness", "account_mode": account_mode,
+                "configured": True, "gateway_valid": False, "gateway": None,
+                "credentials_returned": False}
+    return {"broker": "Exness", "account_mode": account_mode,
+            "configured": True, "gateway_valid": True, "gateway": gateway,
+            "credentials_returned": False}
 
 
 @app.post("/exness/accounts/{account_mode}/configure")
