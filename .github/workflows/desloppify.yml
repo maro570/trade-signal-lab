@@ -1,6 +1,8 @@
 name: Desloppify Codebase Audit
 
 on:
+  push:
+    branches: [chore/desloppify-codebase-audit]
   workflow_dispatch:
   pull_request:
     branches: [main]
