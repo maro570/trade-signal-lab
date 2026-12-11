@@ -348,7 +348,6 @@ def test_local_inference_smoke_test_requires_admin_token(monkeypatch):
 
 
 def test_local_inference_smoke_test_reports_generation_only_after_chat(monkeypatch):
-    import asyncio
     import main
     from fastapi.testclient import TestClient
 
