@@ -223,6 +223,7 @@ def _forward_engine_metrics() -> dict[str, Any]:
              AND timeframe IN ('1m','5m','15m','30m','1h','4h')
              AND model IN ('chronos_bolt_tiny','chronos_2','granite_ttm_r2','kronos_mini',
                            'toto_2_22m','toto_2_4m','tirex','sundial_base_128m')
+             AND account_mode='demo'
            ORDER BY resolved_at DESC LIMIT 3000""",
     )
     grouped: dict[tuple[str, str, str, int], list[tuple[float, float, float]]] = defaultdict(list)
@@ -258,7 +259,8 @@ def _forward_engine_metrics() -> dict[str, Any]:
         })
     items.sort(key=lambda item: (-item["resolved_samples"], item["engine"], item["instrument"], item["timeframe"]))
     return {
-        "source": "forward_only_resolved_forecast_observations",
+        "account_mode": "demo",
+        "source": "demo_only_forward_resolved_forecast_observations",
         "pending_or_unresolved_included": False,
         "records_scanned": len(rows),
         "groups": items[:100],
