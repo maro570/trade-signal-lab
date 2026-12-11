@@ -1,8 +1,9 @@
+import pytest
 import engine_weight_learning as learning
 
 
 def _config():
-    return {"global": {"minimum_active_engines": 5, "maximum_dispersion_pct": 2.0},
+    return {"global": {"minimum_active_engines": 8, "maximum_dispersion_pct": 2.0},
             "engines": {key: {"enabled": True, "weight": 1.0, "timeframes": ["5m"]}
                         for key in learning.ENGINE_IDS}}
 
@@ -26,7 +27,7 @@ def test_engine_weight_suggestions_require_same_market_timeframe_horizon_and_min
             actual = 1.002
             rows.append({"model": model, "symbol": "EURUSD", "timeframe": "5m",
                          "horizon_candles": 3, "origin_close": origin,
-                         "forecast_close": forecast, "actual_close": actual})
+                         "forecast_close": forecast, "actual_close": actual, "account_mode": "demo"})
     proposed, suggestions = learning.suggest_engine_weights(rows, current)
     by_id = {item["engine"]: item for item in suggestions}
     assert by_id["chronos_2"]["action"] == "suggest_small_increase"
@@ -42,14 +43,14 @@ def test_different_timeframes_are_not_compared():
         for i in range(30):
             rows.append({"model": model, "symbol": "EURUSD", "timeframe": timeframe,
                          "horizon_candles": 3, "origin_close": 1.0,
-                         "forecast_close": 1.001, "actual_close": 1.002})
+                         "forecast_close": 1.001, "actual_close": 1.002, "account_mode": "demo"})
     proposed, suggestions = learning.suggest_engine_weights(rows, current)
     assert proposed == current
     assert all(item["action"] == "hold_insufficient_comparable_forward_samples" for item in suggestions)
 
 
 
-def test_engine_weight_learning_never_mixes_demo_and_real_when_mode_is_selected():
+def test_engine_weight_learning_is_demo_only_and_rejects_real_proposals():
     current = _config()
     rows = []
     for model in ("chronos_2", "toto_2_4m"):
@@ -62,16 +63,16 @@ def test_engine_weight_learning_never_mixes_demo_and_real_when_mode_is_selected(
                          "horizon_candles": 3, "origin_close": 1.0,
                          "forecast_close": 1.001 if model == "toto_2_4m" else 0.99,
                          "actual_close": 1.002, "account_mode": "real"})
-    demo_config, demo_suggestions = learning.suggest_engine_weights(
-        rows, current, account_mode="demo")
-    real_config, real_suggestions = learning.suggest_engine_weights(
-        rows, current, account_mode="real")
+    demo_config, demo_suggestions = learning.suggest_engine_weights(rows, current)
     demo = {x["engine"]: x for x in demo_suggestions}
-    real = {x["engine"]: x for x in real_suggestions}
     assert demo["chronos_2"]["action"] == "suggest_small_increase"
-    assert real["toto_2_4m"]["action"] == "suggest_small_increase"
+    assert demo["toto_2_4m"]["action"] == "suggest_small_decrease"
     assert demo_config["engines"]["chronos_2"]["weight"] == 1.05
-    assert real_config["engines"]["toto_2_4m"]["weight"] == 1.05
+    assert demo_config["engines"]["toto_2_4m"]["weight"] == 0.95
+    with pytest.raises(ValueError, match="restricted to Demo"):
+        learning.suggest_engine_weights(rows, current, account_mode="real")
+    with pytest.raises(ValueError, match="restricted to Demo"):
+        learning.suggest_engine_weights(rows, current, account_mode=None)
 
 
 def test_unknown_account_provenance_is_excluded_from_mode_specific_learning():
