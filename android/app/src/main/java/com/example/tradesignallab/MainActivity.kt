@@ -2318,6 +2318,7 @@ private fun TradeDashboard() {
                         it.optString("event_id") == selectedNotificationEventId
                     }
                     if (selectedEvent != null) {
+                        var showRawNotificationPayload by remember(selectedNotificationEventId) { mutableStateOf(false) }
                         val eventPayload = selectedEvent.optJSONObject("payload") ?: JSONObject()
                         val eventDetails = eventPayload.optJSONObject("details") ?: JSONObject()
                         Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF102238),
@@ -2359,9 +2360,29 @@ private fun TradeDashboard() {
                                         Text("$label: $value", style = MaterialTheme.typography.bodyMedium)
                                     }
                                 }
-                                Text("البيانات المسجلة كاملة:\n${eventPayload.toString(2)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                TextButton(
+                                    onClick = { showRawNotificationPayload = !showRawNotificationPayload },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(if (showRawNotificationPayload) "إخفاء التفاصيل التقنية" else "عرض التفاصيل التقنية")
+                                }
+                                if (showRawNotificationPayload) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = Color(0xFF071521),
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF24465B)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        SelectionContainer {
+                                            Text(
+                                                eventPayload.toString(2),
+                                                modifier = Modifier.padding(11.dp),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(onClick = { selectedNotificationEventId = "" }, modifier = Modifier.weight(1f)) { Text("إغلاق التفاصيل") }
                                     OutlinedButton(
