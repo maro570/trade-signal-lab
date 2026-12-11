@@ -17,7 +17,7 @@ Send the server's X-Admin-Token: APP_CONFIG_TOKEN header:
 | GET | /research/engine-config/history | List saved engine revisions |
 | POST | /research/engine-config/rollback | Restore a prior engine revision as a new revision |
 | POST | /research/strategy-ensemble | Evaluate strategy signals with the saved configuration |
-| POST | /research/eight-engine-ensemble | Run the enabled, timeframe-eligible engine subset |
+| POST | /research/eight-engine-ensemble | Run all eight approved engines for the selected timeframe; incomplete ensembles return WAIT |
 | POST | /research/walk-forward | Cost-aware chronological holdout evaluation on supplied timestamped OHLC |
 | GET | /ai/supervisor/strategy-family-performance | Demo-only per-strategy/per-instrument/timeframe evidence |
 | GET | /ai/supervisor/optimization/proposals | Read-only adjustment suggestions from Demo evidence |
@@ -44,11 +44,11 @@ Global settings control minimum agreement and weighted score. The strategy evalu
 ## Engine controls
 
 Each of the eight approved engines has:
-- enabled/disabled state;
-- decision weight from 0 to 5;
-- allowed timeframes.
+- a mandatory enabled state (all eight must remain enabled);
+- decision weight greater than 0 and up to 5;
+- one or more allowed timeframes from 1m, 5m, 15m, 30m, 1h, and 4h.
 
-The ensemble requires at least four enabled, positive-weight engines, defaults to a five-engine minimum, uses a weighted median return, and returns WAIT when the enabled set is too small, any active inference fails, or dispersion exceeds the configured cap. Disabled engines are not launched. All inference remains isolated, sequential and CPU-only as previously configured.
+The global `minimum_active_engines` value must equal 8; it cannot be lowered. Every engine must be eligible for the requested timeframe and have a positive weight. The runtime requires 512 validated, closed candles and runs the eight engines sequentially in isolated CPU processes. If any required engine is unavailable, inference fails, memory headroom is insufficient, candles are incomplete, or return dispersion exceeds the configured cap, the research direction is WAIT. The ensemble never sends orders and is never live-eligible.
 
 ## Demo learning and proposals
 
