@@ -1178,6 +1178,7 @@ private fun TradeDashboard() {
                 val destinations = listOf(
                     Triple("home", "الرئيسية", Icons.Filled.Home),
                     Triple("trades", "الصفقات", Icons.Filled.ShowChart),
+                    Triple("analysis", "التحليل", Icons.Filled.QueryStats),
                     Triple("stats", "الأداء", Icons.Filled.QueryStats),
                     Triple("ai", "الذكاء", Icons.Filled.AutoAwesome),
                     Triple("notifications", "التنبيهات", Icons.Filled.Notifications)
@@ -1187,7 +1188,7 @@ private fun TradeDashboard() {
                         selected = activeScreen == route,
                         onClick = { activeScreen = route },
                         icon = { Icon(destinationIcon, contentDescription = label, modifier = Modifier.size(21.dp)) },
-                        label = { Text(label, maxLines = 1, fontSize = 10.sp, fontWeight = if (activeScreen == route) FontWeight.Bold else FontWeight.Medium) },
+                        label = { Text(label, maxLines = 1, fontSize = 9.sp, fontWeight = if (activeScreen == route) FontWeight.Bold else FontWeight.Medium) },
                         alwaysShowLabel = true,
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Color(0xFF06251E),
@@ -1206,10 +1207,10 @@ private fun TradeDashboard() {
             Modifier.fillMaxSize()
                 .background(Brush.verticalGradient(listOf(Color(0xFF050C16), Color(0xFF081A27), Color(0xFF050D17))))
                 .padding(padding)
-                .padding(horizontal = 17.dp, vertical = 18.dp)
+                .padding(horizontal = 15.dp, vertical = 12.dp)
                 .verticalScroll(rememberScrollState())
                 .animateContentSize(),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(13.dp),
             horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
         ) {
             WorkspaceScreenHero(activeScreen = activeScreen, accountMode = liveAccountMode)
@@ -3106,62 +3107,42 @@ private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
         else -> "إعدادات المنصة"
     }
     val subtitle = when (activeScreen) {
-        "home" -> "كل ما تحتاجه لمتابعة حسابك ومحركاتك"
-        "trades" -> "متابعة الفرص والصفقات وسجل Exness"
-        "stats" -> "أداء المحركات والاستراتيجيات والتعلم"
-        "analysis" -> "الإشارات وقرارات النظام وسجل المخاطر"
-        "ai" -> "المساعد المحلي ومزودو الذكاء الاصطناعي"
-        "notifications" -> "حالة النظام ومراجعات المخاطر والأحداث المهمة"
-        else -> "إدارة الاتصال والحساب وضوابط التشغيل"
-    }
-    val icon = when (activeScreen) {
-        "home" -> Icons.Filled.Home
-        "trades" -> Icons.Filled.ShowChart
-        "stats" -> Icons.Filled.QueryStats
-        "analysis" -> Icons.Filled.ShowChart
-        "ai" -> Icons.Filled.AutoAwesome
-        "notifications" -> Icons.Filled.Notifications
-        else -> Icons.Filled.Settings
+        "home" -> "الحساب والمحركات وحالة التشغيل"
+        "trades" -> "الفرص المفتوحة وسجل Exness"
+        "stats" -> "المحركات والاستراتيجيات والتعلم"
+        "analysis" -> "الإشارات وقرارات النظام والمخاطر"
+        "ai" -> "العقل المحلي ومزودو الذكاء الاصطناعي"
+        "notifications" -> "الأحداث المهمة والقرارات المطلوبة"
+        else -> "الاتصال والحساب وضوابط الأمان"
     }
     val accent = if (accountMode == "real") Color(0xFFFFB86B) else Color(0xFF55E7B5)
-    Surface(
-        shape = RoundedCornerShape(25.dp),
-        color = Color(0xFF0A1B29),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1A4650)),
-        shadowElevation = 5.dp,
-        modifier = Modifier.fillMaxWidth()
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(11.dp)
     ) {
-        Row(
-            Modifier.background(Brush.linearGradient(listOf(Color(0xFF12313A), Color(0xFF0B222F), Color(0xFF0A1826))))
-                .padding(horizontal = 17.dp, vertical = 16.dp),
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(13.dp)
+        Box(
+            Modifier.width(3.dp).height(34.dp).clip(RoundedCornerShape(50))
+                .background(Brush.verticalGradient(listOf(Color(0xFF6AF0C4), Color(0xFF168B75))))
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold, color = Color(0xFFF1F7FA), maxLines = 1)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFF8FAABD), maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = accent.copy(alpha = .12f),
+            border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = .38f))
         ) {
-            Surface(
-                shape = RoundedCornerShape(17.dp),
-                color = Color(0xFF123E38),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF2B9F7F).copy(alpha = .5f))
-            ) {
-                Box(Modifier.size(50.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                    Icon(icon, contentDescription = null, tint = Color(0xFF69E9C1), modifier = Modifier.size(25.dp))
-                }
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold,
-                    color = Color(0xFFF4F8FB))
-                Text(subtitle, style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF9CB5C4), lineHeight = 17.sp, maxLines = 2,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            }
-            Column(horizontalAlignment = androidx.compose.ui.Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Surface(shape = RoundedCornerShape(50), color = accent.copy(alpha = .13f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = .38f))) {
-                    Text(if (accountMode == "real") "REAL" else "DEMO",
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        color = accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold)
-                }
-                Text("EXNESS", style = MaterialTheme.typography.labelSmall, color = Color(0xFF7896A8), letterSpacing = 1.sp)
-            }
+            Text(
+                if (accountMode == "real") "REAL" else "DEMO",
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                color = accent, style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.ExtraBold
+            )
         }
     }
 }
