@@ -413,11 +413,14 @@ async def _chat_unlocked(messages: list[dict[str, str]], *, max_tokens: int = 25
             "can_change_settings": False, "can_enable_real_trading": False}
 
 async def chat(messages: list[dict[str, str]], *, max_tokens: int = 256) -> dict[str, Any]:
-    """Serialize local inference and exclude it from memory-heavy engine batches."""
-    if not _LOCAL_AI_EXECUTION_LOCK.acquire(blocking=False):
-        raise RuntimeError("local_ai_busy_engine_batch_or_chat")
-    try:
-        async with _LOCAL_AI_CHAT_LOCK:
+    """Queue local chats, while deferring them only when an engine batch owns memory."""
+    async with _LOCAL_AI_CHAT_LOCK:
+        # Preserve the existing single-flight chat queue: concurrent chat requests
+        # wait their turn instead of failing just because another chat is active.
+        # An engine batch remains non-blocking and owns this lock exclusively.
+        while not _LOCAL_AI_EXECUTION_LOCK.acquire(blocking=False):
+            await asyncio.sleep(0.05)
+        try:
             state = status()
             if not state.get("enabled"):
                 raise RuntimeError("local_ai_disabled")
@@ -426,5 +429,5 @@ async def chat(messages: list[dict[str, str]], *, max_tokens: int = 256) -> dict
             if not state.get("memory_guard_passed"):
                 raise RuntimeError("local_ai_memory_guard_blocked")
             return await _chat_unlocked(messages, max_tokens=max_tokens)
-    finally:
-        _LOCAL_AI_EXECUTION_LOCK.release()
+        finally:
+            _LOCAL_AI_EXECUTION_LOCK.release()
