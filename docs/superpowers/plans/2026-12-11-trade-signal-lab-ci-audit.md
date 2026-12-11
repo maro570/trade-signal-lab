@@ -15,7 +15,7 @@
 - Use branch maintenance/reliability-audit-and-ci-hardening; do not modify main directly.
 - Preserve exactly eight approved engines and six strategies.
 - Exness only; Real disabled; manual approval ON; Demo and Real evidence remain separate.
-- Preserve max 0.01 lot, one open trade, three requests/day, 2% daily loss, and mandatory SL/TP.
+- Preserve max 0.01 lot, one open trade, no fixed daily opening-request count cap, 2% daily loss, and mandatory SL/TP.
 - Do not modify secrets, credentials, APP_CONFIG_TOKEN, or signing keys.
 - Debug APK remains test-only; do not present it as an in-place update.
 - Do not enable paid Cloudflare tracing.
