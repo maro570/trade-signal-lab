@@ -1851,7 +1851,7 @@ def exness_live_status():
             "automatic_execution_blocker": auto_blocker,
             "required_api_scope": "Trading Full for the selected Exness profile; Demo and Real credentials remain separate",
             "live_controls": {"max_volume_hard_cap": "0.01", "max_open_positions_default": 1,
-                              "max_daily_requests_default": _live_daily_open_limit(), "analysis_daily_request_cap": None,
+                              "max_daily_requests_default": (_live_daily_open_limit() or None), "analysis_daily_request_cap": None,
                               "stop_loss_required": True,
                               "take_profit_required": True, "duplicate_request_blocking": True},
             "known_gaps": ["daily realized-loss accounting requires complete Exness deal-history pagination and live account validation before any execution gate can be approved",
@@ -1883,7 +1883,7 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
     if not math.isfinite(volume) or volume <= 0 or volume > min(max_volume, 0.01):
         raise HTTPException(422, detail="Volume exceeds the hard-coded 0.01 safety ceiling")
     max_positions = min(1, max(1, int(os.getenv("LIVE_TRADING_MAX_OPEN_POSITIONS", "1"))))
-    # Closing positions stays unrestricted; opening requests use the same reported hard cap.
+    # Closing positions stays unrestricted; opening requests have no fixed daily count cap.
     max_daily = _live_daily_open_limit()
     try:
         if account_mode not in {None, "demo", "real"}:
@@ -3369,7 +3369,7 @@ def exness_live_auto_status():
             "automatic_opposite_signal_exit_enabled": os.getenv("LIVE_AUTO_EXIT_ON_OPPOSITE_SIGNAL", "false").strip().lower() == "true",
             "pending_candidate": (json.loads(st["pending_candidate"]) if st.get("pending_candidate") else None),
             "limits": {"max_volume": "0.01", "max_open_positions": 1, "max_daily_orders": None,
-                       "app_daily_analysis_request_cap": None, "app_daily_order_request_cap": _live_daily_open_limit(),
+                       "app_daily_analysis_request_cap": None, "app_daily_order_request_cap": (_live_daily_open_limit() or None),
                        "max_daily_loss_pct": _live_daily_loss_limit()},
             "demo_auto_allowed": _auto_live_flags("demo") is None,
             "real_auto_allowed": _auto_live_flags("real") is None,
