@@ -10,8 +10,8 @@ android {
         applicationId = "com.example.tradesignallab"
         minSdk = 26
         targetSdk = 35
-        versionCode = 92
-        versionName = "1.34.29"
+        versionCode = 93
+        versionName = "1.34.30"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

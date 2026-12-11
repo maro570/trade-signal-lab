@@ -723,6 +723,20 @@ private fun TradeDashboard() {
         }
     }
 
+    LaunchedEffect(serverConnected, baseUrl, appConfigToken, exnessAccountMode) {
+        if (!serverConnected || appConfigToken.isBlank()) return@LaunchedEffect
+        if (exnessGatewayInput.isNotBlank()) return@LaunchedEffect
+        val savedGateway = withContext(Dispatchers.IO) {
+            runCatching { TradeApiClient.exnessAccountGateway(baseUrl, appConfigToken, exnessAccountMode) }
+        }.getOrNull()
+        val gateway = savedGateway?.takeIf { it.optBoolean("gateway_valid") }
+            ?.optString("gateway").orEmpty().trim()
+        if (gateway.isNotBlank() && exnessGatewayInput.isBlank()) {
+            exnessGatewayInput = gateway
+            prefs.edit().putString("exness_gateway_$exnessAccountMode", gateway).apply()
+        }
+    }
+
     LaunchedEffect(serverConnected, baseUrl, backendApiToken, exnessAccountMode, exnessUniverseAuditTrigger) {
         if (!serverConnected || backendApiToken.isBlank()) return@LaunchedEffect
         TradeApiClient.setApiToken(backendApiToken)
@@ -2736,7 +2750,7 @@ private fun TradeDashboard() {
                     OutlinedTextField(value = exnessGatewayInput, onValueChange = { exnessGatewayInput = it; prefs.edit().putString("exness_gateway_$exnessAccountMode", it.trim()).apply() }, label = { Text("Exness Gateway من DNS widget") },
                         placeholder = { Text("الصق عنوان Gateway من Exness Key Management") },
                         singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Text("لا تستخدم https://api.exness.com أو https://api.exness-api.com؛ هذان عنوانان توضيحيان وليسا Gateway لحسابك. افتح Exness Key Management وانسخ العنوان الظاهر في DNS widget.",
+                    Text("يُسترجع Gateway المحفوظ لهذا الحساب تلقائيًا. عند الإعداد لأول مرة فقط، انسخ العنوان الخاص بمفتاحك من Exness Key Management → DNS widget. لا تستخدم api.exness.com أو api.exness-api.com كعناوين بديلة.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(exnessUniverseAuditText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(value = appConfigToken, onValueChange = { appConfigToken = it; SecureTokenStore.saveAppConfigToken(context, it) }, label = { Text("APP_CONFIG_TOKEN (مختلف عن TSL_API_TOKEN)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())

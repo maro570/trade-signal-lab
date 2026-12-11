@@ -1,3 +1,11 @@
+## Android 1.34.30 / AI workspace, Demo learning approvals, and Gateway continuity
+- Restore the dedicated advisory-only AI chat workspace with status/attribution for the local coordinator and the four approved external providers.
+- Remember the Exness DNS-widget Gateway separately for Demo and Real after its first entry; do not substitute documentation example hosts or infer a customer Gateway from the account ID.
+- Add durable Demo-only learning proposals with explicit approval, stale-revision protection, and isolated research evidence that cannot authorize production changes.
+- Preserve secure APK package/signature verification and notification deep-link routing.
+- Keep all eight engines mandatory, all six strategies, the six supported timeframes, and the 512-closed-candle ensemble gate unchanged.
+- Real trading remains disabled unless explicitly configured and approved; no orders are sent by this release.
+
 ## Android 1.34.29 — Strategy and account control completion
 - Add editable six-strategy center for enablement, weights, market classes, market regimes, minimum signal strength, and all six supported timeframes.
 - Add revisioned save/history/rollback for explicit user strategy settings; changes remain research-only and cannot enable broker execution.

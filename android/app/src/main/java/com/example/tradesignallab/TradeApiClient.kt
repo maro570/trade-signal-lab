@@ -414,6 +414,18 @@ object TradeApiClient {
         return getJson(baseUrl, "/exness/accounts/$accountMode/connectivity")
     }
 
+    fun exnessAccountGateway(baseUrl: String, adminToken: String, accountMode: String): JSONObject {
+        require(accountMode in setOf("demo", "real")) { "اختر حساب Exness Demo أو Real." }
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لاسترجاع Gateway المحفوظ." }
+        val req = request(baseUrl, "/exness/accounts/$accountMode/gateway")
+            .header("X-Admin-Token", adminToken.trim()).get().build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(300)}")
+            return JSONObject(body)
+        }
+    }
+
     fun exnessAccountProfilesStatus(baseUrl: String): JSONObject = getJson(baseUrl, "/exness/accounts/status")
 
     fun autoLiveStatus(baseUrl: String): JSONObject = getJson(baseUrl, "/exness/live/auto/status")

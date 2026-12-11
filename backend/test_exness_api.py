@@ -1034,7 +1034,7 @@ def test_account_read_refreshes_access_point_after_upstream_502(monkeypatch):
 
         def get(self, url, headers):
             calls.append(url)
-            assert headers["User-Agent"] == "TradeSignalLab/1.34.29"
+            assert headers["User-Agent"] == "TradeSignalLab/1.34.30"
             assert headers["Accept"] == "application/json"
             if url.startswith("https://ap-old.exness.com/"):
                 return FakeResponse(502, {}, {"Retry-After": "0"})
