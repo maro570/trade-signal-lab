@@ -26,3 +26,19 @@ def test_local_ai_learning_control_status_does_not_create_or_mutate_evidence(mon
     assert result["policy"]["automatic_orders"] is False
     assert result["cannot_approve_or_apply"] is True
     assert result["read_only"] is True
+
+def test_local_ai_forward_forecast_metrics_are_demo_only(monkeypatch):
+    queries = []
+
+    def read_rows(path, query, params=()):
+        queries.append(query)
+        return []
+
+    monkeypatch.setattr(local_ai_tools, "_read_rows", read_rows)
+    report = local_ai_tools._forward_engine_metrics()
+
+    assert queries
+    assert "account_mode='demo'" in queries[0]
+    assert report["account_mode"] == "demo"
+    assert report["pending_or_unresolved_included"] is False
+    assert report["automatic_engine_changes"] is False
