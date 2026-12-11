@@ -20,6 +20,7 @@ import ai_supervisor
 import engine_config_store
 import strategy_config_store
 import forecast_monitor
+import learning_approval_store
 from ai_advisors import provider_status
 
 TOOL_DEFINITIONS = [
@@ -30,6 +31,7 @@ TOOL_DEFINITIONS = [
     {"type": "function", "function": {"name": "get_strategy_configuration", "description": "Read the six strategy research configuration without changing it.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {"name": "get_forward_engine_accuracy", "description": "Read forward-only forecast accuracy for engines by instrument and timeframe; resolved observations only.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {"name": "get_demo_learning_summary", "description": "Read Demo-only closed-trade evidence and metrics; Real trades are excluded.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "get_learning_control_status", "description": "Read pending human-approval learning proposals, current engine/strategy revisions, Demo closed-trade evidence, and resolved forward-engine forecast evidence. Read-only; cannot approve or apply settings.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {"name": "get_real_activity_summary", "description": "Read minimal sanitized Real activity for monitoring only, never for learning.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {"name": "get_ai_provider_health", "description": "Read provider configuration and process metrics without secrets.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {"name": "get_cloudflare_edge_health", "description": "Probe the public Trade Signal Lab Cloudflare Worker health route; read-only and contains no account or credential data.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
@@ -490,6 +492,64 @@ def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[st
     if name == "get_demo_learning_summary":
         return {"ok": True, **_demo_metrics(), "learning_policy": "demo_only_cost_inclusive_closed_deals",
                 "read_only": True}
+    if name == "get_learning_control_status":
+        strategy = _config_snapshot(
+            strategy_config_store._path(), "strategy_config", strategy_config_store._defaults())
+        engines = _config_snapshot(
+            engine_config_store._path(), "engine_config", engine_config_store._defaults())
+        pending = learning_approval_store.list_proposals(limit=10)
+        compact_pending = []
+        for proposal in pending:
+            evidence = proposal.get("evidence", {}) if isinstance(proposal, dict) else {}
+            if not isinstance(evidence, dict):
+                evidence = {}
+            compact_pending.append({
+                "proposal_id": str(proposal.get("proposal_id", ""))[:32],
+                "created_at": proposal.get("created_at"),
+                "status": str(proposal.get("status", "pending"))[:20],
+                "base_strategy_revision": proposal.get("base_strategy_revision"),
+                "base_engine_revision": proposal.get("base_engine_revision"),
+                "strategy_suggestions": evidence.get("strategy_suggestions", [])[:6]
+                    if isinstance(evidence.get("strategy_suggestions"), list) else [],
+                "strategy_parameter_suggestions": evidence.get("strategy_parameter_suggestions", [])[:6]
+                    if isinstance(evidence.get("strategy_parameter_suggestions"), list) else [],
+                "engine_suggestions": evidence.get("engine_suggestions", [])[:8]
+                    if isinstance(evidence.get("engine_suggestions"), list) else [],
+                "research_optimizer": evidence.get("research_optimizer", {}),
+                "account_mode": evidence.get("account_mode", "unknown"),
+                "real_data_used": evidence.get("real_data_used"),
+            })
+        demo = _demo_metrics()
+        forward = _forward_engine_metrics()
+        demo_samples = sum(int(row.get("closed_demo_trades", 0) or 0)
+                           for row in demo.get("strategies", []) if isinstance(row, dict))
+        blockers = []
+        if demo_samples == 0:
+            blockers.append("no_cost_inclusive_closed_demo_outcomes")
+        if not forward.get("records_scanned"):
+            blockers.append("no_resolved_forward_engine_forecasts")
+        return {
+            "ok": True,
+            "current_revisions": {
+                "strategy": strategy.get("revision"),
+                "engines": engines.get("revision"),
+            },
+            "pending_approval_count": len(compact_pending),
+            "pending_proposals": compact_pending,
+            "demo_learning": demo,
+            "forward_engine_evidence": forward,
+            "evidence_blockers": blockers,
+            "policy": {
+                "learning_source": "closed_cost_reconciled_demo_only",
+                "real_data_used_for_learning": False,
+                "explicit_user_approval_required": True,
+                "automatic_settings_changes": False,
+                "automatic_orders": False,
+                "real_trading_enabled": False,
+            },
+            "read_only": True,
+            "cannot_approve_or_apply": True,
+        }
     if name == "get_real_activity_summary":
         return {"ok": True, "account_mode": "real", "events": _safe_events("real", 20),
                 "learning_enabled": False, "configuration_write_permission": False,
@@ -510,6 +570,7 @@ def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[st
         cloudflare = dispatch_tool("get_cloudflare_edge_health", {})
         errors = dispatch_tool("get_recent_errors", {})
         system = dispatch_tool("get_system_overview", {})
+        learning = dispatch_tool("get_learning_control_status", {})
         return {
             "ok": True,
             "report_type": "read_only_project_control_plane",
@@ -547,7 +608,8 @@ def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[st
             "evidence": {
                 "forward_engine_metrics": forecasts if forecasts.get("ok") else {"status": "unavailable"},
                 "demo_learning": demo if demo.get("ok") else {"status": "unavailable"},
-                "real_monitoring": real if real.get("ok") else {"status": "unavailable"}
+                "real_monitoring": real if real.get("ok") else {"status": "unavailable"},
+                "learning_control": learning if learning.get("ok") else {"status": "unavailable"}
             },
             "ai_providers": providers.get("providers", {}) if providers.get("ok") else {},
             "recent_errors": errors.get("errors", []) if errors.get("ok") else [],
