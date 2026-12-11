@@ -1363,7 +1363,7 @@ private fun TradeDashboard() {
                                         maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                     )
                                 }
-                                TextButton(onClick = { activeScreen = "stats" }) { Text("التفاصيل") }
+                                TextButton(onClick = { activeScreen = "analysis" }) { Text("التفاصيل") }
                             }
                         }
                         Surface(
