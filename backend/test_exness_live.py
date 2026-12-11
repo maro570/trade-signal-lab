@@ -290,7 +290,7 @@ def test_demo_profile_can_submit_more_than_three_daily_open_requests(monkeypatch
     # Test fixture explicitly simulates a verified durable host volume.
     monkeypatch.setenv("TSL_JOURNAL_PERSISTENT", "true")
     monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
-    monkeypatch.setenv("LIVE_TRADING_MAX_DAILY_TRADES", "9")
+    monkeypatch.setenv("LIVE_TRADING_MAX_DAILY_TRADES", "3")
     monkeypatch.setenv("APP_CONFIG_TOKEN", "d" * 40)
     monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "demo-live.sqlite3"))
     captured = {}
@@ -325,8 +325,6 @@ def test_demo_profile_can_submit_more_than_three_daily_open_requests(monkeypatch
         assert response.status_code == 200, response.text
         assert response.json()["account_mode"] == "demo"
 
-    assert captured["mode"] == "demo"
-    assert captured["order"][0:3] == ("EURUSD", "buy", "0.01")
     assert captured["mode"] == "demo"
     assert captured["order"][0:3] == ("EURUSD", "buy", "0.01")
 
