@@ -413,13 +413,13 @@ async def _chat_unlocked(messages: list[dict[str, str]], *, max_tokens: int = 25
             "can_change_settings": False, "can_enable_real_trading": False}
 
 async def chat(messages: list[dict[str, str]], *, max_tokens: int = 256) -> dict[str, Any]:
-    """Queue local chats, while deferring them only when an engine batch owns memory."""
+    """Serialize chats; defer only when the memory-exclusive engine batch is active."""
     async with _LOCAL_AI_CHAT_LOCK:
-        # Preserve the existing single-flight chat queue: concurrent chat requests
-        # wait their turn instead of failing just because another chat is active.
-        # An engine batch remains non-blocking and owns this lock exclusively.
-        while not _LOCAL_AI_EXECUTION_LOCK.acquire(blocking=False):
-            await asyncio.sleep(0.05)
+        # The async lock queues concurrent chats. Once this request owns that queue,
+        # the shared lock can only be held by an engine batch (or recovery), so defer
+        # rather than waiting and racing the engine batch's local-server restart.
+        if not _LOCAL_AI_EXECUTION_LOCK.acquire(blocking=False):
+            raise RuntimeError("local_ai_busy_engine_batch")
         try:
             state = status()
             if not state.get("enabled"):
