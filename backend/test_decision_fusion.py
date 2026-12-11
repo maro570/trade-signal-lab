@@ -2,18 +2,20 @@ from decision_fusion import fuse_research_decisions
 
 
 def _engine(direction="BUY", complete=True, count=8, failures=None):
+    engine_ids = (
+        "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
+        "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m"
+    )
     return {
         "complete": complete,
         "engines_expected": 8,
         "engines_succeeded": count,
-        "engines": [{"engine_id": engine_id} for engine_id in (
-            "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
-            "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m"
-        )][:count],
+        "minimum_active_engines": 8,
+        "active_engine_ids": list(engine_ids),
+        "engines": [{"engine_id": engine_id} for engine_id in engine_ids[:count]],
         "failures": failures or [],
         "research_direction": direction,
     }
-
 
 def _strategy(direction="BUY", regime="trend"):
     return {
