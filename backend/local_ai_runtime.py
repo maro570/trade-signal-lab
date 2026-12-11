@@ -29,9 +29,21 @@ LOCAL_AI_MIN_HEADROOM_BYTES = 900 * 1024 * 1024
 _LAST_LOCAL_AI_START_ATTEMPT = 0.0
 _LOCAL_AI_START_COOLDOWN_SECONDS = 30.0
 _LOCAL_AI_ROOT = Path("/app/data/tsl-ml-runtime/local-ai")
+# Shared process lock prevents llama.cpp and memory-heavy engine inference from overlapping.
+_LOCAL_AI_EXECUTION_LOCK = threading.Lock()
 
 
 def _try_start_local_server() -> dict[str, Any]:
+    """Do not start llama.cpp while a local chat or engine batch owns the memory window."""
+    if not _LOCAL_AI_EXECUTION_LOCK.acquire(blocking=False):
+        return {"started": False, "reason": "engine_batch_or_local_chat_active"}
+    try:
+        return _try_start_local_server_unlocked()
+    finally:
+        _LOCAL_AI_EXECUTION_LOCK.release()
+
+
+def _try_start_local_server_unlocked() -> dict[str, Any]:
     """Safely recover the already-installed local server; never downloads or replaces files."""
     global _LAST_LOCAL_AI_START_ATTEMPT
     if not _enabled():
@@ -401,13 +413,18 @@ async def _chat_unlocked(messages: list[dict[str, str]], *, max_tokens: int = 25
             "can_change_settings": False, "can_enable_real_trading": False}
 
 async def chat(messages: list[dict[str, str]], *, max_tokens: int = 256) -> dict[str, Any]:
-    """Serialize local inference and re-check the memory gate after acquiring the lock."""
-    async with _LOCAL_AI_CHAT_LOCK:
-        state = status()
-        if not state.get("enabled"):
-            raise RuntimeError("local_ai_disabled")
-        if not state.get("model_configured"):
-            raise RuntimeError("local_ai_model_file_missing")
-        if not state.get("memory_guard_passed"):
-            raise RuntimeError("local_ai_memory_guard_blocked")
-        return await _chat_unlocked(messages, max_tokens=max_tokens)
+    """Serialize local inference and exclude it from memory-heavy engine batches."""
+    if not _LOCAL_AI_EXECUTION_LOCK.acquire(blocking=False):
+        raise RuntimeError("local_ai_busy_engine_batch_or_chat")
+    try:
+        async with _LOCAL_AI_CHAT_LOCK:
+            state = status()
+            if not state.get("enabled"):
+                raise RuntimeError("local_ai_disabled")
+            if not state.get("model_configured"):
+                raise RuntimeError("local_ai_model_file_missing")
+            if not state.get("memory_guard_passed"):
+                raise RuntimeError("local_ai_memory_guard_blocked")
+            return await _chat_unlocked(messages, max_tokens=max_tokens)
+    finally:
+        _LOCAL_AI_EXECUTION_LOCK.release()
