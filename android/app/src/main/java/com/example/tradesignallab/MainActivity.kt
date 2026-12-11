@@ -1865,6 +1865,17 @@ private fun TradeDashboard() {
                                             Text(engine, style = MaterialTheme.typography.bodySmall, color = Color(0xFFDCE8F0), maxLines = 1)
                                             Text(engineEvidence, style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD), maxLines = 1)
                                             Text(engineError, style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD), maxLines = 1)
+                                            if (modelMetrics != null) {
+                                                val measuredAccuracy = modelMetrics.optDouble("directional_accuracy_pct", Double.NaN)
+                                                if (measuredAccuracy.isFinite()) {
+                                                    UiPerformanceBar(
+                                                        "دقة الاتجاه المرصودة",
+                                                        measuredAccuracy.toFloat(),
+                                                        "${"%.1f".format(measuredAccuracy)}%",
+                                                        if (measuredAccuracy >= 50.0) Color(0xFF42DDAA) else Color(0xFFFFB86B)
+                                                    )
+                                                }
+                                            }
                                         }
                                         Text(if (isActive) "ضمن المجموعة" else "غير ظاهر",
                                             color = if (isActive) Color(0xFF42DDAA) else Color(0xFFFFB86B),
