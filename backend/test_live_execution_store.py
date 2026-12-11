@@ -23,16 +23,23 @@ def test_live_journal_rejects_key_reuse_with_different_payload(monkeypatch, tmp_
         reserve_request("live-test-002", {"instrument": "GBPUSD", "side": "sell", "volume": "0.01"}, 3)
 
 
-def test_live_journal_unlimited_daily_requests(monkeypatch, tmp_path):
+def test_live_journal_enforces_three_daily_opening_requests(monkeypatch, tmp_path):
     monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "live.sqlite3"))
-    for index in range(1, 8):
+    for index in range(1, 4):
         result = reserve_request(
-            f"unlimited-open-{index}",
+            f"daily-cap-open-{index}",
             {"instrument": "EURUSD", "side": "buy", "volume": "0.01"},
-            0,
+            3,
         )
         assert result["reserved"] is True
-        assert result["daily_limit"] is None
+        assert result["daily_requests_used"] == index
+        assert result["daily_limit"] == 3
+    with pytest.raises(ValueError, match="Daily live request limit"):
+        reserve_request(
+            "daily-cap-open-004",
+            {"instrument": "GBPUSD", "side": "sell", "volume": "0.01"},
+            3,
+        )
 
 
 def test_live_journal_daily_cap(monkeypatch, tmp_path):
