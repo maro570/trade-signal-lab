@@ -36,3 +36,16 @@ def test_learning_proposal_requires_valid_decision_and_id(tmp_path, monkeypatch)
         learning_approval_store.get_proposal("bad")
     with pytest.raises(ValueError, match="invalid_proposal_decision"):
         learning_approval_store.decide("0" * 32, "maybe")
+
+
+def test_recent_proposal_cooldown_prevents_duplicate_prompts(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_AI_LEARNING_DB_PATH", str(tmp_path / "learning.sqlite3"))
+    strategy = {"global": {}, "strategies": {"sample": {"weight": 1.0}}}
+    engines = {"global": {}, "engines": {"sample": {"weight": 1.0}}}
+    proposal = learning_approval_store.create_proposal(
+        strategy_revision=4, engine_revision=7, strategy_config=strategy,
+        engine_config=engines, evidence={"account_mode": "demo", "real_data_used": False})
+    assert learning_approval_store.has_recent_proposal(4, 7)
+    assert not learning_approval_store.has_recent_proposal(5, 7)
+    learning_approval_store.decide(proposal["proposal_id"], "rejected", "not now")
+    assert learning_approval_store.has_recent_proposal(4, 7)
