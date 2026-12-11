@@ -286,7 +286,7 @@ private fun TradeDashboard() {
     var selectedNotificationEventId by remember { mutableStateOf(activity?.intent?.getStringExtra("event_id").orEmpty()) }
     DisposableEffect(activity) {
         activity?.setNotificationNavigationHandler { screen, eventId ->
-            activeScreen = if (screen in setOf("home", "trades", "stats", "ai", "notifications", "settings")) screen else "home"
+            activeScreen = if (screen in setOf("home", "trades", "stats", "analysis", "ai", "notifications", "settings")) screen else "home"
             if (eventId.isNotBlank()) selectedNotificationEventId = eventId
         }
         onDispose { activity?.setNotificationNavigationHandler(null) }
@@ -2216,14 +2216,44 @@ private fun TradeDashboard() {
                             }
                         }
                         }
-                        UiSectionHeading("سجل التحليل والفرص", "الإشارات المرصودة وقرارات النظام وبوابات المخاطر من سجل الخادم")
-                        AnalysisHistoryScreen(
-                            events = analysisHistoryItems,
-                            loading = analysisHistoryLoading,
-                            status = analysisHistoryStatus,
-                            onRefresh = { analysisHistoryRefreshTrigger++ }
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color(0xFF0B1B2B),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF24465B)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().clickable { activeScreen = "analysis" }.padding(15.dp),
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(Icons.Filled.QueryStats, contentDescription = null, tint = Color(0xFF65E8B9))
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text("سجل التحليل والفرص", fontWeight = FontWeight.Bold)
+                                    Text("الإشارات وقرارات النظام وبوابات المخاطر", style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text("فتح", color = Color(0xFF65E8B9), fontWeight = FontWeight.Bold)
+                            }
+                        }
                     }
+                }
+                "analysis" -> {
+                    UiSectionHeading("سجل التحليل والفرص", "الإشارات المرصودة وقرارات النظام وبوابات المخاطر من سجل الخادم")
+                    OutlinedButton(
+                        onClick = { activeScreen = "stats" },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Filled.QueryStats, contentDescription = null)
+                        Spacer(Modifier.width(7.dp))
+                        Text("العودة إلى مركز الأداء")
+                    }
+                    AnalysisHistoryScreen(
+                        events = analysisHistoryItems,
+                        loading = analysisHistoryLoading,
+                        status = analysisHistoryStatus,
+                        onRefresh = { analysisHistoryRefreshTrigger++ }
+                    )
                 }
                 "notifications" -> {
                     UiSectionHeading("مركز التنبيهات", "فلتر التنبيهات وافتح تفاصيل الحدث أو انتقل للقسم المرتبط")
@@ -3069,7 +3099,8 @@ private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
     val title = when (activeScreen) {
         "home" -> "نظرة عامة"
         "trades" -> "الصفقات والتنفيذ"
-        "stats" -> "مركز الأداء والتحليل"
+        "stats" -> "مركز الأداء"
+        "analysis" -> "سجل التحليل والفرص"
         "ai" -> "محادثة الذكاء الاصطناعي"
         "notifications" -> "مركز التنبيهات"
         else -> "إعدادات المنصة"
@@ -3077,7 +3108,8 @@ private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
     val subtitle = when (activeScreen) {
         "home" -> "كل ما تحتاجه لمتابعة حسابك ومحركاتك"
         "trades" -> "متابعة الفرص والصفقات وسجل Exness"
-        "stats" -> "أداء المحركات والاستراتيجيات وسجل التحليل والفرص"
+        "stats" -> "أداء المحركات والاستراتيجيات والتعلم"
+        "analysis" -> "الإشارات وقرارات النظام وسجل المخاطر"
         "ai" -> "المساعد المحلي ومزودو الذكاء الاصطناعي"
         "notifications" -> "حالة النظام ومراجعات المخاطر والأحداث المهمة"
         else -> "إدارة الاتصال والحساب وضوابط التشغيل"
@@ -3086,6 +3118,7 @@ private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
         "home" -> Icons.Filled.Home
         "trades" -> Icons.Filled.ShowChart
         "stats" -> Icons.Filled.QueryStats
+        "analysis" -> Icons.Filled.ShowChart
         "ai" -> Icons.Filled.AutoAwesome
         "notifications" -> Icons.Filled.Notifications
         else -> Icons.Filled.Settings
