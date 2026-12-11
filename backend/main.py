@@ -2598,8 +2598,16 @@ def _live_execution_journal_persistent() -> bool:
 
 
 def _live_daily_open_limit() -> int:
-    """No fixed daily trade-count cap; independent position and loss controls still apply."""
-    return 0
+    """Enforce the agreed three-opening-requests-per-UTC-day hard ceiling.
+
+    Deployments may choose a stricter positive limit, but zero or a larger
+    value can never disable or raise the application safety ceiling.
+    """
+    try:
+        configured = int(os.getenv("LIVE_TRADING_MAX_DAILY_TRADES", "3"))
+    except (TypeError, ValueError):
+        configured = 3
+    return min(3, max(1, configured))
 
 
 def _live_daily_loss_limit() -> float:
