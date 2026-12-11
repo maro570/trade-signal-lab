@@ -145,6 +145,7 @@ class TradeOpportunityService : Service() {
         val open = PendingIntent.getActivity(
             this, 8803,
             Intent(this, MainActivity::class.java)
+                .putExtra("open_screen", "trades")
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
