@@ -13,6 +13,7 @@ def test_local_ai_learning_control_tool_is_registered_and_read_only():
 def test_local_ai_learning_control_status_does_not_create_or_mutate_evidence(monkeypatch):
     # All storage reads are stubbed: the tool must not initialize or write databases.
     monkeypatch.setattr(local_ai_tools, "_read_rows", lambda *args, **kwargs: [])
+    monkeypatch.setattr(local_ai_tools, "_read_rows_with_status", lambda *args, **kwargs: ([], "available"))
     result = local_ai_tools.dispatch_tool("get_learning_control_status", {})
 
     assert result["ok"] is True
@@ -34,7 +35,8 @@ def test_local_ai_forward_forecast_metrics_are_demo_only(monkeypatch):
         queries.append(query)
         return []
 
-    monkeypatch.setattr(local_ai_tools, "_read_rows", read_rows)
+    monkeypatch.setattr(local_ai_tools, "_read_rows_with_status",
+                        lambda path, query, params=(): (queries.append(query) or [], "available"))
     report = local_ai_tools._forward_engine_metrics()
 
     assert queries
@@ -42,3 +44,32 @@ def test_local_ai_forward_forecast_metrics_are_demo_only(monkeypatch):
     assert report["account_mode"] == "demo"
     assert report["pending_or_unresolved_included"] is False
     assert report["automatic_engine_changes"] is False
+
+
+def test_learning_control_reports_unavailable_stores_instead_of_false_empty_evidence(monkeypatch):
+    monkeypatch.setattr(local_ai_tools, "_read_rows", lambda *args, **kwargs: [])
+    monkeypatch.setattr(local_ai_tools, "_read_rows_with_status", lambda *args, **kwargs: ([], "schema_or_query_unavailable"))
+    result = local_ai_tools.dispatch_tool("get_learning_control_status", {})
+
+    assert result["proposal_store_status"] == "schema_or_query_unavailable"
+    assert "learning_proposal_store_unavailable" in result["evidence_blockers"]
+    assert "demo_learning_store_unavailable" in result["evidence_blockers"]
+    assert "forward_forecast_store_unavailable" in result["evidence_blockers"]
+    assert "no_cost_inclusive_closed_demo_outcomes" not in result["evidence_blockers"]
+    assert "no_resolved_forward_engine_forecasts" not in result["evidence_blockers"]
+
+
+def test_read_rows_with_status_distinguishes_missing_database_and_missing_table(tmp_path):
+    missing = tmp_path / "not-created.sqlite3"
+    rows, status = local_ai_tools._read_rows_with_status(missing, "SELECT * FROM sample")
+    assert rows == []
+    assert status == "database_missing"
+    assert missing.exists() is False
+
+    existing = tmp_path / "existing.sqlite3"
+    import sqlite3
+    with sqlite3.connect(existing):
+        pass
+    rows, status = local_ai_tools._read_rows_with_status(existing, "SELECT * FROM missing_table")
+    assert rows == []
+    assert status == "schema_or_query_unavailable"
