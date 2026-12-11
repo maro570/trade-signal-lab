@@ -136,6 +136,11 @@ def test_incomplete_or_repeating_history_cursor_fails_closed():
         fetch_today_deal_pages(Client(), NOW)
 
 
+def test_daily_loss_limit_cannot_exceed_two_percent():
+    with pytest.raises(ValueError, match="daily_loss_limit_configuration_invalid"):
+        evaluate([deal(77, "close", amount="-1.00")], limit="2.01")
+
+
 def test_daily_loss_rejects_naive_clock_and_invalid_balance():
     with pytest.raises(ValueError, match="timezone_aware"):
         evaluate_daily_loss([], balance="100", equity="100", account_currency="USD",
