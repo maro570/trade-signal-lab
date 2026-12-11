@@ -253,7 +253,7 @@ private fun TradeDashboard() {
     var forecastEvaluationText by remember { mutableStateOf("تقييم rolling-origin يقارن التوقع بالسعر الذي تحقق لاحقًا باستخدام MAE وsMAPE ودقة الاتجاه.") }
     var exnessApiStatusText by remember { mutableStateOf("لم يتم فحص Exness Trading API بعد.") }
     var exnessUniverseAuditText by remember { mutableStateOf("احفظ بيانات حساب Exness أولاً، ثم افحص الأدوات المتاحة عبر API.") }
-    var exnessUniverseNextCursor by remember { mutableStateOf(prefs.getInt("exness_universe_cursor_demo", 0)) }
+    var exnessUniverseNextCursor by remember { mutableIntStateOf(prefs.getInt("exness_universe_cursor_demo", 0)) }
     var exnessUniverseAuditTrigger by remember { mutableIntStateOf(0) }
     var exnessAccountMode by remember { mutableStateOf(prefs.getString("exness_account_mode", "demo") ?: "demo") }
     var exnessApiKeyInput by remember { mutableStateOf("") }
@@ -2228,7 +2228,7 @@ private fun TradeDashboard() {
                 "notifications" -> {
                     UiSectionHeading("مركز التنبيهات", "فلتر التنبيهات وافتح تفاصيل الحدث أو انتقل للقسم المرتبط")
                     var notificationFilter by remember { mutableStateOf("all") }
-                    var notificationPage by remember { mutableStateOf(0) }
+                    var notificationPage by remember { mutableIntStateOf(0) }
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         listOf(
                             "all" to "الكل", "issues" to "الأخطاء والمخاطر",
@@ -2680,7 +2680,7 @@ private fun TradeDashboard() {
                                             result.onSuccess { file ->
                                                 appUpdateBusy = false
                                                 val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
-                                                if (android.os.Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
+                                                if (!context.packageManager.canRequestPackageInstalls()) {
                                                     appUpdateStatus = "تم تنزيل الملف. اسمح بتثبيت التطبيقات من هذا المصدر، ثم ارجع واضغط «تنزيل وتثبيت» مرة أخرى."
                                                     val settingsIntent = Intent(AndroidSettings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                                                         Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -3146,13 +3146,11 @@ private fun tradeAppPendingIntent(context: Context): PendingIntent {
 
 private fun ensureTradeNotificationsChannel(context: Context) {
     val manager = context.getSystemService(NotificationManager::class.java)
-    if (Build.VERSION.SDK_INT >= 26) {
-        val channel = NotificationChannel("tsl_events", "حالة النظام والصفقات", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "إشعارات الاتصال وفتح وإغلاق الصفقات فقط"
-            enableVibration(true)
-        }
-        manager.createNotificationChannel(channel)
+    val channel = NotificationChannel("tsl_events", "حالة النظام والصفقات", NotificationManager.IMPORTANCE_HIGH).apply {
+        description = "إشعارات الاتصال وفتح وإغلاق الصفقات فقط"
+        enableVibration(true)
     }
+    manager.createNotificationChannel(channel)
 }
 
 private fun canPostTradeNotifications(context: Context): Boolean =
