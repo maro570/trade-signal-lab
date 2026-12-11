@@ -69,9 +69,27 @@ jobs:
             yes | sdkmanager --licenses >/dev/null || true
             sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - run:
-          name: Run Android unit tests and lint
+          name: Run Android unit tests
           working_directory: ~/project/android
-          command: bash ./gradlew --no-daemon --stacktrace --build-cache testDebugUnitTest lintDebug
+          command: bash ./gradlew --no-daemon --stacktrace --build-cache testDebugUnitTest
+      - run:
+          name: Run Android lint
+          working_directory: ~/project/android
+          command: bash ./gradlew --no-daemon --stacktrace --build-cache lintDebug
+      - run:
+          name: Preserve Android lint report
+          when: always
+          command: |
+            mkdir -p reports/android-lint
+            report="android/app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt"
+            if [ -f "$report" ]; then
+              cp "$report" reports/android-lint/lint-results-debug.txt
+            else
+              find android/app/build -type f -iname '*lint*' -print > reports/android-lint/report-files.txt 2>/dev/null || true
+            fi
+      - store_artifacts:
+          path: reports/android-lint
+          destination: android-lint
       - run:
           name: Build test-only debug APK
           working_directory: ~/project/android
