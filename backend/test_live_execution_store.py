@@ -1,5 +1,6 @@
 import pytest
 from live_execution_store import reserve_request, update_request, recent_requests
+from main import _live_daily_open_limit
 
 
 def test_live_journal_reserves_once_and_blocks_reuse(monkeypatch, tmp_path):
@@ -93,3 +94,16 @@ def test_position_lookup_returns_only_correlated_open_fill(monkeypatch, tmp_path
     assert found["client_request_id"] == "open-request"
     assert found["deal_id"] == "12301"
     assert execution_fill_for_position("real", "90001") is None
+
+
+def test_application_daily_open_limit_is_three_and_cannot_be_disabled_or_raised(monkeypatch):
+    monkeypatch.delenv("LIVE_TRADING_MAX_DAILY_TRADES", raising=False)
+    assert _live_daily_open_limit() == 3
+    monkeypatch.setenv("LIVE_TRADING_MAX_DAILY_TRADES", "2")
+    assert _live_daily_open_limit() == 2
+    monkeypatch.setenv("LIVE_TRADING_MAX_DAILY_TRADES", "0")
+    assert _live_daily_open_limit() == 1
+    monkeypatch.setenv("LIVE_TRADING_MAX_DAILY_TRADES", "99")
+    assert _live_daily_open_limit() == 3
+    monkeypatch.setenv("LIVE_TRADING_MAX_DAILY_TRADES", "invalid")
+    assert _live_daily_open_limit() == 3
