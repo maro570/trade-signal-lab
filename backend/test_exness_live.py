@@ -45,12 +45,14 @@ def test_live_status_reports_disabled(monkeypatch):
     from fastapi.testclient import TestClient
     monkeypatch.setenv('LIVE_TRADING_ENABLED', 'false')
     monkeypatch.setenv('LIVE_TRADING_MAX_DAILY_TRADES', '9')
+    monkeypatch.setenv('LIVE_AUTO_MAX_DAILY_LOSS_PCT', '5')
     data = TestClient(main.app).get('/exness/live/status').json()
     assert data['live_trading_enabled'] is False
     assert data['automatic_execution'] is False
     assert data['automatic_execution_blocker']
     assert data['execution'] == 'disabled'
     assert data['live_controls']['max_daily_requests_default'] == 3
+    assert data['limits']['max_daily_loss_pct'] == 2
 
 
 def test_instrument_volume_and_price_rules_are_checked():
