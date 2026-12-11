@@ -44,6 +44,7 @@ def test_live_status_reports_disabled(monkeypatch):
     import main
     from fastapi.testclient import TestClient
     monkeypatch.setenv('LIVE_TRADING_ENABLED', 'false')
+    monkeypatch.setenv('LIVE_TRADING_MAX_DAILY_TRADES', '9')
     data = TestClient(main.app).get('/exness/live/status').json()
     assert data['live_trading_enabled'] is False
     assert data['automatic_execution'] is False
