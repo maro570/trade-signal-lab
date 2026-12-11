@@ -80,7 +80,7 @@ def test_fusion_waits_for_unapproved_regimes():
 
 
 
-def test_fusion_accepts_configured_subset_of_approved_engines():
+def test_fusion_rejects_five_engine_subset_even_if_report_claims_complete():
     selected = ["chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini", "toto_2_22m"]
     report = {
         "complete": True, "engines_expected": 5, "engines_succeeded": 5,
@@ -89,9 +89,10 @@ def test_fusion_accepts_configured_subset_of_approved_engines():
         "failures": [], "research_direction": "BUY",
     }
     result = fuse_research_decisions(report, _strategy())
-    assert result["direction"] == "BUY"
+    assert result["direction"] == "WAIT"
     assert result["engine_count"] == 5
-    assert result["engine_inventory_valid"] is True
+    assert result["engine_inventory_valid"] is False
+    assert "eight_engine_batch_incomplete_or_invalid_inventory" in result["blockers"]
     assert result["live_eligible"] is False
 
 
