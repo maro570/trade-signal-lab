@@ -1998,7 +1998,7 @@ def exness_live_preflight(instrument: str, account_mode: Optional[str] = None):
                 balance=account_state.get("balance"),
                 equity=account_state.get("equity"),
                 account_currency=currency,
-                max_loss_pct=os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"),
+                max_loss_pct=_live_daily_loss_limit(),
             )
             daily_pnl_check = {"available": True, "result": daily_risk}
             if daily_risk["breached"]:
@@ -2760,7 +2760,7 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
     if positions:
         raise ValueError("open_position_limit_reached")
     from daily_realized_risk import fetch_today_deal_pages, evaluate_daily_loss
-    max_loss = os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2")
+    max_loss = _live_daily_loss_limit()
     try:
         deal_pages = fetch_today_deal_pages(client)
         daily_risk = evaluate_daily_loss(
@@ -3374,7 +3374,7 @@ def exness_live_auto_status():
             "pending_candidate": (json.loads(st["pending_candidate"]) if st.get("pending_candidate") else None),
             "limits": {"max_volume": "0.01", "max_open_positions": 1, "max_daily_orders": None,
                        "app_daily_analysis_request_cap": None, "app_daily_order_request_cap": None,
-                       "max_daily_loss_pct": float(os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"))},
+                       "max_daily_loss_pct": _live_daily_loss_limit()},
             "demo_auto_allowed": _auto_live_flags("demo") is None,
             "real_auto_allowed": _auto_live_flags("real") is None,
             "note": "Positions are protected by exchange-side SL/TP. Stopping auto-trading does not close open positions."}
@@ -3436,7 +3436,7 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
                 balance=account_state.get("balance"),
                 equity=account_state.get("equity"),
                 account_currency=currency,
-                max_loss_pct=os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"),
+                max_loss_pct=_live_daily_loss_limit(),
             )
             if daily_risk["breached"]:
                 raise HTTPException(423, "Daily realized-loss limit is already reached; auto-trading was not armed.")
