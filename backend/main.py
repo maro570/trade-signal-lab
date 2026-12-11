@@ -1910,7 +1910,7 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
             balance=account_state.get("balance"),
             equity=account_state.get("equity"),
             account_currency=currency,
-            max_loss_pct=os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"),
+            max_loss_pct=_live_daily_loss_limit(),
         )
         if daily_risk["breached"]:
             raise ValueError("daily_realized_loss_limit_reached")
@@ -2603,6 +2603,17 @@ def _live_daily_open_limit() -> int:
     except (TypeError, ValueError):
         configured = 3
     return min(3, max(1, configured))
+
+
+def _live_daily_loss_limit() -> float:
+    """The configured daily loss threshold may be lower, never higher than two percent."""
+    try:
+        configured = float(os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"))
+    except (TypeError, ValueError):
+        configured = 2.0
+    if configured <= 0:
+        return 0.0
+    return min(2.0, configured)
 
 
 def _auto_live_flags(account_mode: str) -> Optional[str]:
