@@ -4988,18 +4988,22 @@ def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-
                                 if name in ai_provider_router.PROVIDER_ORDER}
                                | ({"local": providers["local"]} if local_state.get("ready") else {})),
             "automatic_review": {
-                "enabled": any(item.get("configured", False) for item in active_review_providers.values()),
+                "enabled": bool(local_state.get("ready")) or any(
+                    item.get("configured", False) for item in active_review_providers.values()),
                 "providers": active_review_providers,
                 "interval_seconds": _ai_supervisor_interval_seconds(),
-                "mode": "independent_all_eligible_providers_quota_aware",
-                "primary_provider": "zai"
+                "mode": "local_primary_coordinator_with_quota_aware_external_advisory_fallback",
+                "primary_provider": "local",
+                "fallback_providers": ["gemini", "groq", "cloudflare", "zai"],
+                "coordination_scope": "backend_server_only",
+                "settings_and_trade_changes_require_user_approval": True
             },
             "demo_history_sync": {
                 "enabled": os.getenv("TSL_AI_DEMO_HISTORY_SYNC_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"},
                 "demo_profile_configured": exness_profile_status().get("demo", {}).get("configured", False),
                 "mode": "read_only_broker_history"
             },
-            "role": "read_only_system_supervisor",
+            "role": "local_ai_primary_system_coordinator_with_approval_gates",
             "real_trading_enabled_by_ai": False}
 
 
