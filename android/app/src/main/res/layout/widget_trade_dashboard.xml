@@ -16,7 +16,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="TRADE SIGNAL LAB"
+            android:text="@string/widget_title"
             android:textColor="#F2F7FC"
             android:textStyle="bold"
             android:textSize="13sp" />
@@ -24,7 +24,7 @@
             android:id="@+id/widget_connection"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="● غير متصل"
+            android:text="@string/widget_disconnected"
             android:textColor="#FFFF7888"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -35,7 +35,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
-        android:text="Exness DEMO"
+        android:text="@string/widget_account_demo"
         android:textColor="#46DDB0"
         android:textSize="12sp"
         android:textStyle="bold" />
@@ -45,7 +45,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="3dp"
-        android:text="الرصيد: —"
+        android:text="@string/widget_balance_empty"
         android:textColor="#AFC1D3"
         android:textSize="11sp" />
 
@@ -54,7 +54,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="3dp"
-        android:text="المراقبة متوقفة"
+        android:text="@string/widget_monitoring_stopped"
         android:textColor="#AFC1D3"
         android:textSize="11sp" />
 
@@ -63,7 +63,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:text="لا توجد صفقة تنتظر موافقتك"
+        android:text="@string/widget_no_pending_trade"
         android:textColor="#F2F7FC"
         android:textSize="13sp"
         android:maxLines="2" />
@@ -78,16 +78,17 @@
             android:layout_width="0dp"
             android:layout_height="40dp"
             android:layout_weight="1"
-            android:text="دخول"
+            android:layout_marginEnd="8dp"
+            android:text="@string/widget_approve"
             android:textAllCaps="false"
             android:visibility="gone" />
-        <Space android:layout_width="8dp" android:layout_height="1dp" />
+
         <Button
             android:id="@+id/widget_reject"
             android:layout_width="0dp"
             android:layout_height="40dp"
             android:layout_weight="1"
-            android:text="رفض"
+            android:text="@string/widget_reject"
             android:textAllCaps="false"
             android:visibility="gone" />
     </LinearLayout>
