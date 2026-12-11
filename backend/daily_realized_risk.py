@@ -91,7 +91,7 @@ def evaluate_daily_loss(pages: list[dict[str, Any]], *, balance: Any, equity: An
     if not currency or not re.fullmatch(r"[A-Z]{3,8}", currency):
         raise ValueError("daily_pnl_account_currency_invalid")
     limit_pct = _decimal(max_loss_pct, "daily_loss_limit")
-    if limit_pct <= 0 or limit_pct > 5:
+    if limit_pct <= 0 or limit_pct > 2:
         raise ValueError("daily_loss_limit_configuration_invalid")
     current_balance = _decimal(balance, "account_balance")
     current_equity = _decimal(equity, "account_equity")
