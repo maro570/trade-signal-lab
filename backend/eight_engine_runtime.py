@@ -6,6 +6,7 @@ module returns research forecasts only; it cannot authorize or send an order.
 from __future__ import annotations
 import json, math, os, subprocess, time, threading
 import engine_config_store
+import local_ai_runtime
 from pathlib import Path
 from typing import Any
 from timeframe_catalog import TIMEFRAMES
@@ -260,20 +261,93 @@ def memory_headroom_mb() -> int | None:
     return None
 
 
+def _pid_is_llama_server(pid: int) -> bool:
+    try:
+        command = (Path("/proc") / str(pid) / "cmdline").read_bytes()
+        return b"llama-server" in command
+    except OSError:
+        return False
+
+
+def _local_ai_server_pid() -> int | None:
+    pid_file = local_ai_runtime._LOCAL_AI_ROOT / "llama-server.pid"
+    try:
+        raw = pid_file.read_text(encoding="utf-8").strip()
+        pid = int(raw)
+    except (OSError, ValueError):
+        return None
+    return pid if pid > 1 and _pid_is_llama_server(pid) else None
+
+
+def _pause_local_ai_server() -> bool:
+    """Stop only the PID verified as llama-server; fail closed if safe stop is unavailable."""
+    pid = _local_ai_server_pid()
+    if pid is None:
+        return False
+    stop_script = local_ai_runtime._LOCAL_AI_ROOT / "stop-local-ai.sh"
+    if not stop_script.is_file():
+        raise RuntimeError("local_ai_stop_script_missing")
+    try:
+        result = subprocess.run(
+            ["bash", str(stop_script)], cwd=str(local_ai_runtime._LOCAL_AI_ROOT),
+            capture_output=True, text=True, timeout=12, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        raise RuntimeError("local_ai_pause_command_failed") from None
+    if result.returncode != 0:
+        raise RuntimeError("local_ai_pause_command_failed")
+    deadline = time.monotonic() + 3.0
+    while time.monotonic() < deadline:
+        if not _pid_is_llama_server(pid):
+            return True
+        time.sleep(0.1)
+    raise RuntimeError("local_ai_stop_not_confirmed")
+
+
+def _resume_local_ai_server(was_running: bool) -> dict[str, Any]:
+    if not was_running:
+        return {"status": "not_running_before_engine_batch"}
+    if not local_ai_runtime._enabled():
+        return {"status": "left_stopped", "reason": "local_ai_disabled"}
+    try:
+        result = local_ai_runtime._try_start_local_server()
+    except Exception as exc:
+        return {"status": "deferred", "reason": type(exc).__name__}
+    return {"status": "started" if result.get("started") else "deferred",
+            "reason": str(result.get("reason", ""))[:100]}
+
+
 def run_eight_engine_ensemble(candles: list[Any], timeframe: str,
                               prediction_length: int = 3) -> dict[str, Any]:
-    """Prevent concurrent or memory-unsafe model batches from running."""
-    minimum = max(256, int(os.getenv("TSL_ENGINE_MIN_HEADROOM_MB", "450")))
-    available = memory_headroom_mb()
-    if available is None:
-        raise RuntimeError("eight_engine_memory_headroom_unavailable_fail_closed")
-    if available < minimum:
-        raise RuntimeError(
-            f"eight_engine_low_memory_headroom:{available}MB_below_{minimum}MB"
-        )
+    """Run the eight engines in a memory-exclusive window and safely restore local AI."""
     if not _ENSEMBLE_LOCK.acquire(blocking=False):
         raise RuntimeError("eight_engine_inference_already_running")
-    try:
-        return _run_eight_engine_ensemble_locked(candles, timeframe, prediction_length)
-    finally:
+    execution_lock = local_ai_runtime._LOCAL_AI_EXECUTION_LOCK
+    if not execution_lock.acquire(blocking=False):
         _ENSEMBLE_LOCK.release()
+        raise RuntimeError("local_ai_busy_engine_batch_deferred")
+    was_running = False
+    result = None
+    coordination = {"paused_for_engine_batch": False, "resume": {"status": "not_needed"}}
+    try:
+        was_running = _local_ai_server_pid() is not None
+        if was_running:
+            _pause_local_ai_server()
+            coordination["paused_for_engine_batch"] = True
+        minimum = max(256, int(os.getenv("TSL_ENGINE_MIN_HEADROOM_MB", "450")))
+        available = memory_headroom_mb()
+        if available is None:
+            raise RuntimeError("eight_engine_memory_headroom_unavailable_fail_closed")
+        if available < minimum:
+            raise RuntimeError(
+                f"eight_engine_low_memory_headroom:{available}MB_below_{minimum}MB"
+            )
+        result = _run_eight_engine_ensemble_locked(candles, timeframe, prediction_length)
+    finally:
+        execution_lock.release()
+        if was_running:
+            coordination["resume"] = _resume_local_ai_server(True)
+        _ENSEMBLE_LOCK.release()
+    if isinstance(result, dict):
+        result["local_ai_coordination"] = coordination
+    return result
