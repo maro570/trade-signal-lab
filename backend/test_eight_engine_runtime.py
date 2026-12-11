@@ -185,3 +185,52 @@ def test_each_engine_requires_its_measured_peak_plus_reserved_headroom(monkeypat
     with pytest.raises(RuntimeError, match="dedicated_model_python_missing"):
         runtime.run_engine_forecast("chronos_2", candles(), "1m")
     assert calls == []
+
+def test_engine_batch_pauses_and_resumes_local_ai_server(monkeypatch, tmp_path):
+    stopped = {"value": False}
+    calls = []
+    monkeypatch.setattr(runtime.local_ai_runtime, "_LOCAL_AI_ROOT", tmp_path)
+    (tmp_path / "stop-local-ai.sh").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    monkeypatch.setattr(runtime, "_local_ai_server_pid", lambda: None if stopped["value"] else 4321)
+    monkeypatch.setattr(runtime, "_pid_is_llama_server", lambda pid: not stopped["value"])
+    def stop_process(command, **kwargs):
+        calls.append(command[-1])
+        stopped["value"] = True
+        return SimpleNamespace(returncode=0, stdout="stopped")
+    monkeypatch.setattr(runtime.subprocess, "run", stop_process)
+    monkeypatch.setattr(runtime.local_ai_runtime, "_enabled", lambda: True)
+    monkeypatch.setattr(runtime.local_ai_runtime, "_try_start_local_server",
+                        lambda: {"started": True, "reason": "start_command_accepted"})
+    monkeypatch.setattr(runtime, "memory_headroom_mb", lambda: 2048)
+    monkeypatch.setattr(runtime, "_run_eight_engine_ensemble_locked",
+                        lambda *args, **kwargs: {"complete": True, "engines_succeeded": 8})
+    result = runtime.run_eight_engine_ensemble(candles(), "5m")
+    assert calls == ["stop-local-ai.sh"]
+    assert result["local_ai_coordination"]["paused_for_engine_batch"] is True
+    assert result["local_ai_coordination"]["resume"]["status"] == "started"
+    assert runtime.local_ai_runtime._LOCAL_AI_EXECUTION_LOCK.locked() is False
+
+
+def test_engine_batch_defers_while_local_ai_chat_owns_execution_lock(monkeypatch):
+    lock = runtime.local_ai_runtime._LOCAL_AI_EXECUTION_LOCK
+    assert lock.acquire(blocking=False)
+    try:
+        monkeypatch.setattr(runtime, "_run_eight_engine_ensemble_locked",
+                            lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("must defer")))
+        with pytest.raises(RuntimeError, match="local_ai_busy_engine_batch_deferred"):
+            runtime.run_eight_engine_ensemble(candles(), "1m")
+    finally:
+        lock.release()
+
+
+def test_engine_batch_does_not_restart_local_ai_when_it_was_not_running(monkeypatch):
+    monkeypatch.setattr(runtime, "_local_ai_server_pid", lambda: None)
+    monkeypatch.setattr(runtime.local_ai_runtime, "_try_start_local_server",
+                        lambda: (_ for _ in ()).throw(AssertionError("must not start")))
+    monkeypatch.setattr(runtime, "memory_headroom_mb", lambda: 2048)
+    monkeypatch.setattr(runtime, "_run_eight_engine_ensemble_locked",
+                        lambda *args, **kwargs: {"complete": True})
+    result = runtime.run_eight_engine_ensemble(candles(), "1m")
+    assert result["local_ai_coordination"]["paused_for_engine_batch"] is False
+    assert result["local_ai_coordination"]["resume"]["status"] == "not_running_before_engine_batch"
+
