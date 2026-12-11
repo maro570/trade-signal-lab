@@ -39,7 +39,7 @@ Make Trade Signal Lab a reliable, professional Exness-first trading research and
 - Use only 1m, 5m, 15m, 30m, 1h, and 4h.
 - Require 512 closed candles for the eight-engine ensemble; any incomplete engine batch produces WAIT.
 - Keep Demo and Real evidence separate. Only closed, fully correlated, cost-complete Demo deals may inform strategy learning. Real remains monitoring/reconciliation only.
-- Keep manual approval ON; preserve max 0.01 lot, one open trade, no fixed daily opening-request count cap, 2% daily loss, and mandatory SL/TP.
+- Keep manual approval ON; preserve max 0.01 lot, one open trade, three opening requests per UTC day, 2% daily loss, and mandatory SL/TP.
 - Keep Gemini, Groq, Cloudflare provider integration, Z.AI, and the server-local llama.cpp coordinator.
 - Respect the approximately 1.56 GB cgroup memory cap. Preserve /app/data, model weights, SQLite journals, and reports.
 - Do not change credentials, APP_CONFIG_TOKEN, signing keys, or deployment secrets.
