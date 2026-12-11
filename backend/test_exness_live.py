@@ -325,6 +325,14 @@ def test_demo_profile_enforces_three_daily_open_requests(monkeypatch, tmp_path):
         assert response.status_code == 200, response.text
         assert response.json()["account_mode"] == "demo"
 
+    blocked = client.post(
+        "/exness/live/open-position?account_mode=demo",
+        headers={"X-Live-Trade-Confirm": "d" * 40},
+        json={"instrument": "EURUSD", "side": "buy", "volume": "0.01",
+              "stop_loss_price": "1.00000", "take_profit_price": "1.01000",
+              "idempotency_key": "demo-order-004"})
+    assert blocked.status_code == 422
+    assert blocked.json()["detail"] == "Daily live request limit reached"
     assert captured["mode"] == "demo"
     assert captured["order"][0:3] == ("EURUSD", "buy", "0.01")
 
