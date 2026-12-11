@@ -163,7 +163,7 @@ object TradeApiClient {
         val wsBase = normalizedBase(baseUrl).replaceFirst(Regex("^https://"), "wss://")
             .replaceFirst(Regex("^http://"), "ws://")
         val request = Request.Builder()
-            .url("$wsBase/exness/api/stream/ticks/${URLEncoder.encode(instrument, StandardCharsets.UTF_8)}?account_mode=$accountMode")
+            .url("$wsBase/exness/api/stream/ticks/${URLEncoder.encode(instrument, StandardCharsets.UTF_8.name())}?account_mode=$accountMode")
             .header("Authorization", "Bearer $token")
             .build()
         return http.newWebSocket(request, listener)

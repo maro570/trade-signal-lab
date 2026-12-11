@@ -2,7 +2,7 @@ import local_ai_tools
 def test_tool_catalog_keeps_management_tools_read_only_and_allows_public_search():
     names = {item["function"]["name"] for item in local_ai_tools.TOOL_DEFINITIONS}
     assert names == {"search_web", "get_system_overview", "get_recent_errors", "get_engine_configuration", "get_strategy_configuration",
-        "get_forward_engine_accuracy", "get_demo_learning_summary", "get_real_activity_summary", "get_ai_provider_health", "get_cloudflare_edge_health", "get_project_control_plane", "inspect_project_source"}
+        "get_forward_engine_accuracy", "get_demo_learning_summary", "get_learning_control_status", "get_real_activity_summary", "get_ai_provider_health", "get_cloudflare_edge_health", "get_project_control_plane", "inspect_project_source"}
     assert not any("set_" in name or "update_" in name or "trade" in name for name in names)
     assert local_ai_tools.dispatch_tool("get_system_overview", {})["ok"] is True
 def test_unknown_tool_rejected():
@@ -23,7 +23,7 @@ def test_engine_snapshot_does_not_create_or_migrate_database(monkeypatch, tmp_pa
     result = local_ai_tools.dispatch_tool("get_engine_configuration", {})
     assert result["ok"] is True
     assert result["configuration"]["revision"] == 0
-    assert result["configuration"]["snapshot_source"] == "defaults_no_existing_row"
+    assert result["configuration"]["snapshot_source"] == "defaults_no_existing_database"
     assert path.exists() is False
 
 
@@ -79,13 +79,14 @@ def test_forward_engine_accuracy_uses_only_resolved_rows(monkeypatch, tmp_path):
     with sqlite3.connect(path) as db:
         db.execute("""CREATE TABLE forecast_observations (
             symbol TEXT, timeframe TEXT, model TEXT, horizon_candles INTEGER,
-            origin_close REAL, forecast_close REAL, actual_close REAL, resolved_at INTEGER
+            origin_close REAL, forecast_close REAL, actual_close REAL, resolved_at INTEGER,
+            account_mode TEXT NOT NULL DEFAULT 'unknown'
         )""")
-        db.executemany("INSERT INTO forecast_observations VALUES(?,?,?,?,?,?,?,?)", [
-            ("EURUSD", "5m", "chronos_2", 3, 1.0, 1.1, 1.08, 10),
-            ("EURUSD", "5m", "chronos_2", 3, 1.0, 1.1, None, None),
-            ("EURUSD", "1d", "chronos_2", 3, 1.0, 1.1, 1.08, 11),
-            ("EURUSD", "5m", "unapproved_engine", 3, 1.0, 1.1, 1.08, 12),
+        db.executemany("INSERT INTO forecast_observations VALUES(?,?,?,?,?,?,?,?,?)", [
+            ("EURUSD", "5m", "chronos_2", 3, 1.0, 1.1, 1.08, 10, "demo"),
+            ("EURUSD", "5m", "chronos_2", 3, 1.0, 1.1, None, None, "demo"),
+            ("EURUSD", "1d", "chronos_2", 3, 1.0, 1.1, 1.08, 11, "demo"),
+            ("EURUSD", "5m", "unapproved_engine", 3, 1.0, 1.1, 1.08, 12, "demo"),
         ])
     monkeypatch.setattr(local_ai_tools.forecast_monitor, "_db_path", lambda: path)
     result = local_ai_tools.dispatch_tool("get_forward_engine_accuracy", {})
@@ -218,3 +219,15 @@ def test_cloudflare_edge_health_handles_network_failure(monkeypatch):
     assert result["ok"] is False
     assert result["status"] == "unreachable"
     assert result["read_only"] is True
+
+
+def test_config_snapshot_reports_unreadable_existing_schema(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "broken-engine-config.sqlite3"
+    with sqlite3.connect(path):
+        pass
+    result = local_ai_tools._config_snapshot(path, "engine_config", {"global": {}})
+    assert result["available"] is False
+    assert result["reason"] == "configuration_store_unavailable"
+    assert result["snapshot_source"] == "schema_or_query_unavailable"

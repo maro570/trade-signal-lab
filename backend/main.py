@@ -1850,8 +1850,9 @@ def exness_live_status():
             "automatic_execution_by_account": {"demo": _auto_live_flags("demo") is None, "real": auto_real_enabled},
             "automatic_execution_blocker": auto_blocker,
             "required_api_scope": "Trading Full for the selected Exness profile; Demo and Real credentials remain separate",
+            "limits": {"max_daily_loss_pct": _live_daily_loss_limit()},
             "live_controls": {"max_volume_hard_cap": "0.01", "max_open_positions_default": 1,
-                              "max_daily_requests_default": None, "analysis_daily_request_cap": None,
+                              "max_daily_requests_default": (_live_daily_open_limit() or None), "analysis_daily_request_cap": None,
                               "stop_loss_required": True,
                               "take_profit_required": True, "duplicate_request_blocking": True},
             "known_gaps": ["daily realized-loss accounting requires complete Exness deal-history pagination and live account validation before any execution gate can be approved",
@@ -1883,9 +1884,8 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
     if not math.isfinite(volume) or volume <= 0 or volume > min(max_volume, 0.01):
         raise HTTPException(422, detail="Volume exceeds the hard-coded 0.01 safety ceiling")
     max_positions = min(1, max(1, int(os.getenv("LIVE_TRADING_MAX_OPEN_POSITIONS", "1"))))
-    # No app-imposed daily order-request ceiling. Broker/API throttles, idempotency,
-    # open-position and daily-loss gates remain authoritative.
-    max_daily = 0
+    # Closing positions stays unrestricted; opening requests have no fixed daily count cap.
+    max_daily = _live_daily_open_limit()
     try:
         if account_mode not in {None, "demo", "real"}:
             raise ValueError("account_mode must be demo or real")
@@ -1911,7 +1911,7 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
             balance=account_state.get("balance"),
             equity=account_state.get("equity"),
             account_currency=currency,
-            max_loss_pct=os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"),
+            max_loss_pct=_live_daily_loss_limit(),
         )
         if daily_risk["breached"]:
             raise ValueError("daily_realized_loss_limit_reached")
@@ -1999,7 +1999,7 @@ def exness_live_preflight(instrument: str, account_mode: Optional[str] = None):
                 balance=account_state.get("balance"),
                 equity=account_state.get("equity"),
                 account_currency=currency,
-                max_loss_pct=os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"),
+                max_loss_pct=_live_daily_loss_limit(),
             )
             daily_pnl_check = {"available": True, "result": daily_risk}
             if daily_risk["breached"]:
@@ -2597,6 +2597,30 @@ def _live_execution_journal_persistent() -> bool:
     return os.getenv("TSL_JOURNAL_PERSISTENT", "false").strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _live_daily_open_limit() -> int:
+    """Enforce the agreed three-opening-requests-per-UTC-day hard ceiling.
+
+    Deployments may choose a stricter positive limit, but zero or a larger
+    value can never disable or raise the application safety ceiling.
+    """
+    try:
+        configured = int(os.getenv("LIVE_TRADING_MAX_DAILY_TRADES", "3"))
+    except (TypeError, ValueError):
+        configured = 3
+    return min(3, max(1, configured))
+
+
+def _live_daily_loss_limit() -> float:
+    """The configured daily loss threshold may be lower, never higher than two percent."""
+    try:
+        configured = float(os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"))
+    except (TypeError, ValueError):
+        configured = 2.0
+    if configured <= 0:
+        return 0.0
+    return min(2.0, configured)
+
+
 def _auto_live_flags(account_mode: str) -> Optional[str]:
     """Apply independent opt-in execution gates for Demo and Real profiles."""
     if account_mode not in {"demo", "real"}:
@@ -2741,7 +2765,7 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
     if positions:
         raise ValueError("open_position_limit_reached")
     from daily_realized_risk import fetch_today_deal_pages, evaluate_daily_loss
-    max_loss = os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2")
+    max_loss = _live_daily_loss_limit()
     try:
         deal_pages = fetch_today_deal_pages(client)
         daily_risk = evaluate_daily_loss(
@@ -3354,8 +3378,8 @@ def exness_live_auto_status():
             "automatic_opposite_signal_exit_enabled": os.getenv("LIVE_AUTO_EXIT_ON_OPPOSITE_SIGNAL", "false").strip().lower() == "true",
             "pending_candidate": (json.loads(st["pending_candidate"]) if st.get("pending_candidate") else None),
             "limits": {"max_volume": "0.01", "max_open_positions": 1, "max_daily_orders": None,
-                       "app_daily_analysis_request_cap": None, "app_daily_order_request_cap": None,
-                       "max_daily_loss_pct": float(os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"))},
+                       "app_daily_analysis_request_cap": None, "app_daily_order_request_cap": (_live_daily_open_limit() or None),
+                       "max_daily_loss_pct": _live_daily_loss_limit()},
             "demo_auto_allowed": _auto_live_flags("demo") is None,
             "real_auto_allowed": _auto_live_flags("real") is None,
             "note": "Positions are protected by exchange-side SL/TP. Stopping auto-trading does not close open positions."}
@@ -3417,7 +3441,7 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
                 balance=account_state.get("balance"),
                 equity=account_state.get("equity"),
                 account_currency=currency,
-                max_loss_pct=os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"),
+                max_loss_pct=_live_daily_loss_limit(),
             )
             if daily_risk["breached"]:
                 raise HTTPException(423, "Daily realized-loss limit is already reached; auto-trading was not armed.")
@@ -4988,18 +5012,23 @@ def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-
                                 if name in ai_provider_router.PROVIDER_ORDER}
                                | ({"local": providers["local"]} if local_state.get("ready") else {})),
             "automatic_review": {
-                "enabled": any(item.get("configured", False) for item in active_review_providers.values()),
+                "enabled": bool(local_state.get("ready")) or any(
+                    item.get("configured", False) for item in active_review_providers.values()),
                 "providers": active_review_providers,
                 "interval_seconds": _ai_supervisor_interval_seconds(),
                 "mode": "independent_all_eligible_providers_quota_aware",
-                "primary_provider": "zai"
+                "coordination_mode": "local_primary_coordinator_with_quota_aware_external_advisory_fallback",
+                "primary_provider": "local",
+                "fallback_providers": ["gemini", "groq", "cloudflare", "zai"],
+                "coordination_scope": "backend_server_only",
+                "settings_and_trade_changes_require_user_approval": True
             },
             "demo_history_sync": {
                 "enabled": os.getenv("TSL_AI_DEMO_HISTORY_SYNC_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"},
                 "demo_profile_configured": exness_profile_status().get("demo", {}).get("configured", False),
                 "mode": "read_only_broker_history"
             },
-            "role": "read_only_system_supervisor",
+            "role": "local_ai_primary_system_coordinator_with_approval_gates",
             "real_trading_enabled_by_ai": False}
 
 

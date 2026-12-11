@@ -243,8 +243,14 @@ def _patch_auto_pipeline(monkeypatch, tmp_path, *, strategy_direction="WAIT"):
                                open=1.1, high=1.101, low=1.099, close=1.1)
                for i in range(512)]
     monkeypatch.setattr(main, "_auto_live_candles", lambda *a, **k: candles)
+    engine_ids = (
+        "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
+        "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m",
+    )
     engine_report = {"complete": True, "engines_expected": 8,
-                     "engines_succeeded": 8, "engines": [{}] * 8,
+                     "engines_succeeded": 8, "minimum_active_engines": 8,
+                     "active_engine_ids": list(engine_ids),
+                     "engines": [{"engine_id": item} for item in engine_ids],
                      "failures": [], "research_direction": "BUY",
                      "median_return_pct": 0.1}
     calls = {"engine": 0}

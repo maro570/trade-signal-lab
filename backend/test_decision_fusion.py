@@ -2,18 +2,20 @@ from decision_fusion import fuse_research_decisions
 
 
 def _engine(direction="BUY", complete=True, count=8, failures=None):
+    engine_ids = (
+        "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
+        "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m"
+    )
     return {
         "complete": complete,
         "engines_expected": 8,
         "engines_succeeded": count,
-        "engines": [{"engine_id": engine_id} for engine_id in (
-            "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
-            "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m"
-        )][:count],
+        "minimum_active_engines": 8,
+        "active_engine_ids": list(engine_ids),
+        "engines": [{"engine_id": engine_id} for engine_id in engine_ids[:count]],
         "failures": failures or [],
         "research_direction": direction,
     }
-
 
 def _strategy(direction="BUY", regime="trend"):
     return {
@@ -80,7 +82,7 @@ def test_fusion_waits_for_unapproved_regimes():
 
 
 
-def test_fusion_accepts_configured_subset_of_approved_engines():
+def test_fusion_rejects_five_engine_subset_even_if_report_claims_complete():
     selected = ["chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini", "toto_2_22m"]
     report = {
         "complete": True, "engines_expected": 5, "engines_succeeded": 5,
@@ -89,9 +91,10 @@ def test_fusion_accepts_configured_subset_of_approved_engines():
         "failures": [], "research_direction": "BUY",
     }
     result = fuse_research_decisions(report, _strategy())
-    assert result["direction"] == "BUY"
+    assert result["direction"] == "WAIT"
     assert result["engine_count"] == 5
-    assert result["engine_inventory_valid"] is True
+    assert result["engine_inventory_valid"] is False
+    assert "eight_engine_batch_incomplete_or_invalid_inventory" in result["blockers"]
     assert result["live_eligible"] is False
 
 

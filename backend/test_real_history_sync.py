@@ -1,3 +1,4 @@
+import pytest
 import real_history_sync
 import real_order_history_sync
 
@@ -51,3 +52,13 @@ def test_real_order_history_status_is_marked_real(tmp_path, monkeypatch):
     assert status["account_mode"] == "real"
     assert status["account_lifetime_complete"] is False
     assert status["execution"] == "read_only_order_history_no_orders_sent"
+
+
+def test_missing_real_deal_history_completion_flag_does_not_advance_checkpoint(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_REAL_HISTORY_DB_PATH", str(tmp_path / "real.sqlite3"))
+    with pytest.raises(ValueError, match="completion_unknown"):
+        real_history_sync.sync(
+            "987655", _limits(),
+            lambda **kwargs: {"items": []},
+            lambda items: {"outcomes_imported": 0}, max_pages=1)
+    assert real_history_sync.status("987655")["sync_state"]["completed"] is False

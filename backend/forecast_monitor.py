@@ -19,11 +19,57 @@ DEFAULT_DB = Path(__file__).parent / "data" / "forecast_monitor.sqlite3"
 
 def _db_path() -> Path:
     raw = os.getenv("TSL_RESEARCH_DB", "").strip()
-    return Path(raw).expanduser() if raw else DEFAULT_DB
+    if raw:
+        return Path(raw).expanduser()
+    data_dir = os.getenv("TSL_DATA_DIR", "").strip()
+    return Path(data_dir).expanduser() / "forecast_monitor.sqlite3" if data_dir else DEFAULT_DB
+
+
+def _migrate_legacy_database_if_needed(target: Path) -> None:
+    """Copy the old backend-local journal into the configured durable data directory once."""
+    if os.getenv("TSL_RESEARCH_DB", "").strip() or target.exists():
+        return
+    legacy = DEFAULT_DB
+    try:
+        if legacy.resolve() == target.resolve() or not legacy.is_file():
+            return
+    except OSError:
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = target.with_name(target.name + ".migration.lock")
+    with lock_path.open("a+b") as lock_file:
+        try:
+            import fcntl
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+        except ImportError:
+            pass
+        if target.exists():
+            return
+        temporary = target.with_name(f".{target.name}.{os.getpid()}.migration")
+        source = destination = None
+        try:
+            source = sqlite3.connect(f"file:{legacy.resolve().as_posix()}?mode=ro", uri=True, timeout=10)
+            destination = sqlite3.connect(str(temporary), timeout=10)
+            source.backup(destination)
+            destination.close()
+            destination = None
+            os.replace(temporary, target)
+        except (OSError, sqlite3.Error):
+            raise RuntimeError("legacy_forecast_database_migration_failed") from None
+        finally:
+            if destination is not None:
+                destination.close()
+            if source is not None:
+                source.close()
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def _connect() -> sqlite3.Connection:
     path = _db_path()
+    _migrate_legacy_database_if_needed(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(path), timeout=10)
     conn.row_factory = sqlite3.Row

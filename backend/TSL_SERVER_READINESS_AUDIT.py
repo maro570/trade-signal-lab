@@ -59,7 +59,8 @@ def main():
         report["checks"]["six_strategy_families"]={"pass":len(STRATEGIES)==6 and names==set(STRATEGIES),"count":len(names),"names":sorted(names)}
         if not report["checks"]["six_strategy_families"]["pass"]:
             raise RuntimeError("six_strategy_family_inventory_failed")
-        good={"engines_expected":8,"engines_succeeded":8,"complete":True,"failures":[],
+        good={"engines_expected":8,"engines_succeeded":8,"minimum_active_engines":8,
+              "active_engine_ids":list(ENGINE_IDS),"complete":True,"failures":[],
               "engines":[{"engine_id":x} for x in ENGINE_IDS],"research_direction":"BUY"}
         aligned=fuse_research_decisions(good,{"direction":"BUY","market_regime":"trend","agreement_ratio":0.8,"score":5})
         blocked=fuse_research_decisions({**good,"complete":False}, {"direction":"BUY","market_regime":"trend"})

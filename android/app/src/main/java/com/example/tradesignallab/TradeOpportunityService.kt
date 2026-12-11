@@ -200,18 +200,16 @@ class TradeOpportunityService : Service() {
     }
 
     private fun createChannels() {
-        if (Build.VERSION.SDK_INT >= 26) {
-            val nm = getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel(CHANNEL_SERVICE, "مراقبة التداول بالخلفية", NotificationManager.IMPORTANCE_LOW))
-            nm.createNotificationChannel(NotificationChannel(CHANNEL_OPPORTUNITY, "فرص التداول والموافقة", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "موافقة أو رفض فرص التداول"
-                enableVibration(true)
-            })
-            nm.createNotificationChannel(NotificationChannel(CHANNEL_JOURNAL, "تحديثات سجل الصفقات", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "تحديثات تنفيذ وإغلاق الصفقات"
-                enableVibration(true)
-            })
-        }
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_SERVICE, "مراقبة التداول بالخلفية", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_OPPORTUNITY, "فرص التداول والموافقة", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "موافقة أو رفض فرص التداول"
+            enableVibration(true)
+        })
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_JOURNAL, "تحديثات سجل الصفقات", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "تحديثات تنفيذ وإغلاق الصفقات"
+            enableVibration(true)
+        })
     }
 
     override fun onDestroy() {
@@ -228,7 +226,7 @@ class TradeOpportunityService : Service() {
         const val EXTRA_CANDIDATE_ID = "candidate_id"
         fun start(context: Context) {
             val i = Intent(context, TradeOpportunityService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(i) else context.startService(i)
+            context.startForegroundService(i)
         }
         fun stop(context: Context) { context.stopService(Intent(context, TradeOpportunityService::class.java)) }
     }

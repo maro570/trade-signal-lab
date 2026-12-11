@@ -39,6 +39,7 @@ def test_combined_consensus_runs_both_layers_and_never_sends_orders(monkeypatch)
             "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m",
         )
         return {"complete": True, "engines_expected": 8, "engines_succeeded": 8,
+                "minimum_active_engines": 8, "active_engine_ids": list(engine_ids),
                 "engines": [{"engine_id": item} for item in engine_ids],
                 "failures": [], "research_direction": "BUY", "live_eligible": False}
 

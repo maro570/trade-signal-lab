@@ -295,3 +295,13 @@ def test_cost_blocked_close_events_remain_pending_for_future_reprocessing(tmp_pa
     assert second["learning_deferred"] is False
     assert demo_history_sync.status("880088")["close_deals_pending_learning"] == 0
     assert calls == ["deferred", "resolved"]
+
+
+def test_missing_deal_history_completion_flag_does_not_advance_checkpoint(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_DEMO_HISTORY_DB_PATH", str(tmp_path / "history.sqlite3"))
+    with pytest.raises(ValueError, match="completion_unknown"):
+        demo_history_sync.sync(
+            "654322", _limits(age=2, span=1),
+            lambda **kwargs: {"items": []},
+            lambda items: {"outcomes_imported": 0}, max_pages=1)
+    assert demo_history_sync.status("654322")["sync_state"]["completed"] is False

@@ -456,7 +456,9 @@ def sync(
             if not isinstance(page, dict) or not isinstance(page.get("items"), list):
                 raise ValueError("exness_deal_history_page_shape_invalid")
             items = page["items"]
-            has_more = bool(page.get("has_more", False))
+            has_more = page.get("has_more")
+            if not isinstance(has_more, bool):
+                raise ValueError("exness_deal_history_completion_unknown")
             next_cursor = page.get("next_cursor")
             if has_more and (not isinstance(next_cursor, str) or not next_cursor.strip()):
                 raise ValueError("demo_history_pagination_cursor_missing")

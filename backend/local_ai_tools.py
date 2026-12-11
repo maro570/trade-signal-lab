@@ -20,6 +20,7 @@ import ai_supervisor
 import engine_config_store
 import strategy_config_store
 import forecast_monitor
+import learning_approval_store
 from ai_advisors import provider_status
 
 TOOL_DEFINITIONS = [
@@ -28,8 +29,9 @@ TOOL_DEFINITIONS = [
     {"type": "function", "function": {"name": "get_recent_errors", "description": "Read recent sanitized exception events from Demo, Real and system scopes for diagnosis; no credentials, raw request bodies or account identifiers.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {"name": "get_engine_configuration", "description": "Read the eight engine research configuration without changing it.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {"name": "get_strategy_configuration", "description": "Read the six strategy research configuration without changing it.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
-    {"type": "function", "function": {"name": "get_forward_engine_accuracy", "description": "Read forward-only forecast accuracy for engines by instrument and timeframe; resolved observations only.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "get_forward_engine_accuracy", "description": "Read Demo-only forward forecast accuracy for the eight engines by instrument and timeframe; resolved observations only, with Real excluded.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {"name": "get_demo_learning_summary", "description": "Read Demo-only closed-trade evidence and metrics; Real trades are excluded.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "get_learning_control_status", "description": "Read pending human-approval learning proposals, current engine/strategy revisions, Demo closed-trade evidence, and resolved forward-engine forecast evidence. Read-only; cannot approve or apply settings.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {"name": "get_real_activity_summary", "description": "Read minimal sanitized Real activity for monitoring only, never for learning.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {"name": "get_ai_provider_health", "description": "Read provider configuration and process metrics without secrets.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {"name": "get_cloudflare_edge_health", "description": "Probe the public Trade Signal Lab Cloudflare Worker health route; read-only and contains no account or credential data.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
@@ -100,8 +102,30 @@ def _read_rows(path: Path, query: str, params: tuple = ()) -> list[dict[str, Any
         return []
 
 
+def _read_rows_with_status(path: Path, query: str, params: tuple = ()) -> tuple[list[dict[str, Any]], str]:
+    """Read an existing SQLite database without creating it and preserve schema/read failures."""
+    if not path.is_file():
+        return [], "database_missing"
+    try:
+        uri = path.resolve().as_uri() + "?mode=ro"
+        with sqlite3.connect(uri, uri=True, timeout=1.0) as db:
+            db.row_factory = sqlite3.Row
+            rows = [dict(row) for row in db.execute(query, params).fetchall()]
+        return rows, "available"
+    except sqlite3.OperationalError:
+        return [], "schema_or_query_unavailable"
+    except (OSError, sqlite3.Error, ValueError):
+        return [], "read_error"
+
+
 def _config_snapshot(path: Path, table: str, defaults: dict[str, Any]) -> dict[str, Any]:
-    rows = _read_rows(path, f"SELECT revision, config_json, updated_at FROM {table} WHERE singleton=1")
+    rows, storage_status = _read_rows_with_status(
+        path, f"SELECT revision, config_json, updated_at FROM {table} WHERE singleton=1")
+    if storage_status == "database_missing":
+        return {**defaults, "revision": 0, "snapshot_source": "defaults_no_existing_database"}
+    if storage_status != "available":
+        return {"available": False, "reason": "configuration_store_unavailable",
+                "snapshot_source": storage_status}
     if not rows:
         return {**defaults, "revision": 0, "snapshot_source": "defaults_no_existing_row"}
     try:
@@ -139,7 +163,7 @@ def _safe_events(mode: str, limit: int) -> list[dict[str, Any]]:
 
 
 def _demo_metrics() -> dict[str, Any]:
-    rows = _read_rows(
+    rows, storage_status = _read_rows_with_status(
         ai_supervisor._db_path(),
         """SELECT strategy_key,instrument,timeframe,net_pnl,currency,closed_at
            FROM demo_trade_outcomes WHERE execution_costs_included=1 ORDER BY closed_at DESC LIMIT 3000""",
@@ -202,6 +226,7 @@ def _demo_metrics() -> dict[str, Any]:
         })
     return {
         "account_mode": "demo",
+        "storage_status": storage_status,
         "source": "broker_verified_cost_inclusive_closed_demo_deals",
         "real_account_data_used": False,
         "strategies": result,
@@ -213,7 +238,7 @@ def _demo_metrics() -> dict[str, Any]:
 
 def _forward_engine_metrics() -> dict[str, Any]:
     """Read resolved forward forecasts only; never initialize or mutate the journal."""
-    rows = _read_rows(
+    rows, storage_status = _read_rows_with_status(
         forecast_monitor._db_path(),
         """SELECT symbol,timeframe,model,horizon_candles,origin_close,forecast_close,actual_close
            FROM forecast_observations
@@ -221,6 +246,7 @@ def _forward_engine_metrics() -> dict[str, Any]:
              AND timeframe IN ('1m','5m','15m','30m','1h','4h')
              AND model IN ('chronos_bolt_tiny','chronos_2','granite_ttm_r2','kronos_mini',
                            'toto_2_22m','toto_2_4m','tirex','sundial_base_128m')
+             AND account_mode='demo'
            ORDER BY resolved_at DESC LIMIT 3000""",
     )
     grouped: dict[tuple[str, str, str, int], list[tuple[float, float, float]]] = defaultdict(list)
@@ -256,7 +282,9 @@ def _forward_engine_metrics() -> dict[str, Any]:
         })
     items.sort(key=lambda item: (-item["resolved_samples"], item["engine"], item["instrument"], item["timeframe"]))
     return {
-        "source": "forward_only_resolved_forecast_observations",
+        "account_mode": "demo",
+        "storage_status": storage_status,
+        "source": "demo_only_forward_resolved_forecast_observations",
         "pending_or_unresolved_included": False,
         "records_scanned": len(rows),
         "groups": items[:100],
@@ -490,6 +518,80 @@ def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[st
     if name == "get_demo_learning_summary":
         return {"ok": True, **_demo_metrics(), "learning_policy": "demo_only_cost_inclusive_closed_deals",
                 "read_only": True}
+    if name == "get_learning_control_status":
+        strategy = _config_snapshot(
+            strategy_config_store._path(), "strategy_config", strategy_config_store._defaults())
+        engines = _config_snapshot(
+            engine_config_store._path(), "engine_config", engine_config_store._defaults())
+        pending_rows, proposal_store_status = _read_rows_with_status(
+            learning_approval_store._path(),
+            """SELECT proposal_id,created_at,status,base_strategy_revision,
+                      base_engine_revision,evidence_json
+               FROM learning_proposals WHERE status='pending'
+               ORDER BY created_at DESC LIMIT 10""",
+        )
+        compact_pending = []
+        for proposal in pending_rows:
+            try:
+                evidence = json.loads(proposal.get("evidence_json") or "{}")
+            except (TypeError, ValueError):
+                evidence = {}
+            if not isinstance(evidence, dict):
+                evidence = {}
+            compact_pending.append({
+                "proposal_id": str(proposal.get("proposal_id", ""))[:32],
+                "created_at": proposal.get("created_at"),
+                "status": str(proposal.get("status", "pending"))[:20],
+                "base_strategy_revision": proposal.get("base_strategy_revision"),
+                "base_engine_revision": proposal.get("base_engine_revision"),
+                "strategy_suggestions": evidence.get("strategy_suggestions", [])[:6]
+                    if isinstance(evidence.get("strategy_suggestions"), list) else [],
+                "strategy_parameter_suggestions": evidence.get("strategy_parameter_suggestions", [])[:6]
+                    if isinstance(evidence.get("strategy_parameter_suggestions"), list) else [],
+                "engine_suggestions": evidence.get("engine_suggestions", [])[:8]
+                    if isinstance(evidence.get("engine_suggestions"), list) else [],
+                "research_optimizer": evidence.get("research_optimizer", {}),
+                "account_mode": evidence.get("account_mode", "unknown"),
+                "real_data_used": evidence.get("real_data_used"),
+            })
+        demo = _demo_metrics()
+        forward = _forward_engine_metrics()
+        demo_samples = sum(int(row.get("closed_demo_trades", 0) or 0)
+                           for row in demo.get("strategies", []) if isinstance(row, dict))
+        blockers = []
+        if proposal_store_status != "available":
+            blockers.append("learning_proposal_store_unavailable")
+        if demo.get("storage_status") != "available":
+            blockers.append("demo_learning_store_unavailable")
+        elif demo_samples == 0:
+            blockers.append("no_cost_inclusive_closed_demo_outcomes")
+        if forward.get("storage_status") != "available":
+            blockers.append("forward_forecast_store_unavailable")
+        elif not forward.get("records_scanned"):
+            blockers.append("no_resolved_forward_engine_forecasts")
+        return {
+            "ok": True,
+            "current_revisions": {
+                "strategy": strategy.get("revision"),
+                "engines": engines.get("revision"),
+            },
+            "pending_approval_count": len(compact_pending),
+            "pending_proposals": compact_pending,
+            "proposal_store_status": proposal_store_status,
+            "demo_learning": demo,
+            "forward_engine_evidence": forward,
+            "evidence_blockers": blockers,
+            "policy": {
+                "learning_source": "closed_cost_reconciled_demo_only",
+                "real_data_used_for_learning": False,
+                "explicit_user_approval_required": True,
+                "automatic_settings_changes": False,
+                "automatic_orders": False,
+                "real_trading_enabled": False,
+            },
+            "read_only": True,
+            "cannot_approve_or_apply": True,
+        }
     if name == "get_real_activity_summary":
         return {"ok": True, "account_mode": "real", "events": _safe_events("real", 20),
                 "learning_enabled": False, "configuration_write_permission": False,
@@ -510,6 +612,7 @@ def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[st
         cloudflare = dispatch_tool("get_cloudflare_edge_health", {})
         errors = dispatch_tool("get_recent_errors", {})
         system = dispatch_tool("get_system_overview", {})
+        learning = dispatch_tool("get_learning_control_status", {})
         return {
             "ok": True,
             "report_type": "read_only_project_control_plane",
@@ -547,7 +650,8 @@ def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[st
             "evidence": {
                 "forward_engine_metrics": forecasts if forecasts.get("ok") else {"status": "unavailable"},
                 "demo_learning": demo if demo.get("ok") else {"status": "unavailable"},
-                "real_monitoring": real if real.get("ok") else {"status": "unavailable"}
+                "real_monitoring": real if real.get("ok") else {"status": "unavailable"},
+                "learning_control": learning if learning.get("ok") else {"status": "unavailable"}
             },
             "ai_providers": providers.get("providers", {}) if providers.get("ok") else {},
             "recent_errors": errors.get("errors", []) if errors.get("ok") else [],

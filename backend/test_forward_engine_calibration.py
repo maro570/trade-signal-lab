@@ -1,4 +1,7 @@
 import time
+import sqlite3
+
+import forecast_monitor
 
 from forecast_monitor import (
     performance_report,
@@ -68,3 +71,50 @@ def test_engine_forecast_journal_ignores_incomplete_engine_rows(monkeypatch, tmp
         ]})
     assert result["recorded"] == 0
     assert result["engines_seen"] == 3
+
+
+
+def test_forward_forecast_journal_uses_durable_data_dir_and_preserves_legacy_rows(monkeypatch, tmp_path):
+    legacy = tmp_path / "legacy" / "forecast_monitor.sqlite3"
+    legacy.parent.mkdir(parents=True)
+    with sqlite3.connect(legacy) as db:
+        db.execute("""CREATE TABLE forecast_observations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            created_at INTEGER NOT NULL,
+            symbol TEXT NOT NULL,
+            timeframe TEXT NOT NULL,
+            model TEXT NOT NULL,
+            horizon_candles INTEGER NOT NULL,
+            origin_close REAL NOT NULL,
+            forecast_close REAL NOT NULL,
+            target_timestamp INTEGER,
+            actual_close REAL,
+            resolved_at INTEGER
+        )""")
+        db.execute(
+            """INSERT INTO forecast_observations
+               (created_at,symbol,timeframe,model,horizon_candles,origin_close,forecast_close)
+               VALUES(1,'EURUSD','1m','chronos_2',3,1.1,1.2)"""
+        )
+    durable_dir = tmp_path / "durable"
+    monkeypatch.setattr(forecast_monitor, "DEFAULT_DB", legacy)
+    monkeypatch.setenv("TSL_DATA_DIR", str(durable_dir))
+    monkeypatch.delenv("TSL_RESEARCH_DB", raising=False)
+
+    target = durable_dir / "forecast_monitor.sqlite3"
+    assert forecast_monitor._db_path() == target
+    forecast_monitor.initialize_store()
+
+    with sqlite3.connect(target) as db:
+        row = db.execute(
+            "SELECT symbol,model,account_mode,market_regime FROM forecast_observations"
+        ).fetchone()
+    assert row == ("EURUSD", "chronos_2", "unknown", "unknown")
+    assert legacy.is_file()
+
+
+def test_forward_forecast_journal_explicit_path_overrides_data_dir(monkeypatch, tmp_path):
+    explicit = tmp_path / "explicit" / "research.sqlite3"
+    monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path / "durable"))
+    monkeypatch.setenv("TSL_RESEARCH_DB", str(explicit))
+    assert forecast_monitor._db_path() == explicit

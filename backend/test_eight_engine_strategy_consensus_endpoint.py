@@ -27,6 +27,8 @@ def _engines(direction="BUY"):
     return {
         "engines_expected": 8,
         "engines_succeeded": 8,
+        "minimum_active_engines": 8,
+        "active_engine_ids": list(ids),
         "complete": True,
         "engines": [{"engine_id": name} for name in ids],
         "failures": [],

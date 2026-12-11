@@ -44,11 +44,15 @@ def test_live_status_reports_disabled(monkeypatch):
     import main
     from fastapi.testclient import TestClient
     monkeypatch.setenv('LIVE_TRADING_ENABLED', 'false')
+    monkeypatch.setenv('LIVE_TRADING_MAX_DAILY_TRADES', '9')
+    monkeypatch.setenv('LIVE_AUTO_MAX_DAILY_LOSS_PCT', '5')
     data = TestClient(main.app).get('/exness/live/status').json()
     assert data['live_trading_enabled'] is False
     assert data['automatic_execution'] is False
     assert data['automatic_execution_blocker']
     assert data['execution'] == 'disabled'
+    assert data['live_controls']['max_daily_requests_default'] == 3
+    assert data['limits']['max_daily_loss_pct'] == 2
 
 
 def test_instrument_volume_and_price_rules_are_checked():
@@ -280,12 +284,13 @@ def test_real_order_ack_reconciliation_and_close_lifecycle(monkeypatch, tmp_path
     assert state["positions"] == []
 
 
-def test_demo_profile_can_submit_confirmed_order_when_demo_gate_is_enabled(monkeypatch, tmp_path):
+def test_demo_profile_enforces_three_daily_open_requests(monkeypatch, tmp_path):
     import main
     from fastapi.testclient import TestClient
     # Test fixture explicitly simulates a verified durable host volume.
     monkeypatch.setenv("TSL_JOURNAL_PERSISTENT", "true")
     monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
+    monkeypatch.setenv("LIVE_TRADING_MAX_DAILY_TRADES", "3")
     monkeypatch.setenv("APP_CONFIG_TOKEN", "d" * 40)
     monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "demo-live.sqlite3"))
     captured = {}
@@ -309,14 +314,25 @@ def test_demo_profile_can_submit_confirmed_order_when_demo_gate_is_enabled(monke
             captured["order"] = (instrument, side, volume, idem, sl, tp)
             return {"operation_id": "12345", "status": "accepted"}
     monkeypatch.setattr(main, "ExnessLiveClient", FakeLiveClient)
-    response = TestClient(main.app).post(
+    client = TestClient(main.app)
+    for index in range(1, 4):
+        response = client.post(
+            "/exness/live/open-position?account_mode=demo",
+            headers={"X-Live-Trade-Confirm": "d" * 40},
+            json={"instrument": "EURUSD", "side": "buy", "volume": "0.01",
+                  "stop_loss_price": "1.00000", "take_profit_price": "1.01000",
+                  "idempotency_key": f"demo-order-{index:03d}"})
+        assert response.status_code == 200, response.text
+        assert response.json()["account_mode"] == "demo"
+
+    blocked = client.post(
         "/exness/live/open-position?account_mode=demo",
         headers={"X-Live-Trade-Confirm": "d" * 40},
         json={"instrument": "EURUSD", "side": "buy", "volume": "0.01",
               "stop_loss_price": "1.00000", "take_profit_price": "1.01000",
-              "idempotency_key": "demo-order-001"})
-    assert response.status_code == 200, response.text
-    assert response.json()["account_mode"] == "demo"
+              "idempotency_key": "demo-order-004"})
+    assert blocked.status_code == 422
+    assert blocked.json()["detail"] == "Daily live request limit reached"
     assert captured["mode"] == "demo"
     assert captured["order"][0:3] == ("EURUSD", "buy", "0.01")
 

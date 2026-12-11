@@ -69,6 +69,28 @@ jobs:
             yes | sdkmanager --licenses >/dev/null || true
             sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - run:
+          name: Run Android unit tests
+          working_directory: ~/project/android
+          command: bash ./gradlew --no-daemon --stacktrace --build-cache testDebugUnitTest
+      - run:
+          name: Run Android lint
+          working_directory: ~/project/android
+          command: bash ./gradlew --no-daemon --stacktrace --build-cache lintDebug
+      - run:
+          name: Preserve Android lint report
+          when: always
+          command: |
+            mkdir -p reports/android-lint
+            report="android/app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt"
+            if [ -f "$report" ]; then
+              cp "$report" reports/android-lint/lint-results-debug.txt
+            else
+              find android/app/build -type f -iname '*lint*' -print > reports/android-lint/report-files.txt 2>/dev/null || true
+            fi
+      - store_artifacts:
+          path: reports/android-lint
+          destination: android-lint
+      - run:
           name: Build test-only debug APK
           working_directory: ~/project/android
           command: bash ./gradlew --no-daemon --stacktrace --build-cache assembleDebug
@@ -97,13 +119,41 @@ jobs:
             desloppify --lang python scan --path backend --profile ci --no-badge
             desloppify --lang kotlin scan --path android --profile ci --no-badge
             desloppify --lang javascript scan --path cloudflare --profile ci --no-badge
-            desloppify status --json
+      - run:
+          name: Export Desloppify findings and priority queue
+          command: |
+            mkdir -p reports/desloppify
+            desloppify status --json > reports/desloppify/status.json
+            set +e
+            desloppify show --status open > reports/desloppify/open-findings.txt 2>&1
+            show_exit=$?
+            desloppify next --count 30 > reports/desloppify/priority-queue.txt 2>&1
+            next_exit=$?
+            set -e
+            printf 'show_exit=%s\nnext_exit=%s\n' "$show_exit" "$next_exit" > reports/desloppify/command-status.txt
+      - store_artifacts:
+          path: reports/desloppify
+          destination: desloppify-audit
+
+  cloudflare-worker-check:
+    docker:
+      - image: cimg/node:22.15
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Validate Cloudflare Worker JavaScript
+          command: node --input-type=module --check < cloudflare/worker.js
+      - run:
+          name: Validate Wrangler configuration without deploying
+          command: npx --yes wrangler@4 deploy cloudflare/worker.js --name trade-signal-lab --compatibility-date 2026-12-06 --dry-run
 
 workflows:
   trade-signal-lab-ci:
     jobs:
       - backend-checks
       - desloppify-audit
+      - cloudflare-worker-check
       - android-debug-apk:
           requires:
             - backend-checks
