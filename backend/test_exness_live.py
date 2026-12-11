@@ -280,12 +280,13 @@ def test_real_order_ack_reconciliation_and_close_lifecycle(monkeypatch, tmp_path
     assert state["positions"] == []
 
 
-def test_demo_profile_can_submit_confirmed_order_when_demo_gate_is_enabled(monkeypatch, tmp_path):
+def test_demo_profile_can_submit_order_and_enforces_three_daily_open_requests(monkeypatch, tmp_path):
     import main
     from fastapi.testclient import TestClient
     # Test fixture explicitly simulates a verified durable host volume.
     monkeypatch.setenv("TSL_JOURNAL_PERSISTENT", "true")
     monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
+    monkeypatch.setenv("LIVE_TRADING_MAX_DAILY_TRADES", "9")
     monkeypatch.setenv("APP_CONFIG_TOKEN", "d" * 40)
     monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "demo-live.sqlite3"))
     captured = {}
@@ -309,14 +310,25 @@ def test_demo_profile_can_submit_confirmed_order_when_demo_gate_is_enabled(monke
             captured["order"] = (instrument, side, volume, idem, sl, tp)
             return {"operation_id": "12345", "status": "accepted"}
     monkeypatch.setattr(main, "ExnessLiveClient", FakeLiveClient)
-    response = TestClient(main.app).post(
+    client = TestClient(main.app)
+    for index in range(1, 4):
+        response = client.post(
+            "/exness/live/open-position?account_mode=demo",
+            headers={"X-Live-Trade-Confirm": "d" * 40},
+            json={"instrument": "EURUSD", "side": "buy", "volume": "0.01",
+                  "stop_loss_price": "1.00000", "take_profit_price": "1.01000",
+                  "idempotency_key": f"demo-order-{index:03d}"})
+        assert response.status_code == 200, response.text
+        assert response.json()["account_mode"] == "demo"
+
+    blocked = client.post(
         "/exness/live/open-position?account_mode=demo",
         headers={"X-Live-Trade-Confirm": "d" * 40},
         json={"instrument": "EURUSD", "side": "buy", "volume": "0.01",
               "stop_loss_price": "1.00000", "take_profit_price": "1.01000",
-              "idempotency_key": "demo-order-001"})
-    assert response.status_code == 200, response.text
-    assert response.json()["account_mode"] == "demo"
+              "idempotency_key": "demo-order-004"})
+    assert blocked.status_code == 422
+    assert "Daily live request limit reached" in blocked.json()["detail"]
     assert captured["mode"] == "demo"
     assert captured["order"][0:3] == ("EURUSD", "buy", "0.01")
 
