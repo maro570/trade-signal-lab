@@ -10,15 +10,15 @@ ENGINE_IDS = (
 
 
 def suggest_engine_weights(records: list[dict[str, Any]], current: dict[str, Any],
-                           minimum_samples: int = 30, account_mode: str | None = None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+                           minimum_samples: int = 30, account_mode: str = "demo") -> tuple[dict[str, Any], list[dict[str, Any]]]:
     proposed = {"global": current["global"], "engines": {
         key: dict(value) for key, value in current["engines"].items()
     }}
     comparable: dict[tuple[str, str, int], dict[str, list[dict[str, Any]]]] = defaultdict(lambda: defaultdict(list))
-    if account_mode is not None and account_mode not in {"demo", "real"}:
-        raise ValueError("account_mode must be demo or real")
+    if account_mode != "demo":
+        raise ValueError("engine weight learning is restricted to Demo forward evidence")
     for row in records:
-        if account_mode is not None and row.get("account_mode", "unknown") != account_mode:
+        if row.get("account_mode", "unknown") != "demo":
             continue
         if row.get("actual_close") is None:
             continue
