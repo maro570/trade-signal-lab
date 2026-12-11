@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Trade Signal Lab</string>
-    <string name="accessibility_service_description">خدمة التقاط الشاشة الاختيارية تعمل فقط بعد موافقة المستخدم، ولا تقرأ كلمات المرور أو تنفذ نقرات.</string>
+    <string name="widget_title">TRADE SIGNAL LAB</string>
+    <string name="widget_disconnected">● غير متصل</string>
+    <string name="widget_account_demo">Exness DEMO</string>
+    <string name="widget_balance_empty">الرصيد: —</string>
+    <string name="widget_monitoring_stopped">المراقبة متوقفة</string>
+    <string name="widget_no_pending_trade">لا توجد صفقة تنتظر موافقتك</string>
+    <string name="widget_approve">دخول</string>
+    <string name="widget_reject">رفض</string>
 </resources>
