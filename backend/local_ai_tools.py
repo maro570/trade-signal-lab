@@ -102,6 +102,22 @@ def _read_rows(path: Path, query: str, params: tuple = ()) -> list[dict[str, Any
         return []
 
 
+def _read_rows_with_status(path: Path, query: str, params: tuple = ()) -> tuple[list[dict[str, Any]], str]:
+    """Read an existing SQLite database without creating it and preserve schema/read failures."""
+    if not path.is_file():
+        return [], "database_missing"
+    try:
+        uri = path.resolve().as_uri() + "?mode=ro"
+        with sqlite3.connect(uri, uri=True, timeout=1.0) as db:
+            db.row_factory = sqlite3.Row
+            rows = [dict(row) for row in db.execute(query, params).fetchall()]
+        return rows, "available"
+    except sqlite3.OperationalError:
+        return [], "schema_or_query_unavailable"
+    except (OSError, sqlite3.Error, ValueError):
+        return [], "read_error"
+
+
 def _config_snapshot(path: Path, table: str, defaults: dict[str, Any]) -> dict[str, Any]:
     rows = _read_rows(path, f"SELECT revision, config_json, updated_at FROM {table} WHERE singleton=1")
     if not rows:
@@ -141,7 +157,7 @@ def _safe_events(mode: str, limit: int) -> list[dict[str, Any]]:
 
 
 def _demo_metrics() -> dict[str, Any]:
-    rows = _read_rows(
+    rows, storage_status = _read_rows_with_status(
         ai_supervisor._db_path(),
         """SELECT strategy_key,instrument,timeframe,net_pnl,currency,closed_at
            FROM demo_trade_outcomes WHERE execution_costs_included=1 ORDER BY closed_at DESC LIMIT 3000""",
@@ -204,6 +220,7 @@ def _demo_metrics() -> dict[str, Any]:
         })
     return {
         "account_mode": "demo",
+        "storage_status": storage_status,
         "source": "broker_verified_cost_inclusive_closed_demo_deals",
         "real_account_data_used": False,
         "strategies": result,
@@ -215,7 +232,7 @@ def _demo_metrics() -> dict[str, Any]:
 
 def _forward_engine_metrics() -> dict[str, Any]:
     """Read resolved forward forecasts only; never initialize or mutate the journal."""
-    rows = _read_rows(
+    rows, storage_status = _read_rows_with_status(
         forecast_monitor._db_path(),
         """SELECT symbol,timeframe,model,horizon_candles,origin_close,forecast_close,actual_close
            FROM forecast_observations
@@ -260,6 +277,7 @@ def _forward_engine_metrics() -> dict[str, Any]:
     items.sort(key=lambda item: (-item["resolved_samples"], item["engine"], item["instrument"], item["timeframe"]))
     return {
         "account_mode": "demo",
+        "storage_status": storage_status,
         "source": "demo_only_forward_resolved_forecast_observations",
         "pending_or_unresolved_included": False,
         "records_scanned": len(rows),
@@ -499,7 +517,7 @@ def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[st
             strategy_config_store._path(), "strategy_config", strategy_config_store._defaults())
         engines = _config_snapshot(
             engine_config_store._path(), "engine_config", engine_config_store._defaults())
-        pending_rows = _read_rows(
+        pending_rows, proposal_store_status = _read_rows_with_status(
             learning_approval_store._path(),
             """SELECT proposal_id,created_at,status,base_strategy_revision,
                       base_engine_revision,evidence_json
@@ -535,9 +553,15 @@ def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[st
         demo_samples = sum(int(row.get("closed_demo_trades", 0) or 0)
                            for row in demo.get("strategies", []) if isinstance(row, dict))
         blockers = []
-        if demo_samples == 0:
+        if proposal_store_status != "available":
+            blockers.append("learning_proposal_store_unavailable")
+        if demo.get("storage_status") != "available":
+            blockers.append("demo_learning_store_unavailable")
+        elif demo_samples == 0:
             blockers.append("no_cost_inclusive_closed_demo_outcomes")
-        if not forward.get("records_scanned"):
+        if forward.get("storage_status") != "available":
+            blockers.append("forward_forecast_store_unavailable")
+        elif not forward.get("records_scanned"):
             blockers.append("no_resolved_forward_engine_forecasts")
         return {
             "ok": True,
@@ -547,6 +571,7 @@ def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[st
             },
             "pending_approval_count": len(compact_pending),
             "pending_proposals": compact_pending,
+            "proposal_store_status": proposal_store_status,
             "demo_learning": demo,
             "forward_engine_evidence": forward,
             "evidence_blockers": blockers,
