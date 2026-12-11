@@ -4974,6 +4974,8 @@ def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-
                            "internet_search_status": local_state.get("internet_search_status", "not_checked"),
                           "internet_search_provider": "DuckDuckGo",
                           "runtime": "llama.cpp", "location": "backend_server_only",
+                          "probe_type": "health_only",
+                          "inference_verified": False,
                           "model_weights_in_android_app": False}
     active_review_providers = {name: providers.get(name, {}) for name in ai_provider_router.available_providers(providers)
                                if name in ai_provider_router.PROVIDER_ORDER}
@@ -5878,6 +5880,49 @@ def ai_providers_endpoint():
             "keys_location": "backend/.env", "keys_exposed": False,
             "configuration_available": len(os.getenv("APP_CONFIG_TOKEN", "").strip()) >= 32,
             "note": "AI reviews are advisory only and cannot create, modify, or override a trading signal."}
+
+
+@app.post("/ai/test/local")
+async def ai_local_test_endpoint(
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Run one tiny authenticated llama.cpp generation; health checks alone are not inference proof."""
+    _require_supervisor_admin(x_admin_token)
+    state = local_ai_runtime.status()
+    if not state.get("enabled") or not state.get("model_configured") or not state.get("memory_guard_passed"):
+        return {"provider": "local", "connected": False, "inference_verified": False,
+                "status": "preflight_blocked", "reason": state.get("reason") or "local_ai_preflight_blocked"}
+    try:
+        result = await asyncio.wait_for(
+            local_ai_runtime.chat(
+                [{"role": "user", "content": "Reply with the exact text LOCAL_AI_OK and nothing else."}],
+                max_tokens=32,
+            ),
+            timeout=55.0,
+        )
+        reply = result.get("reply") if isinstance(result, dict) else None
+        if not isinstance(reply, str) or not reply.strip():
+            return {"provider": "local", "connected": False, "inference_verified": False,
+                    "status": "empty_generation"}
+        return {"provider": "local", "connected": True, "inference_verified": True,
+                "status": "generation_succeeded", "runtime": "llama.cpp",
+                "model": result.get("model"), "reply_received": True,
+                "advisory_only": True, "can_execute_orders": False}
+    except asyncio.TimeoutError:
+        return {"provider": "local", "connected": False, "inference_verified": False,
+                "status": "generation_timeout"}
+    except RuntimeError as exc:
+        reason = str(exc)
+        allowed_reasons = {
+            "local_ai_disabled", "local_ai_model_file_missing",
+            "local_ai_memory_guard_blocked", "local_ai_busy_engine_batch",
+            "local_ai_empty_response",
+        }
+        return {"provider": "local", "connected": False, "inference_verified": False,
+                "status": "generation_failed",
+                "reason": reason if reason in allowed_reasons else "local_ai_generation_failed"}
+    except Exception as exc:
+        return {"provider": "local", "connected": False, "inference_verified": False,
+                "status": "generation_failed", "reason": type(exc).__name__}
 
 
 @app.post("/ai/configure")
