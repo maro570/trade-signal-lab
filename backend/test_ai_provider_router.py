@@ -335,3 +335,40 @@ def test_primary_free_providers_have_no_app_imposed_default_caps(monkeypatch):
     monkeypatch.setenv("TSL_AI_GEMINI_DAILY_REQUEST_CAP", "7")
     assert router._cap("gemini", "request") == 7
 
+
+
+
+def test_local_inference_smoke_test_requires_admin_token(monkeypatch):
+    from fastapi.testclient import TestClient
+    from main import app
+
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "d" * 40)
+    response = TestClient(app).post("/ai/test/local")
+    assert response.status_code == 403
+
+
+def test_local_inference_smoke_test_reports_generation_only_after_chat(monkeypatch):
+    import asyncio
+    import main
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "e" * 40)
+    monkeypatch.setattr(main.local_ai_runtime, "status", lambda: {
+        "enabled": True, "model_configured": True, "memory_guard_passed": True,
+    })
+
+    async def fake_chat(messages, max_tokens=256):
+        assert messages[-1]["content"].startswith("Reply with the exact text")
+        assert max_tokens == 32
+        return {"provider": "local", "model": "test-local-model", "reply": "LOCAL_AI_OK"}
+
+    monkeypatch.setattr(main.local_ai_runtime, "chat", fake_chat)
+    response = TestClient(main.app).post(
+        "/ai/test/local", headers={"X-Admin-Token": "e" * 40})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["connected"] is True
+    assert data["inference_verified"] is True
+    assert data["status"] == "generation_succeeded"
+    assert data["model"] == "test-local-model"
+    assert "reply" not in data
