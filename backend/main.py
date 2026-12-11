@@ -1851,7 +1851,7 @@ def exness_live_status():
             "automatic_execution_blocker": auto_blocker,
             "required_api_scope": "Trading Full for the selected Exness profile; Demo and Real credentials remain separate",
             "live_controls": {"max_volume_hard_cap": "0.01", "max_open_positions_default": 1,
-                              "max_daily_requests_default": 3, "analysis_daily_request_cap": None,
+                              "max_daily_requests_default": _live_daily_open_limit(), "analysis_daily_request_cap": None,
                               "stop_loss_required": True,
                               "take_profit_required": True, "duplicate_request_blocking": True},
             "known_gaps": ["daily realized-loss accounting requires complete Exness deal-history pagination and live account validation before any execution gate can be approved",
@@ -1883,12 +1883,8 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
     if not math.isfinite(volume) or volume <= 0 or volume > min(max_volume, 0.01):
         raise HTTPException(422, detail="Volume exceeds the hard-coded 0.01 safety ceiling")
     max_positions = min(1, max(1, int(os.getenv("LIVE_TRADING_MAX_OPEN_POSITIONS", "1"))))
-    # Enforce the approved three opening requests per UTC day. The hard ceiling
-    # cannot be raised by environment configuration; closing positions stays unrestricted.
-    try:
-        max_daily = min(3, max(1, int(os.getenv("LIVE_TRADING_MAX_DAILY_TRADES", "3"))))
-    except (TypeError, ValueError):
-        max_daily = 3
+    # Closing positions stays unrestricted; opening requests use the same reported hard cap.
+    max_daily = _live_daily_open_limit()
     try:
         if account_mode not in {None, "demo", "real"}:
             raise ValueError("account_mode must be demo or real")
@@ -2598,6 +2594,15 @@ def _live_execution_journal_persistent() -> bool:
     separately by the deployment operator.
     """
     return os.getenv("TSL_JOURNAL_PERSISTENT", "false").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _live_daily_open_limit() -> int:
+    """The approved daily opening-request ceiling may be lowered, never raised above three."""
+    try:
+        configured = int(os.getenv("LIVE_TRADING_MAX_DAILY_TRADES", "3"))
+    except (TypeError, ValueError):
+        configured = 3
+    return min(3, max(1, configured))
 
 
 def _auto_live_flags(account_mode: str) -> Optional[str]:
