@@ -119,7 +119,13 @@ def _read_rows_with_status(path: Path, query: str, params: tuple = ()) -> tuple[
 
 
 def _config_snapshot(path: Path, table: str, defaults: dict[str, Any]) -> dict[str, Any]:
-    rows = _read_rows(path, f"SELECT revision, config_json, updated_at FROM {table} WHERE singleton=1")
+    rows, storage_status = _read_rows_with_status(
+        path, f"SELECT revision, config_json, updated_at FROM {table} WHERE singleton=1")
+    if storage_status == "database_missing":
+        return {**defaults, "revision": 0, "snapshot_source": "defaults_no_existing_database"}
+    if storage_status != "available":
+        return {"available": False, "reason": "configuration_store_unavailable",
+                "snapshot_source": storage_status}
     if not rows:
         return {**defaults, "revision": 0, "snapshot_source": "defaults_no_existing_row"}
     try:
