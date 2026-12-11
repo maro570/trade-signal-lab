@@ -3373,7 +3373,7 @@ def exness_live_auto_status():
             "automatic_opposite_signal_exit_enabled": os.getenv("LIVE_AUTO_EXIT_ON_OPPOSITE_SIGNAL", "false").strip().lower() == "true",
             "pending_candidate": (json.loads(st["pending_candidate"]) if st.get("pending_candidate") else None),
             "limits": {"max_volume": "0.01", "max_open_positions": 1, "max_daily_orders": None,
-                       "app_daily_analysis_request_cap": None, "app_daily_order_request_cap": None,
+                       "app_daily_analysis_request_cap": None, "app_daily_order_request_cap": _live_daily_open_limit(),
                        "max_daily_loss_pct": _live_daily_loss_limit()},
             "demo_auto_allowed": _auto_live_flags("demo") is None,
             "real_auto_allowed": _auto_live_flags("real") is None,
