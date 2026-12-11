@@ -289,7 +289,7 @@ def _pause_local_ai_server() -> bool:
         raise RuntimeError("local_ai_stop_script_missing")
     try:
         result = subprocess.run(
-            ["bash", str(stop_script)], cwd=str(local_ai_runtime._LOCAL_AI_ROOT),
+            ["bash", stop_script.name], cwd=str(local_ai_runtime._LOCAL_AI_ROOT),
             capture_output=True, text=True, timeout=12, check=False,
         )
     except (OSError, subprocess.SubprocessError):
@@ -328,7 +328,7 @@ def run_eight_engine_ensemble(candles: list[Any], timeframe: str,
         raise RuntimeError("local_ai_busy_engine_batch_deferred")
     was_running = False
     result = None
-    coordination = {"paused_for_engine_batch": False, "resume": {"status": "not_needed"}}
+    coordination = {"paused_for_engine_batch": False, "resume": {"status": "not_running_before_engine_batch"}}
     try:
         was_running = _local_ai_server_pid() is not None
         if was_running:
