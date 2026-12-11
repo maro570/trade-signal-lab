@@ -1,0 +1,58 @@
+name: Desloppify Codebase Audit
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "android/**"
+      - "cloudflare/**"
+      - ".github/workflows/desloppify.yml"
+      - ".gitignore"
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: Scan ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: backend-python
+            path: backend
+            lang: python
+          - name: android-kotlin
+            path: android
+            lang: kotlin
+          - name: cloudflare-javascript
+            path: cloudflare
+            lang: javascript
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Desloppify
+        run: python -m pip install --upgrade "desloppify[full]"
+      - name: Scan project
+        working-directory: ${{ matrix.path }}
+        run: |
+          desloppify --lang "${{ matrix.lang }}" scan --path .
+          desloppify status
+          desloppify next --count 20
+      - name: Upload scan state and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desloppify-${{ matrix.name }}
+          path: |
+            ${{ matrix.path }}/.desloppify/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
