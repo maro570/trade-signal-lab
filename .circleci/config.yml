@@ -81,10 +81,29 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           destination: trade-signal-lab-debug-test-only.apk
 
+  desloppify-audit:
+    docker:
+      - image: cimg/python:3.12
+    resource_class: medium
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Install Desloppify
+          command: python -m pip install --upgrade "desloppify[full]"
+      - run:
+          name: Scan backend, Android, and Cloudflare
+          command: |
+            desloppify --lang python scan --path backend --profile ci --no-badge
+            desloppify --lang kotlin scan --path android --profile ci --no-badge
+            desloppify --lang javascript scan --path cloudflare --profile ci --no-badge
+            desloppify status --json
+
 workflows:
   trade-signal-lab-ci:
     jobs:
       - backend-checks
+      - desloppify-audit
       - android-debug-apk:
           requires:
             - backend-checks
