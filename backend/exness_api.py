@@ -213,7 +213,7 @@ class ExnessReadOnlyClient:
             # Every signed request, including a retry, gets a fresh timestamp/signature.
             response_host = host
             headers = signed_get_headers(self.api_key, self.private_key, path)
-            headers["User-Agent"] = "TradeSignalLab/1.34.29"
+            headers["User-Agent"] = "TradeSignalLab/1.34.30"
             headers["Accept"] = "application/json"
             try:
                 with httpx.Client(timeout=self.timeout, follow_redirects=False) as client:
