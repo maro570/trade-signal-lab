@@ -497,10 +497,19 @@ def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[st
             strategy_config_store._path(), "strategy_config", strategy_config_store._defaults())
         engines = _config_snapshot(
             engine_config_store._path(), "engine_config", engine_config_store._defaults())
-        pending = learning_approval_store.list_proposals(limit=10)
+        pending_rows = _read_rows(
+            learning_approval_store._path(),
+            """SELECT proposal_id,created_at,status,base_strategy_revision,
+                      base_engine_revision,evidence_json
+               FROM learning_proposals WHERE status='pending'
+               ORDER BY created_at DESC LIMIT 10""",
+        )
         compact_pending = []
-        for proposal in pending:
-            evidence = proposal.get("evidence", {}) if isinstance(proposal, dict) else {}
+        for proposal in pending_rows:
+            try:
+                evidence = json.loads(proposal.get("evidence_json") or "{}")
+            except (TypeError, ValueError):
+                evidence = {}
             if not isinstance(evidence, dict):
                 evidence = {}
             compact_pending.append({
