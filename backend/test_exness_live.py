@@ -51,7 +51,7 @@ def test_live_status_reports_disabled(monkeypatch):
     assert data['automatic_execution'] is False
     assert data['automatic_execution_blocker']
     assert data['execution'] == 'disabled'
-    assert data['live_controls']['max_daily_requests_default'] == 3
+    assert data['live_controls']['max_daily_requests_default'] is None
     assert data['limits']['max_daily_loss_pct'] == 2
 
 
@@ -284,7 +284,7 @@ def test_real_order_ack_reconciliation_and_close_lifecycle(monkeypatch, tmp_path
     assert state["positions"] == []
 
 
-def test_demo_profile_can_submit_order_and_enforces_three_daily_open_requests(monkeypatch, tmp_path):
+def test_demo_profile_can_submit_more_than_three_daily_open_requests(monkeypatch, tmp_path):
     import main
     from fastapi.testclient import TestClient
     # Test fixture explicitly simulates a verified durable host volume.
@@ -315,7 +315,7 @@ def test_demo_profile_can_submit_order_and_enforces_three_daily_open_requests(mo
             return {"operation_id": "12345", "status": "accepted"}
     monkeypatch.setattr(main, "ExnessLiveClient", FakeLiveClient)
     client = TestClient(main.app)
-    for index in range(1, 4):
+    for index in range(1, 8):
         response = client.post(
             "/exness/live/open-position?account_mode=demo",
             headers={"X-Live-Trade-Confirm": "d" * 40},
@@ -325,14 +325,8 @@ def test_demo_profile_can_submit_order_and_enforces_three_daily_open_requests(mo
         assert response.status_code == 200, response.text
         assert response.json()["account_mode"] == "demo"
 
-    blocked = client.post(
-        "/exness/live/open-position?account_mode=demo",
-        headers={"X-Live-Trade-Confirm": "d" * 40},
-        json={"instrument": "EURUSD", "side": "buy", "volume": "0.01",
-              "stop_loss_price": "1.00000", "take_profit_price": "1.01000",
-              "idempotency_key": "demo-order-004"})
-    assert blocked.status_code == 422
-    assert "Daily live request limit reached" in blocked.json()["detail"]
+    assert captured["mode"] == "demo"
+    assert captured["order"][0:3] == ("EURUSD", "buy", "0.01")
     assert captured["mode"] == "demo"
     assert captured["order"][0:3] == ("EURUSD", "buy", "0.01")
 
