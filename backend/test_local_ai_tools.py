@@ -23,7 +23,7 @@ def test_engine_snapshot_does_not_create_or_migrate_database(monkeypatch, tmp_pa
     result = local_ai_tools.dispatch_tool("get_engine_configuration", {})
     assert result["ok"] is True
     assert result["configuration"]["revision"] == 0
-    assert result["configuration"]["snapshot_source"] == "defaults_no_existing_row"
+    assert result["configuration"]["snapshot_source"] == "defaults_no_existing_database"
     assert path.exists() is False
 
 
@@ -219,3 +219,15 @@ def test_cloudflare_edge_health_handles_network_failure(monkeypatch):
     assert result["ok"] is False
     assert result["status"] == "unreachable"
     assert result["read_only"] is True
+
+
+def test_config_snapshot_reports_unreadable_existing_schema(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "broken-engine-config.sqlite3"
+    with sqlite3.connect(path):
+        pass
+    result = local_ai_tools._config_snapshot(path, "engine_config", {"global": {}})
+    assert result["available"] is False
+    assert result["reason"] == "configuration_store_unavailable"
+    assert result["snapshot_source"] == "schema_or_query_unavailable"
