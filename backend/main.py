@@ -234,6 +234,7 @@ class HistoricalValidationRequest(BaseModel):
     symbol: str = Field(min_length=1, max_length=32)
     timeframe: str
     market: str = "forex"
+    account_mode: str = "demo"
     candles: List[Candle] = Field(min_length=120, max_length=2000)
     split_ratio: float = Field(default=0.6, ge=0.5, le=0.85)
     round_trip_cost_bps: Optional[float] = Field(default=None, ge=0.0, le=500.0)
@@ -244,6 +245,8 @@ class HistoricalValidationRequest(BaseModel):
             raise ValueError("Unsupported timeframe")
         if self.market not in {"forex", "metals", "energies", "indices", "crypto"}:
             raise ValueError("Unsupported historical market")
+        if self.account_mode not in {"demo", "real"}:
+            raise ValueError("account_mode must be demo or real")
         if not self.symbol.strip():
             raise ValueError("symbol cannot be blank")
         _validate_request_candles(self.candles)
@@ -4839,12 +4842,15 @@ def historical_walk_forward_endpoint(
     _require_supervisor_admin(x_admin_token)
     try:
         from historical_validation import walk_forward_evaluate
-        saved = strategy_config_store.get_config()
-        return walk_forward_evaluate(
-            req.candles, req.symbol, req.timeframe, market=req.market,
-            split_ratio=req.split_ratio, round_trip_cost_bps=req.round_trip_cost_bps,
-            strategy_config={"global": saved["global"], "strategies": saved["strategies"]},
-        )
+        with strategy_config_store.account_scope(req.account_mode):
+            saved = strategy_config_store.get_config()
+            report = walk_forward_evaluate(
+                req.candles, req.symbol, req.timeframe, market=req.market,
+                split_ratio=req.split_ratio, round_trip_cost_bps=req.round_trip_cost_bps,
+                strategy_config={"global": saved["global"], "strategies": saved["strategies"]},
+            )
+        report["account_mode"] = req.account_mode
+        return report
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
 
