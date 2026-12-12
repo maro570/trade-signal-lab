@@ -257,3 +257,35 @@ def test_rearming_resumes_saved_scan_and_risk_progress(monkeypatch, tmp_path):
     assert changed_scope["last_candle_ts"] == "0"
     assert changed_scope["day"] == "2026-12-12"
     assert changed_scope["orders_sent"] == "2"
+
+
+
+def test_flat_forward_outcomes_do_not_inflate_directional_accuracy_or_sample_gate(monkeypatch, tmp_path):
+    import time
+    import strategy_forward_monitor
+
+    monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
+    origin_ts = int(time.time()) - 5000
+    origin = [{"timestamp": origin_ts, "open": 1.1, "high": 1.101,
+               "low": 1.099, "close": 1.1}]
+    signals = {"strategy_signals": [
+        {"strategy": "ema_directional_efficiency_trend", "direction": "BUY",
+         "enabled": True, "applicable": True},
+        {"strategy": "donchian_atr_breakout", "direction": "SELL",
+         "enabled": True, "applicable": True},
+    ]}
+    strategy_forward_monitor.record_and_resolve(
+        account_mode="real", symbol="EURUSD", timeframe="5m",
+        candles=origin, strategy_report=signals)
+    target_ts = origin_ts + 5 * 60 * 3
+    flat_target = [{"timestamp": target_ts, "open": 1.1, "high": 1.101,
+                    "low": 1.099, "close": 1.1}]
+    strategy_forward_monitor.record_and_resolve(
+        account_mode="real", symbol="EURUSD", timeframe="5m",
+        candles=flat_target, strategy_report={"strategy_signals": []})
+
+    report = strategy_forward_monitor.performance_report(account_mode="real", minimum_samples=1)
+    assert report["resolved_samples"] == 0
+    assert report["non_directional_samples"] == 2
+    assert report["pending_samples"] == 0
+    assert all(not row["eligible_for_adjustment"] for row in report["results"])
