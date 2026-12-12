@@ -4269,6 +4269,43 @@ async def _ai_supervisor_start_loop():
                     )
                 except Exception:
                     pass
+            # Real forward-evidence tuning is scheduled independently from Demo.
+            # It creates account-scoped approval proposals only; it never applies
+            # settings or submits broker orders. Real trade P&L remains excluded.
+            try:
+                admin_token = os.getenv("APP_CONFIG_TOKEN", "").strip()
+                real_profile = exness_profile_status().get("real", {})
+                if len(admin_token) >= 32 and real_profile.get("configured"):
+                    with engine_config_store.account_scope("real"), strategy_config_store.account_scope("real"):
+                        real_strategy_cfg = engine_config_store.get_config()
+                        real_engine_cfg = strategy_config_store.get_config()
+                    import learning_approval_store
+                    recent_real_proposal = await asyncio.to_thread(
+                        learning_approval_store.has_recent_proposal,
+                        real_engine_cfg["revision"], real_strategy_cfg["revision"], 24, "real"
+                    )
+                    if not recent_real_proposal:
+                        real_proposal = await asyncio.to_thread(
+                            create_ai_learning_proposal, account_mode="real", x_admin_token=admin_token
+                        )
+                        if real_proposal.get("status") == "pending":
+                            logging.info("Real forward-evidence learning proposal queued for user approval")
+            except asyncio.CancelledError:
+                raise
+            except Exception as real_proposal_exc:
+                logging.warning("Scheduled Real forward-learning proposal was not created: %s",
+                                type(real_proposal_exc).__name__)
+                try:
+                    ai_supervisor.record_event(
+                        event_id=f"scheduled-real-learning-proposal-error:{time.time_ns()}",
+                        account_mode="real", event_type="exception",
+                        payload={"component": "scheduled_real_learning_approval",
+                                 "error_type": type(real_proposal_exc).__name__,
+                                 "status": "proposal_creation_failed"}
+                    )
+                except Exception:
+                    pass
+
             await asyncio.sleep(interval)
 
     _ai_supervisor_task = asyncio.create_task(loop())
