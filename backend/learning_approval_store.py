@@ -35,29 +35,40 @@ def _connect() -> sqlite3.Connection:
         engine_config_json TEXT NOT NULL,
         evidence_json TEXT NOT NULL,
         decision_at TEXT,
-        decision_note TEXT
+        decision_note TEXT,
+        account_mode TEXT NOT NULL DEFAULT 'demo' CHECK(account_mode IN ('demo','real'))
     )""")
-    db.execute("CREATE INDEX IF NOT EXISTS idx_learning_proposals_created ON learning_proposals(created_at)")
+    columns = {row[1] for row in db.execute("PRAGMA table_info(learning_proposals)")}
+    if "account_mode" not in columns:
+        db.execute("ALTER TABLE learning_proposals ADD COLUMN account_mode TEXT NOT NULL DEFAULT 'demo'")
+    db.execute("CREATE INDEX IF NOT EXISTS idx_learning_proposals_created ON learning_proposals(account_mode,created_at)")
     return db
 
 
 def create_proposal(*, strategy_revision: int, engine_revision: int,
                     strategy_config: dict[str, Any], engine_config: dict[str, Any],
-                    evidence: dict[str, Any]) -> dict[str, Any]:
+                    evidence: dict[str, Any], account_mode: str = "demo") -> dict[str, Any]:
     if not isinstance(strategy_revision, int) or strategy_revision < 0:
         raise ValueError("invalid_strategy_revision")
     if not isinstance(engine_revision, int) or engine_revision < 0:
         raise ValueError("invalid_engine_revision")
+    if account_mode not in {"demo", "real"}:
+        raise ValueError("invalid_proposal_account_mode")
     if not all(isinstance(x, dict) for x in (strategy_config, engine_config, evidence)):
         raise ValueError("proposal_payloads_must_be_objects")
+    if evidence.get("account_mode") != account_mode:
+        raise ValueError("proposal_evidence_account_mode_mismatch")
     proposal_id = uuid.uuid4().hex
     now = datetime.now(timezone.utc).isoformat()
     encoded = [json.dumps(x, ensure_ascii=False, sort_keys=True, allow_nan=False)
                for x in (strategy_config, engine_config, evidence)]
     db = _connect()
     try:
-        db.execute("INSERT INTO learning_proposals VALUES(?,?,?,?,?,?,?,?,NULL,NULL)",
-                   (proposal_id, now, "pending", strategy_revision, engine_revision, *encoded))
+        db.execute("""INSERT INTO learning_proposals
+            (proposal_id,created_at,status,base_strategy_revision,base_engine_revision,
+             strategy_config_json,engine_config_json,evidence_json,decision_at,decision_note,account_mode)
+            VALUES(?,?,?,?,?,?,?,?,NULL,NULL,?)""",
+                   (proposal_id, now, "pending", strategy_revision, engine_revision, *encoded, account_mode))
     finally:
         db.close()
     return get_proposal(proposal_id)
@@ -65,7 +76,7 @@ def create_proposal(*, strategy_revision: int, engine_revision: int,
 
 
 def has_recent_proposal(strategy_revision: int, engine_revision: int,
-                        cooldown_hours: int = 24) -> bool:
+                        cooldown_hours: int = 24, account_mode: str = "demo") -> bool:
     """Avoid duplicate approval prompts for the same config revisions.
 
     Pending proposals always block another proposal. A decided proposal also
@@ -82,10 +93,10 @@ def has_recent_proposal(strategy_revision: int, engine_revision: int,
     try:
         row = db.execute(
             """SELECT 1 FROM learning_proposals
-               WHERE base_strategy_revision=? AND base_engine_revision=?
+               WHERE account_mode=? AND base_strategy_revision=? AND base_engine_revision=?
                  AND (status='pending' OR created_at>=?)
                ORDER BY created_at DESC LIMIT 1""",
-            (strategy_revision, engine_revision, cutoff),
+            (account_mode, strategy_revision, engine_revision, cutoff),
         ).fetchone()
         return row is not None
     finally:
@@ -130,11 +141,15 @@ def decide(proposal_id: str, decision: str, note: str = "") -> dict[str, Any]:
     return get_proposal(proposal_id)
 
 
-def list_proposals(limit: int = 20) -> list[dict[str, Any]]:
+def list_proposals(limit: int = 20, account_mode: str | None = None) -> list[dict[str, Any]]:
     cap = max(1, min(int(limit), 50))
+    if account_mode not in {None, "demo", "real"}:
+        raise ValueError("invalid_proposal_account_mode")
     db = _connect()
     try:
-        rows = db.execute("SELECT proposal_id,created_at,status,base_strategy_revision,base_engine_revision,decision_at,decision_note,evidence_json,strategy_config_json,engine_config_json FROM learning_proposals WHERE status='pending' ORDER BY created_at DESC LIMIT ?", (cap,)).fetchall()
+        where = "status='pending'" + (" AND account_mode=?" if account_mode else "")
+        params = (account_mode, cap) if account_mode else (cap,)
+        rows = db.execute(f"SELECT proposal_id,created_at,status,base_strategy_revision,base_engine_revision,decision_at,decision_note,evidence_json,strategy_config_json,engine_config_json,account_mode FROM learning_proposals WHERE {where} ORDER BY created_at DESC LIMIT ?", params).fetchall()
         result = []
         for row in rows:
             item = dict(row)
