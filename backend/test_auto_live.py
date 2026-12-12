@@ -459,10 +459,11 @@ def test_lifecycle_force_checks_unarmed_configured_account_and_keeps_account_sta
     monkeypatch.setattr(main.ExnessReadOnlyClient, "from_profile", FakeReadClient.from_profile)
     result = main._reconcile_live_lifecycle("demo", force=True)
     assert result["status"] == "healthy"
-    state = auto_live.get_state()
-    assert state["lifecycle_demo_status"] == "healthy"
-    assert state["lifecycle_demo_positions_count"] == "0"
-    assert state["lifecycle_status"] == "not_checked"
+    demo_state = auto_live.get_state("demo")
+    real_state = auto_live.get_state("real")
+    assert demo_state["lifecycle_status"] == "healthy"
+    assert demo_state["lifecycle_positions_count"] == "0"
+    assert real_state["lifecycle_status"] == "not_checked"
 
 
 def test_unarmed_account_lifecycle_failure_does_not_halt_other_selected_account(monkeypatch, tmp_path):
@@ -489,11 +490,12 @@ def test_unarmed_account_lifecycle_failure_does_not_halt_other_selected_account(
     with pytest.raises(ValueError, match="open_position_missing_broker_side_sl_tp"):
         main._reconcile_live_lifecycle("demo", force=True)
     assert halted == []
-    state = auto_live.get_state()
-    assert state["lifecycle_demo_status"] == "degraded"
-    assert state["lifecycle_status"] == "healthy"
-    assert state["armed"] == "1"
-    assert state["account_mode"] == "real"
+    demo_state = auto_live.get_state("demo")
+    real_state = auto_live.get_state("real")
+    assert demo_state["lifecycle_status"] == "degraded"
+    assert real_state["lifecycle_status"] == "healthy"
+    assert real_state["armed"] == "1"
+    assert auto_live.active_account() == "real"
 
 
 def test_market_data_cooldown_state_persists(tmp_path, monkeypatch):
