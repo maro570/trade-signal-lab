@@ -5295,10 +5295,32 @@ def _research_optimizer_review_packet() -> dict[str, Any]:
 
 
 @app.get("/ai/supervisor/optimization/proposals")
-def ai_supervisor_demo_optimization_proposals(
+def ai_supervisor_demo_optimization_proposals(account_mode: str = "demo",
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    """Return conservative Demo-evidence suggestions; never writes settings automatically."""
+    """Return account-scoped research proposals; Real trade outcomes remain blocked pending cost attribution."""
     _require_supervisor_admin(x_admin_token)
+    if account_mode not in {"demo", "real"}:
+        raise HTTPException(422, "account_mode must be demo or real")
+    if account_mode == "real":
+        import forecast_monitor
+        from engine_weight_learning import suggest_engine_weights
+        with engine_config_store.account_scope("real"), strategy_config_store.account_scope("real"):
+            strategy = strategy_config_store.get_config()
+            engines = engine_config_store.get_config()
+            forward = forecast_monitor.performance_report(limit=5000, minimum_samples=30, account_mode="real")
+            proposed_engines, engine_suggestions = suggest_engine_weights(
+                forward.get("records", []), engines, minimum_samples=30, account_mode="real")
+        return {"account_mode": "real", "current_config_revision": strategy["revision"],
+                "current_engine_config_revision": engines["revision"],
+                "suggestions": [], "strategy_suggestions": [],
+                "engine_suggestions": engine_suggestions,
+                "proposed_config": {"global": strategy["global"], "strategies": strategy["strategies"]},
+                "proposed_engine_config": proposed_engines,
+                "forward_forecast_samples": forward.get("metrics", {}).get("samples", 0),
+                "automatic_changes_applied": False, "user_approval_required": True,
+                "real_trade_outcome_learning": False,
+                "real_learning_blocker": "verified_net_pnl_and_strategy_attribution_required",
+                "attribution_basis": "account_tagged_forward_forecast_accuracy_only"}
     evidence = ai_supervisor.strategy_family_metrics()
     current = strategy_config_store.get_config()
     proposed = {"global": current["global"], "strategies": current["strategies"]}
@@ -5335,9 +5357,57 @@ def ai_supervisor_demo_optimization_proposals(
 
 
 @app.post("/ai/supervisor/optimization/proposals")
-def create_ai_learning_proposal(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    """Persist a reviewable Demo-only proposal; creating it never changes live configuration."""
+def create_ai_learning_proposal(account_mode: str = "demo",
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Persist an account-scoped proposal; Real may tune engines from isolated forward forecasts only."""
     _require_supervisor_admin(x_admin_token)
+    if account_mode not in {"demo", "real"}:
+        raise HTTPException(422, "account_mode must be demo or real")
+    if account_mode == "real":
+        import forecast_monitor
+        from engine_weight_learning import suggest_engine_weights
+        with engine_config_store.account_scope("real"), strategy_config_store.account_scope("real"):
+            strategy = strategy_config_store.get_config()
+            engines = engine_config_store.get_config()
+            forward = forecast_monitor.performance_report(limit=5000, minimum_samples=30, account_mode="real")
+            proposed_engines, engine_suggestions = suggest_engine_weights(
+                forward.get("records", []), engines, minimum_samples=30, account_mode="real")
+            evidence = {
+                "account_mode": "real",
+                "source": "real_account_tagged_forward_forecast_accuracy_only",
+                "strategy_suggestions": [],
+                "strategy_parameter_suggestions": [],
+                "engine_suggestions": engine_suggestions,
+                "forward_forecast_samples": forward.get("metrics", {}).get("samples", 0),
+                "real_data_used": True,
+                "real_trade_outcomes_used": False,
+                "real_learning_blocker": "verified_net_pnl_and_strategy_attribution_required",
+                "orders_sent": False,
+            }
+            qualified_engine = any(isinstance(row, dict) and str(row.get("action", "")).startswith("suggest_")
+                                   for row in engine_suggestions)
+            if not qualified_engine:
+                return {"status": "not_eligible", "proposal_id": None, "account_mode": "real",
+                        "reason": "insufficient_real_forward_forecast_evidence",
+                        "forward_forecast_samples": evidence["forward_forecast_samples"],
+                        "approval_available": False, "proposal_saved": False,
+                        "automatic_changes_applied": False, "orders_sent": False}
+            proposal = learning_approval_store.create_proposal(
+                strategy_revision=strategy["revision"], engine_revision=engines["revision"],
+                strategy_config={"global": strategy["global"], "strategies": strategy["strategies"]},
+                engine_config=proposed_engines, evidence=evidence, account_mode="real")
+        ai_supervisor.record_event(
+            event_id=f"learning-proposal-pending:{proposal['proposal_id']}",
+            account_mode="real", event_type="ai_review",
+            payload={"status": "pending", "component": "real_engine_learning_approval",
+                     "reason": "account_scoped_forward_forecast_evidence",
+                     "details": {"proposal_id": proposal["proposal_id"],
+                                 "summary": "مقترح محركات لحساب Real مبني على دقة التوقعات الخاصة به فقط؛ لم تُستخدم نتائج صفقات Real غير المتحققة."}})
+        return {"proposal_id": proposal["proposal_id"], "status": "pending",
+                "account_mode": "real", "evidence": evidence,
+                "base_strategy_revision": strategy["revision"], "base_engine_revision": engines["revision"],
+                "user_approval_required": True, "automatic_changes_applied": False,
+                "orders_sent": False, "real_trading_enabled": False}
     strategy = strategy_config_store.get_config()
     engines = engine_config_store.get_config()
     review = ai_supervisor_demo_optimization_proposals(x_admin_token=x_admin_token)
@@ -5397,7 +5467,8 @@ def create_ai_learning_proposal(x_admin_token: str = Header(default="", alias="X
         }
     proposal = learning_approval_store.create_proposal(
         strategy_revision=strategy["revision"], engine_revision=engines["revision"],
-        strategy_config=proposed_strategy, engine_config=proposed_engines, evidence=evidence)
+        strategy_config=proposed_strategy, engine_config=proposed_engines, evidence=evidence,
+        account_mode="demo")
     ai_supervisor.record_event(
         event_id=f"learning-proposal-pending:{proposal['proposal_id']}",
         account_mode="demo", event_type="ai_review",
