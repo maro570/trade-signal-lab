@@ -393,7 +393,8 @@ private fun TradeDashboard() {
     var demoAccountSummary by remember { mutableStateOf("لم يتم تحميل رصيد الحساب التجريبي بعد.") }
     var realAccountSnapshot by remember { mutableStateOf<JSONObject?>(null) }
     var demoAccountSnapshot by remember { mutableStateOf<JSONObject?>(null) }
-    var accountSnapshotsUpdatedAt by remember { mutableStateOf("") }
+    var realAccountSnapshotUpdatedAt by remember { mutableStateOf("") }
+    var demoAccountSnapshotUpdatedAt by remember { mutableStateOf("") }
 
     LaunchedEffect(latestExnessAccountState) {
         val update = latestExnessAccountState ?: return@LaunchedEffect
@@ -1034,10 +1035,14 @@ private fun TradeDashboard() {
                 }
 
                 cycle.third?.let { accounts ->
-                    accounts.first?.let { realAccountSnapshot = JSONObject(it.toString()) }
-                    accounts.second?.let { demoAccountSnapshot = JSONObject(it.toString()) }
-                    if (accounts.first != null || accounts.second != null) {
-                        accountSnapshotsUpdatedAt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+                    accounts.first?.let {
+                        realAccountSnapshot = JSONObject(it.toString())
+                        realAccountSnapshotUpdatedAt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+                            .format(java.util.Date())
+                    }
+                    accounts.second?.let {
+                        demoAccountSnapshot = JSONObject(it.toString())
+                        demoAccountSnapshotUpdatedAt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
                             .format(java.util.Date())
                     }
                     realAccountSummary = accounts.first?.let { payload ->
@@ -1601,6 +1606,7 @@ private fun TradeDashboard() {
                         event.optString("account_mode", historyAccountMode).lowercase() == historyAccountMode
                     }
                     val selectedAccountSnapshot = if (historyAccountMode == "real") realAccountSnapshot else demoAccountSnapshot
+                    val selectedAccountSnapshotUpdatedAt = if (historyAccountMode == "real") realAccountSnapshotUpdatedAt else demoAccountSnapshotUpdatedAt
                     val selectedOpenPositions = selectedAccountSnapshot?.optJSONArray("open_positions")
                     UiSectionHeading("الصفقات", "سجل مختصر ومنفصل لكل حساب")
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1628,7 +1634,7 @@ private fun TradeDashboard() {
                                 )
                             }
                             Text(
-                                "الحساب ${historyAccountMode.uppercase()} • آخر تحديث: ${accountSnapshotsUpdatedAt.ifBlank { "لم يُحمّل بعد" }}",
+                                "الحساب ${historyAccountMode.uppercase()} • آخر تحديث: ${selectedAccountSnapshotUpdatedAt.ifBlank { "لم يُحمّل بعد" }}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
