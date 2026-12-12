@@ -608,6 +608,20 @@ object TradeApiClient {
 
     fun aiProviderStatus(baseUrl: String): JSONObject = getJson(baseUrl, "/ai/providers")
 
+    fun localAIStatus(baseUrl: String, adminToken: String): JSONObject {
+        require(adminToken.isNotBlank()) { "أدخل APP_CONFIG_TOKEN لفحص جاهزية العقل المحلي والبحث على الإنترنت." }
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/ai/local/status")
+            .header("X-Admin-Token", adminToken.trim())
+            .get()
+            .build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(300)}")
+            return JSONObject(body)
+        }
+    }
+
     fun forecastPerformance(baseUrl: String): JSONObject =
         getJson(baseUrl, "/research/forecast-performance?limit=500&minimum_samples=30")
 
