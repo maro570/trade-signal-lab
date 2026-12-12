@@ -1014,11 +1014,9 @@ private fun TradeDashboard() {
                     val mode = status.optString("account_mode", "real")
 
                     liveArmed = status.optBoolean("armed", false)
-                    if (liveArmed && mode in setOf("demo", "real")) {
+                    if (mode in setOf("demo", "real")) {
                         liveAccountMode = mode
                         prefs.edit().putString("live_account_mode", liveAccountMode).apply()
-                    } else {
-                        liveAccountMode = prefs.getString("live_account_mode", "demo") ?: "demo"
                     }
 
                     if (liveArmed) {
@@ -3214,13 +3212,51 @@ private fun TradeDashboard() {
                         UiMetricCard("الحساب", liveAccountMode.uppercase(), "Exness", if (liveAccountMode == "demo") Color(0xFF6BBEFF) else Color(0xFFFFC36B), Modifier.weight(1f))
                         UiMetricCard("الموافقة", if (realAutoExecuteWithoutApproval) "تلقائي" else "يدوي", "قبل التنفيذ", if (realAutoExecuteWithoutApproval) Color(0xFFFFC36B) else Color(0xFF42DDAA), Modifier.weight(1f))
                     }
-                    Text("محرك واحد لـ Demo وReal؛ يتطلب تأكيدًا عند التشغيل.", style = MaterialTheme.typography.bodySmall)
+                    Text("جلسة واحدة نشطة بالتبادل؛ إعدادات وتقدم Demo وReal محفوظة بشكل مستقل.", style = MaterialTheme.typography.bodySmall)
                     Surface(shape = MaterialTheme.shapes.large, color = Color(0xFF082A2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF12C995))) {
                         Column(Modifier.fillMaxWidth().padding(12.dp)) {
                             Text("حساب التنفيذ", fontWeight = FontWeight.Bold, color = Color(0xFF35E6A7))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(selected = liveAccountMode == "demo", onClick = { liveAccountMode = "demo"; prefs.edit().putString("live_account_mode", "demo").apply() }, enabled = !liveArmed, label = { Text("Exness Demo") })
-                                FilterChip(selected = liveAccountMode == "real", onClick = { liveAccountMode = "real"; prefs.edit().putString("live_account_mode", "real").apply() }, enabled = !liveArmed, label = { Text("Exness Real") })
+                                FilterChip(selected = liveAccountMode == "demo", onClick = {
+                                    if (liveAccountMode != "demo" && !liveBusy) scope.launch {
+                                        liveBusy = true
+                                        val switched = withContext(Dispatchers.IO) { runCatching {
+                                            TradeApiClient.setApiToken(backendApiToken)
+                                            TradeApiClient.autoLiveSelectAccount(baseUrl, "demo")
+                                        } }
+                                        switched.onSuccess { status ->
+                                            liveAccountMode = "demo"
+                                            liveArmed = status.optBoolean("armed", false)
+                                            realAutoExecuteWithoutApproval = !status.optBoolean("require_trade_approval", true)
+                                            prefs.edit().putString("live_account_mode", "demo")
+                                                .putBoolean("real_auto_execute_without_approval", realAutoExecuteWithoutApproval).apply()
+                                            liveStatusText = "تم التبديل إلى DEMO واستعادة حالته المحفوظة. لم يتم إرسال صفقة بسبب التبديل."
+                                        }.onFailure {
+                                            liveStatusText = "تعذر التبديل إلى DEMO: ${it.message ?: "تحقق من إعداد الحساب"}"
+                                        }
+                                        liveBusy = false
+                                    }
+                                }, enabled = !liveBusy, label = { Text("Exness Demo") })
+                                FilterChip(selected = liveAccountMode == "real", onClick = {
+                                    if (liveAccountMode != "real" && !liveBusy) scope.launch {
+                                        liveBusy = true
+                                        val switched = withContext(Dispatchers.IO) { runCatching {
+                                            TradeApiClient.setApiToken(backendApiToken)
+                                            TradeApiClient.autoLiveSelectAccount(baseUrl, "real")
+                                        } }
+                                        switched.onSuccess { status ->
+                                            liveAccountMode = "real"
+                                            liveArmed = status.optBoolean("armed", false)
+                                            realAutoExecuteWithoutApproval = !status.optBoolean("require_trade_approval", true)
+                                            prefs.edit().putString("live_account_mode", "real")
+                                                .putBoolean("real_auto_execute_without_approval", realAutoExecuteWithoutApproval).apply()
+                                            liveStatusText = "تم التبديل إلى REAL واستعادة حالته المحفوظة. لم يتم إرسال صفقة بسبب التبديل."
+                                        }.onFailure {
+                                            liveStatusText = "تعذر التبديل إلى REAL: ${it.message ?: "تحقق من إعداد الحساب"}"
+                                        }
+                                        liveBusy = false
+                                    }
+                                }, enabled = !liveBusy, label = { Text("Exness Real") })
                             }
                             Text(if (liveAccountMode == "demo") "حساب Exness Demo" else "حساب Exness Real • فحوص أمان إلزامية", style = MaterialTheme.typography.bodySmall)
                         }
