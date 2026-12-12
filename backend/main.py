@@ -5330,23 +5330,28 @@ def ai_supervisor_demo_optimization_proposals(account_mode: str = "demo",
     if account_mode == "real":
         import forecast_monitor
         from engine_weight_learning import suggest_engine_weights
+        import strategy_forward_monitor
         with engine_config_store.account_scope("real"), strategy_config_store.account_scope("real"):
             strategy = strategy_config_store.get_config()
             engines = engine_config_store.get_config()
             forward = forecast_monitor.performance_report(limit=5000, minimum_samples=30, account_mode="real")
             proposed_engines, engine_suggestions = suggest_engine_weights(
                 forward.get("records", []), engines, minimum_samples=30, account_mode="real")
+            proposed_strategy, strategy_suggestions = strategy_forward_monitor.suggest_weights(
+                account_mode="real", current_config=strategy, minimum_samples=30)
+            strategy_forward_evidence = strategy_forward_monitor.performance_report(account_mode="real")
         return {"account_mode": "real", "current_config_revision": strategy["revision"],
                 "current_engine_config_revision": engines["revision"],
-                "suggestions": [], "strategy_suggestions": [],
+                "suggestions": strategy_suggestions, "strategy_suggestions": strategy_suggestions,
                 "engine_suggestions": engine_suggestions,
-                "proposed_config": {"global": strategy["global"], "strategies": strategy["strategies"]},
+                "proposed_config": proposed_strategy,
                 "proposed_engine_config": proposed_engines,
                 "forward_forecast_samples": forward.get("metrics", {}).get("samples", 0),
+                "forward_strategy_evidence": strategy_forward_evidence,
                 "automatic_changes_applied": False, "user_approval_required": True,
                 "real_trade_outcome_learning": False,
                 "real_learning_blocker": "verified_net_pnl_and_strategy_attribution_required",
-                "attribution_basis": "account_tagged_forward_forecast_accuracy_only"}
+                "attribution_basis": "account_tagged_forward_forecast_and_strategy_signal_directional_accuracy_only"}
     evidence = ai_supervisor.strategy_family_metrics()
     current = strategy_config_store.get_config()
     proposed = {"global": current["global"], "strategies": current["strategies"]}
@@ -5392,36 +5397,46 @@ def create_ai_learning_proposal(account_mode: str = "demo",
     if account_mode == "real":
         import forecast_monitor
         from engine_weight_learning import suggest_engine_weights
+        import strategy_forward_monitor
         with engine_config_store.account_scope("real"), strategy_config_store.account_scope("real"):
             strategy = strategy_config_store.get_config()
             engines = engine_config_store.get_config()
             forward = forecast_monitor.performance_report(limit=5000, minimum_samples=30, account_mode="real")
             proposed_engines, engine_suggestions = suggest_engine_weights(
                 forward.get("records", []), engines, minimum_samples=30, account_mode="real")
+            proposed_strategy, strategy_suggestions = strategy_forward_monitor.suggest_weights(
+                account_mode="real", current_config=strategy, minimum_samples=30)
+            strategy_evidence = strategy_forward_monitor.performance_report(account_mode="real")
             evidence = {
                 "account_mode": "real",
-                "source": "real_account_tagged_forward_forecast_accuracy_only",
-                "strategy_suggestions": [],
+                "source": "real_account_tagged_forward_forecast_and_strategy_signal_accuracy",
+                "strategy_learning_basis": "account_tagged_forward_signal_directional_accuracy",
+                "strategy_suggestions": strategy_suggestions,
                 "strategy_parameter_suggestions": [],
                 "engine_suggestions": engine_suggestions,
                 "forward_forecast_samples": forward.get("metrics", {}).get("samples", 0),
+                "forward_strategy_samples": strategy_evidence.get("resolved_samples", 0),
+                "forward_strategy_pending": strategy_evidence.get("pending_samples", 0),
                 "real_data_used": True,
                 "real_trade_outcomes_used": False,
-                "real_learning_blocker": "verified_net_pnl_and_strategy_attribution_required",
+                "real_learning_blocker": "verified_net_pnl_and_trade_strategy_attribution_required_for_trade_outcome_learning",
                 "orders_sent": False,
             }
             qualified_engine = any(isinstance(row, dict) and str(row.get("action", "")).startswith("suggest_")
                                    for row in engine_suggestions)
-            if not qualified_engine:
+            qualified_strategy = any(isinstance(row, dict) and str(row.get("action", "")).startswith("suggest_")
+                                     for row in strategy_suggestions)
+            if not (qualified_engine or qualified_strategy):
                 return {"status": "not_eligible", "proposal_id": None, "account_mode": "real",
-                        "reason": "insufficient_real_forward_forecast_evidence",
+                        "reason": "insufficient_real_forward_forecast_or_strategy_signal_evidence",
                         "forward_forecast_samples": evidence["forward_forecast_samples"],
+                        "forward_strategy_samples": evidence["forward_strategy_samples"],
                         "approval_available": False, "proposal_saved": False,
                         "automatic_changes_applied": False, "orders_sent": False}
             proposal = learning_approval_store.create_proposal(
                 strategy_revision=strategy["revision"], engine_revision=engines["revision"],
-                strategy_config={"global": strategy["global"], "strategies": strategy["strategies"]},
-                engine_config=proposed_engines, evidence=evidence, account_mode="real")
+                strategy_config=proposed_strategy, engine_config=proposed_engines,
+                evidence=evidence, account_mode="real")
         ai_supervisor.record_event(
             event_id=f"learning-proposal-pending:{proposal['proposal_id']}",
             account_mode="real", event_type="ai_review",
@@ -5565,8 +5580,8 @@ def decide_ai_learning_proposal(req: LearningProposalDecisionRequest,
         )
         if evidence.get("account_mode") != account_mode or evidence.get("real_data_used") is not (account_mode == "real"):
             raise HTTPException(status_code=409, detail="proposal_account_evidence_invalid")
-        if account_mode == "real" and (qualified_strategy or qualified_parameter):
-            raise HTTPException(status_code=409, detail="real_strategy_learning_requires_verified_net_pnl_and_attribution")
+        if account_mode == "real" and (qualified_strategy or qualified_parameter) and evidence.get("strategy_learning_basis") != "account_tagged_forward_signal_directional_accuracy":
+            raise HTTPException(status_code=409, detail="real_strategy_learning_requires_account_tagged_forward_signal_evidence")
         if not (qualified_strategy or qualified_parameter or qualified_engine):
             raise HTTPException(status_code=409, detail="insufficient_account_evidence_approval_blocked")
         from contextlib import ExitStack
