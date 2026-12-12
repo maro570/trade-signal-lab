@@ -240,7 +240,6 @@ private fun TradeDashboard() {
     )
     var serverProbeTrigger by remember { mutableIntStateOf(0) }
     var manualRefreshTrigger by remember { mutableIntStateOf(0) }
-    var analysisText by remember { mutableStateOf("لا توجد نتيجة تحليل بعد") }
     var aiReviewText by remember { mutableStateOf("يختار الخادم مزود AI واحدًا للمراجعة، مع تدوير الاستخدام والانتقال إلى بديل عند نفاد الحصة أو فشل الاتصال.") }
     var appConfigToken by remember { mutableStateOf(SecureTokenStore.readAppConfigToken(context)) }
     var appUpdateStatus by remember { mutableStateOf("تحقق من وجود إصدار أحدث للتطبيق.") }
@@ -265,7 +264,6 @@ private fun TradeDashboard() {
     var autoLiveRealAck by remember { mutableStateOf(false) }
     var autoLiveAiProvider by remember { mutableStateOf(prefs.getString("auto_live_ai_provider", "") ?: "") }
     var recordForecastObservation by remember { mutableStateOf(false) }
-    var lastAnalysis by remember { mutableStateOf<JSONObject?>(null) }
     var connectionNotificationState by remember { mutableStateOf<Boolean?>(null) }
     var exnessDataConnected by remember { mutableStateOf(false) }
     var exnessStreamStatusText by remember { mutableStateOf("بث Exness غير متصل.") }
@@ -1178,7 +1176,6 @@ private fun TradeDashboard() {
                 val destinations = listOf(
                     Triple("home", "الرئيسية", Icons.Filled.Home),
                     Triple("trades", "الصفقات", Icons.Filled.ShowChart),
-                    Triple("analysis", "التحليل", Icons.Filled.QueryStats),
                     Triple("stats", "الأداء", Icons.Filled.QueryStats),
                     Triple("ai", "الذكاء", Icons.Filled.AutoAwesome),
                     Triple("notifications", "التنبيهات", Icons.Filled.Notifications)
@@ -1216,6 +1213,15 @@ private fun TradeDashboard() {
             WorkspaceScreenHero(activeScreen = activeScreen, accountMode = liveAccountMode)
             when (activeScreen) {
                 "home" -> {
+                    val latestAnalysisEvent = (0 until supervisorEvents.length())
+                        .mapNotNull { supervisorEvents.optJSONObject(it) }
+                        .filter { it.optString("event_type") == "analysis" }
+                        .maxByOrNull { it.optString("occurred_at") }
+                    val latestAnalysisPayload = latestAnalysisEvent?.optJSONObject("payload") ?: JSONObject()
+                    val latestAnalysisDetails = latestAnalysisPayload.optJSONObject("details") ?: JSONObject()
+                    val latestAnalysisSummary = latestAnalysisDetails.optString("summary").ifBlank {
+                        latestAnalysisPayload.optString("reason").ifBlank { latestAnalysisPayload.optString("status") }
+                    }
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1328,13 +1334,14 @@ private fun TradeDashboard() {
                                 serverLatencyMs?.let { "${it} ms" } ?: "—",
                                 if (serverConnected) Color(0xFF35DDA8) else Color(0xFFFF7187), Modifier.weight(1f))
                             UiMetricCard("المحركات", "${statsRuntime?.optJSONArray("active_eight_engines")?.length() ?: 0}/8",
-                                "جاهزة على الخادم", Color(0xFF9DADFF), Modifier.weight(1f))
+                                "مسجلة على الخادم", Color(0xFF9DADFF), Modifier.weight(1f))
                         }
                         OperationalPipelineCard(
                             serverConnected = serverConnected,
                             brokerConnected = exnessDataConnected,
                             engineCount = statsRuntime?.optJSONArray("active_eight_engines")?.length() ?: 0,
-                            analysisReady = lastAnalysis != null,
+                            strategyCount = strategyConfig?.optJSONObject("strategies")?.length() ?: 0,
+                            analysisReady = latestAnalysisEvent != null,
                             accountMode = liveAccountMode,
                             liveArmed = liveArmed,
                             onOpenPerformance = { activeScreen = "stats" },
@@ -1359,9 +1366,15 @@ private fun TradeDashboard() {
                                     Text("آخر تحليل مسجل", fontWeight = FontWeight.Bold,
                                         color = Color(0xFFEAF3F7), style = MaterialTheme.typography.titleSmall)
                                     Text(
-                                        analysisText.take(180).ifBlank { "لا توجد نتيجة تحليل مسجلة حتى الآن." },
+                                        latestAnalysisSummary.ifBlank { "لا توجد نتيجة تحليل مسجلة حتى الآن." }.take(180),
                                         color = Color(0xFF9BB2C1), style = MaterialTheme.typography.bodySmall,
                                         maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        latestAnalysisEvent?.optString("occurred_at")?.takeIf { it.isNotBlank() }
+                                            ?.let { "آخر حدث مسجل: $it" } ?: "بانتظار أول نتيجة تحليل محفوظة",
+                                        color = Color(0xFF7894A8), style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                     )
                                 }
                                 TextButton(onClick = { activeScreen = "analysis" }) { Text("التفاصيل") }
@@ -1715,11 +1728,16 @@ private fun TradeDashboard() {
                         val statsProviderRows = statsProviders?.optJSONObject("providers") ?: JSONObject()
                         val configuredProviders = providerNames.count { statsProviderRows.optJSONObject(it)?.optBoolean("configured", false) == true }
                         UiSectionHeading("الأداء والتعلّم", "متابعة تلقائية مختصرة للمحركات والاستراتيجيات ومزودي AI")
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            OutlinedButton(onClick = { activeScreen = "notifications" }) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { activeScreen = "analysis" }, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Filled.QueryStats, contentDescription = null)
+                                Spacer(Modifier.width(5.dp))
+                                Text("سجل التحليل")
+                            }
+                            OutlinedButton(onClick = { activeScreen = "notifications" }, modifier = Modifier.weight(1f)) {
                                 Icon(Icons.Filled.Notifications, contentDescription = null)
-                                Spacer(Modifier.width(6.dp))
-                                Text("الإشعارات والموافقات • ${learningProposalItems.length()}")
+                                Spacer(Modifier.width(5.dp))
+                                Text("الموافقات • ${learningProposalItems.length()}")
                             }
                         }
                         Surface(
@@ -3379,6 +3397,7 @@ private fun OperationalPipelineCard(
     serverConnected: Boolean,
     brokerConnected: Boolean,
     engineCount: Int,
+    strategyCount: Int,
     analysisReady: Boolean,
     accountMode: String,
     liveArmed: Boolean,
@@ -3389,7 +3408,8 @@ private fun OperationalPipelineCard(
         Triple("الخادم", serverConnected, if (serverConnected) "متصل ويستجيب" else "بانتظار الاتصال"),
         Triple("Exness", brokerConnected, if (brokerConnected) "بيانات الوسيط متاحة" else "لم يثبت اتصال البيانات"),
         Triple("المحركات", engineCount == 8, "$engineCount من 8 محركات مسجلة"),
-        Triple("التحليل", analysisReady, if (analysisReady) "توجد نتيجة تحليل" else "لم تُسجل نتيجة بعد")
+        Triple("الاستراتيجيات", strategyCount == 6, "$strategyCount من 6 عائلات محمّلة"),
+        Triple("آخر تحليل", analysisReady, if (analysisReady) "توجد نتيجة محفوظة في السجل" else "لم تُسجل نتيجة بعد")
     )
     val completed = stages.count { it.second }
     val progress = completed / stages.size.toFloat()
@@ -3407,9 +3427,9 @@ private fun OperationalPipelineCard(
         ) {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("مسار التحليل", style = MaterialTheme.typography.titleMedium,
+                    Text("جاهزية المنظومة", style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold, color = Color(0xFFF1F7FA))
-                    Text("متابعة مراحل النظام من الاتصال حتى صدور النتيجة",
+                    Text("حالة الاتصال والمكونات والنتائج المسجلة — وليست مؤشرًا على تنفيذ صفقة",
                         style = MaterialTheme.typography.bodySmall, color = Color(0xFF91AFC0))
                 }
                 Surface(shape = RoundedCornerShape(50), color = accent.copy(alpha = .13f)) {
