@@ -2,16 +2,49 @@
 No credentials or candle history are logged or returned.
 """
 from __future__ import annotations
-import asyncio, json, os, time
+import asyncio, json, os, re, time
 from typing import Any
 import httpx
 
 PROVIDERS = {
     "gemini": {"env": "GEMINI_API_KEY", "default_model": "gemini-3.8-flash", "endpoint": "https://generativelanguage.googleapis.com/v1beta/models"},
     "groq": {"env": "GROQ_API_KEY", "default_model": "openai/gpt-oss-20b", "endpoint": "https://api.groq.com/openai/v1/chat/completions"},
-    "cloudflare": {"env": "CLOUDFLARE_API_TOKEN", "default_model": "@cf/qwen/qwen3.8-27b", "endpoint": ""},
+    "cloudflare": {"env": "CLOUDFLARE_API_TOKEN", "default_model": "@cf/zai-org/glm-4.7-flash", "endpoint": ""},
     "zai": {"env": "ZAI_API_KEY", "default_model": "glm-4.7-flash", "endpoint": "https://api.z.ai/api/paas/v4/chat/completions"},
 }
+
+
+def _apply_cloudflare_gateway(headers: dict[str, str]) -> bool:
+    """Return True when the configured AI Gateway should be used."""
+    gateway_id = os.getenv("CLOUDFLARE_AI_GATEWAY_ID", "").strip()
+    if not gateway_id:
+        return False
+    if len(gateway_id) > 64 or not re.fullmatch(r"[a-z0-9_]+(?:-[a-z0-9_]+)*", gateway_id):
+        raise ValueError("invalid_cloudflare_ai_gateway_id")
+    headers["cf-aig-gateway-id"] = gateway_id
+    return True
+
+
+def _cloudflare_result(payload: dict[str, Any]) -> dict[str, Any]:
+    """Unwrap Cloudflare's standard API envelope for direct Workers AI calls."""
+    result = payload.get("result")
+    return result if isinstance(result, dict) else payload
+
+
+def _extract_cloudflare_text(payload: dict[str, Any]) -> str:
+    """Accept both OpenAI-compatible AI Gateway and direct Workers AI responses."""
+    result = _cloudflare_result(payload)
+    choices = result.get("choices")
+    if isinstance(choices, list) and choices:
+        message = choices[0].get("message", {}) if isinstance(choices[0], dict) else {}
+        if isinstance(message, dict) and isinstance(message.get("content"), str):
+            return message["content"]
+    for key in ("response", "output_text", "generated_text"):
+        value = result.get(key)
+        if isinstance(value, str):
+            return value
+    return ""
+
 
 # In-process telemetry is deliberately non-persistent and resets on backend restart.
 # It never stores prompts, credentials, or provider response bodies.
@@ -110,6 +143,7 @@ def provider_status() -> dict[str, Any]:
                       "metrics_scope": "process_since_restart"}
         if name=="cloudflare":
             result[name]["account_id_configured"]=bool(os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip())
+            result[name]["gateway_id"] = os.getenv("CLOUDFLARE_AI_GATEWAY_ID", "").strip() or None
             result[name]["configured"] = configured and result[name]["account_id_configured"]
     return result
 
@@ -198,19 +232,25 @@ async def review_with_provider(name: str, snapshot: dict[str, Any],
     instructions = system_prompt or SYSTEM
     if not key: return {"provider":name,"configured":False,"status":"skipped_no_api_key"}
     model=os.getenv("CLOUDFLARE_AI_MODEL" if name == "cloudflare" else name.upper()+"_MODEL", cfg["default_model"])
+    review_snapshot = snapshot
+    user="Review this sanitized technical snapshot. It is not a request to execute or place a trade:\n"+json.dumps(review_snapshot, ensure_ascii=False, allow_nan=False)
+    headers={"Content-Type":"application/json"}
     if name=="cloudflare":
         account_id=os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
         if not account_id:
             return {"provider":name,"configured":False,"status":"skipped_missing_account_id"}
-        endpoint=f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions"
+        headers["Authorization"]="Bearer "+key
+        messages=[{"role":"system","content":instructions},{"role":"user","content":user}]
+        if _apply_cloudflare_gateway(headers):
+            endpoint=f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions"
+            body={"model":model,"temperature":0,"messages":messages}
+        else:
+            # Direct Workers AI endpoint uses the model-specific schema and does not
+            # require an AI Gateway ID or prepaid AI Gateway credits.
+            endpoint=f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model}"
+            body={"messages":messages,"temperature":0}
     elif name=="gemini":
         endpoint="https://generativelanguage.googleapis.com/v1beta/interactions"
-    else:
-        endpoint=cfg["endpoint"]
-    review_snapshot = snapshot
-    user="Review this sanitized technical snapshot. It is not a request to execute or place a trade:\n"+json.dumps(review_snapshot, ensure_ascii=False, allow_nan=False)
-    headers={"Content-Type":"application/json"}
-    if name=="gemini":
         headers["x-goog-api-key"]=key
         schema={"type":"object","properties":{
             "bias":{"type":"string","enum":["bullish","bearish","neutral"]},
@@ -222,14 +262,11 @@ async def review_with_provider(name: str, snapshot: dict[str, Any],
         body={"model":model,"system_instruction":instructions,"input":user,
               "response_format":{"type":"text","mime_type":"application/json","schema":schema}}
     else:
+        endpoint=cfg["endpoint"]
         headers["Authorization"]="Bearer "+key
         body={"model":model,"temperature":0,
-              "messages":[{"role":"system","content":instructions},{"role":"user","content":user}]}
-        # Cloudflare's configured Qwen 3.8 27B model advertises
-        # supports_max_tokens=false; sending max_tokens makes the API reject
-        # otherwise valid requests with HTTP 400. Let Workers AI use its model default.
-        if name != "cloudflare":
-            body["max_tokens"] = 500
+              "messages":[{"role":"system","content":instructions},{"role":"user","content":user}],
+              "max_tokens":500}
     started = time.monotonic()
     async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=8.0)) as client:
         response = await client.post(endpoint, headers=headers, json=body)
@@ -241,8 +278,10 @@ async def review_with_provider(name: str, snapshot: dict[str, Any],
                 "retry_after_seconds": _retry_after_seconds(response),
                 "message": "Check provider model, API key, billing and quota. Response body is intentionally not exposed."}
     payload = response.json()
-    usage = _normalized_usage(payload)
+    response_payload = _cloudflare_result(payload) if name == "cloudflare" else payload
+    usage = _normalized_usage(response_payload)
     output = (_extract_gemini(payload) if name == "gemini" else
+              _extract_cloudflare_text(payload) if name == "cloudflare" else
               str((payload.get("choices") or [{}])[0].get("message", {}).get("content", "")))
     review = _validate_review(output)
     _record_provider_metric(name, "ok", elapsed_ms, usage)
@@ -312,21 +351,25 @@ async def chat_with_provider(name: str, messages: list[dict[str, str]]) -> dict[
                               "parts": [{"text": m["content"]}]} for m in safe_messages],
                 "generationConfig": {"maxOutputTokens": 900, "temperature": 0.4}}
         endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent"
+    elif name == "cloudflare":
+        account_id = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
+        if not account_id:
+            return {"provider": name, "status": "skipped_missing_account_id"}
+        headers["Authorization"] = "Bearer " + key
+        chat_messages = [{"role": "system", "content": CHAT_SYSTEM}] + safe_messages
+        if _apply_cloudflare_gateway(headers):
+            endpoint = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions"
+            body = {"model": model, "messages": chat_messages, "temperature": 0.4}
+        else:
+            # Use direct Workers AI when no gateway is configured; this stays within
+            # the Workers AI daily free allocation and avoids Unified Billing credits.
+            endpoint = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model}"
+            body = {"messages": chat_messages, "temperature": 0.4}
     else:
         headers["Authorization"] = "Bearer " + key
         chat_messages = [{"role": "system", "content": CHAT_SYSTEM}] + safe_messages
-        body = {"model": model, "messages": chat_messages, "temperature": 0.4}
-        # The configured Cloudflare Qwen 3.8 27B model does not support
-        # max_tokens in its OpenAI-compatible request schema.
-        if name != "cloudflare":
-            body["max_tokens"] = 900
-        if name == "cloudflare":
-            account_id = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
-            if not account_id:
-                return {"provider": name, "status": "skipped_missing_account_id"}
-            endpoint = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions"
-        else:
-            endpoint = cfg["endpoint"]
+        body = {"model": model, "messages": chat_messages, "temperature": 0.4, "max_tokens": 900}
+        endpoint = cfg["endpoint"]
     started = time.monotonic()
     async with httpx.AsyncClient(timeout=httpx.Timeout(35.0, connect=8.0)) as client:
         response = await client.post(endpoint, headers=headers, json=body)
@@ -338,14 +381,17 @@ async def chat_with_provider(name: str, messages: list[dict[str, str]]) -> dict[
                 "retry_after_seconds": _retry_after_seconds(response),
                 "message": "تعذر على مزود AI الرد. تحقق من المفتاح والنموذج والرصيد والحصة."}
     payload = response.json()
-    usage = _normalized_usage(payload)
+    response_payload = _cloudflare_result(payload) if name == "cloudflare" else payload
+    usage = _normalized_usage(response_payload)
     if name == "gemini":
-        answer = "\\n".join(
+        answer = "\n".join(
             part.get("text", "")
             for candidate in payload.get("candidates", [])
             for part in candidate.get("content", {}).get("parts", [])
             if isinstance(part, dict) and isinstance(part.get("text"), str)
         )
+    elif name == "cloudflare":
+        answer = _extract_cloudflare_text(payload)
     else:
         answer = str((payload.get("choices") or [{}])[0].get("message", {}).get("content", ""))
     answer = answer.strip()
