@@ -374,7 +374,7 @@ def test_legacy_documentation_gateway_is_flagged_without_exposing_host_or_secret
     assert "api_key" not in status
 
 
-def test_profile_configure_rejects_untrusted_gateway_host(monkeypatch, tmp_path):
+def test_profile_configure_rejects_documentation_example_gateway(monkeypatch, tmp_path):
     import main
     from fastapi.testclient import TestClient
     monkeypatch.setenv("APP_CONFIG_TOKEN", "v" * 40)
@@ -387,11 +387,11 @@ def test_profile_configure_rejects_untrusted_gateway_host(monkeypatch, tmp_path)
             "api_key": "exnsk-test-key",
             "private_key": private_key_hex(),
             "account_id": "123456",
-            "gateway": "https://api.example.invalid",
+            "gateway": "https://api.exness.com",
         },
     )
     assert response.status_code == 422
-    assert "official Exness Gateway host" in response.text
+    assert "DNS widget" in response.text
     assert not (tmp_path / ".env").exists()
 
 def test_gateway_read_endpoint_requires_admin_and_returns_only_saved_gateway(monkeypatch, tmp_path):
