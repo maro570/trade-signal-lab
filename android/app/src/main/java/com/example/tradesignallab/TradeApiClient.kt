@@ -610,9 +610,18 @@ object TradeApiClient {
         val completed = mutableListOf<JSONObject>()
         for (i in 0 until source.length()) {
             val candle = source.optJSONObject(i) ?: continue
-            val time = candle.optString("time")
-            val epoch = runCatching { Instant.parse(time).epochSecond }.getOrDefault(0L)
+            val rawTime = candle.opt("timestamp") ?: candle.opt("time") ?: candle.opt("datetime")
+            val epoch = when (rawTime) {
+                is Number -> {
+                    val value = rawTime.toLong()
+                    if (value > 10_000_000_000L) value / 1000L else value
+                }
+                is String -> runCatching { Instant.parse(rawTime).epochSecond }
+                    .getOrElse { rawTime.toLongOrNull() ?: 0L }
+                else -> 0L
+            }
             if (epoch <= 0L || epoch + intervalSeconds > nowEpoch) continue
+            val time = (rawTime as? String)?.takeIf { it.isNotBlank() } ?: Instant.ofEpochSecond(epoch).toString()
             completed.add(JSONObject().put("datetime", time).put("timestamp", epoch)
                 .put("open", candle.optDouble("open")).put("high", candle.optDouble("high"))
                 .put("low", candle.optDouble("low")).put("close", candle.optDouble("close")))
