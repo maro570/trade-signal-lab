@@ -170,9 +170,10 @@ fun AnalysisWorkbench(
                                 }
                             }
                             if (workflowRunId.isNotBlank()) {
-                                withContext(Dispatchers.IO) {
+                                val advanced = withContext(Dispatchers.IO) {
                                     runCatching { TradeApiClient.advanceAgentWorkflow(baseUrl, adminToken, workflowRunId) }
                                 }
+                                if (advanced.isFailure) workflowNotice = "تعذر تحديث مرحلة المنسّق المحفوظة؛ تقدم الشاشة يعكس تنفيذ التحليل المحلي فقط."
                             }
                             stageIndex = 2
                             if (indicatorCall.isSuccess) {
