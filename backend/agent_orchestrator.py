@@ -137,6 +137,9 @@ def advance_run(run_id: str, *, outcome: str = "completed") -> dict[str, Any]:
             db.rollback()
             raise ValueError("workflow_run_already_terminal")
         current = row["current_stage"]
+        if current == "awaiting_approval" and outcome == "completed":
+            db.rollback()
+            raise ValueError("explicit_approval_required")
         if outcome == "completed":
             next_stage = _NEXT.get(current)
             if next_stage is None:
@@ -153,11 +156,11 @@ def advance_run(run_id: str, *, outcome: str = "completed") -> dict[str, Any]:
             next_status = outcome
         now = _now()
         revision = int(row["revision"]) + 1
-        db.execute(
+        changed = db.execute(
             "UPDATE agent_workflow_runs SET current_stage=?,status=?,updated_at=?,revision=? WHERE run_id=? AND revision=?",
             (next_stage, next_status, now, revision, run_id, row["revision"]),
         )
-        if db.total_changes < 1:
+        if changed.rowcount != 1:
             db.rollback()
             raise RuntimeError("workflow_revision_conflict")
         event_type = "RUN_FINISHED" if next_status == "completed" else (
@@ -209,3 +212,50 @@ def list_recent_runs(limit: int = 10) -> dict[str, Any]:
                 "read_only": True, "broker_execution": False}
     finally:
         db.close()
+
+
+def decide_approval(run_id: str, decision: str) -> dict[str, Any]:
+    """Record an explicit Demo workflow approval; this never authorizes an order."""
+    if decision not in {"approved", "rejected"}:
+        raise ValueError("invalid_approval_decision")
+    if not isinstance(run_id, str) or not re.fullmatch(r"[a-f0-9]{32}", run_id):
+        raise ValueError("invalid_run_id")
+    db = _connect()
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        found = db.execute("SELECT * FROM agent_workflow_runs WHERE run_id=?", (run_id,)).fetchone()
+        if found is None:
+            db.rollback()
+            raise KeyError("workflow_run_not_found")
+        row = dict(found)
+        if row["account_mode"] != "demo":
+            db.rollback()
+            raise ValueError("real_account_execution_disabled")
+        if row["status"] != "awaiting_approval" or row["current_stage"] != "awaiting_approval":
+            db.rollback()
+            raise ValueError("workflow_not_awaiting_approval")
+        status = "completed" if decision == "approved" else "blocked"
+        now = _now()
+        revision = int(row["revision"]) + 1
+        changed = db.execute(
+            "UPDATE agent_workflow_runs SET status=?,updated_at=?,revision=? WHERE run_id=? AND revision=?",
+            (status, now, revision, run_id, row["revision"]),
+        )
+        if changed.rowcount != 1:
+            db.rollback()
+            raise RuntimeError("workflow_revision_conflict")
+        event_type = "APPROVAL_GRANTED" if decision == "approved" else "APPROVAL_REJECTED"
+        db.execute(
+            "INSERT INTO agent_workflow_events VALUES(?,?,?,?,?,?)",
+            (uuid.uuid4().hex, run_id, event_type, "awaiting_approval", status, now),
+        )
+        db.commit()
+        updated = dict(db.execute("SELECT * FROM agent_workflow_runs WHERE run_id=?", (run_id,)).fetchone())
+    except Exception:
+        if db.in_transaction:
+            db.rollback()
+        raise
+    finally:
+        db.close()
+    return {"run": updated, "event": _event(updated, event_type),
+            "broker_execution": False, "approval_decision": decision}
