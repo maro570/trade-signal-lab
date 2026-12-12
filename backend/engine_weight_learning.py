@@ -29,7 +29,7 @@ def suggest_engine_weights(records: list[dict[str, Any]], current: dict[str, Any
                int(row.get("horizon_candles", 0)))
         comparable[key][model].append(row)
 
-    samples: dict[str, list[tuple[float, float, int]]] = defaultdict(list)
+    samples: dict[str, list[tuple[float, float | None, int, int]]] = defaultdict(list)
     qualified_groups = 0
     for group in comparable.values():
         eligible = {model: rows for model, rows in group.items() if len(rows) >= minimum_samples}
