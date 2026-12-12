@@ -3461,7 +3461,7 @@ def _auto_live_resume_fields(account_mode: str, instrument: str, timeframe: str,
     same_market = (previous.get("instrument") == instrument.upper()
                    and previous.get("timeframe") == timeframe)
     same_scan = previous.get("scan_all") == ("1" if scan_all_assets else "0")
-    preserve_scan = same_scan and scan_all_assets
+    preserve_scan = same_scan and scan_all_assets and same_market
     return {
         "last_candle_ts": previous.get("last_candle_ts", "0") if same_market else "0",
         "day": previous.get("day", ""),
