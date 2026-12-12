@@ -4964,38 +4964,6 @@ def _require_supervisor_admin(token: str) -> None:
         raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required")
 
 
-@app.get("/ai/supervisor/learning/proposals")
-def ai_learning_proposals(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    _require_supervisor_admin(x_admin_token)
-    import learning_approval_store
-    return {"proposals": learning_approval_store.list_proposals(limit=20),
-            "approval_required": True, "configuration_write_requires_explicit_approval": True,
-            "broker_execution": False, "real_trading_enabled": False}
-
-
-@app.post("/ai/supervisor/learning/proposals/{proposal_id}/decision")
-async def ai_learning_proposal_decision(proposal_id: str, request: Request,
-                                        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    _require_supervisor_admin(x_admin_token)
-    try:
-        payload = await request.json()
-        if not isinstance(payload, dict) or set(payload) - {"decision", "note"} or "decision" not in payload:
-            raise ValueError("learning_proposal_decision_arguments_invalid")
-        if payload["decision"] not in {"approved", "rejected"}:
-            raise ValueError("invalid_proposal_decision")
-        if not isinstance(payload.get("note", ""), str) or len(payload.get("note", "")) > 240:
-            raise ValueError("invalid_decision_note")
-        import central_ai_controller
-        return central_ai_controller.review_demo_proposal(
-            proposal_id, payload["decision"], payload.get("note", "")
-        )
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc).strip("'")) from None
-    except ValueError as exc:
-        status_code = 409 if "stale" in str(exc) or "already_decided" in str(exc) or "revision" in str(exc) else 422
-        raise HTTPException(status_code=status_code, detail=str(exc)) from None
-
-
 @app.get("/ai/supervisor/workflows")
 def ai_workflow_list(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
