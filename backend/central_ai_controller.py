@@ -1,7 +1,7 @@
-"""Read-only central AI control plane for the eight engines and six strategies.
+"""Central AI control plane for the eight engines and six strategies.
 
-It composes existing read-only evidence tools and existing approval workflows.
-It never initializes configuration stores, applies settings, or sends broker orders.
+Status is read-only. Research runs persist account-tagged forward evidence but
+never apply settings or send broker orders; changes remain behind approval.
 """
 from __future__ import annotations
 
@@ -90,8 +90,9 @@ def run_research_analysis(*, symbol: str, timeframe: str,
                           candles: list[dict[str, Any]], account_mode: str = "demo") -> dict[str, Any]:
     """Coordinate the production research path using account-isolated settings.
 
-    Both ensembles receive the same closed-candle window and versioned settings.
-    Fusion remains fail-closed. This function has no broker execution capability.
+    Both ensembles receive the same closed-candle window and account-scoped settings.
+    Forward outcomes are journaled by account. Fusion remains fail-closed and this
+    function has no broker execution capability.
     """
     if timeframe not in {"1m", "5m", "15m", "30m", "1h", "4h"}:
         raise ValueError("unsupported_timeframe")
