@@ -1169,14 +1169,16 @@ object TradeApiClient {
     fun advanceAgentWorkflow(
         baseUrl: String,
         adminToken: String,
-        runId: String
+        runId: String,
+        outcome: String = "completed"
     ): JSONObject {
         require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب." }
         require(runId.matches(Regex("[a-f0-9]{32}"))) { "معرّف دورة التحليل غير صالح." }
+        require(outcome in setOf("completed", "failed", "blocked")) { "حالة مرحلة التحليل غير صالحة." }
         requireServerReady(baseUrl)
         val req = request(baseUrl, "/ai/supervisor/workflows/$runId/step")
             .header("X-Admin-Token", adminToken.trim())
-            .post(JSONObject().put("outcome", "completed").toString().toRequestBody(jsonType)).build()
+            .post(JSONObject().put("outcome", outcome).toString().toRequestBody(jsonType)).build()
         researchHttp.newCall(req).execute().use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${text.take(400)}")
