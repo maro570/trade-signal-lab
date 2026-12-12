@@ -88,3 +88,22 @@ def test_workflow_api_rejects_daily_timeframe(monkeypatch, tmp_path):
         json={"account_mode": "demo", "instrument": "EURUSD", "timeframe": "1d"},
     )
     assert response.status_code == 422
+
+
+def test_central_controller_endpoint_is_admin_protected_and_read_only(monkeypatch, tmp_path):
+    import central_ai_controller
+
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "w" * 40)
+    monkeypatch.setenv("TSL_AI_LEARNING_DB_PATH", str(tmp_path / "workflow.sqlite3"))
+    monkeypatch.setattr(central_ai_controller, "status", lambda: {
+        "controller": "central_ai_supervisor", "engine_count": 8, "strategy_count": 6,
+        "broker_execution": False, "real_trading_enabled": False,
+    })
+    client = TestClient(main.app)
+    assert client.get("/ai/supervisor/central-controller").status_code == 403
+    response = client.get("/ai/supervisor/central-controller", headers=_headers())
+    assert response.status_code == 200
+    assert response.json()["engine_count"] == 8
+    assert response.json()["strategy_count"] == 6
+    assert response.json()["broker_execution"] is False
+    assert response.json()["real_trading_enabled"] is False
