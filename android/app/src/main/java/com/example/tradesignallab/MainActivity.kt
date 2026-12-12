@@ -1953,7 +1953,7 @@ private fun TradeDashboard() {
                                             style = MaterialTheme.typography.labelSmall)
                                     }
                                     Text("إشراف " + controller.optInt("engine_count") + " محركات و" + controller.optInt("strategy_count") + " استراتيجيات • إصدارات المحركات " + engineBlock.optInt("revision") + " والاستراتيجيات " + strategyBlock.optInt("revision"), style = MaterialTheme.typography.bodySmall)
-                                    Text("توقعات Demo المحسومة: " + forward.optInt("samples") + " • موافقات التعلم المعلقة: " + controller.optInt("pending_approval_count"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("توقعات Demo المحسومة: " + forward.optInt("records_scanned") + " • موافقات التعلم المعلقة: " + controller.optInt("pending_approval_count"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text("التعلم من Demo فقط • لا تغييرات تلقائية • لا تنفيذ أوامر • Real معطل", style = MaterialTheme.typography.labelSmall, color = Color(0xFF65DDB0))
                                 }
                             }
