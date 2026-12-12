@@ -4854,11 +4854,12 @@ def strategy_ensemble_endpoint(req: AnalyzeRequest):
         }.get(category, "unknown")
         if market == "metals" and req.symbol.upper().startswith(("USOIL", "UKOIL", "XNG", "NGAS")):
             market = "energies"
-        saved_config = strategy_config_store.get_config()
-        report = evaluate_strategies(req.candles, req.timeframe,
-            config={"global": saved_config["global"], "strategies": saved_config["strategies"]},
-            market=market)
-        return {"symbol": req.symbol, "timeframe": req.timeframe, "market": market,
+        with strategy_config_store.account_scope(req.account_mode):
+            saved_config = strategy_config_store.get_config()
+            report = evaluate_strategies(req.candles, req.timeframe,
+                config={"global": saved_config["global"], "strategies": saved_config["strategies"]},
+                market=market)
+        return {"symbol": req.symbol, "timeframe": req.timeframe, "account_mode": req.account_mode, "market": market,
                 "market_classification_source": category_source,
                 "strategy_config_revision": saved_config["revision"],
                 "execution": "analysis_only", "research": report}
@@ -6405,11 +6406,16 @@ def eight_engine_ensemble_endpoint(
         raise HTTPException(status_code=422, detail="Eight-engine inference requires at least 512 chronological candles")
     try:
         from eight_engine_runtime import run_eight_engine_ensemble
-        report = run_eight_engine_ensemble(req.candles, req.timeframe, prediction_length=3)
+        with engine_config_store.account_scope(req.account_mode):
+            engine_config = engine_config_store.get_config()
+            report = run_eight_engine_ensemble(req.candles, req.timeframe,
+                                               prediction_length=3, engine_config=engine_config)
         from forecast_monitor import record_engine_ensemble_forecasts
         calibration_journal = record_engine_ensemble_forecasts(
-            symbol=req.symbol, timeframe=req.timeframe, candles=req.candles, ensemble=report)
+            symbol=req.symbol, timeframe=req.timeframe, candles=req.candles,
+            ensemble=report, account_mode=req.account_mode)
         return {"symbol": req.symbol, "timeframe": req.timeframe,
+                "account_mode": req.account_mode,
                 "execution": "research_only_no_orders_sent", "ensemble": report,
                 "forward_calibration_journal": calibration_journal}
     except ValueError as exc:
