@@ -19,6 +19,7 @@ Send the server's X-Admin-Token: APP_CONFIG_TOKEN header:
 | POST | /research/strategy-ensemble | Evaluate strategy signals with the saved configuration |
 | POST | /research/eight-engine-ensemble | Run all eight approved engines for the selected timeframe; incomplete ensembles return WAIT |
 | POST | /research/walk-forward | Cost-aware chronological holdout evaluation on supplied timestamped OHLC |
+| POST | /research/monte-carlo-risk | Admin-only Demo-return bootstrap stress test with fixed seed 42 and 100–5000 simulations |
 | GET | /ai/supervisor/strategy-family-performance | Demo-only per-strategy/per-instrument/timeframe evidence |
 | GET | /ai/supervisor/optimization/proposals | Read-only adjustment suggestions from Demo evidence |
 
@@ -58,7 +59,9 @@ The optimizer endpoint only returns proposed small weight changes. It never writ
 
 ## Walk-forward evaluation limitations
 
-The /research/walk-forward endpoint requires 120–2000 timestamped candles and a caller-supplied round-trip cost estimate in basis points. It uses a chronological warm-up/holdout split; each signal uses only prior candles, enters at the next candle open and exits at that candle close. The response explicitly labels its input as caller_supplied_ohlc_not_broker_verified. This endpoint does not fetch Exness historical candles, independently verify the data source, model intrabar stops/targets, or approve a strategy for Real. Obtain and validate historical data from a supported source before treating results as evidence about live Exness performance.
+The /research/walk-forward endpoint requires 120–2000 timestamped candles and a caller-supplied round-trip cost estimate in basis points. It uses an expanding chronological warm-up followed by three contiguous, non-overlapping out-of-sample windows; each signal uses only prior closed candles, enters at the next candle open and exits at that candle close. Each strategy/window reports net expectancy, drawdown and longest losing streak; windows with fewer than 30 resolved signals are marked insufficient and never promote a strategy. The response explicitly labels its input as caller_supplied_ohlc_not_broker_verified. This endpoint does not fetch Exness historical candles, independently verify the data source, model intrabar stops/targets, or approve a strategy for Real. Obtain and validate historical data from a supported source before treating results as evidence about live Exness performance.
+
+The /research/monte-carlo-risk endpoint accepts only Demo returns, requires the admin token, uses fixed seed 42, and permits 100–5,000 simulations. It is a deterministic bootstrap stress test, not a forecast or a trade recommendation. Real returns are rejected; no settings, limits or orders are changed.
 
 ## Safety gates
 
