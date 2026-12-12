@@ -2389,6 +2389,39 @@ private fun TradeDashboard() {
                                     }
                                 }
                                 Text(learningProposalStatus, style = MaterialTheme.typography.bodySmall)
+                                OutlinedButton(
+                                    enabled = !learningProposalBusy && serverConnected && appConfigToken.isNotBlank(),
+                                    onClick = {
+                                        learningProposalBusy = true
+                                        learningProposalStatus = "جارٍ تقييم أدلة Demo المغلقة والتوقعات المحققة؛ لن تتغير الإعدادات تلقائيًا."
+                                        scope.launch {
+                                            val created = withContext(Dispatchers.IO) {
+                                                runCatching { TradeApiClient.createLearningProposal(baseUrl, appConfigToken) }
+                                            }
+                                            created.onSuccess { response ->
+                                                learningProposalStatus = when (response.optString("status")) {
+                                                    "pending" -> "تم إنشاء اقتراح جديد. راجع الأدلة والتغييرات المقترحة ثم وافق أو ارفض."
+                                                    "not_eligible" -> "لا توجد أدلة Demo كافية لتغيير آمن • صفقات مغلقة: " +
+                                                        response.optInt("closed_demo_samples") + " • توقعات محققة: " +
+                                                        response.optInt("forward_forecast_samples")
+                                                    else -> "انتهى تقييم Demo: " + response.optString("status", "نتيجة غير معروفة")
+                                                }
+                                            }.onFailure {
+                                                learningProposalStatus = "تعذر إنشاء الاقتراح: " + (it.message ?: "خطأ اتصال")
+                                            }
+                                            val latest = withContext(Dispatchers.IO) {
+                                                runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) }
+                                            }
+                                            latest.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
+                                                .onFailure { learningProposalStatus += " • تعذر تحديث قائمة الموافقات." }
+                                            learningProposalBusy = false
+                                            statsRefreshTrigger++
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(if (learningProposalBusy) "جارٍ تقييم الأدلة..." else "حلّل Demo وأنشئ اقتراح تحسين للموافقة")
+                                }
                                 if (learningProposalItems.length() == 0) {
                                     Text("لا توجد اقتراحات معلقة.", style = MaterialTheme.typography.bodySmall)
                                 } else {
