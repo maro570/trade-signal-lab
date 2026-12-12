@@ -5487,10 +5487,10 @@ def create_ai_learning_proposal(account_mode: str = "demo",
 
 
 @app.get("/ai/supervisor/optimization/proposals/pending")
-def list_ai_learning_proposals(limit: int = 20,
+def list_ai_learning_proposals(limit: int = 20, account_mode: str | None = None,
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
-    return {"items": learning_approval_store.list_proposals(limit),
+    return {"items": learning_approval_store.list_proposals(limit, account_mode),
             "execution": "approval_workflow_only", "real_trading_enabled": False}
 
 
@@ -5507,11 +5507,14 @@ def decide_ai_learning_proposal(req: LearningProposalDecisionRequest,
     _require_supervisor_admin(x_admin_token)
     try:
         proposal = learning_approval_store.get_proposal(req.proposal_id)
+        account_mode = proposal.get("account_mode", "demo")
+        if account_mode not in {"demo", "real"}:
+            raise HTTPException(status_code=409, detail="proposal_account_mode_invalid")
         if not req.confirm:
             rejected = learning_approval_store.decide(req.proposal_id, "rejected", req.note or "user_rejected")
             ai_supervisor.record_event(
                 event_id=f"learning-proposal-rejected:{req.proposal_id}",
-                account_mode="system", event_type="ai_review",
+                account_mode=account_mode, event_type="ai_review",
                 payload={"status": "rejected", "component": "demo_learning_approval",
                          "reason": "explicit_user_rejection",
                          "details": {"proposal_id": req.proposal_id,
@@ -5534,48 +5537,56 @@ def decide_ai_learning_proposal(req: LearningProposalDecisionRequest,
             isinstance(row, dict) and str(row.get("action", "")).startswith("suggest_")
             for row in engine_suggestions if isinstance(engine_suggestions, list)
         )
-        if evidence.get("account_mode") != "demo" or evidence.get("real_data_used") is not False:
-            raise HTTPException(status_code=409, detail="proposal_demo_evidence_invalid")
+        if evidence.get("account_mode") != account_mode or evidence.get("real_data_used") is not (account_mode == "real"):
+            raise HTTPException(status_code=409, detail="proposal_account_evidence_invalid")
+        if account_mode == "real" and (qualified_strategy or qualified_parameter):
+            raise HTTPException(status_code=409, detail="real_strategy_learning_requires_verified_net_pnl_and_attribution")
         if not (qualified_strategy or qualified_parameter or qualified_engine):
-            raise HTTPException(status_code=409, detail="insufficient_demo_evidence_approval_blocked")
-        strategy_now = strategy_config_store.get_config()
-        engines_now = engine_config_store.get_config()
-        if (strategy_now["revision"] != proposal["base_strategy_revision"]
-                or engines_now["revision"] != proposal["base_engine_revision"]):
-            learning_approval_store.decide(req.proposal_id, "stale", "configuration_revision_changed")
-            raise HTTPException(status_code=409, detail="proposal_stale_refresh_required")
-        strategy_saved = False
-        engine_saved = False
-        try:
-            if proposal["engine_config"] != {"global": engines_now["global"], "engines": engines_now["engines"]}:
-                engine_config_store.save_config(proposal["engine_config"],
-                    expected_revision=engines_now["revision"], reason="approved_demo_learning_proposal")
-                engine_saved = True
-            if proposal["strategy_config"] != {"global": strategy_now["global"], "strategies": strategy_now["strategies"]}:
-                strategy_config_store.save_config(proposal["strategy_config"],
-                    expected_revision=strategy_now["revision"], reason="approved_demo_learning_proposal")
-                strategy_saved = True
-        except Exception:
-            # Best-effort compensating rollback if the second config store rejects the update.
-            if engine_saved:
-                latest = engine_config_store.get_config()
-                engine_config_store.rollback(engines_now["revision"], expected_revision=latest["revision"])
-            if strategy_saved:
-                latest = strategy_config_store.get_config()
-                strategy_config_store.rollback(strategy_now["revision"], expected_revision=latest["revision"])
-            raise
+            raise HTTPException(status_code=409, detail="insufficient_account_evidence_approval_blocked")
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            stack.enter_context(engine_config_store.account_scope(account_mode))
+            stack.enter_context(strategy_config_store.account_scope(account_mode))
+            strategy_now = strategy_config_store.get_config()
+            engines_now = engine_config_store.get_config()
+            if (strategy_now["revision"] != proposal["base_strategy_revision"]
+                    or engines_now["revision"] != proposal["base_engine_revision"]):
+                learning_approval_store.decide(req.proposal_id, "stale", "configuration_revision_changed")
+                raise HTTPException(status_code=409, detail="proposal_stale_refresh_required")
+            strategy_saved = False
+            engine_saved = False
+            try:
+                if proposal["engine_config"] != {"global": engines_now["global"], "engines": engines_now["engines"]}:
+                    engine_config_store.save_config(proposal["engine_config"],
+                        expected_revision=engines_now["revision"], reason=f"approved_{account_mode}_learning_proposal")
+                    engine_saved = True
+                if proposal["strategy_config"] != {"global": strategy_now["global"], "strategies": strategy_now["strategies"]}:
+                    strategy_config_store.save_config(proposal["strategy_config"],
+                        expected_revision=strategy_now["revision"], reason=f"approved_{account_mode}_learning_proposal")
+                    strategy_saved = True
+            except Exception:
+                if engine_saved:
+                    latest = engine_config_store.get_config()
+                    engine_config_store.rollback(engines_now["revision"], expected_revision=latest["revision"])
+                if strategy_saved:
+                    latest = strategy_config_store.get_config()
+                    strategy_config_store.rollback(strategy_now["revision"], expected_revision=latest["revision"])
+                raise
+            strategy_revision = strategy_config_store.get_config()["revision"]
+            engine_revision = engine_config_store.get_config()["revision"]
         approved = learning_approval_store.decide(req.proposal_id, "approved", req.note or "user_approved")
         ai_supervisor.record_event(
             event_id=f"learning-proposal-approved:{req.proposal_id}",
-            account_mode="system", event_type="ai_review",
-            payload={"status": "approved", "component": "demo_learning_approval",
+            account_mode=account_mode, event_type="ai_review",
+            payload={"status": "approved", "component": f"{account_mode}_learning_approval",
                      "reason": "explicit_user_approval",
                      "details": {"proposal_id": req.proposal_id,
                                  "strategy_changed": strategy_saved,
                                  "engine_changed": engine_saved}})
-        return {"status": approved["status"], "settings_changed": strategy_saved or engine_saved,
-                "strategy_revision": strategy_config_store.get_config()["revision"],
-                "engine_revision": engine_config_store.get_config()["revision"],
+        return {"status": approved["status"], "account_mode": account_mode,
+                "settings_changed": strategy_saved or engine_saved,
+                "strategy_revision": strategy_revision,
+                "engine_revision": engine_revision,
                 "orders_sent": False, "real_trading_enabled": False}
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from None
