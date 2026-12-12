@@ -621,7 +621,7 @@ private fun TradeDashboard() {
         }
     }
 
-    LaunchedEffect(activeScreen, baseUrl, backendApiToken, appConfigToken, statsRefreshTrigger) {
+    LaunchedEffect(activeScreen, baseUrl, backendApiToken, appConfigToken, statsRefreshTrigger, liveAccountMode) {
         if (activeScreen == "stats") {
             statsLoading = true
             statsLoadText = "جارٍ تحميل تقارير الأداء من الخادم..."
@@ -646,17 +646,17 @@ private fun TradeDashboard() {
                             .onSuccess { strategies = it.optJSONArray("results") ?: JSONArray() }
                         runCatching { TradeApiClient.aiSupervisorEvents(baseUrl, appConfigToken, "system", 100) }
                             .onSuccess { events = it.optJSONArray("items") ?: JSONArray() }
-                        runCatching { TradeApiClient.getStrategyConfig(baseUrl, appConfigToken) }
+                        runCatching { TradeApiClient.getStrategyConfig(baseUrl, appConfigToken, liveAccountMode) }
                             .onSuccess { controls = it }
-                        runCatching { TradeApiClient.getStrategyConfigHistory(baseUrl, appConfigToken) }
+                        runCatching { TradeApiClient.getStrategyConfigHistory(baseUrl, appConfigToken, liveAccountMode) }
                             .onSuccess { controlHistory = it.optJSONArray("items") ?: JSONArray() }
-                        runCatching { TradeApiClient.getEngineConfig(baseUrl, appConfigToken) }
+                        runCatching { TradeApiClient.getEngineConfig(baseUrl, appConfigToken, liveAccountMode) }
                             .onSuccess { engines = it }
-                        runCatching { TradeApiClient.getEngineConfigHistory(baseUrl, appConfigToken) }
+                        runCatching { TradeApiClient.getEngineConfigHistory(baseUrl, appConfigToken, liveAccountMode) }
                             .onSuccess { engineHistory = it.optJSONArray("items") ?: JSONArray() }
                         runCatching { TradeApiClient.getDemoOptimizationProposals(baseUrl, appConfigToken) }
                             .onSuccess { optimization = it }
-                        runCatching { TradeApiClient.centralAiControllerStatus(baseUrl, appConfigToken) }
+                        runCatching { TradeApiClient.centralAiControllerStatus(baseUrl, appConfigToken, liveAccountMode) }
                             .onSuccess { centralController = it }
                         runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) }
                             .onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
@@ -707,7 +707,7 @@ private fun TradeDashboard() {
         }
     }
 
-    LaunchedEffect(activeScreen, serverConnected, baseUrl, backendApiToken, appConfigToken) {
+    LaunchedEffect(activeScreen, serverConnected, baseUrl, backendApiToken, appConfigToken, liveAccountMode) {
         if (activeScreen in setOf("home", "ai") && serverConnected && backendApiToken.isNotBlank()) {
             if (activeScreen == "ai" && appConfigToken.isNotBlank()) localAiStatusLoading = true
             val dashboardData = withContext(Dispatchers.IO) {
@@ -716,7 +716,7 @@ private fun TradeDashboard() {
                     runCatching { TradeApiClient.modelRuntimeStatus(baseUrl) }.getOrNull(),
                     runCatching { TradeApiClient.aiProviderStatus(baseUrl) }.getOrNull(),
                     if (appConfigToken.isNotBlank()) runCatching {
-                        TradeApiClient.getStrategyConfig(baseUrl, appConfigToken)
+                        TradeApiClient.getStrategyConfig(baseUrl, appConfigToken, liveAccountMode)
                     }.getOrNull() else null
                 )
             }
