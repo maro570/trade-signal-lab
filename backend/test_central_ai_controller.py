@@ -13,6 +13,9 @@ def test_controller_reports_all_engines_and_strategies_without_execution(tmp_pat
     assert result["real_data_used_for_learning"] is False
     assert result["automatic_configuration_changes"] is False
     assert result["broker_execution"] is False
+    assert not (tmp_path / "engines.sqlite3").exists()
+    assert not (tmp_path / "strategies.sqlite3").exists()
+    assert not (tmp_path / "learning.sqlite3").exists()
 
 
 def test_controller_does_not_propose_changes_without_demo_evidence(tmp_path, monkeypatch):
