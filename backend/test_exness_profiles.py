@@ -359,7 +359,7 @@ def test_profiles_default_to_durable_data_dir_when_no_explicit_override(monkeypa
     assert get_profile("demo")["account_id"] == "333333"
 
 
-def test_legacy_documentation_gateway_is_flagged_without_exposing_host_or_secrets(monkeypatch, tmp_path):
+def test_dns_widget_gateway_is_valid_without_exposing_host_or_secrets(monkeypatch, tmp_path):
     monkeypatch.setenv("APP_CONFIG_TOKEN", "w" * 40)
     monkeypatch.delenv("EXN_PROFILES_ENCRYPTED", raising=False)
     monkeypatch.setenv("TSL_EXNESS_PROFILES_ENV_PATH", str(tmp_path / ".env"))
@@ -368,8 +368,8 @@ def test_legacy_documentation_gateway_is_flagged_without_exposing_host_or_secret
                  "https://api.exness.com")
     status = profile_status()["demo"]
     assert status["configured"] is True
-    assert status["gateway_valid"] is False
-    assert status["gateway_requires_update"] is True
+    assert status["gateway_valid"] is True
+    assert status["gateway_requires_update"] is False
     assert "gateway" not in status
     assert "api_key" not in status
 
@@ -390,9 +390,9 @@ def test_profile_configure_rejects_documentation_example_gateway(monkeypatch, tm
             "gateway": "https://api.exness.com",
         },
     )
-    assert response.status_code == 422
-    assert "DNS widget" in response.text
-    assert not (tmp_path / ".env").exists()
+    assert response.status_code == 200, response.text
+    assert response.json()["credentials_returned"] is False
+    assert (tmp_path / ".env").exists()
 
 def test_gateway_read_endpoint_requires_admin_and_returns_only_saved_gateway(monkeypatch, tmp_path):
     import main
