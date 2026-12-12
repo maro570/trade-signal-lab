@@ -55,6 +55,7 @@ fun AnalysisWorkbench(
     var busy by remember { mutableStateOf(false) }
     var stageIndex by remember { mutableStateOf(-1) }
     var workflowRunId by remember { mutableStateOf("") }
+    var workflowNotice by remember { mutableStateOf("") }
     var stage by remember { mutableStateOf("اختر أداة وفريمًا ثم شغّل التحليل البحثي.") }
     var result by remember { mutableStateOf<JSONObject?>(null) }
     var indicatorResult by remember { mutableStateOf<JSONObject?>(null) }
@@ -115,6 +116,7 @@ fun AnalysisWorkbench(
                         indicatorNotice = ""
                         stage = "جارٍ بدء دورة المنسّق المركزي وجلب شموع Exness Demo..."
                         workflowRunId = ""
+                        workflowNotice = ""
                         scope.launch {
                             val workflowStart = withContext(Dispatchers.IO) {
                                 runCatching {
@@ -126,6 +128,9 @@ fun AnalysisWorkbench(
                             }
                             workflowRunId = workflowStart.getOrNull()
                                 ?.optJSONObject("run")?.optString("run_id").orEmpty()
+                            if (workflowStart.isFailure || workflowRunId.isBlank()) {
+                                workflowNotice = "تعذر ربط دورة التحليل المحفوظة بالخادم؛ سيظل التقدم المعروض محليًا ولن ندّعي مزامنة المنسّق."
+                            }
                             val candlesResult = withContext(Dispatchers.IO) {
                                 runCatching {
                                     TradeApiClient.setApiToken(backendApiToken)
@@ -146,9 +151,10 @@ fun AnalysisWorkbench(
                             }
                             val candles = candlesResult.getOrThrow()
                             if (workflowRunId.isNotBlank()) {
-                                withContext(Dispatchers.IO) {
+                                val advanced = withContext(Dispatchers.IO) {
                                     runCatching { TradeApiClient.advanceAgentWorkflow(baseUrl, adminToken, workflowRunId) }
                                 }
+                                if (advanced.isFailure) workflowNotice = "تعذر تحديث مرحلة المنسّق المحفوظة؛ تقدم الشاشة يعكس تنفيذ التحليل المحلي فقط."
                             }
                             stageIndex = 1
                             stage = "تم جلب ${candles.length()} شمعة. جارٍ التحقق وحساب المؤشرات الفنية..."
@@ -204,7 +210,10 @@ fun AnalysisWorkbench(
                                         val advanced = runCatching {
                                             TradeApiClient.advanceAgentWorkflow(baseUrl, adminToken, workflowRunId)
                                         }
-                                        if (advanced.isFailure) return@withContext
+                                        if (advanced.isFailure) {
+                                            workflowNotice = "تعذر إكمال تحديث مراحل المنسّق؛ تم الاحتفاظ بنتيجة التحليل دون اعتبار دورة الخادم مكتملة."
+                                            return@withContext
+                                        }
                                     }
                                 }
                             }
@@ -268,6 +277,7 @@ fun AnalysisWorkbench(
                     }
                 }
                 AnalysisProgressRail(stageIndex = stageIndex, busy = busy, failed = error.isNotBlank())
+                if (workflowNotice.isNotBlank()) Text(workflowNotice, color = Color(0xFFFFC36B), style = MaterialTheme.typography.labelSmall)
                 if (busy) {
                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
