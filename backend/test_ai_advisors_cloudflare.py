@@ -50,7 +50,7 @@ class _FakeAsyncClient:
         })
 
 
-def test_cloudflare_supervisor_review_omits_unsupported_max_tokens(monkeypatch):
+def test_cloudflare_supervisor_review_omits_model_specific_max_tokens(monkeypatch):
     _FakeAsyncClient.requests = []
     monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-token")
     monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "test-account")
@@ -70,7 +70,7 @@ def test_cloudflare_supervisor_review_omits_unsupported_max_tokens(monkeypatch):
     assert "max_tokens" not in body
 
 
-def test_cloudflare_chat_omits_unsupported_max_tokens(monkeypatch):
+def test_cloudflare_chat_omits_model_specific_max_tokens(monkeypatch):
     _FakeAsyncClient.requests = []
     monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-token")
     monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "test-account")
