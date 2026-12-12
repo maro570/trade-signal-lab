@@ -4771,6 +4771,8 @@ def get_strategy_config(account_mode: str = "demo",
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     """Read versioned account-scoped strategy controls; research-only."""
     _require_supervisor_admin(x_admin_token)
+    if account_mode not in {"demo", "real"}:
+        raise HTTPException(422, "account_mode must be demo or real")
     with strategy_config_store.account_scope(account_mode):
         return strategy_config_store.get_config()
 
@@ -4779,6 +4781,8 @@ def get_strategy_config(account_mode: str = "demo",
 def get_strategy_config_history(limit: int = 30, account_mode: str = "demo",
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
+    if account_mode not in {"demo", "real"}:
+        raise HTTPException(422, "account_mode must be demo or real")
     try:
         with strategy_config_store.account_scope(account_mode):
             return {"items": strategy_config_store.history(limit)}
@@ -4791,6 +4795,8 @@ async def update_strategy_config(request: Request, account_mode: str = "demo",
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     """Save an explicit, authenticated user edit to research-only strategy controls."""
     _require_supervisor_admin(x_admin_token)
+    if account_mode not in {"demo", "real"}:
+        raise HTTPException(422, "account_mode must be demo or real")
     try:
         payload = await request.json()
         if not isinstance(payload, dict):
@@ -4812,6 +4818,8 @@ async def update_strategy_config(request: Request, account_mode: str = "demo",
 async def rollback_strategy_config(request: Request, account_mode: str = "demo",
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
+    if account_mode not in {"demo", "real"}:
+        raise HTTPException(422, "account_mode must be demo or real")
     try:
         payload = await request.json()
         if not isinstance(payload, dict) or set(payload) != {"revision", "expected_revision"}:
@@ -5015,6 +5023,8 @@ def _require_supervisor_admin(token: str) -> None:
 def ai_central_controller_status(account_mode: str = "demo",
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
+    if account_mode not in {"demo", "real"}:
+        raise HTTPException(422, "account_mode must be demo or real")
     import central_ai_controller
     return central_ai_controller.status(account_mode)
 
@@ -6344,6 +6354,8 @@ async def ai_review_endpoint(req: AIReviewRequest):
 def get_engine_config(account_mode: str = "demo",
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
+    if account_mode not in {"demo", "real"}:
+        raise HTTPException(422, "account_mode must be demo or real")
     with engine_config_store.account_scope(account_mode):
         return engine_config_store.get_config()
 
@@ -6352,6 +6364,8 @@ def get_engine_config(account_mode: str = "demo",
 def get_engine_config_history(limit: int = 30, account_mode: str = "demo",
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
+    if account_mode not in {"demo", "real"}:
+        raise HTTPException(422, "account_mode must be demo or real")
     try:
         with engine_config_store.account_scope(account_mode):
             return {"items": engine_config_store.history(limit)}
@@ -6364,6 +6378,8 @@ async def update_engine_config(request: Request, account_mode: str = "demo",
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     """Save explicit, authenticated research-only engine weights and timeframe coverage."""
     _require_supervisor_admin(x_admin_token)
+    if account_mode not in {"demo", "real"}:
+        raise HTTPException(422, "account_mode must be demo or real")
     try:
         payload = await request.json()
         if not isinstance(payload, dict):
@@ -6383,6 +6399,8 @@ async def update_engine_config(request: Request, account_mode: str = "demo",
 async def rollback_engine_config(request: Request, account_mode: str = "demo",
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
+    if account_mode not in {"demo", "real"}:
+        raise HTTPException(422, "account_mode must be demo or real")
     try:
         payload = await request.json()
         if not isinstance(payload, dict) or set(payload) != {"revision", "expected_revision"}:
