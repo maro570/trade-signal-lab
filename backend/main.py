@@ -5390,7 +5390,7 @@ def ai_supervisor_demo_optimization_proposals(account_mode: str = "demo",
 @app.post("/ai/supervisor/optimization/proposals")
 def create_ai_learning_proposal(account_mode: str = "demo",
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    """Persist an account-scoped proposal; Real may tune engines from isolated forward forecasts only."""
+    """Persist an account-scoped proposal; Real tuning uses isolated forward engine and strategy-signal evidence."""
     _require_supervisor_admin(x_admin_token)
     if account_mode not in {"demo", "real"}:
         raise HTTPException(422, "account_mode must be demo or real")
@@ -5440,10 +5440,10 @@ def create_ai_learning_proposal(account_mode: str = "demo",
         ai_supervisor.record_event(
             event_id=f"learning-proposal-pending:{proposal['proposal_id']}",
             account_mode="real", event_type="ai_review",
-            payload={"status": "pending", "component": "real_engine_learning_approval",
-                     "reason": "account_scoped_forward_forecast_evidence",
+            payload={"status": "pending", "component": "real_learning_approval",
+                     "reason": "account_scoped_forward_forecast_and_strategy_signal_evidence",
                      "details": {"proposal_id": proposal["proposal_id"],
-                                 "summary": "مقترح محركات لحساب Real مبني على دقة التوقعات الخاصة به فقط؛ لم تُستخدم نتائج صفقات Real غير المتحققة."}})
+                                 "summary": "مقترح تحسين لحساب Real مبني على توقعاته وإشارات استراتيجياته المستقبلية فقط؛ لم تُستخدم أرباح أو خسائر صفقات غير متحققة."}})
         return {"proposal_id": proposal["proposal_id"], "status": "pending",
                 "account_mode": "real", "evidence": evidence,
                 "base_strategy_revision": strategy["revision"], "base_engine_revision": engines["revision"],
