@@ -1,0 +1,26 @@
+import central_ai_controller
+
+
+def test_controller_reports_all_engines_and_strategies_without_execution(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_ENGINE_CONFIG_DB_PATH", str(tmp_path / "engines.sqlite3"))
+    monkeypatch.setenv("TSL_STRATEGY_CONFIG_DB_PATH", str(tmp_path / "strategies.sqlite3"))
+    monkeypatch.setenv("TSL_AI_LEARNING_DB_PATH", str(tmp_path / "learning.sqlite3"))
+    result = central_ai_controller.status()
+    assert result["controller"] == "central_ai_supervisor"
+    assert result["engine_count"] == 8
+    assert result["strategy_count"] == 6
+    assert result["engines"]["all_required_enabled"] is True
+    assert result["real_data_used_for_learning"] is False
+    assert result["automatic_configuration_changes"] is False
+    assert result["broker_execution"] is False
+
+
+def test_controller_does_not_propose_changes_without_demo_evidence(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_ENGINE_CONFIG_DB_PATH", str(tmp_path / "engines.sqlite3"))
+    monkeypatch.setenv("TSL_STRATEGY_CONFIG_DB_PATH", str(tmp_path / "strategies.sqlite3"))
+    monkeypatch.setenv("TSL_AI_LEARNING_DB_PATH", str(tmp_path / "learning.sqlite3"))
+    result = central_ai_controller.create_demo_proposal()
+    assert result["created"] is False
+    assert result["reason"] == "demo_evidence_does_not_qualify"
+    assert result["real_data_used"] is False
+    assert result["broker_execution"] is False
