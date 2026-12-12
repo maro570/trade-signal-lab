@@ -2869,7 +2869,7 @@ def _auto_live_execute_candidate(candidate: dict) -> dict:
     blocked = _auto_live_flags(mode)
     if blocked:
         raise ValueError("automatic_execution_gate:" + blocked)
-    lifecycle = auto_live.get_state()
+    lifecycle = auto_live.get_state(mode)
     if lifecycle.get("lifecycle_status") != "healthy" or lifecycle.get("account_mode") != mode:
         raise ValueError("automatic_execution_requires_healthy_selected_account_lifecycle")
     confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
@@ -2983,6 +2983,13 @@ def _auto_live_close_opposite_position(client, account_mode: str, instrument: st
 
 
 def _auto_live_cycle() -> dict:
+    """Run only the selected account's isolated cycle; switching never resets either account."""
+    mode = auto_live.active_account()
+    with auto_live.account_scope(mode):
+        return _auto_live_cycle_for_active_account()
+
+
+def _auto_live_cycle_for_active_account() -> dict:
     """One evaluation pass. Safe to call repeatedly; acts at most once per closed candle."""
     st = auto_live.get_state()
     if st["armed"] != "1":
@@ -3377,6 +3384,19 @@ def _auto_live_cycle() -> dict:
         logging.exception("Unified Exness research cycle failed closed")
         return done("WAIT", "research_pipeline_blocked:" + type(exc).__name__ + ":" + str(exc)[:140])
 
+@app.post("/exness/live/auto/select")
+def exness_live_auto_select(req: AutoLiveAccountSelectRequest):
+    """Switch the active account without arming, stopping, or resetting either account."""
+    if req.account_mode not in {"demo", "real"}:
+        raise HTTPException(422, "Select Demo or Real")
+    if not exness_profile_status().get(req.account_mode, {}).get("configured"):
+        raise HTTPException(422, f"{req.account_mode} Exness profile is not configured")
+    auto_live.select_account(req.account_mode)
+    result = exness_live_auto_status()
+    result["switch_notice"] = "Account selected; its saved state was resumed. No order was sent by switching."
+    return result
+
+
 @app.get("/exness/live/auto/status")
 def exness_live_auto_status():
     st = auto_live.get_state()
@@ -3399,10 +3419,10 @@ def exness_live_auto_status():
                           "open_positions_observed": int(st.get("lifecycle_positions_count", "0")),
                           "last_error": st.get("lifecycle_last_error", ""),
                           "by_account": {
-                              mode: {"status": st.get(f"lifecycle_{mode}_status", "not_checked"),
-                                     "last_check_at": st.get(f"lifecycle_{mode}_last_check_at", ""),
-                                     "open_positions_observed": int(st.get(f"lifecycle_{mode}_positions_count", "0")),
-                                     "last_error": st.get(f"lifecycle_{mode}_last_error", "")}
+                              mode: {"status": auto_live.get_state(mode).get("lifecycle_status", "not_checked"),
+                                     "last_check_at": auto_live.get_state(mode).get("lifecycle_last_check_at", ""),
+                                     "open_positions_observed": int(auto_live.get_state(mode).get("lifecycle_positions_count", "0")),
+                                     "last_error": auto_live.get_state(mode).get("lifecycle_last_error", "")}
                               for mode in ("demo", "real")},
                           "monitoring": "continuous_read_only_reconciliation_and_broker_sl_tp_verification"},
             "automatic_opposite_signal_exit_enabled": os.getenv("LIVE_AUTO_EXIT_ON_OPPOSITE_SIGNAL", "false").strip().lower() == "true",
@@ -3683,6 +3703,14 @@ def exness_live_auto_step():
 
 
 def _reconcile_live_lifecycle(account_mode: Optional[str] = None, force: bool = False) -> dict:
+    selected = account_mode or auto_live.active_account()
+    if selected not in {"demo", "real"}:
+        return {"status": "idle", "unresolved": 0, "positions": None}
+    with auto_live.account_scope(selected):
+        return _reconcile_live_lifecycle_for_account(selected, force)
+
+
+def _reconcile_live_lifecycle_for_account(account_mode: str, force: bool = False) -> dict:
     """Recover unresolved Exness operations and verify protected positions after restarts.
 
     This routine is read-only. A separate, opt-in close-only policy may request
@@ -3866,9 +3894,11 @@ _auto_live_task = None
 
 
 def _fail_closed_after_backend_restart() -> None:
-    """Require a fresh manual arm after every backend process restart."""
-    auto_live.halt("backend_restart_requires_manual_rearm")
-    auto_live.set_state(pending_candidate="", pending_expires_at="0", pending_candidate_id="")
+    """Require a fresh manual arm for each account after every backend restart."""
+    for mode in ("demo", "real"):
+        with auto_live.account_scope(mode):
+            auto_live.halt("backend_restart_requires_manual_rearm")
+            auto_live.set_state(pending_candidate="", pending_expires_at="0", pending_candidate_id="")
 
 
 
