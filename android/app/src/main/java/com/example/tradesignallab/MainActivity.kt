@@ -461,7 +461,7 @@ private fun TradeDashboard() {
             while (true) {
                 val pending = withContext(Dispatchers.IO) {
                     runCatching {
-                        TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken)
+                        TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken, liveAccountMode)
                     }
                 }
                 pending.onSuccess {
@@ -654,13 +654,13 @@ private fun TradeDashboard() {
                             .onSuccess { engines = it }
                         runCatching { TradeApiClient.getEngineConfigHistory(baseUrl, appConfigToken, liveAccountMode) }
                             .onSuccess { engineHistory = it.optJSONArray("items") ?: JSONArray() }
-                        runCatching { TradeApiClient.getDemoOptimizationProposals(baseUrl, appConfigToken) }
+                        runCatching { TradeApiClient.getDemoOptimizationProposals(baseUrl, appConfigToken, liveAccountMode) }
                             .onSuccess { optimization = it }
                         runCatching { TradeApiClient.centralAiControllerStatus(baseUrl, appConfigToken, liveAccountMode) }
                             .onSuccess { centralController = it }
                         runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) }
                             .onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
-                            .onFailure { learningProposalStatus = "تعذر تحميل مقترحات Demo: ${it.message}" }
+                            .onFailure { learningProposalStatus = "تعذر تحميل مقترحات الحساب: ${it.message}" }
                         runCatching { TradeApiClient.realHistoryStatus(baseUrl, appConfigToken) }
                             .onSuccess { realHistory = it }
                             .onFailure { realHistoryStatusText = "تعذر تحميل سجل Real: ${it.message}" }
@@ -694,7 +694,7 @@ private fun TradeDashboard() {
                         else -> "تم تحميل حالة سجل Real المنفصل؛ المزامنة للقراءة فقط."
                     }
                 }
-                demoOptimizationStatus = if (demoOptimization != null) "اقتراحات مبنية على صفقات Demo المغلقة فقط • لا تغييرات تلقائية" else "لا توجد بيانات كافية أو تعذر تحميل الاقتراحات."
+                demoOptimizationStatus = if (demoOptimization != null) "مقترحات تحسين منفصلة للحساب المحدد • لا تغييرات تلقائية" else "لا توجد بيانات كافية أو تعذر تحميل الاقتراحات."
                 statsLoadText = if (appConfigToken.isBlank()) {
                     "تم تحميل أداء المحركات ومزودي AI. أدخل APP_CONFIG_TOKEN لعرض نتائج الاستراتيجيات وسجل مراجعات AI."
                 } else {
