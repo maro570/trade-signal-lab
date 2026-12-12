@@ -1,5 +1,10 @@
 version: 2.1
 
+parameters:
+  run_secure_bridge:
+    type: boolean
+    default: false
+
 jobs:
   backend-checks:
     docker:
@@ -179,6 +184,23 @@ jobs:
             node --check research/ai-evals/assertions.cjs
             node --test research/ai-evals/test_promptfoo.mjs
 
+  secure-blitz-circleci-bridge:
+    docker:
+      - image: cimg/node:22.15
+    resource_class: small
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Validate secure bridge script
+          command: node --check scripts/secure_blitz_circleci_bridge.mjs
+      - run:
+          name: Run read-only Blitz and CircleCI connectivity audit
+          command: node scripts/secure_blitz_circleci_bridge.mjs
+      - store_artifacts:
+          path: reports/secure-bridge
+          destination: secure-bridge
+
 workflows:
   trade-signal-lab-ci:
     jobs:
@@ -190,3 +212,8 @@ workflows:
       - android-debug-apk:
           requires:
             - backend-checks
+
+  secure-bridge:
+    when: << pipeline.parameters.run_secure_bridge >>
+    jobs:
+      - secure-blitz-circleci-bridge
