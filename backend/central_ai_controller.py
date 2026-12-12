@@ -33,6 +33,8 @@ def _status_for_account(account_mode: str) -> dict[str, Any]:
     learning = local_ai_tools.dispatch_tool("get_learning_control_status", {})
     if not learning.get("ok"):
         learning = {"ok": False, "evidence_blockers": ["learning_control_status_unavailable"]}
+    import learning_approval_store
+    pending_proposals = learning_approval_store.list_proposals(limit=20, account_mode=account_mode)
     import forecast_monitor
     forward_report = forecast_monitor.performance_report(
         limit=5000, minimum_samples=30, account_mode=account_mode)
@@ -73,11 +75,12 @@ def _status_for_account(account_mode: str) -> dict[str, Any]:
         "forward_engine_evidence": forward_evidence,
         "forward_strategy_evidence": strategy_forward_evidence,
         "account_scoped_configuration": True,
-        "pending_proposals": learning.get("pending_proposals", []),
-        "pending_approval_count": learning.get("pending_approval_count", 0),
+        "pending_proposals": pending_proposals,
+        "pending_approval_count": len(pending_proposals),
         "evidence_blockers": learning.get("evidence_blockers", []),
         "learning_policy": ("closed_cost_inclusive_demo_and_account_scoped_forward_forecasts" if account_mode == "demo" else "real_account_scoped_forward_engine_and_strategy_signal_evidence_only_until_trade_cost_and_attribution_verified"),
-        "real_data_used_for_learning": account_mode == "real" and forward_evidence["samples"] > 0,
+        "real_data_used_for_learning": account_mode == "real" and (
+            forward_evidence["samples"] > 0 or strategy_forward_evidence["resolved_samples"] > 0),
         "real_trade_outcomes_used": False,
         "automatic_configuration_changes": False,
         "broker_execution": False,
