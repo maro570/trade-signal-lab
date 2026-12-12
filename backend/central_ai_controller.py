@@ -33,8 +33,9 @@ def _status_for_account(account_mode: str) -> dict[str, Any]:
     learning = local_ai_tools.dispatch_tool("get_learning_control_status", {})
     if not learning.get("ok"):
         learning = {"ok": False, "evidence_blockers": ["learning_control_status_unavailable"]}
-    import learning_approval_store
-    pending_proposals = learning_approval_store.list_proposals(limit=20, account_mode=account_mode)
+    pending_proposals = learning.get("pending_proposals", []) if isinstance(learning, dict) else []
+    pending_proposals = [row for row in pending_proposals if isinstance(row, dict)
+                         and row.get("account_mode", account_mode) == account_mode][:20]
     import forecast_monitor
     forward_report = forecast_monitor.performance_report(
         limit=5000, minimum_samples=30, account_mode=account_mode)
