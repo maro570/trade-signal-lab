@@ -38,13 +38,13 @@
 **Interfaces:**
 - Produces: CircleCI artifact directory `reports/desloppify/` containing `status.json`, `open-findings.txt`, and `priority-queue.txt`.
 
-- [ ] **Step 1: Add the artifact directory and capture status**
+- [x] **Step 1: Add the artifact directory and capture status**
   - Create `reports/desloppify`.
   - Write `desloppify status --json` to `reports/desloppify/status.json`.
-- [ ] **Step 2: Capture open findings and next priority**
+- [x] **Step 2: Capture open findings and next priority**
   - Write `desloppify show --status open` to `reports/desloppify/open-findings.txt`.
   - Write `desloppify next --count 30` to `reports/desloppify/priority-queue.txt`; preserve output even if the queue command returns nonzero.
-- [ ] **Step 3: Store artifacts**
+- [x] **Step 3: Store artifacts**
   - Add `store_artifacts` for `reports/desloppify` with destination `desloppify-audit`.
 - [ ] **Step 4: Verify**
   - Run the CircleCI workflow and confirm all three files are downloadable.
@@ -57,9 +57,9 @@
 **Interfaces:**
 - Uses existing Gradle wrapper in `android/`; no new Android dependencies.
 
-- [ ] **Step 1: Run Gradle unit tests and lint before APK assembly**
+- [x] **Step 1: Run Gradle unit tests and lint before APK assembly**
   - Add a separate run step in `android-debug-apk` for `testDebugUnitTest lintDebug`.
-- [ ] **Step 2: Keep the test-only APK build and artifact unchanged**
+- [x] **Step 2: Keep the test-only APK build and artifact unchanged**
   - Retain `assembleDebug` and destination `trade-signal-lab-debug-test-only.apk`.
 - [ ] **Step 3: Verify**
   - Run CircleCI; fix actual lint failures in a separate tested batch rather than disabling lint.
@@ -74,27 +74,30 @@
 - Inputs: `cloudflare/worker.js`, `wrangler.jsonc`.
 - Output: successful syntax check and Wrangler dry-run; no deployment.
 
-- [ ] **Step 1: Add Node 22 job**
+- [x] **Step 1: Add Node 22 job**
   - Use a maintained CircleCI Node 22 image.
-- [ ] **Step 2: Add syntax and Wrangler dry-run checks**
+- [x] **Step 2: Add syntax and Wrangler dry-run checks**
   - Run `node --input-type=module --check < cloudflare/worker.js`.
   - Run `npx --yes wrangler@4 deploy cloudflare/worker.js --name trade-signal-lab --compatibility-date 2026-12-06 --dry-run`.
-- [ ] **Step 3: Add job to workflow**
+- [x] **Step 3: Add job to workflow**
   - Run it independently alongside backend checks and Desloppify.
-- [ ] **Step 4: Verify**
-  - Confirm the dry-run does not deploy or require account secrets.
+- [x] **Step 4: Verify**
+  - Confirmed CircleCI cloudflare-worker-check succeeds using syntax validation and Wrangler dry-run; no deployment step is invoked.
 
 ### Task 4: Correct the engine contract documentation
 
 **Files:**
 - Modify: `docs/STRATEGY_ENGINE_CONTROL_AND_RESEARCH.md`
 
-- [ ] **Step 1: Replace stale subset policy**
+- [x] **Step 1: Replace stale subset policy**
   - Document that all eight engines must remain enabled and eligible for the selected timeframe.
   - Document `minimum_active_engines=8`.
   - Document WAIT if any required engine fails, data is incomplete, or dispersion exceeds the cap.
-- [ ] **Step 2: Verify**
-  - Compare documentation against `backend/engine_config_store.py`, `backend/eight_engine_runtime.py`, and `backend/test_default_engine_policy.py`.
+- [x] **Step 2: Verify**
+  - Documentation and the existing eight-engine runtime contract were reviewed; the mandatory count remains eight and failures fail closed to WAIT.
+
+
+**Current verification note (2026-12-12):** CircleCI backend and Cloudflare checks have passed on the Cloudflare routing PR; the Android job is still pending. The Desloppify job passed, but its exported findings have not yet been downloaded/reviewed. Do not interpret a successful scan command as zero open findings.
 
 ### Task 5: Final verification
 
