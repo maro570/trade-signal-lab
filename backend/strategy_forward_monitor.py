@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import math
 import sqlite3
 import time
 from pathlib import Path
@@ -69,7 +70,7 @@ def record_and_resolve(*, account_mode: str, symbol: str, timeframe: str,
         if stamp > 10**12:
             stamp //= 1000
         close = float(_value(candle, "close"))
-        if stamp > 0 and stamp + interval <= now and close > 0:
+        if stamp > 0 and stamp + interval <= now and math.isfinite(close) and close > 0:
             actuals[stamp] = close
     symbol_key = symbol.strip().upper()
     origin = candles[-1]
@@ -77,7 +78,7 @@ def record_and_resolve(*, account_mode: str, symbol: str, timeframe: str,
     if origin_ts > 10**12:
         origin_ts //= 1000
     origin_close = float(_value(origin, "close"))
-    if origin_ts <= 0 or origin_close <= 0:
+    if origin_ts <= 0 or not math.isfinite(origin_close) or origin_close <= 0:
         raise ValueError("strategy_forward_origin_invalid")
 
     db = _connect()
