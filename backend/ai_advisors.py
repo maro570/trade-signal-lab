@@ -9,7 +9,7 @@ import httpx
 PROVIDERS = {
     "gemini": {"env": "GEMINI_API_KEY", "default_model": "gemini-3.8-flash", "endpoint": "https://generativelanguage.googleapis.com/v1beta/models"},
     "groq": {"env": "GROQ_API_KEY", "default_model": "openai/gpt-oss-20b", "endpoint": "https://api.groq.com/openai/v1/chat/completions"},
-    "cloudflare": {"env": "CLOUDFLARE_API_TOKEN", "default_model": "@cf/qwen/qwen3.8-27b", "endpoint": ""},
+    "cloudflare": {"env": "CLOUDFLARE_API_TOKEN", "default_model": "@cf/zai-org/glm-4.7-flash", "endpoint": ""},
     "zai": {"env": "ZAI_API_KEY", "default_model": "glm-4.7-flash", "endpoint": "https://api.z.ai/api/paas/v4/chat/completions"},
 }
 
@@ -239,9 +239,7 @@ async def review_with_provider(name: str, snapshot: dict[str, Any],
         headers["Authorization"]="Bearer "+key
         body={"model":model,"temperature":0,
               "messages":[{"role":"system","content":instructions},{"role":"user","content":user}]}
-        # Cloudflare's configured Qwen 3.8 27B model advertises
-        # supports_max_tokens=false; sending max_tokens makes the API reject
-        # otherwise valid requests with HTTP 400. Let Workers AI use its model default.
+        # Cloudflare model schemas vary; omit max_tokens for a model-agnostic request.
         if name != "cloudflare":
             body["max_tokens"] = 500
     started = time.monotonic()
@@ -332,8 +330,7 @@ async def chat_with_provider(name: str, messages: list[dict[str, str]]) -> dict[
         headers["Authorization"] = "Bearer " + key
         chat_messages = [{"role": "system", "content": CHAT_SYSTEM}] + safe_messages
         body = {"model": model, "messages": chat_messages, "temperature": 0.4}
-        # The configured Cloudflare Qwen 3.8 27B model does not support
-        # max_tokens in its OpenAI-compatible request schema.
+        # Cloudflare model schemas vary; omit max_tokens for a model-agnostic request.
         if name != "cloudflare":
             body["max_tokens"] = 900
         if name == "cloudflare":
