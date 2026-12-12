@@ -698,26 +698,27 @@ private fun TradeDashboard() {
     LaunchedEffect(activeScreen, serverConnected, baseUrl, backendApiToken, appConfigToken) {
         if (activeScreen in setOf("home", "ai") && serverConnected && backendApiToken.isNotBlank()) {
             if (activeScreen == "ai" && appConfigToken.isNotBlank()) localAiStatusLoading = true
-            val (dashboardData, localStatus) = withContext(Dispatchers.IO) {
+            val dashboardData = withContext(Dispatchers.IO) {
                 TradeApiClient.setApiToken(backendApiToken)
-                val dashboard = Triple(
+                Triple(
                     runCatching { TradeApiClient.modelRuntimeStatus(baseUrl) }.getOrNull(),
                     runCatching { TradeApiClient.aiProviderStatus(baseUrl) }.getOrNull(),
                     if (appConfigToken.isNotBlank()) runCatching {
                         TradeApiClient.getStrategyConfig(baseUrl, appConfigToken)
                     }.getOrNull() else null
                 )
-                val local = if (activeScreen == "ai" && appConfigToken.isNotBlank()) {
-                    runCatching { TradeApiClient.localAIStatus(baseUrl, appConfigToken) }.getOrNull()
-                } else null
-                dashboard to local
             }
             dashboardData.first?.let { statsRuntime = it }
             dashboardData.second?.let { statsProviders = it }
             dashboardData.third?.let { strategyConfig = it }
             if (activeScreen == "ai" && appConfigToken.isNotBlank()) {
-                localAiRuntimeStatus = localStatus
-                localAiStatusLoading = false
+                try {
+                    localAiRuntimeStatus = withContext(Dispatchers.IO) {
+                        runCatching { TradeApiClient.localAIStatus(baseUrl, appConfigToken) }.getOrNull()
+                    }
+                } finally {
+                    localAiStatusLoading = false
+                }
             }
         } else if (activeScreen == "ai") {
             localAiStatusLoading = false
