@@ -231,3 +231,18 @@ def test_config_snapshot_reports_unreadable_existing_schema(tmp_path):
     assert result["available"] is False
     assert result["reason"] == "configuration_store_unavailable"
     assert result["snapshot_source"] == "schema_or_query_unavailable"
+
+
+def test_central_controller_tool_is_read_only(monkeypatch):
+    import central_ai_controller
+
+    monkeypatch.setattr(central_ai_controller, "status", lambda: {
+        "controller": "central_ai_supervisor", "engine_count": 8,
+        "strategy_count": 6, "broker_execution": False,
+    })
+    result = local_ai_tools.dispatch_tool("get_central_ai_controller_status", {})
+    assert result["ok"] is True
+    assert result["controller"] == "central_ai_supervisor"
+    assert result["engine_count"] == 8
+    assert result["strategy_count"] == 6
+    assert result["read_only"] is True
