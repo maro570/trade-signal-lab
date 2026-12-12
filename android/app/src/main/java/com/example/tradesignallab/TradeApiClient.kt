@@ -869,7 +869,7 @@ object TradeApiClient {
     }
 
     fun getDemoOptimizationProposals(baseUrl: String, adminToken: String, accountMode: String = "demo"): JSONObject {
-        require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لعرض اقتراحات تحسين Demo." }
+        require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لعرض اقتراحات تحسين الحساب المحدد." }
         requireServerReady(baseUrl)
         val req = request(baseUrl, "/ai/supervisor/optimization/proposals?account_mode=$accountMode")
             .header("X-Admin-Token", adminToken.trim()).get().build()
