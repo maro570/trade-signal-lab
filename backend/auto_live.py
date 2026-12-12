@@ -1,7 +1,7 @@
 """Auto-live Exness trading state + pure risk logic. Orders are sent by main.py through the
 existing guarded open-position path; this module never talks to the broker."""
 from __future__ import annotations
-import math, os, sqlite3
+import math, os, sqlite3, threading
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
@@ -18,6 +18,7 @@ DEFAULTS = {"armed": "0", "account_mode": "demo", "instrument": "EURUSD", "timef
 
 
 _ACCOUNT_SCOPE = __import__("contextvars").ContextVar("tsl_auto_live_account", default=None)
+_ACTIVE_ACCOUNT_LOCK = threading.RLock()
 
 
 def _db() -> sqlite3.Connection:
@@ -57,12 +58,28 @@ def active_account() -> str:
 def select_account(mode: str) -> None:
     if mode not in {"demo", "real"}:
         raise ValueError("account_mode must be demo or real")
-    con = _db()
-    try:
-        con.execute("INSERT INTO auto_live_state(key,value) VALUES('__active_account__',?) "
-                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (mode,))
-    finally:
-        con.close()
+    # Wait for an in-flight selected-account cycle to finish before changing
+    # the active profile. A successful switch therefore cannot be followed by
+    # an order from the account that was just left.
+    with _ACTIVE_ACCOUNT_LOCK:
+        con = _db()
+        try:
+            con.execute("INSERT INTO auto_live_state(key,value) VALUES('__active_account__',?) "
+                        "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (mode,))
+        finally:
+            con.close()
+
+
+def active_account_cycle():
+    """Serialize a full broker cycle against account switches and yield its mode."""
+    from contextlib import contextmanager
+    @contextmanager
+    def _cycle():
+        with _ACTIVE_ACCOUNT_LOCK:
+            mode = active_account()
+            with account_scope(mode):
+                yield mode
+    return _cycle()
 
 
 def account_scope(mode: str):
