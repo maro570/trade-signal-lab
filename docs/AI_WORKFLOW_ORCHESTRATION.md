@@ -20,8 +20,9 @@ existing `X-Admin-Token` check.
 
 - This graph records and coordinates analysis progress; it does not fetch broker data,
   run models, submit orders, change strategy weights, or alter account settings.
-- Every step is advanced by the existing application pipeline; it is not a parallel
-  execution engine.
+- The workflow endpoints expose explicit step transitions; the current Android analysis
+  workbench has a separate progress rail driven by completed fetch/indicator/model/save
+  operations. The two progress sources are not yet connected end-to-end.
 - The approval gate is explicit. Demo workflow completion requires an approval decision.
 - Real-account workflows cannot be approved through this graph. Real execution remains
   disabled and is not reachable from this module.
@@ -45,6 +46,6 @@ existing `X-Admin-Token` check.
 
 CircleCI backend tests discover the state-machine and authenticated API tests in
 `backend/test_agent_orchestrator.py` and `backend/test_agent_orchestrator_api.py`. No new Python
-runtime dependency is required. The graph is not considered end-to-end integrated with
-the Android progress UI until an authenticated backend route and client event consumer
-are connected and exercised against the deployed Blitz app.
+runtime dependency is required. Android now shows a six-stage progress rail based on the
+actual analysis operations. The durable workflow graph and that visual rail remain separate
+until a backend event consumer is connected and verified against the deployed Blitz app.
