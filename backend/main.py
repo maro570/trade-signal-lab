@@ -4495,6 +4495,9 @@ def monte_carlo_risk_endpoint(
             **result,
             "account_mode": "demo",
             "seed": req.seed,
+            "data_provenance": "caller_supplied_demo_returns_not_broker_verified",
+            "costs_verified": False,
+            "promotion_eligible": False,
             "execution": "research_only_no_orders_sent",
             "live_eligible": False,
         }
