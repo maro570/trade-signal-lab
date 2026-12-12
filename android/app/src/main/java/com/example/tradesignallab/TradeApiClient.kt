@@ -868,10 +868,10 @@ object TradeApiClient {
         }
     }
 
-    fun getDemoOptimizationProposals(baseUrl: String, adminToken: String): JSONObject {
+    fun getDemoOptimizationProposals(baseUrl: String, adminToken: String, accountMode: String = "demo"): JSONObject {
         require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لعرض اقتراحات تحسين Demo." }
         requireServerReady(baseUrl)
-        val req = request(baseUrl, "/ai/supervisor/optimization/proposals")
+        val req = request(baseUrl, "/ai/supervisor/optimization/proposals?account_mode=$accountMode")
             .header("X-Admin-Token", adminToken.trim()).get().build()
         http.newCall(req).execute().use { response ->
             val text = response.body?.string().orEmpty()
@@ -893,10 +893,10 @@ object TradeApiClient {
         }
     }
 
-    fun createLearningProposal(baseUrl: String, adminToken: String): JSONObject {
+    fun createLearningProposal(baseUrl: String, adminToken: String, accountMode: String = "demo"): JSONObject {
         require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لإنشاء مقترح التعلم." }
         requireServerReady(baseUrl)
-        val req = request(baseUrl, "/ai/supervisor/optimization/proposals")
+        val req = request(baseUrl, "/ai/supervisor/optimization/proposals?account_mode=$accountMode")
             .header("X-Admin-Token", adminToken.trim())
             .post(JSONObject().toString().toRequestBody(jsonType)).build()
         http.newCall(req).execute().use { response ->
@@ -906,10 +906,10 @@ object TradeApiClient {
         }
     }
 
-    fun pendingLearningProposals(baseUrl: String, adminToken: String): JSONObject {
+    fun pendingLearningProposals(baseUrl: String, adminToken: String, accountMode: String? = null): JSONObject {
         require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لعرض المقترحات." }
         requireServerReady(baseUrl)
-        val req = request(baseUrl, "/ai/supervisor/optimization/proposals/pending?limit=10")
+        val req = request(baseUrl, "/ai/supervisor/optimization/proposals/pending?limit=10" + (accountMode?.let { "&account_mode=$it" } ?: ""))
             .header("X-Admin-Token", adminToken.trim()).get().build()
         http.newCall(req).execute().use { response ->
             val body = response.body?.string().orEmpty()
