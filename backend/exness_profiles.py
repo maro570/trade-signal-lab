@@ -105,11 +105,10 @@ def profile_status() -> dict:
             host == "exness.com" or host.endswith(".exness.com")
             or host == "exness-api.com" or host.endswith(".exness-api.com")
         )
-        documentation_host = host in {"api.exness.com", "api.exness-api.com"}
         result[mode] = {
             "configured": configured,
             "account_id_suffix": str(profile.get("account_id", ""))[-4:] if configured else None,
-            "gateway_valid": bool(configured and official_host and not documentation_host),
-            "gateway_requires_update": bool(configured and (not official_host or documentation_host)),
+            "gateway_valid": bool(configured and official_host),
+            "gateway_requires_update": bool(configured and not official_host),
         }
     return result

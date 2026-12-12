@@ -3063,7 +3063,7 @@ private fun TradeDashboard() {
                     OutlinedTextField(value = exnessGatewayInput, onValueChange = { exnessGatewayInput = it; prefs.edit().putString("exness_gateway_$exnessAccountMode", it.trim()).apply() }, label = { Text("Exness Gateway من DNS widget") },
                         placeholder = { Text("الصق عنوان Gateway من Exness Key Management") },
                         singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Text("يُسترجع Gateway المحفوظ لهذا الحساب تلقائيًا. عند الإعداد لأول مرة فقط، انسخ العنوان الخاص بمفتاحك من Exness Key Management → DNS widget. لا تستخدم api.exness.com أو api.exness-api.com كعناوين بديلة.",
+                    Text("يُسترجع Gateway المحفوظ لهذا الحساب تلقائيًا. عند الإعداد لأول مرة فقط، انسخ عنوان Gateway الظاهر حرفيًا لمفتاحك من Exness Key Management → DNS widget، سواء كان api.exness.com أو api.exness-api.com أو عنوانًا آخر يعرضه Exness. لا تخمّن عنوانًا من أمثلة التوثيق.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(exnessUniverseAuditText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(value = appConfigToken, onValueChange = { appConfigToken = it; SecureTokenStore.saveAppConfigToken(context, it) }, label = { Text("APP_CONFIG_TOKEN (مختلف عن TSL_API_TOKEN)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
