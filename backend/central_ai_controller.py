@@ -87,7 +87,7 @@ def run_research_analysis(*, symbol: str, timeframe: str,
     calibration_journal = record_engine_ensemble_forecasts(
         symbol=symbol, timeframe=timeframe, candles=candles, ensemble=engine_report
     )
-    category, category_source = infer_category(
+    category, _category_source = infer_category(
         symbol.upper().removesuffix("M").removesuffix("C")
     )
     strategy_market = {
