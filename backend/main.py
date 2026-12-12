@@ -3614,6 +3614,13 @@ class AutoLiveApprovalModeRequest(BaseModel):
 @app.post("/exness/live/auto/approval-mode")
 def exness_live_auto_approval_mode(req: AutoLiveApprovalModeRequest,
                                   x_live_trade_confirm: str = Header(default="", alias="X-Live-Trade-Confirm")):
+    """Change the selected account's approval policy without racing an account switch."""
+    with auto_live.active_account_cycle():
+        return _exness_live_auto_approval_mode_locked(req, x_live_trade_confirm)
+
+
+def _exness_live_auto_approval_mode_locked(req: AutoLiveApprovalModeRequest,
+                                           x_live_trade_confirm: str) -> dict[str, Any]:
     """Change per-trade confirmation policy without starting or placing an order."""
     confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
     if len(confirmation) < 32 or not hmac.compare_digest(x_live_trade_confirm, confirmation):
@@ -3670,6 +3677,13 @@ def exness_live_auto_pending():
 @app.post("/exness/live/auto/approve")
 def exness_live_auto_approve(req: AutoLiveCandidateDecision,
                              x_live_trade_confirm: str = Header(default="", alias="X-Live-Trade-Confirm")):
+    """Execute the selected account's candidate without racing an account switch."""
+    with auto_live.active_account_cycle():
+        return _exness_live_auto_approve_locked(req, x_live_trade_confirm)
+
+
+def _exness_live_auto_approve_locked(req: AutoLiveCandidateDecision,
+                                     x_live_trade_confirm: str) -> dict[str, Any]:
     """Execute only the exact, unexpired candidate explicitly approved by the user."""
     st = auto_live.get_state()
     confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
@@ -3724,6 +3738,11 @@ def exness_live_auto_approve(req: AutoLiveCandidateDecision,
 
 @app.post("/exness/live/auto/reject")
 def exness_live_auto_reject(req: AutoLiveCandidateDecision):
+    with auto_live.active_account_cycle():
+        return _exness_live_auto_reject_locked(req)
+
+
+def _exness_live_auto_reject_locked(req: AutoLiveCandidateDecision):
     st = auto_live.get_state()
     try:
         candidate = json.loads(st.get("pending_candidate", ""))
@@ -3738,8 +3757,9 @@ def exness_live_auto_reject(req: AutoLiveCandidateDecision):
 
 @app.post("/exness/live/auto/stop")
 def exness_live_auto_stop():
-    """Kill switch: no confirmation needed, always allowed."""
-    auto_live.halt("stopped_by_user")
+    """Kill switch for the selected account; serialized against account switching."""
+    with auto_live.active_account_cycle():
+        auto_live.halt("stopped_by_user")
     return exness_live_auto_status()
 
 
