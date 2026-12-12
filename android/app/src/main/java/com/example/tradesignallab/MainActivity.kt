@@ -2418,7 +2418,7 @@ private fun TradeDashboard() {
                                     },
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text(if (learningProposalBusy) "جارٍ تقييم الأدلة..." else "حلّل Demo وأنشئ اقتراح تحسين للموافقة")
+                                    Text(if (learningProposalBusy) "جارٍ تقييم الأدلة..." else if (liveAccountMode == "demo") "حلّل Demo وأنشئ اقتراح تحسين للموافقة" else "حلّل Real وأنشئ اقتراح محركات للموافقة")
                                 }
                                 if (learningProposalItems.length() == 0) {
                                     Text("لا توجد اقتراحات معلقة.", style = MaterialTheme.typography.bodySmall)
@@ -2431,7 +2431,7 @@ private fun TradeDashboard() {
                                         val strategyRows = evidence.optJSONArray("strategy_suggestions") ?: JSONArray()
                                         val parameterRows = evidence.optJSONArray("strategy_parameter_suggestions") ?: JSONArray()
                                         val engineRows = evidence.optJSONArray("engine_suggestions") ?: JSONArray()
-                                        Text("أدلة Demo فقط • " + evidence.optInt("forward_forecast_samples") + " توقعًا أماميًا • " + evidence.optInt("qualified_comparable_engine_groups") + " مجموعات محركات قابلة للمقارنة",
+                                        Text((if (liveAccountMode == "demo") "أدلة Demo" else "توقعات Real الأمامية فقط؛ نتائج الصفقات غير مستخدمة") + " • " + evidence.optInt("forward_forecast_samples") + " توقعًا أماميًا • " + evidence.optInt("qualified_comparable_engine_groups") + " مجموعات محركات قابلة للمقارنة",
                                             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         for (j in 0 until minOf(strategyRows.length(), 6)) {
                                             val item = strategyRows.optJSONObject(j) ?: continue
@@ -2821,7 +2821,7 @@ private fun TradeDashboard() {
                                 for (index in 0 until minOf(learningProposalItems.length(), 10)) {
                                     val proposal = learningProposalItems.optJSONObject(index) ?: continue
                                     val evidence = proposal.optJSONObject("evidence") ?: JSONObject()
-                                    Text("اقتراح Demo: " + proposal.optString("proposal_id", "—"), fontWeight = FontWeight.SemiBold)
+                                    Text("اقتراح " + (proposal.optString("account_mode", liveAccountMode).uppercase()) + ": " + proposal.optString("proposal_id", "—"), fontWeight = FontWeight.SemiBold)
                                     Text("أدلة Demo فقط • " + evidence.optInt("forward_forecast_samples") +
                                         " توقعًا أماميًا • " + evidence.optInt("qualified_comparable_engine_groups") + " مجموعات محركات مؤهلة",
                                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
