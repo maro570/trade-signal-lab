@@ -3184,6 +3184,11 @@ def _auto_live_cycle_for_active_account() -> dict:
             config={"global": saved_strategy_config["global"],
                     "strategies": saved_strategy_config["strategies"]},
             market=strategy_market)
+        from strategy_forward_monitor import record_and_resolve as record_strategy_forward
+        strategy_forward_journal = record_strategy_forward(
+            account_mode=mode, symbol=instrument, timeframe=timeframe,
+            candles=candles[-512:], strategy_report=strategy_report)
+        strategy_report["forward_learning_journal"] = strategy_forward_journal
         strategy_report["strategy_config_revision"] = int(saved_strategy_config["revision"])
         engine_report = run_eight_engine_ensemble(candles[-512:], timeframe, prediction_length=3)
         from forecast_monitor import record_engine_ensemble_forecasts
@@ -4873,6 +4878,10 @@ def strategy_ensemble_endpoint(req: AnalyzeRequest):
             report = evaluate_strategies(req.candles, req.timeframe,
                 config={"global": saved_config["global"], "strategies": saved_config["strategies"]},
                 market=market)
+        from strategy_forward_monitor import record_and_resolve as record_strategy_forward
+        report["forward_learning_journal"] = record_strategy_forward(
+            account_mode=req.account_mode, symbol=req.symbol, timeframe=req.timeframe,
+            candles=req.candles, strategy_report=report)
         return {"symbol": req.symbol, "timeframe": req.timeframe, "account_mode": req.account_mode, "market": market,
                 "market_classification_source": category_source,
                 "strategy_config_revision": saved_config["revision"],
