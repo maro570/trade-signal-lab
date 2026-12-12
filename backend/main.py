@@ -211,6 +211,7 @@ class AnalyzeRequest(BaseModel):
     symbol: str
     timeframe: str
     mode: str = "forex"  # forex | fixed_time
+    account_mode: str = "demo"
     candles: List[Candle] = Field(min_length=50)
 
     @model_validator(mode="after")
@@ -219,6 +220,8 @@ class AnalyzeRequest(BaseModel):
             raise ValueError("Supported timeframes: 1m, 5m, 15m, 30m, 1h, 4h")
         if self.mode not in {"forex", "fixed_time"}:
             raise ValueError("mode must be forex or fixed_time")
+        if self.account_mode not in {"demo", "real"}:
+            raise ValueError("account_mode must be demo or real")
         if not self.symbol.strip():
             raise ValueError("symbol cannot be blank")
         _validate_request_candles(self.candles)
@@ -2987,9 +2990,13 @@ def _auto_live_close_opposite_position(client, account_mode: str, instrument: st
 
 
 def _auto_live_cycle() -> dict:
-    """Run one serialized cycle; a successful account switch waits for this pass to finish."""
-    with auto_live.active_account_cycle():
-        return _auto_live_cycle_for_active_account()
+    """Run one serialized account cycle with matching isolated engine and strategy settings."""
+    from contextlib import ExitStack
+    with auto_live.active_account_cycle() as mode:
+        with ExitStack() as stack:
+            stack.enter_context(engine_config_store.account_scope(mode))
+            stack.enter_context(strategy_config_store.account_scope(mode))
+            return _auto_live_cycle_for_active_account()
 
 
 def _auto_live_cycle_for_active_account() -> dict:
@@ -3178,7 +3185,8 @@ def _auto_live_cycle_for_active_account() -> dict:
         engine_report = run_eight_engine_ensemble(candles[-512:], timeframe, prediction_length=3)
         from forecast_monitor import record_engine_ensemble_forecasts
         calibration_journal = record_engine_ensemble_forecasts(
-            symbol=instrument, timeframe=timeframe, candles=candles[-512:], ensemble=engine_report)
+            symbol=instrument, timeframe=timeframe, candles=candles[-512:], ensemble=engine_report,
+            account_mode=mode)
         if (engine_report.get("complete") is not True
                 or int(engine_report.get("engines_succeeded", 0)) != 8):
             # Do not advance the all-assets scanner or candle cursor on a resource
@@ -6331,7 +6339,8 @@ def eight_engine_strategy_consensus_endpoint(
     try:
         import central_ai_controller
         return central_ai_controller.run_research_analysis(
-            symbol=req.symbol, timeframe=req.timeframe, candles=req.candles
+            symbol=req.symbol, timeframe=req.timeframe, candles=req.candles,
+            account_mode=req.account_mode
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
