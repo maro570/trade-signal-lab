@@ -4983,6 +4983,8 @@ async def ai_learning_proposal_decision(proposal_id: str, request: Request,
             raise ValueError("learning_proposal_decision_arguments_invalid")
         if payload["decision"] not in {"approved", "rejected"}:
             raise ValueError("invalid_proposal_decision")
+        if not isinstance(payload.get("note", ""), str) or len(payload.get("note", "")) > 240:
+            raise ValueError("invalid_decision_note")
         import central_ai_controller
         return central_ai_controller.review_demo_proposal(
             proposal_id, payload["decision"], payload.get("note", "")
