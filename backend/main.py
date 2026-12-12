@@ -4767,24 +4767,27 @@ def reconstruct_screen_candles(req: ScreenshotCandleRequest):
 
 
 @app.get("/research/strategy-config")
-def get_strategy_config(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    """Read versioned strategy controls; these settings are research-only."""
+def get_strategy_config(account_mode: str = "demo",
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Read versioned account-scoped strategy controls; research-only."""
     _require_supervisor_admin(x_admin_token)
-    return strategy_config_store.get_config()
+    with strategy_config_store.account_scope(account_mode):
+        return strategy_config_store.get_config()
 
 
 @app.get("/research/strategy-config/history")
-def get_strategy_config_history(limit: int = 30,
+def get_strategy_config_history(limit: int = 30, account_mode: str = "demo",
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
     try:
-        return {"items": strategy_config_store.history(limit)}
+        with strategy_config_store.account_scope(account_mode):
+            return {"items": strategy_config_store.history(limit)}
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
 
 
 @app.put("/research/strategy-config")
-async def update_strategy_config(request: Request,
+async def update_strategy_config(request: Request, account_mode: str = "demo",
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     """Save an explicit, authenticated user edit to research-only strategy controls."""
     _require_supervisor_admin(x_admin_token)
@@ -4798,21 +4801,23 @@ async def update_strategy_config(request: Request,
         expected_revision = payload["expected_revision"]
         reason = payload.get("reason", "android_strategy_center")
         config = {"global": payload["global"], "strategies": payload["strategies"]}
-        return strategy_config_store.save_config(config, expected_revision=expected_revision, reason=reason)
+        with strategy_config_store.account_scope(account_mode):
+            return strategy_config_store.save_config(config, expected_revision=expected_revision, reason=reason)
     except ValueError as exc:
         status = 409 if "revision_conflict" in str(exc) else 422
         raise HTTPException(status, str(exc)) from None
 
 
 @app.post("/research/strategy-config/rollback")
-async def rollback_strategy_config(request: Request,
+async def rollback_strategy_config(request: Request, account_mode: str = "demo",
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
     try:
         payload = await request.json()
         if not isinstance(payload, dict) or set(payload) != {"revision", "expected_revision"}:
             raise ValueError("rollback_requires_revision_and_expected_revision")
-        return strategy_config_store.rollback(payload["revision"], expected_revision=payload["expected_revision"])
+        with strategy_config_store.account_scope(account_mode):
+            return strategy_config_store.rollback(payload["revision"], expected_revision=payload["expected_revision"])
     except ValueError as exc:
         raise HTTPException(409 if "revision_conflict" in str(exc) else 422, str(exc)) from None
 
@@ -6252,23 +6257,26 @@ async def ai_review_endpoint(req: AIReviewRequest):
 
 
 @app.get("/research/engine-config")
-def get_engine_config(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+def get_engine_config(account_mode: str = "demo",
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
-    return engine_config_store.get_config()
+    with engine_config_store.account_scope(account_mode):
+        return engine_config_store.get_config()
 
 
 @app.get("/research/engine-config/history")
-def get_engine_config_history(limit: int = 30,
+def get_engine_config_history(limit: int = 30, account_mode: str = "demo",
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
     try:
-        return {"items": engine_config_store.history(limit)}
+        with engine_config_store.account_scope(account_mode):
+            return {"items": engine_config_store.history(limit)}
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
 
 
 @app.put("/research/engine-config")
-async def update_engine_config(request: Request,
+async def update_engine_config(request: Request, account_mode: str = "demo",
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     """Save explicit, authenticated research-only engine weights and timeframe coverage."""
     _require_supervisor_admin(x_admin_token)
@@ -6280,21 +6288,23 @@ async def update_engine_config(request: Request,
         if set(payload) != allowed:
             raise ValueError("engine_config_requires_global_engines_and_expected_revision")
         config = {"global": payload["global"], "engines": payload["engines"]}
-        return engine_config_store.save_config(config, payload["expected_revision"], "android_engine_center")
+        with engine_config_store.account_scope(account_mode):
+            return engine_config_store.save_config(config, payload["expected_revision"], "android_engine_center")
     except ValueError as exc:
         status = 409 if "revision_conflict" in str(exc) else 422
         raise HTTPException(status, str(exc)) from None
 
 
 @app.post("/research/engine-config/rollback")
-async def rollback_engine_config(request: Request,
+async def rollback_engine_config(request: Request, account_mode: str = "demo",
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
     try:
         payload = await request.json()
         if not isinstance(payload, dict) or set(payload) != {"revision", "expected_revision"}:
             raise ValueError("engine_rollback_requires_revision_and_expected_revision")
-        return engine_config_store.rollback(payload["revision"], payload["expected_revision"])
+        with engine_config_store.account_scope(account_mode):
+            return engine_config_store.rollback(payload["revision"], payload["expected_revision"])
     except ValueError as exc:
         raise HTTPException(409 if "revision_conflict" in str(exc) else 422, str(exc)) from None
 
