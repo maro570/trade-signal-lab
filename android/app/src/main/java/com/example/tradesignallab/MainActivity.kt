@@ -1938,6 +1938,26 @@ private fun TradeDashboard() {
                         val statsProviderRows = statsProviders?.optJSONObject("providers") ?: JSONObject()
                         val configuredProviders = providerNames.count { statsProviderRows.optJSONObject(it)?.optBoolean("configured", false) == true }
                         UiSectionHeading("الأداء والتعلّم", "متابعة تلقائية مختصرة للمحركات والاستراتيجيات ومزودي AI")
+                        centralControllerStatus?.let { controller ->
+                            val engineBlock = controller.optJSONObject("engines") ?: JSONObject()
+                            val strategyBlock = controller.optJSONObject("strategies") ?: JSONObject()
+                            val forward = controller.optJSONObject("forward_engine_evidence") ?: JSONObject()
+                            Card(modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFF0B1B2B)),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF245344))) {
+                                Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                        Text("المنسّق المركزي للذكاء الاصطناعي", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                        Text(if (controller.optString("status") == "active_read_only_coordinator") "متصل بالبيانات" else "تحقق مطلوب",
+                                            color = if (controller.optString("status") == "active_read_only_coordinator") Color(0xFF65DDB0) else Color(0xFFFFC36B),
+                                            style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    Text("إشراف " + controller.optInt("engine_count") + " محركات و" + controller.optInt("strategy_count") + " استراتيجيات • إصدارات المحركات " + engineBlock.optInt("revision") + " والاستراتيجيات " + strategyBlock.optInt("revision"), style = MaterialTheme.typography.bodySmall)
+                                    Text("توقعات Demo المحسومة: " + forward.optInt("samples") + " • موافقات التعلم المعلقة: " + controller.optInt("pending_approval_count"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("التعلم من Demo فقط • لا تغييرات تلقائية • لا تنفيذ أوامر • Real معطل", style = MaterialTheme.typography.labelSmall, color = Color(0xFF65DDB0))
+                                }
+                            }
+                        }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = { activeScreen = "analysis" }, modifier = Modifier.weight(1f)) {
                                 Icon(Icons.Filled.QueryStats, contentDescription = null)
