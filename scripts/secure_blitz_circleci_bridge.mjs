@@ -70,10 +70,12 @@ async function main() {
     Accept: "application/json, text/event-stream",
   };
   let sessionId;
+  let requestId = 1;
 
   async function mcpCall(payload, expectedId) {
     const headers = { ...commonHeaders };
     if (sessionId) headers["mcp-session-id"] = sessionId;
+    if (payload.method !== "initialize") headers["MCP-Protocol-Version"] = "2025-03-26";
     const response = await fetchWithTimeout(BLITZ_URL, {
       method: "POST",
       headers,
@@ -88,14 +90,14 @@ async function main() {
 
   const initialized = await mcpCall({
     jsonrpc: "2.0",
-    id: 1,
+    id: requestId++,
     method: "initialize",
     params: {
       protocolVersion: "2025-03-26",
       capabilities: {},
       clientInfo: { name: "trade-signal-lab-circleci-bridge", version: "1.0.0" },
     },
-  }, 1);
+  }, requestId - 1);
 
   await mcpCall({
     jsonrpc: "2.0",
@@ -108,10 +110,10 @@ async function main() {
     const params = cursor ? { cursor } : {};
     const page = await mcpCall({
       jsonrpc: "2.0",
-      id: 2,
+      id: requestId++,
       method: "tools/list",
       params,
-    }, 2);
+    }, requestId - 1);
     for (const tool of page?.tools || []) {
       if (typeof tool.name === "string") toolNames.push(tool.name);
     }
