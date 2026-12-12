@@ -117,19 +117,23 @@ def set_state(**values: Any) -> None:
     selected = explicit_mode or _ACCOUNT_SCOPE.get() or active_account()
     if selected not in {"demo", "real"}:
         raise ValueError("account_mode must be demo or real")
-    con = _db()
-    try:
-        if explicit_mode is not None or values.get("armed") == "1" or values.get("armed") == 1:
-            con.execute("INSERT INTO auto_live_state(key,value) VALUES('__active_account__',?) "
-                        "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (selected,))
-        for key, value in values.items():
-            if key not in DEFAULTS:
-                raise KeyError(key)
-            con.execute("INSERT INTO auto_live_state(key,value) VALUES(?,?) "
-                        "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                        (f"{selected}:{key}", str(value)))
-    finally:
-        con.close()
+    changes_active = explicit_mode is not None or values.get("armed") == "1" or values.get("armed") == 1
+    from contextlib import nullcontext
+    lock = _ACTIVE_ACCOUNT_LOCK if changes_active else nullcontext()
+    with lock:
+        con = _db()
+        try:
+            if changes_active:
+                con.execute("INSERT INTO auto_live_state(key,value) VALUES('__active_account__',?) "
+                            "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (selected,))
+            for key, value in values.items():
+                if key not in DEFAULTS:
+                    raise KeyError(key)
+                con.execute("INSERT INTO auto_live_state(key,value) VALUES(?,?) "
+                            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                            (f"{selected}:{key}", str(value)))
+        finally:
+            con.close()
 
 
 def halt(reason: str, mode: str | None = None) -> None:
