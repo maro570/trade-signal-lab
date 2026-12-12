@@ -94,7 +94,7 @@ def record_and_resolve(*, account_mode: str, symbol: str, timeframe: str,
         recorded = 0
         if origin_ts + interval <= now:
             signals = strategy_report.get("strategy_signals", [])
-            for item in signals if isinstance(signals, list) else []:
+            for item in (signals if isinstance(signals, list) else []):
                 if not isinstance(item, dict):
                     continue
                 strategy = str(item.get("strategy", "")).strip()
