@@ -49,3 +49,23 @@ CircleCI backend tests discover the state-machine and authenticated API tests in
 runtime dependency is required. Android now shows a six-stage progress rail based on the
 actual analysis operations. The durable workflow graph and that visual rail remain separate
 until a backend event consumer is connected and verified against the deployed Blitz app.
+
+
+## Central AI controller (added in this revision)
+
+`backend/central_ai_controller.py` is the coordination layer exposed to the server-local AI through
+`get_central_ai_controller_status` and `create_demo_learning_proposal`. It reads the eight-engine
+and six-strategy versioned stores, Demo-only closed-trade attribution, and pending approval records.
+It can prepare a versioned strategy-parameter proposal only when the existing evidence gates qualify:
+minimum closed-trade count and observation period, comparable currency, positive net expectancy,
+profit factor, win rate, drawdown, and multiple instrument/timeframe cohorts. It does not apply a
+proposal, alter engine weights, mix Real evidence into learning, or submit broker orders. All eight
+engines remain enabled; engine tuning is held until sufficient resolved forward-forecast evidence
+supports a separately reviewed proposal.
+
+The Android AnalysisWorkbench now starts a durable workflow when a research analysis begins and
+advances the workflow only after the corresponding data/indicator/combined-consensus calls return.
+The existing combined consensus endpoint currently runs engine and strategy ensembles together, so
+those internal stages are recorded after that combined call returns; this is not a live per-engine
+stream. The workflow's final approval is an analysis-workflow acknowledgement only, never trading
+authorization. Real execution remains disabled.
