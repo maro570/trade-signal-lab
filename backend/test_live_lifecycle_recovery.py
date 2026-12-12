@@ -29,7 +29,7 @@ def test_lifecycle_skips_unconfigured_profile_without_broker_request(tmp_path, m
     result = main._reconcile_live_lifecycle(force=True)
     assert result["status"] == "not_configured"
     assert result["positions"] is None
-    assert auto_live.get_state()["lifecycle_real_status"] == "not_configured"
+    assert auto_live.get_state("real")["lifecycle_status"] == "not_configured"
 
 
 def test_lifecycle_halts_armed_unconfigured_profile_without_broker_request(tmp_path, monkeypatch):
@@ -50,7 +50,7 @@ def test_lifecycle_halts_armed_unconfigured_profile_without_broker_request(tmp_p
     assert result["status"] == "not_configured"
     state = auto_live.get_state()
     assert state["armed"] == "0"
-    assert state["lifecycle_real_status"] == "not_configured"
+    assert state["lifecycle_status"] == "not_configured"
 
 
 def test_lifecycle_recovers_pending_real_operation_and_snapshots_positions(tmp_path, monkeypatch):
