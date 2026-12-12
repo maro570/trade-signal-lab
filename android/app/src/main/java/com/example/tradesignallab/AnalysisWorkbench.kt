@@ -144,6 +144,9 @@ fun AnalysisWorkbench(
                                 }
                             }
                             if (candlesResult.isFailure) {
+                                if (workflowRunId.isNotBlank()) withContext(Dispatchers.IO) {
+                                    runCatching { TradeApiClient.advanceAgentWorkflow(baseUrl, adminToken, workflowRunId, "failed") }
+                                }
                                 error = candlesResult.exceptionOrNull()?.message ?: "تعذر جلب بيانات Exness."
                                 stage = "توقف التحليل قبل تشغيل المحركات؛ لم تُستخدم بيانات ناقصة."
                                 busy = false
@@ -197,6 +200,9 @@ fun AnalysisWorkbench(
                                 }
                             }
                             if (analysisResult.isFailure) {
+                                if (workflowRunId.isNotBlank()) withContext(Dispatchers.IO) {
+                                    runCatching { TradeApiClient.advanceAgentWorkflow(baseUrl, adminToken, workflowRunId, "failed") }
+                                }
                                 error = analysisResult.exceptionOrNull()?.message ?: "فشل تشغيل التحليل."
                                 stage = "لم تكتمل دورة التحليل؛ لم يتم إرسال أي أمر تداول."
                                 busy = false
