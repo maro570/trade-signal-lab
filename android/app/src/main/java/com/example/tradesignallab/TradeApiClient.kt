@@ -78,6 +78,11 @@ object TradeApiClient {
         .readTimeout(5, TimeUnit.SECONDS)
         .callTimeout(8, TimeUnit.SECONDS)
         .build()
+    // Eight isolated CPU engines run sequentially; this explicit research call needs a longer budget.
+    private val researchHttp = http.newBuilder()
+        .readTimeout(20, TimeUnit.MINUTES)
+        .callTimeout(25, TimeUnit.MINUTES)
+        .build()
 
     /** Returns the health-check round-trip time in milliseconds or throws on an unhealthy response. */
     fun checkServerHealth(baseUrl: String): Long {
@@ -1008,7 +1013,7 @@ object TradeApiClient {
         val req = request(baseUrl, "/research/eight-engine-strategy-consensus")
             .header("X-Admin-Token", adminToken.trim())
             .post(body.toString().toRequestBody(jsonType)).build()
-        http.newCall(req).execute().use { response ->
+        researchHttp.newCall(req).execute().use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${text.take(500)}")
             return JSONObject(text)
