@@ -240,7 +240,6 @@ private fun TradeDashboard() {
     )
     var serverProbeTrigger by remember { mutableIntStateOf(0) }
     var manualRefreshTrigger by remember { mutableIntStateOf(0) }
-    var analysisText by remember { mutableStateOf("لا توجد نتيجة تحليل بعد") }
     var aiReviewText by remember { mutableStateOf("يختار الخادم مزود AI واحدًا للمراجعة، مع تدوير الاستخدام والانتقال إلى بديل عند نفاد الحصة أو فشل الاتصال.") }
     var appConfigToken by remember { mutableStateOf(SecureTokenStore.readAppConfigToken(context)) }
     var appUpdateStatus by remember { mutableStateOf("تحقق من وجود إصدار أحدث للتطبيق.") }
@@ -265,7 +264,6 @@ private fun TradeDashboard() {
     var autoLiveRealAck by remember { mutableStateOf(false) }
     var autoLiveAiProvider by remember { mutableStateOf(prefs.getString("auto_live_ai_provider", "") ?: "") }
     var recordForecastObservation by remember { mutableStateOf(false) }
-    var lastAnalysis by remember { mutableStateOf<JSONObject?>(null) }
     var connectionNotificationState by remember { mutableStateOf<Boolean?>(null) }
     var exnessDataConnected by remember { mutableStateOf(false) }
     var exnessStreamStatusText by remember { mutableStateOf("بث Exness غير متصل.") }
@@ -385,14 +383,16 @@ private fun TradeDashboard() {
     var brokerDealItems by remember { mutableStateOf(listOf<JSONObject>()) }
     var brokerDealsMessage by remember { mutableStateOf("سجل Exness التاريخي لم يتم تحميله بعد.") }
     var historyAccountMode by remember { mutableStateOf(prefs.getString("history_account_mode", "demo") ?: "demo") }
-    var historyInstrumentFilter by remember { mutableStateOf("الكل") }
-    var historyTimeframeFilter by remember { mutableStateOf("الكل") }
     var liveBusy by remember { mutableStateOf(false) }
     var liveArmed by remember { mutableStateOf(false) }
     var accountSaveBusy by remember { mutableStateOf(false) }
     var accountSaveStatus by remember { mutableStateOf("بيانات الحساب تُحفظ على الخادم المشفر.") }
     var realAccountSummary by remember { mutableStateOf("لم يتم تحميل رصيد الحساب الحقيقي بعد.") }
     var demoAccountSummary by remember { mutableStateOf("لم يتم تحميل رصيد الحساب التجريبي بعد.") }
+    var realAccountSnapshot by remember { mutableStateOf<JSONObject?>(null) }
+    var demoAccountSnapshot by remember { mutableStateOf<JSONObject?>(null) }
+    var realAccountSnapshotUpdatedAt by remember { mutableStateOf("") }
+    var demoAccountSnapshotUpdatedAt by remember { mutableStateOf("") }
 
     LaunchedEffect(latestExnessAccountState) {
         val update = latestExnessAccountState ?: return@LaunchedEffect
@@ -414,6 +414,8 @@ private fun TradeDashboard() {
     var statsForecast by remember { mutableStateOf<JSONObject?>(null) }
     var statsRuntime by remember { mutableStateOf<JSONObject?>(null) }
     var statsProviders by remember { mutableStateOf<JSONObject?>(null) }
+    var localAiRuntimeStatus by remember { mutableStateOf<JSONObject?>(null) }
+    var localAiStatusLoading by remember { mutableStateOf(false) }
     var statsStrategies by remember { mutableStateOf<JSONArray?>(null) }
     var strategyConfig by remember { mutableStateOf<JSONObject?>(null) }
     var strategyConfigHistory by remember { mutableStateOf(JSONArray()) }
@@ -693,8 +695,39 @@ private fun TradeDashboard() {
         }
     }
 
+    LaunchedEffect(activeScreen, serverConnected, baseUrl, backendApiToken, appConfigToken) {
+        if (activeScreen in setOf("home", "ai") && serverConnected && backendApiToken.isNotBlank()) {
+            if (activeScreen == "ai" && appConfigToken.isNotBlank()) localAiStatusLoading = true
+            val dashboardData = withContext(Dispatchers.IO) {
+                TradeApiClient.setApiToken(backendApiToken)
+                Triple(
+                    runCatching { TradeApiClient.modelRuntimeStatus(baseUrl) }.getOrNull(),
+                    runCatching { TradeApiClient.aiProviderStatus(baseUrl) }.getOrNull(),
+                    if (appConfigToken.isNotBlank()) runCatching {
+                        TradeApiClient.getStrategyConfig(baseUrl, appConfigToken)
+                    }.getOrNull() else null
+                )
+            }
+            dashboardData.first?.let { statsRuntime = it }
+            dashboardData.second?.let { statsProviders = it }
+            dashboardData.third?.let { strategyConfig = it }
+            if (activeScreen == "ai" && appConfigToken.isNotBlank()) {
+                try {
+                    localAiRuntimeStatus = withContext(Dispatchers.IO) {
+                        runCatching { TradeApiClient.localAIStatus(baseUrl, appConfigToken) }.getOrNull()
+                    }
+                } finally {
+                    localAiStatusLoading = false
+                }
+            }
+        } else if (activeScreen == "ai") {
+            localAiStatusLoading = false
+            if (appConfigToken.isBlank()) localAiRuntimeStatus = null
+        }
+    }
+
     LaunchedEffect(activeScreen, baseUrl, appConfigToken, analysisHistoryRefreshTrigger) {
-        if (activeScreen == "stats") {
+        if (activeScreen == "analysis") {
             if (appConfigToken.isBlank()) {
                 analysisHistoryStatus = "أدخل APP_CONFIG_TOKEN لقراءة سجل التحليل المحفوظ على الخادم."
             } else {
@@ -1015,6 +1048,16 @@ private fun TradeDashboard() {
                 }
 
                 cycle.third?.let { accounts ->
+                    accounts.first?.let {
+                        realAccountSnapshot = JSONObject(it.toString())
+                        realAccountSnapshotUpdatedAt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+                            .format(java.util.Date())
+                    }
+                    accounts.second?.let {
+                        demoAccountSnapshot = JSONObject(it.toString())
+                        demoAccountSnapshotUpdatedAt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+                            .format(java.util.Date())
+                    }
                     realAccountSummary = accounts.first?.let { payload ->
                         if (!payload.optBoolean("configured", true)) "ملف Exness Real غير مهيأ. Demo يعمل بصورة مستقلة."
                         else "${payload.optString("account_name", "Exness Real")} • الرصيد ${payload.optString("balance")} ${payload.optString("currency")} • حقوق الملكية ${payload.optString("equity")} • الهامش المستخدم ${payload.optString("used_margin")}"
@@ -1041,6 +1084,7 @@ private fun TradeDashboard() {
     // Historical broker deals are fetched separately for the currently selected
     // account profile. This is not the execution-request journal.
     LaunchedEffect(serverConnected, baseUrl, backendApiToken, historyAccountMode, manualRefreshTrigger, activeScreen) {
+        var historyRetryDelayMs = 60_000L
         while (true) {
             if (activeScreen == "trades" && serverConnected && baseUrl.isNotBlank() && backendApiToken.isNotBlank()) {
                 val mode = if (historyAccountMode == "real") "real" else "demo"
@@ -1069,11 +1113,13 @@ private fun TradeDashboard() {
                     } else {
                         "حساب ${mode.uppercase()} • ${loaded.size} حدثًا • $rangeLabel."
                     }
+                    historyRetryDelayMs = 60_000L
                 }.onFailure { error ->
-                    brokerDealsMessage = "تعذر تحميل سجل Exness التاريخي: ${error.message ?: "خطأ اتصال"}"
+                    historyRetryDelayMs = (historyRetryDelayMs * 2L).coerceAtMost(15L * 60L * 1000L)
+                    brokerDealsMessage = "تعذر تحميل سجل Exness التاريخي: ${error.message ?: "خطأ اتصال"}؛ ستتم إعادة المحاولة بعد ${historyRetryDelayMs / 60_000L} دقيقة."
                 }
             }
-            delay(60_000L)
+            delay(if (activeScreen == "trades") historyRetryDelayMs else 60_000L)
         }
     }
 
@@ -1178,7 +1224,6 @@ private fun TradeDashboard() {
                 val destinations = listOf(
                     Triple("home", "الرئيسية", Icons.Filled.Home),
                     Triple("trades", "الصفقات", Icons.Filled.ShowChart),
-                    Triple("analysis", "التحليل", Icons.Filled.QueryStats),
                     Triple("stats", "الأداء", Icons.Filled.QueryStats),
                     Triple("ai", "الذكاء", Icons.Filled.AutoAwesome),
                     Triple("notifications", "التنبيهات", Icons.Filled.Notifications)
@@ -1216,6 +1261,37 @@ private fun TradeDashboard() {
             WorkspaceScreenHero(activeScreen = activeScreen, accountMode = liveAccountMode)
             when (activeScreen) {
                 "home" -> {
+                    val latestAnalysisEvent = (0 until supervisorEvents.length())
+                        .mapNotNull { supervisorEvents.optJSONObject(it) }
+                        .filter { it.optString("event_type") == "analysis" }
+                        .maxByOrNull { it.optString("occurred_at") }
+                    val latestAnalysisPayload = latestAnalysisEvent?.optJSONObject("payload") ?: JSONObject()
+                    val latestAnalysisDetails = latestAnalysisPayload.optJSONObject("details") ?: JSONObject()
+                    val latestAnalysisSymbol = latestAnalysisPayload.optString("symbol", "—")
+                    val latestAnalysisTimeframe = latestAnalysisPayload.optString("timeframe", "—")
+                    val latestAnalysisDirection = when (latestAnalysisPayload.optString("direction").uppercase()) {
+                        "BUY", "CALL" -> "شراء"
+                        "SELL", "PUT" -> "بيع"
+                        "WAIT" -> "انتظار"
+                        else -> "غير محدد"
+                    }
+                    val latestAnalysisSummary = latestAnalysisDetails.optString("summary").ifBlank {
+                        latestAnalysisPayload.optString("reason").ifBlank {
+                            latestAnalysisPayload.optString("status").ifBlank {
+                                if (latestAnalysisEvent == null) "" else buildString {
+                                    append("$latestAnalysisSymbol • $latestAnalysisTimeframe • $latestAnalysisDirection")
+                                    if (latestAnalysisPayload.has("score")) append(" • القوة ${latestAnalysisPayload.optInt("score")}")
+                                    val quality = latestAnalysisPayload.optString("quality")
+                                    if (quality.isNotBlank()) append(" • الجودة $quality")
+                                }
+                            }
+                        }
+                    }
+                    val latestAnalysisSourceLabel = when {
+                        latestAnalysisEvent == null -> "لا توجد نتيجة تحليل محفوظة"
+                        latestAnalysisPayload.optBoolean("data_is_live", false) -> "مصدر البيانات: مباشر"
+                        else -> "مصدر البيانات: غير مباشر أو غير مؤكد"
+                    }
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1325,16 +1401,20 @@ private fun TradeDashboard() {
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                             UiMetricCard("الخادم", if (serverConnected) "متصل" else "غير متصل",
-                                serverLatencyMs?.let { "${it} ms" } ?: "—",
+                                serverLatencyMs?.let { "${it} ms • ${serverLastCheck.ifBlank { "—" }}" }
+                                    ?: serverLastCheck.takeIf { it.isNotBlank() }?.let { "آخر فحص $it" } ?: "لم يُفحص",
                                 if (serverConnected) Color(0xFF35DDA8) else Color(0xFFFF7187), Modifier.weight(1f))
-                            UiMetricCard("المحركات", "${statsRuntime?.optJSONArray("active_eight_engines")?.length() ?: 0}/8",
-                                "جاهزة على الخادم", Color(0xFF9DADFF), Modifier.weight(1f))
+                            val registeredEngineCount = statsRuntime?.optJSONArray("active_eight_engines")?.length()
+                            UiMetricCard("المحركات", "${registeredEngineCount?.toString() ?: "—"}/8",
+                                if (registeredEngineCount == null) "لم يتم فحص الحالة" else "مسجلة على الخادم",
+                                Color(0xFF9DADFF), Modifier.weight(1f))
                         }
                         OperationalPipelineCard(
                             serverConnected = serverConnected,
                             brokerConnected = exnessDataConnected,
-                            engineCount = statsRuntime?.optJSONArray("active_eight_engines")?.length() ?: 0,
-                            analysisReady = lastAnalysis != null,
+                            engineCount = statsRuntime?.optJSONArray("active_eight_engines")?.length(),
+                            strategyCount = strategyConfig?.optJSONObject("strategies")?.length(),
+                            analysisReady = latestAnalysisEvent != null,
                             accountMode = liveAccountMode,
                             liveArmed = liveArmed,
                             onOpenPerformance = { activeScreen = "stats" },
@@ -1359,9 +1439,15 @@ private fun TradeDashboard() {
                                     Text("آخر تحليل مسجل", fontWeight = FontWeight.Bold,
                                         color = Color(0xFFEAF3F7), style = MaterialTheme.typography.titleSmall)
                                     Text(
-                                        analysisText.take(180).ifBlank { "لا توجد نتيجة تحليل مسجلة حتى الآن." },
+                                        latestAnalysisSummary.ifBlank { "لا توجد نتيجة تحليل مسجلة حتى الآن." }.take(180),
                                         color = Color(0xFF9BB2C1), style = MaterialTheme.typography.bodySmall,
                                         maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        "$latestAnalysisSourceLabel • " + (latestAnalysisEvent?.optString("occurred_at")?.takeIf { it.isNotBlank() }
+                                            ?.let { "آخر حدث: $it" } ?: "بانتظار أول نتيجة تحليل محفوظة"),
+                                        color = Color(0xFF7894A8), style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                     )
                                 }
                                 TextButton(onClick = { activeScreen = "analysis" }) { Text("التفاصيل") }
@@ -1399,13 +1485,40 @@ private fun TradeDashboard() {
                                 listOf("local" to "العقل المحلي", "gemini" to "Gemini", "groq" to "Groq",
                                     "cloudflare" to "Cloudflare", "zai" to "Z.AI").forEach { (id, label) ->
                                     val state = providerStatus.optJSONObject(id)
-                                    val ready = state?.let { it.optBoolean("ready", it.optBoolean("configured", false)) } == true
+                                    val configured = state?.optBoolean("configured", false) == true
+                                    val metrics = state?.optJSONObject("metrics")
+                                    val lastStatus = metrics?.optString("last_status", "not_called") ?: "not_called"
+                                    val ready = serverConnected && if (id == "local") {
+                                        state?.optBoolean("ready", false) == true
+                                    } else {
+                                        configured && lastStatus == "ok"
+                                    }
+                                    val statusLabel = when {
+                                        !serverConnected -> "الخادم غير متصل"
+                                        state == null -> "لم يُفحص"
+                                        id == "local" && ready -> "صحة الخادم ناجحة"
+                                        id == "local" && state.optBoolean("enabled", false) -> "مفعّل • غير جاهز"
+                                        id == "local" -> "غير مفعّل"
+                                        !configured -> "غير مُعدّ"
+                                        lastStatus == "ok" -> "استجاب آخر مرة"
+                                        lastStatus == "not_called" -> "مُعدّ • لم يُختبر"
+                                        else -> "آخر محاولة فشلت"
+                                    }
+                                    val statusColor = when {
+                                        ready -> Color(0xFF65E8B9)
+                                        !serverConnected -> Color(0xFFB4C2CF)
+                                        configured && lastStatus == "not_called" -> Color(0xFFFFD27A)
+                                        configured && lastStatus != "not_called" -> Color(0xFFFF8B9A)
+                                        else -> Color(0xFFB4C2CF)
+                                    }
+                                    val latency = metrics?.optLong("last_latency_ms", -1L)?.takeIf { it >= 0L }
                                     Surface(shape = RoundedCornerShape(50),
-                                        color = if (ready) Color(0xFF123F35) else Color(0xFF263342)) {
-                                        Text("$label • ${if (ready) "جاهز" else "غير جاهز"}",
+                                        color = statusColor.copy(alpha = .12f),
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, statusColor.copy(alpha = .28f))) {
+                                        Text("$label • $statusLabel" + (latency?.let { " • ${it}ms" } ?: ""),
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (ready) Color(0xFF65E8B9) else Color(0xFFB4C2CF))
+                                            color = statusColor)
                                     }
                                 }
                             }
@@ -1418,7 +1531,41 @@ private fun TradeDashboard() {
                                         enabled = !aiChatBusy, label = { Text(label) })
                                 }
                             }
-                            Text("المحلي يرسل الرسائل إلى llama.cpp على الخادم. التلقائي يستخدم التوجيه المتاح ثم يحاول المحلي عند تعذر المزودين. لا يستطيع أي مزود تنفيذ صفقة أو تغيير إعدادات.",
+                            val localStatus = localAiRuntimeStatus
+                            val localHealthLabel = when {
+                                !serverConnected -> "الخادم غير متصل"
+                                localAiStatusLoading -> "جارٍ الفحص"
+                                localStatus == null && appConfigToken.isBlank() -> "يتطلب رمز الإدارة"
+                                localStatus == null -> "لم يصل تقرير الفحص"
+                                localStatus.optBoolean("ready", false) -> "فحص الصحة ناجح"
+                                else -> "غير جاهز"
+                            }
+                            val internetSearchLabel = when {
+                                !serverConnected -> "الخادم غير متصل"
+                                localAiStatusLoading -> "جارٍ الفحص"
+                                localStatus == null && appConfigToken.isBlank() -> "يتطلب رمز الإدارة"
+                                localStatus == null -> "لم يصل تقرير الفحص"
+                                localStatus.optString("internet_search_status") == "available" -> "متاح"
+                                localStatus.optString("internet_search_status") == "unavailable" -> "غير متاح"
+                                else -> "لم يُتحقق"
+                            }
+                            val internetCheckedAt = localStatus?.optLong("internet_search_checked_at", 0L)?.takeIf { it > 0L }
+                                ?.let { java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(it * 1000L)) }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                UiMetricCard("llama.cpp", localHealthLabel,
+                                    when {
+                                        localStatus == null -> "لا يوجد تقرير فحص"
+                                        localStatus.optBoolean("memory_guard_passed", false) -> "حاجز الذاكرة اجتاز"
+                                        else -> "حاجز الذاكرة لم يجتز"
+                                    },
+                                    if (serverConnected && localStatus?.optBoolean("ready", false) == true) Color(0xFF42DDAA) else Color(0xFFFFC36B),
+                                    Modifier.weight(1f))
+                                UiMetricCard("بحث الإنترنت", internetSearchLabel,
+                                    internetCheckedAt?.let { "DuckDuckGo • $it" } ?: "DuckDuckGo • غير مفحوص",
+                                    if (serverConnected && localStatus?.optString("internet_search_status") == "available") Color(0xFF42DDAA) else Color(0xFFFFC36B),
+                                    Modifier.weight(1f))
+                            }
+                            Text("حالة llama.cpp هنا هي فحص صحة الخادم وليست اختبار توليد نص. اختبار الإنترنت يفحص نقطة DuckDuckGo الفعلية. التلقائي يستخدم التوجيه المتاح ثم يحاول المحلي عند تعذر المزودين. لا يستطيع أي مزود تنفيذ صفقة أو تغيير إعدادات.",
                                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -1511,6 +1658,9 @@ private fun TradeDashboard() {
                     val filteredBrokerDeals = brokerDealItems.filter { event ->
                         event.optString("account_mode", historyAccountMode).lowercase() == historyAccountMode
                     }
+                    val selectedAccountSnapshot = if (historyAccountMode == "real") realAccountSnapshot else demoAccountSnapshot
+                    val selectedAccountSnapshotUpdatedAt = if (historyAccountMode == "real") realAccountSnapshotUpdatedAt else demoAccountSnapshotUpdatedAt
+                    val selectedOpenPositions = selectedAccountSnapshot?.optJSONArray("open_positions")
                     UiSectionHeading("الصفقات", "سجل مختصر ومنفصل لكل حساب")
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = historyAccountMode == "demo", onClick = {
@@ -1521,6 +1671,67 @@ private fun TradeDashboard() {
                             historyAccountMode = "real"
                             prefs.edit().putString("history_account_mode", "real").apply()
                         }, label = { Text("Real") }, modifier = Modifier.weight(1f))
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = Color(0xFF0B1B2B),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1B4B55)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Text("المراكز المفتوحة لدى Exness", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                Text(
+                                    selectedOpenPositions?.length()?.toString() ?: "—",
+                                    color = Color(0xFF62E6B9), fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                "الحساب ${historyAccountMode.uppercase()} • آخر لقطة ناجحة: ${selectedAccountSnapshotUpdatedAt.ifBlank { "لم تُحمّل بعد" }}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            when {
+                                selectedAccountSnapshot == null ->
+                                    Text("لم يتم تحميل لقطة الحساب بعد.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                !selectedAccountSnapshot.optBoolean("configured", false) ->
+                                    Text("ملف Exness ${historyAccountMode.uppercase()} غير مهيأ.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                !selectedAccountSnapshot.optBoolean("connection_verified", false) ->
+                                    Text("لم يؤكد Exness اتصال هذا الحساب؛ لا يمكن عرض مراكز موثوقة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                selectedOpenPositions == null ->
+                                    Text("لم تُرجع لقطة الحساب قائمة مراكز صالحة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                selectedOpenPositions.length() == 0 ->
+                                    Text("لا توجد مراكز مفتوحة حاليًا في هذا الحساب.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                else -> {
+                                    for (index in 0 until selectedOpenPositions.length()) {
+                                        val position = selectedOpenPositions.optJSONObject(index) ?: continue
+                                        val direction = when (position.optString("direction").uppercase()) {
+                                            "BUY", "LONG" -> "شراء"
+                                            "SELL", "SHORT" -> "بيع"
+                                            else -> position.optString("direction", "—")
+                                        }
+                                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                                Text("${position.optString("instrument", "—")} • $direction",
+                                                    fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                                Text(position.optString("volume", "—"), color = Color(0xFF62E6B9),
+                                                    style = MaterialTheme.typography.labelMedium)
+                                            }
+                                            Text(
+                                                "سعر الفتح: ${position.optString("open_price", "—")} • العمولة: ${position.optString("commission", "—")} • السواب: ${position.optString("swap", "—")}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text("معرّف المركز: ${position.optString("position_id", "—")} • ${position.optString("create_time", "—")}",
+                                                style = MaterialTheme.typography.labelSmall, color = Color(0xFF7894A8))
+                                        }
+                                        if (index < selectedOpenPositions.length() - 1) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    }
+                                }
+                            }
+                            Text("البيانات للقراءة فقط. لا يتم تقدير الربح العائم إذا لم يقدمه مصدر Exness.",
+                                style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD))
+                        }
                     }
                     Surface(shape = RoundedCornerShape(22.dp), color = Color(0xFF0B1B2B),
                         border = androidx.compose.foundation.BorderStroke(1.dp, if (pendingTradeCandidate != null) Color(0xFFFFC36B) else Color(0xFF173F55)),
@@ -1715,11 +1926,16 @@ private fun TradeDashboard() {
                         val statsProviderRows = statsProviders?.optJSONObject("providers") ?: JSONObject()
                         val configuredProviders = providerNames.count { statsProviderRows.optJSONObject(it)?.optBoolean("configured", false) == true }
                         UiSectionHeading("الأداء والتعلّم", "متابعة تلقائية مختصرة للمحركات والاستراتيجيات ومزودي AI")
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            OutlinedButton(onClick = { activeScreen = "notifications" }) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { activeScreen = "analysis" }, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Filled.QueryStats, contentDescription = null)
+                                Spacer(Modifier.width(5.dp))
+                                Text("سجل التحليل")
+                            }
+                            OutlinedButton(onClick = { activeScreen = "notifications" }, modifier = Modifier.weight(1f)) {
                                 Icon(Icons.Filled.Notifications, contentDescription = null)
-                                Spacer(Modifier.width(6.dp))
-                                Text("الإشعارات والموافقات • ${learningProposalItems.length()}")
+                                Spacer(Modifier.width(5.dp))
+                                Text("الموافقات • ${learningProposalItems.length()}")
                             }
                         }
                         Surface(
@@ -1936,7 +2152,27 @@ private fun TradeDashboard() {
                                 }
                                 HorizontalDivider(color = Color(0xFF254457))
                                 Text("آخر نتيجة تحليل", fontWeight = FontWeight.SemiBold)
-                                Text(analysisText.take(260).ifBlank { "لا توجد نتيجة تحليل مسجلة بعد." },
+                                val latestAnalysisText = (0 until supervisorEvents.length())
+                                    .mapNotNull { supervisorEvents.optJSONObject(it) }
+                                    .filter { it.optString("event_type") == "analysis" }
+                                    .maxByOrNull { it.optString("occurred_at") }
+                                    ?.let { event ->
+                                        val payload = event.optJSONObject("payload") ?: JSONObject()
+                                        val details = payload.optJSONObject("details") ?: JSONObject()
+                                        details.optString("summary").ifBlank {
+                                            payload.optString("reason").ifBlank {
+                                                buildString {
+                                                    append(payload.optString("symbol", "—"))
+                                                    append(" • ")
+                                                    append(payload.optString("timeframe", "—"))
+                                                    append(" • ")
+                                                    append(payload.optString("direction", "WAIT"))
+                                                    if (payload.has("score")) append(" • القوة ${payload.optInt("score")}")
+                                                }
+                                            }
+                                        }
+                                    }.orEmpty()
+                                Text(latestAnalysisText.take(260).ifBlank { "لا توجد نتيجة تحليل مسجلة بعد." },
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 3)
                                 val latestExecutionRequest = liveJournalItems.firstOrNull()
@@ -2260,6 +2496,13 @@ private fun TradeDashboard() {
                         Spacer(Modifier.width(7.dp))
                         Text("العودة إلى مركز الأداء")
                     }
+                    AnalysisWorkbench(
+                        baseUrl = baseUrl,
+                        backendApiToken = backendApiToken,
+                        adminToken = appConfigToken,
+                        serverConnected = serverConnected,
+                        onAnalysisSaved = { analysisHistoryRefreshTrigger++ }
+                    )
                     AnalysisHistoryScreen(
                         events = analysisHistoryItems,
                         loading = analysisHistoryLoading,
@@ -3378,7 +3621,8 @@ private fun UiMetricCard(
 private fun OperationalPipelineCard(
     serverConnected: Boolean,
     brokerConnected: Boolean,
-    engineCount: Int,
+    engineCount: Int?,
+    strategyCount: Int?,
     analysisReady: Boolean,
     accountMode: String,
     liveArmed: Boolean,
@@ -3388,8 +3632,9 @@ private fun OperationalPipelineCard(
     val stages = listOf(
         Triple("الخادم", serverConnected, if (serverConnected) "متصل ويستجيب" else "بانتظار الاتصال"),
         Triple("Exness", brokerConnected, if (brokerConnected) "بيانات الوسيط متاحة" else "لم يثبت اتصال البيانات"),
-        Triple("المحركات", engineCount == 8, "$engineCount من 8 محركات مسجلة"),
-        Triple("التحليل", analysisReady, if (analysisReady) "توجد نتيجة تحليل" else "لم تُسجل نتيجة بعد")
+        Triple("المحركات", engineCount == 8, engineCount?.let { "$it من 8 محركات مسجلة" } ?: "لم يتم تحميل حالة المحركات"),
+        Triple("الاستراتيجيات", strategyCount == 6, strategyCount?.let { "$it من 6 عائلات محمّلة" } ?: "لم يتم تحميل إعدادات الاستراتيجيات"),
+        Triple("آخر تحليل", analysisReady, if (analysisReady) "توجد نتيجة محفوظة في السجل" else "لم تُسجل نتيجة بعد")
     )
     val completed = stages.count { it.second }
     val progress = completed / stages.size.toFloat()
@@ -3407,9 +3652,9 @@ private fun OperationalPipelineCard(
         ) {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("مسار التحليل", style = MaterialTheme.typography.titleMedium,
+                    Text("جاهزية المنظومة", style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold, color = Color(0xFFF1F7FA))
-                    Text("متابعة مراحل النظام من الاتصال حتى صدور النتيجة",
+                    Text("حالة الاتصال والمكونات والنتائج المسجلة — وليست مؤشرًا على تنفيذ صفقة",
                         style = MaterialTheme.typography.bodySmall, color = Color(0xFF91AFC0))
                 }
                 Surface(shape = RoundedCornerShape(50), color = accent.copy(alpha = .13f)) {

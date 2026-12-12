@@ -1,0 +1,350 @@
+package com.example.tradesignallab
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+@Composable
+fun AnalysisWorkbench(
+    baseUrl: String,
+    backendApiToken: String,
+    adminToken: String,
+    serverConnected: Boolean,
+    onAnalysisSaved: () -> Unit
+) {
+    var instrument by remember { mutableStateOf("EURUSD") }
+    var timeframe by remember { mutableStateOf("15m") }
+    var busy by remember { mutableStateOf(false) }
+    var stage by remember { mutableStateOf("اختر أداة وفريمًا ثم شغّل التحليل البحثي.") }
+    var result by remember { mutableStateOf<JSONObject?>(null) }
+    var error by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val canRun = serverConnected && backendApiToken.isNotBlank() &&
+        adminToken.isNotBlank() && instrument.matches(Regex("[A-Za-z0-9._-]{1,11}"))
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF0B1B2B)),
+            border = BorderStroke(1.dp, Color(0xFF1B4B55))
+        ) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("مختبر التحليل الموحّد", style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold, color = Color(0xFFEAF3F7))
+                Text("Exness Demo • 512 شمعة مكتملة • 8 محركات + 6 استراتيجيات",
+                    style = MaterialTheme.typography.bodySmall, color = Color(0xFF9BB2C1))
+                Text("المحركات تعمل بالتتابع على CPU وقد يستغرق التحليل عدة دقائق. التشغيل بحثي فقط ولا يرسل أوامر.",
+                    style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFC36B))
+                OutlinedTextField(
+                    value = instrument,
+                    onValueChange = { instrument = it.uppercase().filter { ch -> ch.isLetterOrDigit() || ch in "._-" }.take(11) },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !busy,
+                    singleLine = true,
+                    label = { Text("رمز الأداة كما يظهر في Exness") },
+                    placeholder = { Text("EURUSD") },
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Characters,
+                        keyboardType = KeyboardType.Ascii
+                    )
+                )
+                Text("الإطار الزمني", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("1m", "5m", "15m", "30m", "1h", "4h").forEach { tf ->
+                        FilterChip(
+                            selected = timeframe == tf,
+                            onClick = { timeframe = tf },
+                            enabled = !busy,
+                            label = { Text(tf) }
+                        )
+                    }
+                }
+                Button(
+                    onClick = {
+                        busy = true
+                        error = ""
+                        result = null
+                        stage = "جارٍ جلب شموع Exness Demo المكتملة..."
+                        scope.launch {
+                            val candlesResult = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    TradeApiClient.setApiToken(backendApiToken)
+                                    TradeApiClient.fetchExnessCandles(
+                                        baseUrl = baseUrl,
+                                        instrument = instrument.trim(),
+                                        appTimeframe = timeframe,
+                                        accountMode = "demo",
+                                        count = 520
+                                    )
+                                }
+                            }
+                            if (candlesResult.isFailure) {
+                                error = candlesResult.exceptionOrNull()?.message ?: "تعذر جلب بيانات Exness."
+                                stage = "توقف التحليل قبل تشغيل المحركات؛ لم تُستخدم بيانات ناقصة."
+                                busy = false
+                                return@launch
+                            }
+                            val candles = candlesResult.getOrThrow()
+                            stage = "تم التحقق من ${candles.length()} شمعة مكتملة. جارٍ تشغيل المحركات الثمانية والاستراتيجيات الستة..."
+                            val analysisResult = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    TradeApiClient.setApiToken(backendApiToken)
+                                    TradeApiClient.runEightEngineStrategyConsensus(
+                                        baseUrl = baseUrl,
+                                        adminToken = adminToken,
+                                        symbol = instrument.trim(),
+                                        timeframe = timeframe,
+                                        candles = candles
+                                    )
+                                }
+                            }
+                            if (analysisResult.isFailure) {
+                                error = analysisResult.exceptionOrNull()?.message ?: "فشل تشغيل التحليل."
+                                stage = "لم تكتمل دورة التحليل؛ لم يتم إرسال أي أمر تداول."
+                                busy = false
+                                return@launch
+                            }
+                            val report = analysisResult.getOrThrow()
+                            result = report
+                            stage = "اكتمل التحليل البحثي. النتيجة لا تسمح بالتنفيذ ولا ترسل أوامر."
+                            val consensus = report.optJSONObject("consensus") ?: JSONObject()
+                            val engines = report.optJSONObject("eight_engine_ensemble") ?: JSONObject()
+                            val strategies = report.optJSONObject("six_strategy_ensemble") ?: JSONObject()
+                            val direction = consensus.optString("direction", "WAIT")
+                            val status = consensus.optString("consensus_status", "blocked_wait")
+                            val summary = "$instrument • $timeframe • $direction"
+                            val eventPayload = JSONObject()
+                                .put("symbol", instrument.trim())
+                                .put("timeframe", timeframe)
+                                .put("direction", direction)
+                                .put("quality", if (status == "aligned_research_signal") "research_aligned" else "blocked_wait")
+                                .put("decision", status)
+                                .put("score", strategies.optInt("score", 0))
+                                .put("source", "Exness Demo • 512 completed candles • 8-engine + 6-strategy consensus")
+                                .put("data_is_live", false)
+                                .put("candles_received", candles.length())
+                                .put("engine_count", engines.optInt("engines_succeeded", 0))
+                                .put("engine_direction", engines.optString("research_direction", "WAIT"))
+                                .put("strategy_direction", strategies.optString("direction", "WAIT"))
+                                .put("strategy_agreement_ratio", strategies.optDouble("agreement_ratio", 0.0))
+                                .put("execution", "research_only_no_orders_sent")
+                                .put("details", JSONObject().put("summary", summary))
+                            val saved = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    TradeApiClient.recordSupervisorEvent(
+                                        baseUrl = baseUrl,
+                                        adminToken = adminToken,
+                                        eventId = "analysis:mobile:${System.currentTimeMillis()}",
+                                        accountMode = "demo",
+                                        eventType = "analysis",
+                                        payload = eventPayload
+                                    )
+                                }
+                            }
+                            if (saved.isSuccess) {
+                                stage = "اكتمل التحليل وحُفظت النتيجة في سجل Demo."
+                                onAnalysisSaved()
+                            } else {
+                                stage = "اكتمل التحليل، لكن تعذر حفظ الحدث في سجل الخادم: ${saved.exceptionOrNull()?.message ?: "خطأ غير معروف"}"
+                            }
+                            busy = false
+                        }
+                    },
+                    enabled = canRun && !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    if (busy) {
+                        CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.size(8.dp))
+                        Text("جارٍ التحليل")
+                    } else {
+                        Text("تشغيل 8 محركات + 6 استراتيجيات")
+                    }
+                }
+                if (busy) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Text(stage, style = MaterialTheme.typography.bodySmall, color = Color(0xFF9BB2C1))
+                    }
+                } else {
+                    Text(stage, style = MaterialTheme.typography.bodySmall, color = Color(0xFF9BB2C1))
+                }
+                if (!serverConnected) {
+                    Text("الخادم غير متصل؛ لا يمكن تشغيل التحليل.", color = Color(0xFFFFB86B),
+                        style = MaterialTheme.typography.labelSmall)
+                } else if (adminToken.isBlank() || backendApiToken.isBlank()) {
+                    Text("يلزم رمز API ورمز إدارة الخادم لتشغيل التحليل وحفظ النتيجة.",
+                        color = Color(0xFFFFB86B), style = MaterialTheme.typography.labelSmall)
+                }
+                if (error.isNotBlank()) {
+                    Text(error, color = Color(0xFFFF8B9A), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        result?.let { ConsensusResultCard(it) }
+    }
+}
+
+@Composable
+private fun ConsensusResultCard(report: JSONObject) {
+    val consensus = report.optJSONObject("consensus") ?: JSONObject()
+    val engines = report.optJSONObject("eight_engine_ensemble") ?: JSONObject()
+    val strategies = report.optJSONObject("six_strategy_ensemble") ?: JSONObject()
+    val direction = consensus.optString("direction", "WAIT").uppercase()
+    val directionLabel = when (direction) {
+        "BUY" -> "شراء بحثي"
+        "SELL" -> "بيع بحثي"
+        else -> "انتظار • لا إشارة متوافقة"
+    }
+    val accent = when (direction) {
+        "BUY" -> Color(0xFF55E7B5)
+        "SELL" -> Color(0xFFFF8B9A)
+        else -> Color(0xFFFFC36B)
+    }
+    val engineRows = engines.optJSONArray("engines") ?: JSONArray()
+    val failures = engines.optJSONArray("failures") ?: JSONArray()
+    val strategyRows = strategies.optJSONArray("strategy_signals") ?: JSONArray()
+    val blockers = consensus.optJSONArray("blockers") ?: JSONArray()
+    val votes = strategies.optJSONObject("votes") ?: JSONObject()
+    val ratio = strategies.optDouble("agreement_ratio", 0.0) * 100.0
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF0B1B2B)),
+        border = BorderStroke(1.dp, accent.copy(alpha = .5f))
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("نتيجة الدمج البحثي", style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold, color = Color(0xFFEAF3F7))
+                    Text(directionLabel, color = accent, fontWeight = FontWeight.ExtraBold,
+                        style = MaterialTheme.typography.titleLarge)
+                }
+                Text(
+                    "${engines.optInt("engines_succeeded", 0)}/8",
+                    color = accent, fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleLarge
+                )
+            }
+            Text("اتجاه المحركات: ${engines.optString("research_direction", "WAIT")} • اتجاه الاستراتيجيات: ${strategies.optString("direction", "WAIT")}",
+                style = MaterialTheme.typography.bodySmall, color = Color(0xFFB4C7D2))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                ResultMetric("اتفاق الاستراتيجيات", "${"%.0f".format(ratio)}%", Modifier.weight(1f))
+                ResultMetric("أصوات شراء", votes.optInt("BUY", 0).toString(), Modifier.weight(1f))
+                ResultMetric("أصوات بيع", votes.optInt("SELL", 0).toString(), Modifier.weight(1f))
+            }
+            if (engines.has("median_return_pct") && !engines.isNull("median_return_pct")) {
+                Text("وسيط تغير توقع النماذج: ${"%.4f".format(engines.optDouble("median_return_pct"))}% • ليس ربحًا متوقعًا.",
+                    style = MaterialTheme.typography.labelSmall, color = Color(0xFF9BB2C1))
+            }
+            if (blockers.length() > 0) {
+                Text("أسباب الانتظار", fontWeight = FontWeight.SemiBold, color = Color(0xFFFFC36B))
+                for (i in 0 until blockers.length()) {
+                    Text("• ${blockerLabel(blockers.optString(i))}",
+                        style = MaterialTheme.typography.bodySmall, color = Color(0xFFB8C6CF))
+                }
+            }
+            Text("نتائج المحركات", fontWeight = FontWeight.SemiBold, color = Color(0xFFEAF3F7))
+            for (i in 0 until engineRows.length()) {
+                val row = engineRows.optJSONObject(i) ?: continue
+                val returnPct = row.optDouble("return_pct", 0.0)
+                val engineDirection = when {
+                    returnPct > 0 -> "صعود"
+                    returnPct < 0 -> "هبوط"
+                    else -> "محايد"
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(row.optString("engine_id", "محرك"), style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFB4C7D2), modifier = Modifier.weight(1f))
+                    Text("$engineDirection • ${"%.4f".format(returnPct)}%",
+                        style = MaterialTheme.typography.labelSmall, color = if (returnPct > 0) Color(0xFF55E7B5) else if (returnPct < 0) Color(0xFFFF8B9A) else Color(0xFFFFC36B))
+                }
+            }
+            if (failures.length() > 0) {
+                Text("المحركات التي فشلت", fontWeight = FontWeight.SemiBold, color = Color(0xFFFF8B9A))
+                for (i in 0 until failures.length()) {
+                    val row = failures.optJSONObject(i) ?: continue
+                    Text("${row.optString("engine_id", "محرك")}: ${row.optString("error", "فشل")}",
+                        style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFB6BF))
+                }
+            }
+            Text("نتائج الاستراتيجيات الست", fontWeight = FontWeight.SemiBold, color = Color(0xFFEAF3F7))
+            for (i in 0 until strategyRows.length()) {
+                val row = strategyRows.optJSONObject(i) ?: continue
+                val signal = when (row.optString("direction", "WAIT").uppercase()) {
+                    "BUY" -> "شراء"
+                    "SELL" -> "بيع"
+                    else -> "انتظار"
+                }
+                Text("${row.optString("strategy", "استراتيجية")} • $signal • قوة ${row.optInt("strength", 0)}",
+                    style = MaterialTheme.typography.labelSmall, color = Color(0xFFB4C7D2))
+            }
+            HorizontalDivider(color = Color(0xFF244458))
+            Text("بحث فقط • بيانات Exness التاريخية • لا أوامر مرسلة • اتفاق النماذج ليس احتمال ربح.",
+                style = MaterialTheme.typography.labelSmall, color = Color(0xFF9BB2C1))
+        }
+    }
+}
+
+@Composable
+private fun ResultMetric(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(modifier = modifier, shape = RoundedCornerShape(12.dp), color = Color(0xFF102A3A)) {
+        Column(Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(value, color = Color(0xFF62E6B9), fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleMedium)
+            Text(label, color = Color(0xFF9CB5C4), style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+private fun blockerLabel(code: String): String = when (code) {
+    "eight_engine_batch_incomplete_or_invalid_inventory" -> "لم تكتمل المحركات الثمانية أو لم تطابق هويتها القائمة المعتمدة."
+    "eight_engine_direction_not_actionable" -> "اتجاه المحركات غير حاسم."
+    "strategy_direction_not_actionable" -> "الاستراتيجيات لم تنتج اتجاهًا قابلًا للاعتماد."
+    "engine_strategy_direction_disagreement" -> "اتجاه المحركات مختلف عن اتجاه الاستراتيجيات."
+    "market_regime_not_approved_for_research_consensus" -> "حالة السوق خارج الأنظمة المقبولة للدمج."
+    else -> code
+}

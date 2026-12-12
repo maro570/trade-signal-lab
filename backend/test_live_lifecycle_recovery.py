@@ -337,3 +337,38 @@ def test_demo_lifecycle_reconciles_demo_operations_and_positions(tmp_path, monke
     assert result["operations_reconciled"] == 1
     assert updates == [("demo:demo-open-001", "confirmed", "22345")]
     assert auto_live.get_state()["lifecycle_status"] == "healthy"
+
+def test_demo_history_sync_blocks_invalid_saved_gateway_without_broker_call(monkeypatch):
+    monkeypatch.setenv("TSL_AI_DEMO_HISTORY_SYNC_ENABLED", "true")
+    monkeypatch.setattr(main, "exness_profile_status", lambda: {
+        "demo": {"configured": True, "gateway_valid": False, "gateway_requires_update": True}
+    })
+
+    class NoBrokerCall:
+        @classmethod
+        def from_profile(cls, mode):
+            raise AssertionError("invalid Demo gateway must not contact Exness")
+
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", NoBrokerCall)
+    result = main._sync_demo_learning_history()
+    assert result["status"] == "blocked_gateway_update_required"
+    assert result["gateway_requires_update"] is True
+    assert result["pages_read"] == 0
+
+
+def test_real_history_sync_blocks_invalid_saved_gateway_without_broker_call(monkeypatch):
+    monkeypatch.setenv("TSL_AI_REAL_HISTORY_SYNC_ENABLED", "true")
+    monkeypatch.setattr(main, "exness_profile_status", lambda: {
+        "real": {"configured": True, "gateway_valid": False, "gateway_requires_update": True}
+    })
+
+    class NoBrokerCall:
+        @classmethod
+        def from_profile(cls, mode):
+            raise AssertionError("invalid Real gateway must not contact Exness")
+
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", NoBrokerCall)
+    result = main._sync_real_learning_history()
+    assert result["status"] == "blocked_gateway_update_required"
+    assert result["gateway_requires_update"] is True
+    assert result["pages_read"] == 0

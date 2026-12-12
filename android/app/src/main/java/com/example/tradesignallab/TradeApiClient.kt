@@ -78,6 +78,11 @@ object TradeApiClient {
         .readTimeout(5, TimeUnit.SECONDS)
         .callTimeout(8, TimeUnit.SECONDS)
         .build()
+    // Eight isolated CPU engines run sequentially; this explicit research call needs a longer budget.
+    private val researchHttp = http.newBuilder()
+        .readTimeout(35, TimeUnit.MINUTES)
+        .callTimeout(35, TimeUnit.MINUTES)
+        .build()
 
     /** Returns the health-check round-trip time in milliseconds or throws on an unhealthy response. */
     fun checkServerHealth(baseUrl: String): Long {
@@ -554,12 +559,13 @@ object TradeApiClient {
         return getJson(baseUrl, "/exness/live/preflight?instrument=$encoded$profile")
     }
 
-    private fun recentExnessStart(appTimeframe: String): String {
+    private fun recentExnessStart(appTimeframe: String, candleCount: Int = 300): String {
+        require(candleCount in 60..1000) { "عدد الشموع المطلوب خارج حدود Exness." }
         val seconds = mapOf(
             "1m" to 60L, "5m" to 300L, "15m" to 900L,
             "30m" to 1800L, "1h" to 3600L, "4h" to 14400L
         )[appTimeframe] ?: throw IllegalArgumentException("الفريم غير مدعوم من Exness API")
-        return Instant.now().minusSeconds(seconds * 301L).toString()
+        return Instant.now().minusSeconds(seconds * (candleCount + 2L)).toString()
     }
 
     fun analyzeExnessCandles(baseUrl: String, instrument: String, appTimeframe: String, mode: String, accountMode: String? = null): JSONObject {
@@ -575,38 +581,74 @@ object TradeApiClient {
         return getJson(baseUrl, "/exness/api/analyze?$params")
     }
 
-    fun fetchExnessCandles(baseUrl: String, instrument: String, appTimeframe: String, accountMode: String? = null): JSONArray {
-        val tf = when (appTimeframe) {
-            "1m" -> "M1"
-            "5m" -> "M5"
-            "15m" -> "M15"
-            "30m" -> "M30"
-            "1h" -> "H1"
-            "4h" -> "H4"
+    fun fetchExnessCandles(
+        baseUrl: String,
+        instrument: String,
+        appTimeframe: String,
+        accountMode: String? = null,
+        count: Int = 520
+    ): JSONArray {
+        require(instrument.matches(Regex("[A-Za-z0-9._-]{1,11}"))) { "رمز أداة Exness غير صالح." }
+        require(count in 512..1000) { "يتطلب التحليل 512 شمعة على الأقل." }
+        val (tf, intervalSeconds) = when (appTimeframe) {
+            "1m" -> "M1" to 60L
+            "5m" -> "M5" to 300L
+            "15m" -> "M15" to 900L
+            "30m" -> "M30" to 1800L
+            "1h" -> "H1" to 3600L
+            "4h" -> "H4" to 14400L
             else -> throw IllegalArgumentException("الفريم غير مدعوم من Exness API")
         }
-        val start = recentExnessStart(appTimeframe)
+        val start = recentExnessStart(appTimeframe, count)
         val encodedStart = URLEncoder.encode(start, StandardCharsets.UTF_8.toString())
         val encodedInstrument = URLEncoder.encode(instrument.trim(), StandardCharsets.UTF_8.toString())
         val profile = accountMode?.let { "&account_mode=$it" }.orEmpty()
-        val path = "/exness/api/candles?instrument=$encodedInstrument&timeframe=$tf&start=$encodedStart&count=300&price_type=bid$profile"
+        val path = "/exness/api/candles?instrument=$encodedInstrument&timeframe=$tf&start=$encodedStart&count=$count&price_type=bid$profile"
         val response = getJson(baseUrl, path)
         val source = response.optJSONArray("candles") ?: JSONArray()
-        val normalized = JSONArray()
+        val nowEpoch = Instant.now().epochSecond
+        val completed = mutableListOf<JSONObject>()
         for (i in 0 until source.length()) {
             val candle = source.optJSONObject(i) ?: continue
-            val time = candle.optString("time")
-            val epoch = runCatching { Instant.parse(time).epochSecond }.getOrDefault(0L)
-            normalized.put(JSONObject().put("datetime", time).put("timestamp", epoch)
+            val rawTime = candle.opt("timestamp") ?: candle.opt("time") ?: candle.opt("datetime")
+            val epoch = when (rawTime) {
+                is Number -> {
+                    val value = rawTime.toLong()
+                    if (value > 10_000_000_000L) value / 1000L else value
+                }
+                is String -> runCatching { Instant.parse(rawTime).epochSecond }
+                    .getOrElse { rawTime.toLongOrNull() ?: 0L }
+                else -> 0L
+            }
+            if (epoch <= 0L || epoch + intervalSeconds > nowEpoch) continue
+            val time = (rawTime as? String)?.takeIf { it.isNotBlank() } ?: Instant.ofEpochSecond(epoch).toString()
+            completed.add(JSONObject().put("datetime", time).put("timestamp", epoch)
                 .put("open", candle.optDouble("open")).put("high", candle.optDouble("high"))
                 .put("low", candle.optDouble("low")).put("close", candle.optDouble("close")))
         }
-        require(normalized.length() >= 30) { "Exness أعادت أقل من 30 شمعة صالحة لهذا الأصل والفريم." }
-        return normalized
+        val ordered = completed.sortedBy { it.optLong("timestamp") }
+        require(ordered.size >= 512) {
+            "Exness أعادت ${ordered.size} شمعة مكتملة فقط؛ يلزم 512 شمعة مكتملة. لن يتم تشغيل المحركات ببيانات ناقصة."
+        }
+        return JSONArray().apply { ordered.takeLast(512).forEach { put(it) } }
     }
 
 
     fun aiProviderStatus(baseUrl: String): JSONObject = getJson(baseUrl, "/ai/providers")
+
+    fun localAIStatus(baseUrl: String, adminToken: String): JSONObject {
+        require(adminToken.isNotBlank()) { "أدخل APP_CONFIG_TOKEN لفحص جاهزية العقل المحلي والبحث على الإنترنت." }
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/ai/local/status")
+            .header("X-Admin-Token", adminToken.trim())
+            .get()
+            .build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(300)}")
+            return JSONObject(body)
+        }
+    }
 
     fun forecastPerformance(baseUrl: String): JSONObject =
         getJson(baseUrl, "/research/forecast-performance?limit=500&minimum_samples=30")
@@ -960,6 +1002,56 @@ object TradeApiClient {
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(400)}")
             return JSONObject(body)
+        }
+    }
+
+    fun runEightEngineStrategyConsensus(
+        baseUrl: String,
+        adminToken: String,
+        symbol: String,
+        timeframe: String,
+        candles: JSONArray
+    ): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لتشغيل المحركات والاستراتيجيات." }
+        require(candles.length() == 512) { "يجب إرسال 512 شمعة مكتملة بالضبط إلى طبقة الدمج." }
+        require(timeframe in setOf("1m", "5m", "15m", "30m", "1h", "4h")) { "الفريم غير مدعوم." }
+        require(symbol.matches(Regex("[A-Za-z0-9._-]{1,11}"))) { "رمز الأداة غير صالح." }
+        requireServerReady(baseUrl)
+        val body = JSONObject().put("symbol", symbol).put("timeframe", timeframe)
+            .put("mode", "forex").put("candles", candles)
+        val req = request(baseUrl, "/research/eight-engine-strategy-consensus")
+            .header("X-Admin-Token", adminToken.trim())
+            .post(body.toString().toRequestBody(jsonType)).build()
+        researchHttp.newCall(req).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${text.take(500)}")
+            return JSONObject(text)
+        }
+    }
+
+    fun recordSupervisorEvent(
+        baseUrl: String,
+        adminToken: String,
+        eventId: String,
+        accountMode: String,
+        eventType: String,
+        payload: JSONObject
+    ): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لحفظ نتيجة التحليل." }
+        require(accountMode in setOf("demo", "real", "system")) { "نطاق الحساب غير صالح." }
+        require(eventType in setOf("analysis", "ai_review", "server_health", "engine_health",
+            "execution_status", "risk_gate", "reconciliation", "exception")) { "نوع الحدث غير صالح." }
+        require(eventId.isNotBlank() && eventId.length <= 180) { "معرّف الحدث غير صالح." }
+        requireServerReady(baseUrl)
+        val body = JSONObject().put("event_id", eventId).put("account_mode", accountMode)
+            .put("event_type", eventType).put("payload", payload)
+        val req = request(baseUrl, "/ai/supervisor/events")
+            .header("X-Admin-Token", adminToken.trim())
+            .post(body.toString().toRequestBody(jsonType)).build()
+        http.newCall(req).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${text.take(400)}")
+            return JSONObject(text)
         }
     }
 
