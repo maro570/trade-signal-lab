@@ -3501,11 +3501,11 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
         if req.account_mode == "demo":
             # Preserve the external start contract while safely degrading to read-only research.
             resume = _auto_live_resume_fields("demo", req.instrument, req.timeframe, req.scan_all_assets)
+            resume["last_reason"] = "read_only_research_fallback:" + blocked[:160]
             auto_live.set_state(
                 armed="1", research_only="1", account_mode="demo",
                 instrument=req.instrument.upper(), timeframe=req.timeframe,
                 failures=0, halted_reason="",
-                last_reason="read_only_research_fallback:" + blocked[:160],
                 scan_all="1" if req.scan_all_assets else "0",
                 require_trade_approval="1", **resume,
             )
@@ -3593,11 +3593,12 @@ def exness_live_auto_research_start(
         raise HTTPException(422, f"{req.account_mode} Exness profile is not configured")
     resume = _auto_live_resume_fields(req.account_mode, req.instrument, req.timeframe,
                                        req.scan_all_assets)
+    resume["last_reason"] = "read_only_research_cycle_armed"
     auto_live.set_state(
         armed="1", research_only="1", account_mode=req.account_mode,
         instrument=req.instrument.upper(), timeframe=req.timeframe,
         failures=0, halted_reason="", scan_all="1" if req.scan_all_assets else "0",
-        last_reason="read_only_research_cycle_armed", **resume,
+        **resume,
     )
     return exness_live_auto_status()
 
