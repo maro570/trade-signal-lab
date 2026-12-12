@@ -1,3 +1,11 @@
+## In progress — central AI orchestration and workflow integration
+- Add a lightweight durable analysis workflow with explicit stages and sanitized progress events.
+- Connect Android AnalysisWorkbench to the backend workflow journal and surface synchronization failures rather than overstating server-side progress.
+- Add a read-only central AI control plane for all eight engines and six strategies, including Demo-only strategy evidence and resolved forward-forecast engine evidence.
+- Expose the central controller to the local AI and display its status, configuration revisions, forecast sample count, and pending learning approvals on the Performance screen.
+- Reuse the existing revision-checked Demo learning proposal and Android approval flow; preserve audit events and rollback behavior.
+- Keep Real execution disabled and prohibit broker orders from workflow acknowledgements or learning approvals.
+
 ## Android 1.34.30 / AI workspace, Demo learning approvals, and Gateway continuity
 - Restore the dedicated advisory-only AI chat workspace with status/attribution for the local coordinator and the four approved external providers.
 - Remember the Exness DNS-widget Gateway separately for Demo and Real after its first entry; do not substitute documentation example hosts or infer a customer Gateway from the account ID.
