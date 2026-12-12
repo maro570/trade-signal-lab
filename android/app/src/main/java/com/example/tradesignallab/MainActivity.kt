@@ -697,6 +697,7 @@ private fun TradeDashboard() {
 
     LaunchedEffect(activeScreen, serverConnected, baseUrl, backendApiToken, appConfigToken) {
         if (activeScreen in setOf("home", "ai") && serverConnected && backendApiToken.isNotBlank()) {
+            if (activeScreen == "ai" && appConfigToken.isNotBlank()) localAiStatusLoading = true
             val (dashboardData, localStatus) = withContext(Dispatchers.IO) {
                 TradeApiClient.setApiToken(backendApiToken)
                 val dashboard = Triple(
@@ -716,6 +717,7 @@ private fun TradeDashboard() {
             dashboardData.third?.let { strategyConfig = it }
             if (activeScreen == "ai" && appConfigToken.isNotBlank()) {
                 localAiRuntimeStatus = localStatus
+                localAiStatusLoading = false
             }
         } else if (activeScreen == "ai" && appConfigToken.isBlank()) {
             localAiRuntimeStatus = null
