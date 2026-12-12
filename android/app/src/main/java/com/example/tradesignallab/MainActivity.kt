@@ -1455,12 +1455,13 @@ private fun TradeDashboard() {
                                     val configured = state?.optBoolean("configured", false) == true
                                     val metrics = state?.optJSONObject("metrics")
                                     val lastStatus = metrics?.optString("last_status", "not_called") ?: "not_called"
-                                    val ready = if (id == "local") {
+                                    val ready = serverConnected && if (id == "local") {
                                         state?.optBoolean("ready", false) == true
                                     } else {
                                         configured && lastStatus == "ok"
                                     }
                                     val statusLabel = when {
+                                        !serverConnected -> "الخادم غير متصل"
                                         state == null -> "لم يُفحص"
                                         id == "local" && ready -> "جاهز"
                                         id == "local" && state.optBoolean("enabled", false) -> "مفعّل • غير جاهز"
@@ -1472,6 +1473,7 @@ private fun TradeDashboard() {
                                     }
                                     val statusColor = when {
                                         ready -> Color(0xFF65E8B9)
+                                        !serverConnected -> Color(0xFFB4C2CF)
                                         configured && lastStatus == "not_called" -> Color(0xFFFFD27A)
                                         configured && lastStatus != "not_called" -> Color(0xFFFF8B9A)
                                         else -> Color(0xFFB4C2CF)
