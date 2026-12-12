@@ -1387,14 +1387,16 @@ private fun TradeDashboard() {
                             UiMetricCard("الخادم", if (serverConnected) "متصل" else "غير متصل",
                                 serverLatencyMs?.let { "${it} ms" } ?: "—",
                                 if (serverConnected) Color(0xFF35DDA8) else Color(0xFFFF7187), Modifier.weight(1f))
-                            UiMetricCard("المحركات", "${statsRuntime?.optJSONArray("active_eight_engines")?.length() ?: 0}/8",
-                                "مسجلة على الخادم", Color(0xFF9DADFF), Modifier.weight(1f))
+                            val registeredEngineCount = statsRuntime?.optJSONArray("active_eight_engines")?.length()
+                            UiMetricCard("المحركات", "${registeredEngineCount?.toString() ?: "—"}/8",
+                                if (registeredEngineCount == null) "لم يتم فحص الحالة" else "مسجلة على الخادم",
+                                Color(0xFF9DADFF), Modifier.weight(1f))
                         }
                         OperationalPipelineCard(
                             serverConnected = serverConnected,
                             brokerConnected = exnessDataConnected,
-                            engineCount = statsRuntime?.optJSONArray("active_eight_engines")?.length() ?: 0,
-                            strategyCount = strategyConfig?.optJSONObject("strategies")?.length() ?: 0,
+                            engineCount = statsRuntime?.optJSONArray("active_eight_engines")?.length(),
+                            strategyCount = strategyConfig?.optJSONObject("strategies")?.length(),
                             analysisReady = latestAnalysisEvent != null,
                             accountMode = liveAccountMode,
                             liveArmed = liveArmed,
@@ -3541,8 +3543,8 @@ private fun UiMetricCard(
 private fun OperationalPipelineCard(
     serverConnected: Boolean,
     brokerConnected: Boolean,
-    engineCount: Int,
-    strategyCount: Int,
+    engineCount: Int?,
+    strategyCount: Int?,
     analysisReady: Boolean,
     accountMode: String,
     liveArmed: Boolean,
@@ -3552,8 +3554,8 @@ private fun OperationalPipelineCard(
     val stages = listOf(
         Triple("الخادم", serverConnected, if (serverConnected) "متصل ويستجيب" else "بانتظار الاتصال"),
         Triple("Exness", brokerConnected, if (brokerConnected) "بيانات الوسيط متاحة" else "لم يثبت اتصال البيانات"),
-        Triple("المحركات", engineCount == 8, "$engineCount من 8 محركات مسجلة"),
-        Triple("الاستراتيجيات", strategyCount == 6, "$strategyCount من 6 عائلات محمّلة"),
+        Triple("المحركات", engineCount == 8, engineCount?.let { "$it من 8 محركات مسجلة" } ?: "لم يتم تحميل حالة المحركات"),
+        Triple("الاستراتيجيات", strategyCount == 6, strategyCount?.let { "$it من 6 عائلات محمّلة" } ?: "لم يتم تحميل إعدادات الاستراتيجيات"),
         Triple("آخر تحليل", analysisReady, if (analysisReady) "توجد نتيجة محفوظة في السجل" else "لم تُسجل نتيجة بعد")
     )
     val completed = stages.count { it.second }
