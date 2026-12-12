@@ -55,6 +55,7 @@ def test_cloudflare_supervisor_review_omits_unsupported_max_tokens(monkeypatch):
     monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-token")
     monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "test-account")
     monkeypatch.setenv("CLOUDFLARE_AI_MODEL", "@cf/qwen/qwen3.8-27b")
+    monkeypatch.setenv("CLOUDFLARE_AI_GATEWAY_ID", "trade-signal-lab-ai")
     monkeypatch.setattr(ai_advisors.httpx, "AsyncClient", _FakeAsyncClient)
 
     result = asyncio.run(ai_advisors.review_with_provider(
@@ -65,6 +66,7 @@ def test_cloudflare_supervisor_review_omits_unsupported_max_tokens(monkeypatch):
     assert result["status"] == "ok"
     body = _FakeAsyncClient.requests[-1]["body"]
     assert body["model"] == "@cf/qwen/qwen3.8-27b"
+    assert _FakeAsyncClient.requests[-1]["headers"]["cf-aig-gateway-id"] == "trade-signal-lab-ai"
     assert "max_tokens" not in body
 
 
@@ -73,6 +75,7 @@ def test_cloudflare_chat_omits_unsupported_max_tokens(monkeypatch):
     monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-token")
     monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "test-account")
     monkeypatch.setenv("CLOUDFLARE_AI_MODEL", "@cf/qwen/qwen3.8-27b")
+    monkeypatch.setenv("CLOUDFLARE_AI_GATEWAY_ID", "trade-signal-lab-ai")
     monkeypatch.setattr(ai_advisors.httpx, "AsyncClient", _FakeAsyncClient)
 
     result = asyncio.run(ai_advisors.chat_with_provider(
@@ -82,4 +85,20 @@ def test_cloudflare_chat_omits_unsupported_max_tokens(monkeypatch):
     assert result["status"] == "ok"
     body = _FakeAsyncClient.requests[-1]["body"]
     assert body["model"] == "@cf/qwen/qwen3.8-27b"
+    assert _FakeAsyncClient.requests[-1]["headers"]["cf-aig-gateway-id"] == "trade-signal-lab-ai"
     assert "max_tokens" not in body
+
+
+def test_cloudflare_gateway_is_optional_and_validated(monkeypatch):
+    headers = {"Content-Type": "application/json"}
+    monkeypatch.delenv("CLOUDFLARE_AI_GATEWAY_ID", raising=False)
+    ai_advisors._apply_cloudflare_gateway(headers)
+    assert "cf-aig-gateway-id" not in headers
+
+    monkeypatch.setenv("CLOUDFLARE_AI_GATEWAY_ID", "INVALID gateway")
+    try:
+        ai_advisors._apply_cloudflare_gateway(headers)
+    except ValueError as exc:
+        assert str(exc) == "invalid_cloudflare_ai_gateway_id"
+    else:
+        raise AssertionError("invalid gateway IDs must fail closed")
