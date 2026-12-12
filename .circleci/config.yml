@@ -148,10 +148,43 @@ jobs:
           name: Validate Wrangler configuration without deploying
           command: npx --yes wrangler@4 deploy cloudflare/worker.js --name trade-signal-lab --compatibility-date 2026-12-06 --dry-run
 
+  research-python-checks:
+    docker:
+      - image: cimg/python:3.12
+    resource_class: small
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Install lightweight isolated research test dependencies
+          command: python -m pip install --upgrade pip pytest hypothesis
+      - run:
+          name: Compile research package
+          command: python -m compileall -q research
+      - run:
+          name: Run isolated research regression suite
+          command: python -m pytest -q research/tests
+
+  research-promptfoo-checks:
+    docker:
+      - image: cimg/node:22.15
+    resource_class: small
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Validate Demo-only AI review provider and safety assertions
+          command: |
+            node --check research/ai-evals/reviewProvider.mjs
+            node --check research/ai-evals/assertions.cjs
+            node --test research/ai-evals/test_promptfoo.mjs
+
 workflows:
   trade-signal-lab-ci:
     jobs:
       - backend-checks
+      - research-python-checks
+      - research-promptfoo-checks
       - desloppify-audit
       - cloudflare-worker-check
       - android-debug-apk:
