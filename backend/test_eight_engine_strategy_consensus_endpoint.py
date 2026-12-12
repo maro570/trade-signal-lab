@@ -73,6 +73,11 @@ def test_consensus_endpoint_integrates_both_layers_and_remains_research_only(mon
     assert body["eight_engine_ensemble"]["engines_succeeded"] == 8
     assert body["six_strategy_ensemble"]["market_regime"] == "trend"
     assert body["execution"] == "research_only_no_orders_sent"
+    assert body["central_controller"]["controller"] == "central_ai_supervisor"
+    assert body["central_controller"]["engine_count"] == 8
+    assert body["central_controller"]["strategy_count"] == 6
+    assert body["central_controller"]["fusion_fail_closed"] is True
+    assert body["central_controller"]["broker_execution"] is False
     assert body["consensus"]["live_eligible"] is False
 
 
