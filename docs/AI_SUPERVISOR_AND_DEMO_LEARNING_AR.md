@@ -22,7 +22,7 @@
 - GEMINI_API_KEY وGEMINI_MODEL.
 - GROQ_API_KEY وGROQ_MODEL.
 - CLOUDFLARE_API_TOKEN وCLOUDFLARE_ACCOUNT_ID وCLOUDFLARE_AI_MODEL؛ الافتراضي الموصى به `@cf/zai-org/glm-4.7-flash` لتقليل استهلاك Neurons، ويمكن تغييره بعد مراجعة الحصة والتكلفة.
-- CLOUDFLARE_AI_GATEWAY_ID=trade-signal-lab-ai اختياري لتوجيه الطلبات عبر بوابة Cloudflare الموجودة؛ يتطلب الرمز صلاحية AI Gateway Run. اتركه فارغاً إذا لم تكن الصلاحية موجودة.
+- CLOUDFLARE_AI_GATEWAY_ID=trade-signal-lab-ai اختياري لتوجيه الطلبات عبر بوابة Cloudflare الموجودة؛ يتطلب الرمز صلاحيتي Workers AI Read وAI Gateway Run. اتركه فارغاً إذا لم تكن الصلاحيتان موجودتين.
 - ZAI_API_KEY وZAI_MODEL؛ النموذج المعتمد هو glm-4.7-flash.
 - TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS: القيمة المستهدفة بعد التحقق من لوحات الحسابات هي gemini,groq,cloudflare,zai.
 - TSL_AI_SUPERVISOR_INTERVAL_SECONDS: الفاصل بين المراجعات الآلية، افتراضياً 900 ثانية.
