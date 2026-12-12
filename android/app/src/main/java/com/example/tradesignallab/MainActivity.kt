@@ -2426,7 +2426,7 @@ private fun TradeDashboard() {
                                     for (i in 0 until minOf(learningProposalItems.length(), 8)) {
                                         val proposal = learningProposalItems.optJSONObject(i) ?: continue
                                         val pending = proposal.optString("status", "pending") == "pending"
-                                        Text("اقتراح " + proposal.optString("proposal_id", "—"), fontWeight = FontWeight.SemiBold)
+                                        Text("اقتراح " + proposal.optString("account_mode", liveAccountMode).uppercase() + ": " + proposal.optString("proposal_id", "—"), fontWeight = FontWeight.SemiBold)
                                         val evidence = proposal.optJSONObject("evidence") ?: JSONObject()
                                         val strategyRows = evidence.optJSONArray("strategy_suggestions") ?: JSONArray()
                                         val parameterRows = evidence.optJSONArray("strategy_parameter_suggestions") ?: JSONArray()
@@ -2822,7 +2822,7 @@ private fun TradeDashboard() {
                                     val proposal = learningProposalItems.optJSONObject(index) ?: continue
                                     val evidence = proposal.optJSONObject("evidence") ?: JSONObject()
                                     Text("اقتراح " + (proposal.optString("account_mode", liveAccountMode).uppercase()) + ": " + proposal.optString("proposal_id", "—"), fontWeight = FontWeight.SemiBold)
-                                    Text("أدلة Demo فقط • " + evidence.optInt("forward_forecast_samples") +
+                                    Text((if (liveAccountMode == "demo") "أدلة Demo" else "توقعات Real الأمامية فقط؛ نتائج الصفقات غير مستخدمة") + " • " + evidence.optInt("forward_forecast_samples") +
                                         " توقعًا أماميًا • " + evidence.optInt("qualified_comparable_engine_groups") + " مجموعات محركات مؤهلة",
                                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     val strategyRows = evidence.optJSONArray("strategy_suggestions") ?: JSONArray()
