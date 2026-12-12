@@ -19,6 +19,12 @@ def status() -> dict[str, Any]:
     strategies = strategy_config_store.get_config()
     strategy_evidence = ai_supervisor.strategy_family_metrics()
     parameter_suggestions = ai_supervisor.strategy_strength_parameter_suggestions(strategies)
+    import forecast_monitor
+    from engine_weight_learning import suggest_engine_weights
+    forward_report = forecast_monitor.performance_report(limit=5000, minimum_samples=30, account_mode="demo")
+    _, engine_suggestions = suggest_engine_weights(
+        forward_report.get("records", []), engines, minimum_samples=30, account_mode="demo"
+    )
     pending = learning_approval_store.list_proposals(limit=20)
     return {
         "controller": "central_ai_supervisor",
@@ -30,6 +36,8 @@ def status() -> dict[str, Any]:
         "strategies": {"revision": strategies["revision"], "configuration": strategies},
         "demo_strategy_evidence": strategy_evidence,
         "strategy_parameter_suggestions": parameter_suggestions,
+        "forward_engine_evidence": forward_report.get("metrics", {}),
+        "engine_weight_suggestions": engine_suggestions,
         "pending_approval_count": len(pending),
         "pending_proposal_ids": [x["proposal_id"] for x in pending],
         "learning_policy": "closed_cost_inclusive_demo_only",
