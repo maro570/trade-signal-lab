@@ -1005,6 +1005,22 @@ object TradeApiClient {
         }
     }
 
+    fun calculateIndicatorSeries(
+        baseUrl: String,
+        symbol: String,
+        timeframe: String,
+        candles: JSONArray
+    ): JSONObject {
+        require(timeframe in setOf("1m", "5m", "15m", "30m", "1h", "4h")) {
+            "الفريم غير مدعوم."
+        }
+        require(symbol.matches(Regex("[A-Za-z0-9._-]{1,11}"))) { "رمز الأداة غير صالح." }
+        require(candles.length() >= 50) { "حساب المؤشرات يحتاج 50 شمعة مكتملة على الأقل." }
+        val body = JSONObject().put("symbol", symbol).put("timeframe", timeframe)
+            .put("mode", "forex").put("candles", candles)
+        return postJson(baseUrl, "/indicators/series", body)
+    }
+
     fun runEightEngineStrategyConsensus(
         baseUrl: String,
         adminToken: String,
