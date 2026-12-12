@@ -383,8 +383,6 @@ private fun TradeDashboard() {
     var brokerDealItems by remember { mutableStateOf(listOf<JSONObject>()) }
     var brokerDealsMessage by remember { mutableStateOf("سجل Exness التاريخي لم يتم تحميله بعد.") }
     var historyAccountMode by remember { mutableStateOf(prefs.getString("history_account_mode", "demo") ?: "demo") }
-    var historyInstrumentFilter by remember { mutableStateOf("الكل") }
-    var historyTimeframeFilter by remember { mutableStateOf("الكل") }
     var liveBusy by remember { mutableStateOf(false) }
     var liveArmed by remember { mutableStateOf(false) }
     var accountSaveBusy by remember { mutableStateOf(false) }
@@ -1385,7 +1383,8 @@ private fun TradeDashboard() {
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                             UiMetricCard("الخادم", if (serverConnected) "متصل" else "غير متصل",
-                                serverLatencyMs?.let { "${it} ms" } ?: "—",
+                                serverLatencyMs?.let { "${it} ms • ${serverLastCheck.ifBlank { "—" }}" }
+                                    ?: serverLastCheck.takeIf { it.isNotBlank() }?.let { "آخر فحص $it" } ?: "لم يُفحص",
                                 if (serverConnected) Color(0xFF35DDA8) else Color(0xFFFF7187), Modifier.weight(1f))
                             val registeredEngineCount = statsRuntime?.optJSONArray("active_eight_engines")?.length()
                             UiMetricCard("المحركات", "${registeredEngineCount?.toString() ?: "—"}/8",
@@ -1636,7 +1635,7 @@ private fun TradeDashboard() {
                                 )
                             }
                             Text(
-                                "الحساب ${historyAccountMode.uppercase()} • آخر تحديث: ${selectedAccountSnapshotUpdatedAt.ifBlank { "لم يُحمّل بعد" }}",
+                                "الحساب ${historyAccountMode.uppercase()} • آخر لقطة ناجحة: ${selectedAccountSnapshotUpdatedAt.ifBlank { "لم تُحمّل بعد" }}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
