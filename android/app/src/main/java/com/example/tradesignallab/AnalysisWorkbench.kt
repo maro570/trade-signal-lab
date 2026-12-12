@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -34,7 +33,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -72,6 +70,8 @@ fun AnalysisWorkbench(
                     fontWeight = FontWeight.Bold, color = Color(0xFFEAF3F7))
                 Text("Exness Demo • 512 شمعة مكتملة • 8 محركات + 6 استراتيجيات",
                     style = MaterialTheme.typography.bodySmall, color = Color(0xFF9BB2C1))
+                Text("المحركات تعمل بالتتابع على CPU وقد يستغرق التحليل عدة دقائق. التشغيل بحثي فقط ولا يرسل أوامر.",
+                    style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFC36B))
                 OutlinedTextField(
                     value = instrument,
                     onValueChange = { instrument = it.uppercase().filter { ch -> ch.isLetterOrDigit() || ch in "._-" }.take(11) },
