@@ -2,7 +2,7 @@ import local_ai_tools
 def test_tool_catalog_keeps_management_tools_read_only_and_allows_public_search():
     names = {item["function"]["name"] for item in local_ai_tools.TOOL_DEFINITIONS}
     assert names == {"search_web", "get_system_overview", "get_recent_errors", "get_engine_configuration", "get_strategy_configuration",
-        "get_forward_engine_accuracy", "get_analysis_workflow_status", "get_central_ai_controller_status", "create_demo_learning_proposal", "get_demo_learning_summary", "get_learning_control_status", "get_real_activity_summary", "get_ai_provider_health", "get_cloudflare_edge_health", "get_project_control_plane", "inspect_project_source"}
+        "get_forward_engine_accuracy", "get_analysis_workflow_status", "get_central_ai_controller_status", "get_demo_learning_summary", "get_learning_control_status", "get_real_activity_summary", "get_ai_provider_health", "get_cloudflare_edge_health", "get_project_control_plane", "inspect_project_source"}
     assert not any("set_" in name or "update_" in name or "trade" in name for name in names)
     assert local_ai_tools.dispatch_tool("get_system_overview", {})["ok"] is True
 def test_unknown_tool_rejected():
