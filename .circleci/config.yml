@@ -180,6 +180,7 @@ jobs:
       - run:
           name: Validate Demo-only AI review provider and safety assertions
           command: |
+            node --check scripts/secure_blitz_circleci_bridge.mjs
             node --check research/ai-evals/reviewProvider.mjs
             node --check research/ai-evals/assertions.cjs
             node --test research/ai-evals/test_promptfoo.mjs
