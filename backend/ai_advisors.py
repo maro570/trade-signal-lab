@@ -239,6 +239,7 @@ async def review_with_provider(name: str, snapshot: dict[str, Any],
         account_id=os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
         if not account_id:
             return {"provider":name,"configured":False,"status":"skipped_missing_account_id"}
+        headers["Authorization"]="Bearer "+key
         messages=[{"role":"system","content":instructions},{"role":"user","content":user}]
         if _apply_cloudflare_gateway(headers):
             endpoint=f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions"
