@@ -93,3 +93,24 @@ def test_unknown_account_provenance_is_excluded_from_mode_specific_learning():
     assert proposed == current
     assert all(x["action"] == "hold_insufficient_comparable_forward_samples"
                for x in suggestions)
+
+
+
+def test_flat_actual_moves_are_excluded_from_engine_directional_accuracy():
+    current = _config()
+    rows = []
+    for index in range(30):
+        # Engine A forecasts the actual upward move accurately.
+        rows.append({"account_mode": "real", "symbol": "EURUSD", "timeframe": "5m",
+            "horizon_candles": 1, "model": "chronos_2", "origin_close": 1.1,
+            "forecast_close": 1.101, "actual_close": 1.102})
+        # Engine B predicts down, but the realized price is flat. Flat outcomes
+        # must not be counted as successful SELL direction calls.
+        rows.append({"account_mode": "real", "symbol": "EURUSD", "timeframe": "5m",
+            "horizon_candles": 1, "model": "granite_ttm_r2", "origin_close": 1.1,
+            "forecast_close": 1.099, "actual_close": 1.1})
+    _, suggestions = learning.suggest_engine_weights(rows, current, minimum_samples=30, account_mode="real")
+    by_engine = {row["engine"]: row for row in suggestions}
+    assert by_engine["granite_ttm_r2"]["mean_directional_accuracy_pct"] is None
+    assert by_engine["granite_ttm_r2"]["directional_samples"] == 0
+    assert by_engine["granite_ttm_r2"]["action"] == "hold_mixed_forward_evidence"
