@@ -33,10 +33,13 @@ def _metrics(returns: list[float], cost_bps: float) -> dict[str, Any]:
     wins = [x for x in returns if x > 0]
     losses = [x for x in returns if x < 0]
     equity = peak = drawdown = 0.0
+    current_losing_streak = longest_losing_streak = 0
     for value in returns:
         equity += value
         peak = max(peak, equity)
         drawdown = max(drawdown, peak - equity)
+        current_losing_streak = current_losing_streak + 1 if value < 0 else 0
+        longest_losing_streak = max(longest_losing_streak, current_losing_streak)
     gross_profit, gross_loss = sum(wins), abs(sum(losses))
     return {
         "closed_trades": len(returns),
@@ -47,6 +50,7 @@ def _metrics(returns: list[float], cost_bps: float) -> dict[str, Any]:
         "profit_factor": round(gross_profit / gross_loss, 6) if gross_loss else (None if not wins else "infinite"),
         "net_pnl_bps": round(sum(returns), 6),
         "max_drawdown_bps": round(drawdown, 6),
+        "longest_losing_streak": longest_losing_streak,
         "round_trip_cost_bps": cost_bps,
         "costs_included": True,
         "sample_sufficient_for_promotion": False,
@@ -110,9 +114,21 @@ def walk_forward_evaluate(candles: list[Any], symbol: str, timeframe: str,
 
     outcomes = {key: [] for key in STRATEGIES}
     signals_seen = {key: 0 for key in STRATEGIES}
+    # Three contiguous, non-overlapping OOS windows use expanding history:
+    # every decision at bar i sees only rows[:i], never the current/future close.
+    oos_bars = len(rows) - split
+    window_ranges = [
+        (split + (oos_bars * window) // 3, split + (oos_bars * (window + 1)) // 3)
+        for window in range(3)
+    ]
+    if any(end <= start for start, end in window_ranges):
+        raise ValueError("historical_insufficient_three_walk_forward_windows")
+    window_outcomes = [{key: [] for key in STRATEGIES} for _ in range(3)]
+    window_signals_seen = [{key: 0 for key in STRATEGIES} for _ in range(3)]
     # At each test bar, only earlier completed candles are supplied to the strategy.
     # Signal at i-1 is executed at bar i open and exited at that same bar close.
     for i in range(split, len(rows)):
+        window_index = next(index for index, (start, end) in enumerate(window_ranges) if start <= i < end)
         report = evaluate_strategies(rows[:i], timeframe, config=strategy_config, market=market)
         current = rows[i]
         gross_bps = (current["close"] / current["open"] - 1.0) * 10000.0
@@ -124,18 +140,39 @@ def walk_forward_evaluate(candles: list[Any], symbol: str, timeframe: str,
             if direction not in {"BUY", "SELL"}:
                 continue
             signals_seen[key] += 1
+            window_signals_seen[window_index][key] += 1
             signed = gross_bps if direction == "BUY" else -gross_bps
-            outcomes[key].append(signed - float(round_trip_cost_bps))
+            net_return = signed - float(round_trip_cost_bps)
+            outcomes[key].append(net_return)
+            window_outcomes[window_index][key].append(net_return)
 
     results = []
     for key in STRATEGIES:
         metrics = _metrics(outcomes[key], float(round_trip_cost_bps))
-        results.append({"strategy_key": key, "signals_observed": signals_seen[key], **metrics})
+        windows = []
+        for index, (start, end) in enumerate(window_ranges):
+            window_metrics = _metrics(window_outcomes[index][key], float(round_trip_cost_bps))
+            windows.append({
+                "window": index + 1,
+                "start_timestamp": stamps[start],
+                "end_timestamp": stamps[end - 1],
+                "bars": end - start,
+                "signals_observed": window_signals_seen[index][key],
+                **window_metrics,
+                "sample_sufficient_for_analysis": len(window_outcomes[index][key]) >= 30,
+            })
+        results.append({
+            "strategy_key": key,
+            "signals_observed": signals_seen[key],
+            "walk_forward_windows": windows,
+            **metrics,
+        })
     return {
         "symbol": symbol.strip().upper(),
         "market": market,
         "timeframe": timeframe,
-        "validation": "chronological_walk_forward_holdout",
+        "validation": "three_window_chronological_walk_forward_holdout",
+        "walk_forward_window_count": 3,
         "data_provenance": "caller_supplied_ohlc_not_broker_verified",
         "data_is_synthetic": False,
         "total_bars": len(rows),
