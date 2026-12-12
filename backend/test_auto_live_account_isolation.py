@@ -64,3 +64,38 @@ def test_legacy_single_account_state_migrates_without_loss(monkeypatch, tmp_path
     assert real["scan_cursor"] == "29"
     assert real["last_decision"] == "WAIT"
     assert auto_live.get_state("demo")["instrument"] == "EURUSD"
+
+
+def test_account_switch_waits_for_inflight_cycle(monkeypatch, tmp_path):
+    import threading
+    import auto_live
+
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "cycle-lock.sqlite3"))
+    auto_live.select_account("demo")
+    entered = threading.Event()
+    release = threading.Event()
+    switched = threading.Event()
+
+    def run_cycle():
+        with auto_live.active_account_cycle() as mode:
+            assert mode == "demo"
+            entered.set()
+            assert release.wait(2)
+
+    def switch():
+        assert entered.wait(2)
+        auto_live.select_account("real")
+        switched.set()
+
+    cycle_thread = threading.Thread(target=run_cycle)
+    switch_thread = threading.Thread(target=switch)
+    cycle_thread.start()
+    switch_thread.start()
+    assert entered.wait(2)
+    assert not switched.wait(0.05)
+    release.set()
+    cycle_thread.join(2)
+    switch_thread.join(2)
+    assert not cycle_thread.is_alive()
+    assert not switch_thread.is_alive()
+    assert auto_live.active_account() == "real"
