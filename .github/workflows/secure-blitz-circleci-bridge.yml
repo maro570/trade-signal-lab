@@ -1,0 +1,80 @@
+name: Secure Blitz and CircleCI bridge
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check Blitz MCP and CircleCI (read-only)
+        env:
+          BLITZ_MCP_API_KEY: ${{ secrets.BLITZ_MCP_API_KEY }}
+          CIRCLECI_TOKEN: ${{ secrets.CIRCLECI_TOKEN }}
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const out = [];
+          async function readMcp(res) {
+            const body = await res.text();
+            if (!res.ok) throw new Error(`Blitz MCP HTTP ${res.status}`);
+            if (!body.trim()) return null;
+            if (body.trim().startsWith('{')) return JSON.parse(body);
+            const data = body.split(/\r?\n/).filter(x => x.startsWith('data:')).map(x => x.slice(5).trim()).filter(Boolean);
+            return data.length ? JSON.parse(data[data.length - 1]) : null;
+          }
+          async function main() {
+            if (!process.env.BLITZ_MCP_API_KEY || !process.env.CIRCLECI_TOKEN) {
+              throw new Error('Missing required repository secrets: BLITZ_MCP_API_KEY and/or CIRCLECI_TOKEN');
+            }
+            const headers = {
+              Authorization: `Bearer ${process.env.BLITZ_MCP_API_KEY}`,
+              'Content-Type': 'application/json',
+              Accept: 'application/json, text/event-stream'
+            };
+            const init = await fetch('https://mcp.blitz.cloud/mcp', {
+              method: 'POST', headers,
+              body: JSON.stringify({
+                jsonrpc: '2.0', id: 1, method: 'initialize',
+                params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'trade-signal-lab-bridge', version: '1.0.0' } }
+              })
+            });
+            const initData = await readMcp(init);
+            const session = init.headers.get('mcp-session-id');
+            const h2 = { ...headers };
+            if (session) h2['mcp-session-id'] = session;
+            await fetch('https://mcp.blitz.cloud/mcp', {
+              method: 'POST', headers: h2,
+              body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })
+            });
+            const listed = await fetch('https://mcp.blitz.cloud/mcp', {
+              method: 'POST', headers: h2,
+              body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })
+            });
+            const toolsData = await readMcp(listed);
+            const tools = toolsData?.result?.tools || [];
+            out.push('Blitz MCP: connected');
+            out.push(`Blitz tools visible: ${tools.length}`);
+            out.push('Blitz read/manage tool names: ' + tools.map(t => t.name).slice(0, 80).join(', '));
+
+            const cr = await fetch('https://circleci.com/api/v2/me', {
+              headers: { Authorization: `Bearer ${process.env.CIRCLECI_TOKEN}`, Accept: 'application/json' }
+            });
+            if (!cr.ok) throw new Error(`CircleCI API HTTP ${cr.status}`);
+            const me = await cr.json();
+            out.push(`CircleCI: authenticated as ${me.login || me.name || 'account'}`);
+
+            const pr = await fetch('https://circleci.com/api/v2/project/gh/maro570/trade-signal-lab/pipeline?branch=main', {
+              headers: { Authorization: `Bearer ${process.env.CIRCLECI_TOKEN}`, Accept: 'application/json' }
+            });
+            if (!pr.ok) throw new Error(`CircleCI project pipeline API HTTP ${pr.status}`);
+            const pdata = await pr.json();
+            const pipelines = pdata.items || [];
+            out.push(`CircleCI main pipelines returned: ${pipelines.length}`);
+            for (const p of pipelines.slice(0, 5)) out.push(`- pipeline ${p.number ?? 'n/a'}: ${p.state || 'unknown'} (${p.created_at || 'date n/a'})`);
+
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out.join('\n') + '\n');
+          }
+          main().catch(e => { console.error(e.message); process.exit(1); });
+          NODE
