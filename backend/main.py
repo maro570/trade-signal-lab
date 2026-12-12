@@ -2987,9 +2987,8 @@ def _auto_live_close_opposite_position(client, account_mode: str, instrument: st
 
 
 def _auto_live_cycle() -> dict:
-    """Run only the selected account's isolated cycle; switching never resets either account."""
-    mode = auto_live.active_account()
-    with auto_live.account_scope(mode):
+    """Run one serialized cycle; a successful account switch waits for this pass to finish."""
+    with auto_live.active_account_cycle():
         return _auto_live_cycle_for_active_account()
 
 
