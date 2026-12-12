@@ -3190,7 +3190,9 @@ def _auto_live_cycle_for_active_account() -> dict:
             candles=candles[-512:], strategy_report=strategy_report)
         strategy_report["forward_learning_journal"] = strategy_forward_journal
         strategy_report["strategy_config_revision"] = int(saved_strategy_config["revision"])
-        engine_report = run_eight_engine_ensemble(candles[-512:], timeframe, prediction_length=3)
+        engine_report = run_eight_engine_ensemble(
+            candles[-512:], timeframe, prediction_length=3,
+            engine_config=engine_config_store.get_config())
         from forecast_monitor import record_engine_ensemble_forecasts
         calibration_journal = record_engine_ensemble_forecasts(
             symbol=instrument, timeframe=timeframe, candles=candles[-512:], ensemble=engine_report,
