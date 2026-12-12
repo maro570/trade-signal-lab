@@ -172,7 +172,7 @@ def get_config() -> dict[str, Any]:
         db.close()
 
 
-def save_config(payload: dict[str, Any], *, expected_revision: int, reason: str = "user_update") -> dict[str, Any]:
+def save_config(payload: dict[str, Any], expected_revision: int, reason: str = "user_update") -> dict[str, Any]:
     clean = _validate(payload)
     if not isinstance(expected_revision, int) or isinstance(expected_revision, bool) or expected_revision < 0:
         raise ValueError("expected_revision_invalid")
