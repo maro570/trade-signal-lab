@@ -2606,6 +2606,10 @@ def exness_api_analyze(instrument: str, timeframe: str, start: str,
 # idempotency) apply. Extra gates here: per-candle dedup, signal quality, daily equity-loss
 # lock (fail-closed), 3-failure halt, and a kill switch.
 # ---------------------------------------------------------------------------
+class AutoLiveAccountSelectRequest(BaseModel):
+    account_mode: str
+
+
 class AutoLiveStartRequest(BaseModel):
     account_mode: str = "demo"
     instrument: str = Field(default="EURUSD", min_length=1, max_length=11, pattern=r"^[A-Za-z0-9._-]+$")
@@ -2884,7 +2888,7 @@ def _auto_live_execute_candidate(candidate: dict) -> dict:
         raise ValueError("automatic_execution_market_data_stale")
     if int(latest.timestamp) != int(candidate["candle_timestamp"]):
         raise ValueError("automatic_execution_signal_candle_superseded")
-    prepared = _auto_live_prepare_order(client, candidate, candles, auto_live.get_state())
+    prepared = _auto_live_prepare_order(client, candidate, candles, auto_live.get_state(mode))
     order = ExnessLiveOrderRequest(
         instrument=candidate["instrument"],
         side=str(candidate["direction"]).lower(),
