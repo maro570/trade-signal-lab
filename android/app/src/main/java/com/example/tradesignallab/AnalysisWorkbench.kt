@@ -54,6 +54,7 @@ fun AnalysisWorkbench(
     var timeframe by remember { mutableStateOf("15m") }
     var busy by remember { mutableStateOf(false) }
     var stageIndex by remember { mutableStateOf(-1) }
+    var workflowRunId by remember { mutableStateOf("") }
     var stage by remember { mutableStateOf("اختر أداة وفريمًا ثم شغّل التحليل البحثي.") }
     var result by remember { mutableStateOf<JSONObject?>(null) }
     var indicatorResult by remember { mutableStateOf<JSONObject?>(null) }
@@ -112,8 +113,19 @@ fun AnalysisWorkbench(
                         result = null
                         indicatorResult = null
                         indicatorNotice = ""
-                        stage = "جارٍ جلب شموع Exness Demo المكتملة..."
+                        stage = "جارٍ بدء دورة المنسّق المركزي وجلب شموع Exness Demo..."
+                        workflowRunId = ""
                         scope.launch {
+                            val workflowStart = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    TradeApiClient.startAgentWorkflow(
+                                        baseUrl = baseUrl, adminToken = adminToken,
+                                        instrument = instrument.trim(), timeframe = timeframe
+                                    )
+                                }
+                            }
+                            workflowRunId = workflowStart.getOrNull()
+                                ?.optJSONObject("run")?.optString("run_id").orEmpty()
                             val candlesResult = withContext(Dispatchers.IO) {
                                 runCatching {
                                     TradeApiClient.setApiToken(backendApiToken)
@@ -133,6 +145,11 @@ fun AnalysisWorkbench(
                                 return@launch
                             }
                             val candles = candlesResult.getOrThrow()
+                            if (workflowRunId.isNotBlank()) {
+                                withContext(Dispatchers.IO) {
+                                    runCatching { TradeApiClient.advanceAgentWorkflow(baseUrl, adminToken, workflowRunId) }
+                                }
+                            }
                             stageIndex = 1
                             stage = "تم جلب ${candles.length()} شمعة. جارٍ التحقق وحساب المؤشرات الفنية..."
                             val indicatorCall = withContext(Dispatchers.IO) {
@@ -144,6 +161,11 @@ fun AnalysisWorkbench(
                                         timeframe = timeframe,
                                         candles = candles
                                     )
+                                }
+                            }
+                            if (workflowRunId.isNotBlank()) {
+                                withContext(Dispatchers.IO) {
+                                    runCatching { TradeApiClient.advanceAgentWorkflow(baseUrl, adminToken, workflowRunId) }
                                 }
                             }
                             stageIndex = 2
@@ -174,6 +196,18 @@ fun AnalysisWorkbench(
                                 return@launch
                             }
                             val report = analysisResult.getOrThrow()
+                            // The current consensus endpoint runs the engine and strategy ensembles
+                            // together; record their completed stages only after it returns.
+                            if (workflowRunId.isNotBlank()) {
+                                withContext(Dispatchers.IO) {
+                                    repeat(4) {
+                                        val advanced = runCatching {
+                                            TradeApiClient.advanceAgentWorkflow(baseUrl, adminToken, workflowRunId)
+                                        }
+                                        if (advanced.isFailure) return@withContext
+                                    }
+                                }
+                            }
                             stageIndex = 4
                             result = report
                             stage = "اكتمل التحليل البحثي. النتيجة لا تسمح بالتنفيذ ولا ترسل أوامر."
