@@ -1073,7 +1073,8 @@ object TradeApiClient {
         market: String,
         candles: JSONArray,
         splitRatio: Double,
-        roundTripCostBps: Double
+        roundTripCostBps: Double,
+        accountMode: String = "demo"
     ): JSONObject {
         require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لتقييم Walk-forward." }
         require(symbol.matches(Regex("[A-Za-z0-9._-]{1,32}"))) { "رمز الأداة غير صالح." }
@@ -1086,7 +1087,7 @@ object TradeApiClient {
         }
         requireServerReady(baseUrl)
         val body = JSONObject().put("symbol", symbol).put("timeframe", timeframe)
-            .put("market", market).put("candles", candles)
+            .put("market", market).put("account_mode", accountMode).put("candles", candles)
             .put("split_ratio", splitRatio).put("round_trip_cost_bps", roundTripCostBps)
         val req = request(baseUrl, "/research/walk-forward")
             .header("X-Admin-Token", adminToken.trim())
