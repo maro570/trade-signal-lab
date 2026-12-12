@@ -59,3 +59,70 @@ def status() -> dict[str, Any]:
         "real_trading_enabled": False,
         "read_only": True,
     }
+
+
+def run_research_analysis(*, symbol: str, timeframe: str,
+                          candles: list[dict[str, Any]]) -> dict[str, Any]:
+    """Coordinate the production research path across all engines and strategies.
+
+    Both ensembles receive the same closed-candle window and versioned settings.
+    Fusion remains fail-closed. This function has no broker execution capability.
+    """
+    if timeframe not in {"1m", "5m", "15m", "30m", "1h", "4h"}:
+        raise ValueError("unsupported_timeframe")
+    if len(candles) < 512:
+        raise ValueError("consensus_requires_512_candles")
+    engine_config = engine_config_store.get_config()
+    strategy_config = strategy_config_store.get_config()
+
+    from eight_engine_runtime import run_eight_engine_ensemble
+    from strategy_engine import evaluate_strategies
+    from decision_fusion import fuse_research_decisions
+    from forecast_monitor import record_engine_ensemble_forecasts
+    from exness_universe import infer_category
+
+    engine_report = run_eight_engine_ensemble(
+        candles, timeframe, prediction_length=3, engine_config=engine_config
+    )
+    calibration_journal = record_engine_ensemble_forecasts(
+        symbol=symbol, timeframe=timeframe, candles=candles, ensemble=engine_report
+    )
+    category, category_source = infer_category(
+        symbol.upper().removesuffix("M").removesuffix("C")
+    )
+    strategy_market = {
+        "forex_candidate": "forex", "commodities_candidate": "metals",
+        "indices_candidate": "indices", "crypto_candidate": "crypto",
+    }.get(category, "unknown")
+    if strategy_market == "metals" and symbol.upper().startswith(
+        ("USOIL", "UKOIL", "XNG", "NGAS")
+    ):
+        strategy_market = "energies"
+    strategy_report = evaluate_strategies(
+        candles[-512:], timeframe,
+        config={"global": strategy_config["global"],
+                "strategies": strategy_config["strategies"]},
+        market=strategy_market,
+    )
+    strategy_report["strategy_config_revision"] = int(strategy_config["revision"])
+    consensus = fuse_research_decisions(engine_report, strategy_report)
+    return {
+        "symbol": symbol,
+        "timeframe": timeframe,
+        "execution": "research_only_no_orders_sent",
+        "consensus": consensus,
+        "eight_engine_ensemble": engine_report,
+        "six_strategy_ensemble": strategy_report,
+        "forward_calibration_journal": calibration_journal,
+        "central_controller": {
+            "controller": "central_ai_supervisor",
+            "engine_config_revision": int(engine_config["revision"]),
+            "strategy_config_revision": int(strategy_config["revision"]),
+            "engine_count": len(engine_config_store.ENGINE_IDS),
+            "strategy_count": len(strategy_config_store.STRATEGY_IDS),
+            "same_closed_candle_window": True,
+            "fusion_fail_closed": True,
+            "broker_execution": False,
+            "real_trading_enabled": False,
+        },
+    }
