@@ -1206,8 +1206,13 @@ def _sync_real_learning_history() -> dict[str, Any]:
     """Read-only, separately persisted Real history; never writes to Demo evidence tables."""
     if os.getenv("TSL_AI_REAL_HISTORY_SYNC_ENABLED", "true").strip().lower() in {"0", "false", "no", "off"}:
         return {"status": "disabled", "account_mode": "real", "pages_read": 0}
-    if not exness_profile_status().get("real", {}).get("configured"):
+    profile_state = exness_profile_status().get("real", {})
+    if not profile_state.get("configured"):
         return {"status": "skipped_no_real_profile", "account_mode": "real", "pages_read": 0}
+    if profile_state.get("gateway_valid") is False:
+        return {"status": "blocked_gateway_update_required", "account_mode": "real",
+                "gateway_requires_update": True, "pages_read": 0,
+                "execution": "read_only_no_orders_sent"}
     client = ExnessReadOnlyClient.from_profile("real")
     account = client.read_account()
     if str(account.get("account_id", "")) != str(client.account_id):
@@ -1241,9 +1246,14 @@ def ai_supervisor_real_history_status(
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     """Show separately stored Real history coverage; never submits or modifies orders."""
     _require_supervisor_admin(x_admin_token)
-    if not exness_profile_status().get("real", {}).get("configured"):
+    profile_state = exness_profile_status().get("real", {})
+    if not profile_state.get("configured"):
         return {"status": "skipped_no_real_profile", "account_mode": "real",
                 "api_allowed_window_complete": False, "account_lifetime_complete": False}
+    if profile_state.get("gateway_valid") is False:
+        return {"status": "blocked_gateway_update_required", "account_mode": "real",
+                "gateway_requires_update": True, "api_allowed_window_complete": False,
+                "account_lifetime_complete": False}
     try:
         client = ExnessReadOnlyClient.from_profile("real")
         account = client.read_account()
@@ -1275,8 +1285,13 @@ def _sync_demo_learning_history() -> dict[str, Any]:
     """Durably ingest every deal type inside Exness-published history age/range limits."""
     if os.getenv("TSL_AI_DEMO_HISTORY_SYNC_ENABLED", "true").strip().lower() in {"0", "false", "no", "off"}:
         return {"status": "disabled", "pages_read": 0, "outcomes_imported": 0}
-    if not exness_profile_status().get("demo", {}).get("configured"):
+    profile_state = exness_profile_status().get("demo", {})
+    if not profile_state.get("configured"):
         return {"status": "skipped_no_demo_profile", "pages_read": 0, "outcomes_imported": 0}
+    if profile_state.get("gateway_valid") is False:
+        return {"status": "blocked_gateway_update_required", "account_mode": "demo",
+                "gateway_requires_update": True, "pages_read": 0, "outcomes_imported": 0,
+                "execution": "read_only_no_orders_sent"}
     client = ExnessReadOnlyClient.from_profile("demo")
     account = client.read_account()
     if str(account.get("account_id", "")) != str(client.account_id):
@@ -1321,8 +1336,13 @@ def ai_supervisor_demo_history_status(
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     """Show durable Demo history coverage and event-type counts; no orders are sent."""
     _require_supervisor_admin(x_admin_token)
-    if not exness_profile_status().get("demo", {}).get("configured"):
+    profile_state = exness_profile_status().get("demo", {})
+    if not profile_state.get("configured"):
         return {"status": "skipped_no_demo_profile", "api_allowed_window_complete": False,
+                "account_lifetime_complete": False}
+    if profile_state.get("gateway_valid") is False:
+        return {"status": "blocked_gateway_update_required", "account_mode": "demo",
+                "gateway_requires_update": True, "api_allowed_window_complete": False,
                 "account_lifetime_complete": False}
     try:
         client = ExnessReadOnlyClient.from_profile("demo")
@@ -4200,7 +4220,8 @@ async def _auto_live_start_loop():
                 for account_mode in ("demo", "real"):
                     # Always reconcile configured accounts: manual positions may remain
                     # open after their ACK is finalized and no request remains unresolved.
-                    if profiles.get(account_mode, {}).get("configured"):
+                    profile_state = profiles.get(account_mode, {})
+                    if profile_state.get("configured") and profile_state.get("gateway_valid", True):
                         try:
                             await asyncio.to_thread(_reconcile_live_lifecycle, account_mode, True)
                         except ExnessAPIError as exc:
