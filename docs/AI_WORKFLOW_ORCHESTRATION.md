@@ -1,0 +1,48 @@
+# Lightweight AI workflow orchestration
+
+Trade Signal Lab now has a small durable workflow graph in `backend/agent_orchestrator.py`.
+It borrows the useful LangGraph concepts (explicit state, ordered transitions, durable
+checkpoints, terminal states, and human approval) without adding a second agent runtime,
+a heavyweight dependency, or another model to the constrained Blitz process.
+
+## Workflow
+
+`data_fetch → candle_validation → engine_inference → strategy_evaluation → signal_fusion → risk_gate → awaiting_approval`
+
+Each transition is persisted in the existing `ai_learning.sqlite3` journal and emits a
+small AG-UI-shaped event (`RUN_STARTED`, `STEP_FINISHED`, `APPROVAL_GRANTED`,
+`APPROVAL_REJECTED`, `RUN_BLOCKED`, `RUN_ERROR`, or `RUN_FINISHED`). The current
+Local AI tool catalog exposes recent workflow progress through the read-only
+`get_analysis_workflow_status` tool.
+
+## Boundaries
+
+- This graph records and coordinates analysis progress; it does not fetch broker data,
+  run models, submit orders, change strategy weights, or alter account settings.
+- Every step is advanced by the existing application pipeline; it is not a parallel
+  execution engine.
+- The approval gate is explicit. Demo workflow completion requires an approval decision.
+- Real-account workflows cannot be approved through this graph. Real execution remains
+  disabled and is not reachable from this module.
+- Demo and Real runs are tagged separately. The graph stores only account mode,
+  instrument, timeframe, stage, status, timestamps, and revision; no credentials,
+  balances, account IDs, candles, or raw AI prompts.
+- Supported timeframes are restricted to 1m, 5m, 15m, 30m, 1h, and 4h.
+
+## How the referenced projects are used
+
+- **LangGraph:** lightweight state-machine/checkpoint pattern, not the LangGraph package.
+- **MCP:** the existing Local AI function-tool boundary remains the first tool surface;
+  the CircleCI/Blitz bridge remains read-only discovery in this phase.
+- **AG-UI:** progress event shape is adopted for client integration; this phase does not
+  claim a live AG-UI SSE/WebSocket transport.
+- **OpenBot:** approval and audit principles only; the full multi-service stack is not
+  deployed.
+- **CopilotKit / CrewAI:** deferred; neither is required for this server-side foundation.
+
+## Verification
+
+CircleCI backend tests discover `backend/test_agent_orchestrator.py`. No new Python
+runtime dependency is required. The graph is not considered end-to-end integrated with
+the Android progress UI until an authenticated backend route and client event consumer
+are connected and exercised against the deployed Blitz app.
