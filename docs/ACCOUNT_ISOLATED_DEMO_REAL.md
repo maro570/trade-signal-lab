@@ -1,0 +1,31 @@
+# Exness Demo/Real account isolation
+
+## Operating model
+
+Only one Exness account is selected for the automatic trading cycle at a time. The user may switch between Demo and Real without requiring engines or strategies to be disabled. The selected account's saved state is resumed; the other account's state remains stored and is not advanced by the trading cycle.
+
+The account selector is not an arming control. Switching never sends an order. The switch waits for an in-flight broker cycle to finish before it changes the active account.
+
+## Durable account state
+
+`backend/auto_live.py` stores account-prefixed keys in the existing SQLite table. The legacy unscoped state is copied once into the account recorded by its old `account_mode` value (Demo when absent); original rows are retained for recovery. The state includes scan and candle cursors, last decision, candidate/approval state, cooldown, counters, risk-day values, and armed/research flags.
+
+A backend restart continues to fail closed: both accounts are disarmed and stale pending candidates are cleared. This is a deliberate execution-safety rule, not an account-switch reset.
+
+## Independent configurations
+
+Engine and strategy configuration stores use separate SQLite paths for Demo and Real. The old default configuration path remains Demo for backward compatibility. Real receives its own default configuration and revision history. All eight required engines and six strategies remain in the configuration catalog for both accounts.
+
+Authenticated configuration APIs accept `account_mode=demo|real`. Android reads the configuration, history, central-controller status, and pending learning proposals for the currently selected account.
+
+## Learning evidence
+
+- Demo strategy proposals continue to use cost-inclusive closed Demo trade evidence and Demo-tagged forward forecasts.
+- Both accounts journal engine forward forecasts with explicit account provenance. Engine-weight proposals compare only records from the selected account and only comparable symbol/timeframe/horizon groups.
+- Both accounts journal non-WAIT strategy signals and resolve them against later closed market candles. Strategy-weight proposals can use this account-tagged forward directional-accuracy evidence.
+- Forward signal accuracy is not profitability and is not net P&L. Real closed-trade outcome tuning remains blocked until commissions, fees, swaps, currency conversion, position linkage, and strategy attribution are verified.
+- Proposals are stored with account mode. Approval updates only that account's engine/strategy configuration and still requires an explicit user decision. No proposal automatically sends orders.
+
+## Safety boundaries
+
+The existing Exness execution guards remain authoritative: explicit Real authorization, per-trade approval policy, lifecycle reconciliation, idempotency, volume limits, one-position limits, daily request/loss limits, and mandatory stop-loss/take-profit checks. This change does not enable unattended Real trading or bypass those checks.
