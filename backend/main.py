@@ -1913,7 +1913,7 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
     if not math.isfinite(volume) or volume <= 0 or volume > min(max_volume, 0.01):
         raise HTTPException(422, detail="Volume exceeds the hard-coded 0.01 safety ceiling")
     max_positions = min(1, max(1, int(os.getenv("LIVE_TRADING_MAX_OPEN_POSITIONS", "1"))))
-    # Closing positions stays unrestricted; opening requests have no fixed daily count cap.
+    # Closing positions stay unrestricted; opening requests are capped at three per UTC day.
     max_daily = _live_daily_open_limit()
     try:
         if account_mode not in {None, "demo", "real"}:

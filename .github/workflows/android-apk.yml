@@ -1,4 +1,4 @@
-name: Trade Signal Lab Backend CI
+name: Legacy Android release (manual only; CI runs in CircleCI)
 permissions:
   contents: read
 
@@ -6,10 +6,8 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
+# Automated CI runs in CircleCI. Keep this manual workflow only for the legacy signing-key release path.
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
     inputs:
       build_android_apk:

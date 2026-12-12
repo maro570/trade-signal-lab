@@ -1,16 +1,6 @@
 name: Cloudflare Worker validation
+# Automated checks run in CircleCI; this GitHub workflow is manual fallback only.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'cloudflare/**'
-      - 'wrangler.jsonc'
-      - '.github/workflows/cloudflare-worker-check.yml'
-  pull_request:
-    paths:
-      - 'cloudflare/**'
-      - 'wrangler.jsonc'
-      - '.github/workflows/cloudflare-worker-check.yml'
   workflow_dispatch:
 
 permissions:

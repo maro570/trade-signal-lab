@@ -1,17 +1,8 @@
 name: Desloppify Codebase Audit
 
+# Automated checks run in CircleCI; this GitHub workflow is manual fallback only.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
-  pull_request:
-    branches: [main]
-    paths:
-      - "backend/**"
-      - "android/**"
-      - "cloudflare/**"
-      - ".github/workflows/desloppify.yml"
-      - ".gitignore"
 
 permissions:
   contents: read
