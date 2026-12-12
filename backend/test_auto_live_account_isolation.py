@@ -99,3 +99,54 @@ def test_account_switch_waits_for_inflight_cycle(monkeypatch, tmp_path):
     assert not cycle_thread.is_alive()
     assert not switch_thread.is_alive()
     assert auto_live.active_account() == "real"
+
+
+def test_engine_and_strategy_configs_are_separate_by_account(monkeypatch, tmp_path):
+    import engine_config_store
+    import strategy_config_store
+
+    monkeypatch.setenv("TSL_ENGINE_CONFIG_DB_PATH", str(tmp_path / "engines.sqlite3"))
+    monkeypatch.setenv("TSL_STRATEGY_CONFIG_DB_PATH", str(tmp_path / "strategies.sqlite3"))
+
+    with engine_config_store.account_scope("demo"), strategy_config_store.account_scope("demo"):
+        demo_engine = engine_config_store.get_config()
+        demo_strategy = strategy_config_store.get_config()
+        changed_engine = {"global": demo_engine["global"], "engines": {
+            key: dict(value) for key, value in demo_engine["engines"].items()}}
+        changed_engine["engines"]["chronos_2"]["weight"] = 1.25
+        engine_config_store.save_config(changed_engine, demo_engine["revision"], "demo_test")
+        changed_strategy = {"global": demo_strategy["global"], "strategies": {
+            key: dict(value) for key, value in demo_strategy["strategies"].items()}}
+        changed_strategy["strategies"]["macd_roc_momentum"]["weight"] = 1.2
+        strategy_config_store.save_config(changed_strategy, demo_strategy["revision"], "demo_test")
+
+    with engine_config_store.account_scope("real"), strategy_config_store.account_scope("real"):
+        real_engine = engine_config_store.get_config()
+        real_strategy = strategy_config_store.get_config()
+        assert real_engine["engines"]["chronos_2"]["weight"] == 1.0
+        assert real_strategy["strategies"]["macd_roc_momentum"]["weight"] == 1.0
+        assert real_engine["revision"] == 0
+        assert real_strategy["revision"] == 0
+
+    with engine_config_store.account_scope("demo"), strategy_config_store.account_scope("demo"):
+        assert engine_config_store.get_config()["engines"]["chronos_2"]["weight"] == 1.25
+        assert strategy_config_store.get_config()["strategies"]["macd_roc_momentum"]["weight"] == 1.2
+
+
+def test_forward_forecast_evidence_is_account_attributed(monkeypatch, tmp_path):
+    import forecast_monitor
+
+    monkeypatch.setenv("TSL_FORECAST_DB_PATH", str(tmp_path / "forecasts.sqlite3"))
+    for mode in ("demo", "real"):
+        row = forecast_monitor.record_forecast(
+            symbol="EURUSD", timeframe="5m", model="chronos_2",
+            horizon_candles=1, origin_close=1.1, forecast_close=1.101,
+            target_timestamp=1000, source_key=f"{mode}-unique-forecast",
+            account_mode=mode)
+        forecast_monitor.resolve_forecast(row["id"], 1.102)
+    demo = forecast_monitor.performance_report(account_mode="demo", limit=20)
+    real = forecast_monitor.performance_report(account_mode="real", limit=20)
+    assert demo["metrics"]["samples"] == 1
+    assert real["metrics"]["samples"] == 1
+    assert demo["records"][0]["account_mode"] == "demo"
+    assert real["records"][0]["account_mode"] == "real"
