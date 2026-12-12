@@ -431,6 +431,7 @@ private fun TradeDashboard() {
     var learningProposalItems by remember { mutableStateOf(JSONArray()) }
     var learningProposalBusy by remember { mutableStateOf(false) }
     var learningProposalStatus by remember { mutableStateOf("لم يتم تحميل مقترحات التعلم بعد.") }
+    var centralControllerStatus by remember { mutableStateOf<JSONObject?>(null) }
     var aiChatProvider by remember { mutableStateOf("local") }
     var aiChatMessages by remember { mutableStateOf(listOf<Pair<String, String>>()) }
     var aiChatInput by remember { mutableStateOf("") }
@@ -639,6 +640,7 @@ private fun TradeDashboard() {
                     var optimization: JSONObject? = null
                     var realHistory: JSONObject? = null
                     var researchBundle: JSONObject? = null
+                    var centralController: JSONObject? = null
                     if (appConfigToken.isNotBlank()) {
                         runCatching { TradeApiClient.aiSupervisorStrategyFamilyPerformance(baseUrl, appConfigToken) }
                             .onSuccess { strategies = it.optJSONArray("results") ?: JSONArray() }
@@ -654,6 +656,8 @@ private fun TradeDashboard() {
                             .onSuccess { engineHistory = it.optJSONArray("items") ?: JSONArray() }
                         runCatching { TradeApiClient.getDemoOptimizationProposals(baseUrl, appConfigToken) }
                             .onSuccess { optimization = it }
+                        runCatching { TradeApiClient.centralAiControllerStatus(baseUrl, appConfigToken) }
+                            .onSuccess { centralController = it }
                         runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) }
                             .onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
                             .onFailure { learningProposalStatus = "تعذر تحميل مقترحات Demo: ${it.message}" }
@@ -663,7 +667,7 @@ private fun TradeDashboard() {
                         runCatching { TradeApiClient.latestResearchEvidence(baseUrl, appConfigToken) }
                             .onSuccess { researchBundle = it }
                     }
-                    arrayOf(forecast, runtime, providers, strategies, events, controls, controlHistory, engines, engineHistory, optimization, realHistory, researchBundle)
+                    arrayOf(forecast, runtime, providers, strategies, events, controls, controlHistory, engines, engineHistory, optimization, realHistory, researchBundle, centralController)
                 }
             }
             result.onSuccess { values ->
@@ -681,6 +685,7 @@ private fun TradeDashboard() {
                 demoOptimization = values[9] as? JSONObject
                 realHistorySnapshot = values[10] as? JSONObject
                 researchEvidence = values[11] as? JSONObject
+                centralControllerStatus = values[12] as? JSONObject
                 realHistorySnapshot?.let { snapshot ->
                     realHistoryStatusText = when (snapshot.optString("status")) {
                         "skipped_no_real_profile" -> "حساب Real غير مربوط بعد."
