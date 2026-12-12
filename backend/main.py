@@ -3781,15 +3781,9 @@ def _reconcile_live_lifecycle_for_account(account_mode: str, force: bool = False
         if account_armed:
             auto_live.halt(account_mode + "_profile_not_configured")
         checked_at = datetime.now(timezone.utc).isoformat()
-        fields = {
-            f"lifecycle_{account_mode}_last_check_at": checked_at,
-            f"lifecycle_{account_mode}_status": "not_configured",
-            f"lifecycle_{account_mode}_last_error": "",
-        }
-        if st.get("account_mode") == account_mode or account_armed:
-            fields.update({"lifecycle_status": "not_configured",
-                           "lifecycle_last_error": ""})
-        auto_live.set_state(**fields)
+        auto_live.set_state(
+            lifecycle_last_check_at=checked_at, lifecycle_status="not_configured",
+            lifecycle_positions_count="0", lifecycle_last_error="")
         return {"status": "not_configured", "unresolved": len(account_rows),
                 "positions": None, "account_mode": account_mode,
                 "execution": "no_orders_sent"}
@@ -3898,20 +3892,9 @@ def _reconcile_live_lifecycle_for_account(account_mode: str, force: bool = False
             raise ValueError("open_position_missing_broker_side_sl_tp:" + ",".join(unprotected[:5]))
         lifecycle_status = "pending" if pending_operations else "healthy"
         checked_at = datetime.now(timezone.utc).isoformat()
-        account_fields = {
-            f"lifecycle_{account_mode}_last_check_at": checked_at,
-            f"lifecycle_{account_mode}_status": lifecycle_status,
-            f"lifecycle_{account_mode}_positions_count": len(positions),
-            f"lifecycle_{account_mode}_last_error": "",
-        }
-        if st.get("account_mode") == account_mode or account_armed:
-            account_fields.update({
-                "lifecycle_last_check_at": checked_at,
-                "lifecycle_status": lifecycle_status,
-                "lifecycle_positions_count": len(positions),
-                "lifecycle_last_error": "",
-            })
-        auto_live.set_state(**account_fields)
+        auto_live.set_state(
+            lifecycle_last_check_at=checked_at, lifecycle_status=lifecycle_status,
+            lifecycle_positions_count=len(positions), lifecycle_last_error="")
         return {"status": lifecycle_status, "unresolved": len(account_rows),
                 "account_mode": account_mode,
                 "operations_reconciled": reconciled,
@@ -3921,18 +3904,9 @@ def _reconcile_live_lifecycle_for_account(account_mode: str, force: bool = False
     except Exception as exc:
         checked_at = datetime.now(timezone.utc).isoformat()
         error_text = type(exc).__name__ + ":" + str(exc)[:180]
-        account_fields = {
-            f"lifecycle_{account_mode}_last_check_at": checked_at,
-            f"lifecycle_{account_mode}_status": "degraded",
-            f"lifecycle_{account_mode}_last_error": error_text,
-        }
-        if st.get("account_mode") == account_mode or account_armed:
-            account_fields.update({
-                "lifecycle_last_check_at": checked_at,
-                "lifecycle_status": "degraded",
-                "lifecycle_last_error": error_text,
-            })
-        auto_live.set_state(**account_fields)
+        auto_live.set_state(
+            lifecycle_last_check_at=checked_at, lifecycle_status="degraded",
+            lifecycle_last_error=error_text)
         if account_armed:
             auto_live.halt(account_mode + "_lifecycle_reconciliation_failed")
         raise
