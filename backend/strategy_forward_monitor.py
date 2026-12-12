@@ -111,6 +111,7 @@ def record_and_resolve(*, account_mode: str, symbol: str, timeframe: str,
                     (account_mode, symbol_key, timeframe, strategy, direction, origin_ts,
                      target, origin_close, now, source_key))
                 recorded += max(0, cur.rowcount)
+        db.commit()
         return {"account_mode": account_mode, "recorded": recorded, "resolved": resolved,
                 "horizon_candles": horizon_candles, "execution": "forward_research_only_no_orders"}
     finally:
