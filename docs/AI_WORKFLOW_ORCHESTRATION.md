@@ -95,3 +95,16 @@ engine/strategy revisions, resolved Demo forecast sample count, and pending
 learning approvals. Approval buttons remain in the existing Notifications/
 Performance proposal surfaces. Workflow acknowledgement remains separate from
 learning proposal approval and from broker trade approval.
+
+
+## Central controller in the actual inference path
+
+The authenticated `POST /research/eight-engine-strategy-consensus` endpoint now
+delegates to `central_ai_controller.run_research_analysis`. The controller loads
+the revisioned engine and strategy configurations, passes the same closed-candle
+window and engine configuration into the sequential eight-engine runtime, evaluates
+the six strategies against that same window, records forward-forecast observations,
+and fuses the two reports fail-closed. The response includes the controller name,
+configuration revisions, ensemble counts, and explicit research-only/no-broker
+execution metadata. The local AI's central-controller status tool remains read-only;
+configuration changes continue through the established explicit-approval API.
