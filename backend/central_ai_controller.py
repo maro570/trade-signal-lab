@@ -76,7 +76,7 @@ def _status_for_account(account_mode: str) -> dict[str, Any]:
         "pending_proposals": learning.get("pending_proposals", []),
         "pending_approval_count": learning.get("pending_approval_count", 0),
         "evidence_blockers": learning.get("evidence_blockers", []),
-        "learning_policy": ("closed_cost_inclusive_demo_and_account_scoped_forward_forecasts" if account_mode == "demo" else "real_account_scoped_forward_forecasts_only_until_cost_and_strategy_attribution_verified"),
+        "learning_policy": ("closed_cost_inclusive_demo_and_account_scoped_forward_forecasts" if account_mode == "demo" else "real_account_scoped_forward_engine_and_strategy_signal_evidence_only_until_trade_cost_and_attribution_verified"),
         "real_data_used_for_learning": account_mode == "real" and forward_evidence["samples"] > 0,
         "real_trade_outcomes_used": False,
         "automatic_configuration_changes": False,
