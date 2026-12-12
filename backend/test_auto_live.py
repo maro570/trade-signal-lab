@@ -256,6 +256,8 @@ def _patch_auto_pipeline(monkeypatch, tmp_path, *, strategy_direction="WAIT"):
     calls = {"engine": 0}
     def run_engine(*args, **kwargs):
         calls["engine"] += 1
+        calls["engine_config"] = kwargs.get("engine_config")
+        calls["account_mode"] = kwargs.get("engine_config", {}).get("account_mode")
         return engine_report
     monkeypatch.setattr(eight_engine_runtime, "run_eight_engine_ensemble", run_engine)
     strategy_report = {"direction": strategy_direction, "market_regime": "trend",
@@ -275,6 +277,25 @@ def test_auto_cycle_runs_all_eight_engines_even_when_strategy_direction_is_wait(
     al.set_state(armed="1", account_mode="real", instrument="EURUSD", timeframe="5m")
     result = main._auto_live_cycle()
     assert calls["engine"] == 1
+    assert result["decision"] == "WAIT"
+
+
+def test_auto_cycle_passes_selected_account_engine_weights_to_ensemble(tmp_path, monkeypatch):
+    main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="WAIT")
+    engine_ids = (
+        "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
+        "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m",
+    )
+    config = {"revision": 17, "account_mode": "real",
+        "global": {"minimum_active_engines": 8, "maximum_dispersion_pct": 2.0},
+        "engines": {key: {"enabled": True, "weight": 1.25, "timeframes": ["5m"]}
+                    for key in engine_ids}}
+    monkeypatch.setattr(main.engine_config_store, "get_config", lambda: config)
+    al.set_state(armed="1", account_mode="real", instrument="EURUSD", timeframe="5m")
+    result = main._auto_live_cycle()
+    assert calls["engine"] == 1
+    assert calls.get("engine_config") is config
+    assert calls["account_mode"] == "real"
     assert result["decision"] == "WAIT"
 
 
