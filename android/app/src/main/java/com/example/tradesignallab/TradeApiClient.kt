@@ -849,6 +849,18 @@ object TradeApiClient {
         }
     }
 
+    fun centralAiControllerStatus(baseUrl: String, adminToken: String): JSONObject {
+        require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لعرض حالة المنسّق المركزي." }
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/ai/supervisor/central-controller")
+            .header("X-Admin-Token", adminToken.trim()).get().build()
+        http.newCall(req).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${text.take(400)}")
+            return JSONObject(text)
+        }
+    }
+
     fun getDemoOptimizationProposals(baseUrl: String, adminToken: String): JSONObject {
         require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لعرض اقتراحات تحسين Demo." }
         requireServerReady(baseUrl)
@@ -1123,6 +1135,71 @@ object TradeApiClient {
             .header("X-Admin-Token", adminToken.trim())
             .post(body.toString().toRequestBody(jsonType)).build()
         http.newCall(req).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${text.take(400)}")
+            return JSONObject(text)
+        }
+    }
+
+
+    fun startAgentWorkflow(
+        baseUrl: String,
+        adminToken: String,
+        instrument: String,
+        timeframe: String
+    ): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لمتابعة مراحل التحليل." }
+        require(instrument.matches(Regex("[A-Za-z0-9._-]{3,20}"))) { "رمز الأداة غير صالح." }
+        require(timeframe in setOf("1m", "5m", "15m", "30m", "1h", "4h")) { "الإطار الزمني غير مدعوم." }
+        requireServerReady(baseUrl)
+        val body = JSONObject()
+            .put("account_mode", "demo")
+            .put("instrument", instrument.trim().uppercase())
+            .put("timeframe", timeframe)
+        val req = request(baseUrl, "/ai/supervisor/workflows")
+            .header("X-Admin-Token", adminToken.trim())
+            .post(body.toString().toRequestBody(jsonType)).build()
+        researchHttp.newCall(req).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${text.take(400)}")
+            return JSONObject(text)
+        }
+    }
+
+    fun advanceAgentWorkflow(
+        baseUrl: String,
+        adminToken: String,
+        runId: String,
+        outcome: String = "completed"
+    ): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب." }
+        require(runId.matches(Regex("[a-f0-9]{32}"))) { "معرّف دورة التحليل غير صالح." }
+        require(outcome in setOf("completed", "failed", "blocked")) { "حالة مرحلة التحليل غير صالحة." }
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/ai/supervisor/workflows/$runId/step")
+            .header("X-Admin-Token", adminToken.trim())
+            .post(JSONObject().put("outcome", outcome).toString().toRequestBody(jsonType)).build()
+        researchHttp.newCall(req).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${text.take(400)}")
+            return JSONObject(text)
+        }
+    }
+
+    fun decideAgentWorkflow(
+        baseUrl: String,
+        adminToken: String,
+        runId: String,
+        decision: String
+    ): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب." }
+        require(runId.matches(Regex("[a-f0-9]{32}"))) { "معرّف دورة التحليل غير صالح." }
+        require(decision in setOf("approved", "rejected")) { "قرار المراجعة غير صالح." }
+        requireServerReady(baseUrl)
+        val req = request(baseUrl, "/ai/supervisor/workflows/$runId/approval")
+            .header("X-Admin-Token", adminToken.trim())
+            .post(JSONObject().put("decision", decision).toString().toRequestBody(jsonType)).build()
+        researchHttp.newCall(req).execute().use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${text.take(400)}")
             return JSONObject(text)

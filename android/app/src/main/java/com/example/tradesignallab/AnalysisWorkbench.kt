@@ -18,6 +18,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -52,6 +53,9 @@ fun AnalysisWorkbench(
     var instrument by remember { mutableStateOf("EURUSD") }
     var timeframe by remember { mutableStateOf("15m") }
     var busy by remember { mutableStateOf(false) }
+    var stageIndex by remember { mutableStateOf(-1) }
+    var workflowRunId by remember { mutableStateOf("") }
+    var workflowNotice by remember { mutableStateOf("") }
     var stage by remember { mutableStateOf("اختر أداة وفريمًا ثم شغّل التحليل البحثي.") }
     var result by remember { mutableStateOf<JSONObject?>(null) }
     var indicatorResult by remember { mutableStateOf<JSONObject?>(null) }
@@ -105,12 +109,28 @@ fun AnalysisWorkbench(
                 Button(
                     onClick = {
                         busy = true
+                        stageIndex = 0
                         error = ""
                         result = null
                         indicatorResult = null
                         indicatorNotice = ""
-                        stage = "جارٍ جلب شموع Exness Demo المكتملة..."
+                        stage = "جارٍ بدء دورة المنسّق المركزي وجلب شموع Exness Demo..."
+                        workflowRunId = ""
+                        workflowNotice = ""
                         scope.launch {
+                            val workflowStart = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    TradeApiClient.startAgentWorkflow(
+                                        baseUrl = baseUrl, adminToken = adminToken,
+                                        instrument = instrument.trim(), timeframe = timeframe
+                                    )
+                                }
+                            }
+                            workflowRunId = workflowStart.getOrNull()
+                                ?.optJSONObject("run")?.optString("run_id").orEmpty()
+                            if (workflowStart.isFailure || workflowRunId.isBlank()) {
+                                workflowNotice = "تعذر ربط دورة التحليل المحفوظة بالخادم؛ سيظل التقدم المعروض محليًا ولن ندّعي مزامنة المنسّق."
+                            }
                             val candlesResult = withContext(Dispatchers.IO) {
                                 runCatching {
                                     TradeApiClient.setApiToken(backendApiToken)
@@ -124,13 +144,23 @@ fun AnalysisWorkbench(
                                 }
                             }
                             if (candlesResult.isFailure) {
+                                if (workflowRunId.isNotBlank()) withContext(Dispatchers.IO) {
+                                    runCatching { TradeApiClient.advanceAgentWorkflow(baseUrl, adminToken, workflowRunId, "failed") }
+                                }
                                 error = candlesResult.exceptionOrNull()?.message ?: "تعذر جلب بيانات Exness."
                                 stage = "توقف التحليل قبل تشغيل المحركات؛ لم تُستخدم بيانات ناقصة."
                                 busy = false
                                 return@launch
                             }
                             val candles = candlesResult.getOrThrow()
-                            stage = "تم التحقق من ${candles.length()} شمعة مكتملة. جارٍ حساب EMA وRSI وATR والتباعد المؤكد..."
+                            if (workflowRunId.isNotBlank()) {
+                                val advanced = withContext(Dispatchers.IO) {
+                                    runCatching { TradeApiClient.advanceAgentWorkflow(baseUrl, adminToken, workflowRunId) }
+                                }
+                                if (advanced.isFailure) workflowNotice = "تعذر تحديث مرحلة المنسّق المحفوظة؛ تقدم الشاشة يعكس تنفيذ التحليل المحلي فقط."
+                            }
+                            stageIndex = 1
+                            stage = "تم جلب ${candles.length()} شمعة. جارٍ التحقق وحساب المؤشرات الفنية..."
                             val indicatorCall = withContext(Dispatchers.IO) {
                                 runCatching {
                                     TradeApiClient.setApiToken(backendApiToken)
@@ -142,13 +172,21 @@ fun AnalysisWorkbench(
                                     )
                                 }
                             }
+                            if (workflowRunId.isNotBlank()) {
+                                val advanced = withContext(Dispatchers.IO) {
+                                    runCatching { TradeApiClient.advanceAgentWorkflow(baseUrl, adminToken, workflowRunId) }
+                                }
+                                if (advanced.isFailure) workflowNotice = "تعذر تحديث مرحلة المنسّق المحفوظة؛ تقدم الشاشة يعكس تنفيذ التحليل المحلي فقط."
+                            }
+                            stageIndex = 2
                             if (indicatorCall.isSuccess) {
                                 indicatorResult = indicatorCall.getOrThrow()
                                 indicatorNotice = "تم حساب المؤشرات من نفس شموع Exness Demo المكتملة."
                             } else {
                                 indicatorNotice = "تعذر تحميل المؤشرات الإضافية؛ سيستمر تحليل المحركات دون اختلاق قيم."
                             }
-                            stage = "المؤشرات جاهزة أو تم تسجيل تعذرها. جارٍ تشغيل المحركات الثمانية والاستراتيجيات الستة..."
+                            stageIndex = 3
+                            stage = "المؤشرات حُسمت. جارٍ تشغيل المحركات الثمانية والاستراتيجيات الستة..."
                             val analysisResult = withContext(Dispatchers.IO) {
                                 runCatching {
                                     TradeApiClient.setApiToken(backendApiToken)
@@ -162,12 +200,31 @@ fun AnalysisWorkbench(
                                 }
                             }
                             if (analysisResult.isFailure) {
+                                if (workflowRunId.isNotBlank()) withContext(Dispatchers.IO) {
+                                    runCatching { TradeApiClient.advanceAgentWorkflow(baseUrl, adminToken, workflowRunId, "failed") }
+                                }
                                 error = analysisResult.exceptionOrNull()?.message ?: "فشل تشغيل التحليل."
                                 stage = "لم تكتمل دورة التحليل؛ لم يتم إرسال أي أمر تداول."
                                 busy = false
                                 return@launch
                             }
                             val report = analysisResult.getOrThrow()
+                            // The current consensus endpoint runs the engine and strategy ensembles
+                            // together; record their completed stages only after it returns.
+                            if (workflowRunId.isNotBlank()) {
+                                withContext(Dispatchers.IO) {
+                                    repeat(4) {
+                                        val advanced = runCatching {
+                                            TradeApiClient.advanceAgentWorkflow(baseUrl, adminToken, workflowRunId)
+                                        }
+                                        if (advanced.isFailure) {
+                                            workflowNotice = "تعذر إكمال تحديث مراحل المنسّق؛ تم الاحتفاظ بنتيجة التحليل دون اعتبار دورة الخادم مكتملة."
+                                            return@withContext
+                                        }
+                                    }
+                                }
+                            }
+                            stageIndex = 4
                             result = report
                             stage = "اكتمل التحليل البحثي. النتيجة لا تسمح بالتنفيذ ولا ترسل أوامر."
                             val consensus = report.optJSONObject("consensus") ?: JSONObject()
@@ -205,6 +262,7 @@ fun AnalysisWorkbench(
                                 }
                             }
                             if (saved.isSuccess) {
+                                stageIndex = 5
                                 stage = "اكتمل التحليل وحُفظت النتيجة في سجل Demo."
                                 onAnalysisSaved()
                             } else {
@@ -225,6 +283,8 @@ fun AnalysisWorkbench(
                         Text("تشغيل 8 محركات + 6 استراتيجيات")
                     }
                 }
+                AnalysisProgressRail(stageIndex = stageIndex, busy = busy, failed = error.isNotBlank())
+                if (workflowNotice.isNotBlank()) Text(workflowNotice, color = Color(0xFFFFC36B), style = MaterialTheme.typography.labelSmall)
                 if (busy) {
                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -254,6 +314,33 @@ fun AnalysisWorkbench(
     }
 }
 
+@Composable
+private fun AnalysisProgressRail(stageIndex: Int, busy: Boolean, failed: Boolean) {
+    val labels = listOf("البيانات", "الشموع", "المؤشرات", "المحركات", "الدمج", "الحفظ")
+    val progress = if (stageIndex < 0) 0f else stageIndex.coerceIn(0, 5) / 5f
+    val accent = if (failed) Color(0xFFFF8B9A) else Color(0xFF62E6B9)
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF081A27)),
+        border = BorderStroke(1.dp, Color(0xFF1B4051))) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("تقدم دورة التحليل", color = Color(0xFFEAF3F7), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                Text(when { failed -> "متوقف"; busy -> "قيد التنفيذ"; stageIndex == 5 -> "مكتمل"; stageIndex >= 0 -> "تمت المرحلة " + (stageIndex + 1) + " من 6"; else -> "جاهز للبدء" }, color = accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+            }
+            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(), color = accent, trackColor = Color(0xFF203747))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                labels.forEachIndexed { index, label ->
+                    val complete = stageIndex >= index && !failed
+                    val current = busy && stageIndex == index
+                    Surface(modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp), color = when { complete -> Color(0xFF123C34); current -> Color(0xFF19384A); failed && stageIndex == index -> Color(0xFF482B36); else -> Color(0xFF142431) }) {
+                        Text(label, modifier = Modifier.padding(vertical = 7.dp, horizontal = 2.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = when { failed && stageIndex == index -> Color(0xFFFF9EAA); complete || current -> Color(0xFF72E8C0); else -> Color(0xFF91A8B8) }, style = MaterialTheme.typography.labelSmall, maxLines = 1, fontWeight = if (complete || current) FontWeight.Bold else FontWeight.Normal)
+                    }
+                }
+            }
+            Text("المراحل تعكس ما نفذه التطبيق فعليًا؛ تعذر أي خطوة يوقف التقدم ولا يحوّل النتيجة الناقصة إلى نجاح.", color = Color(0xFF8FAABD), style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
 @Composable
 private fun ConsensusResultCard(report: JSONObject) {
     val consensus = report.optJSONObject("consensus") ?: JSONObject()

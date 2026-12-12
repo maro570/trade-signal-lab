@@ -2,7 +2,7 @@ import local_ai_tools
 def test_tool_catalog_keeps_management_tools_read_only_and_allows_public_search():
     names = {item["function"]["name"] for item in local_ai_tools.TOOL_DEFINITIONS}
     assert names == {"search_web", "get_system_overview", "get_recent_errors", "get_engine_configuration", "get_strategy_configuration",
-        "get_forward_engine_accuracy", "get_demo_learning_summary", "get_learning_control_status", "get_real_activity_summary", "get_ai_provider_health", "get_cloudflare_edge_health", "get_project_control_plane", "inspect_project_source"}
+        "get_forward_engine_accuracy", "get_analysis_workflow_status", "get_central_ai_controller_status", "get_demo_learning_summary", "get_learning_control_status", "get_real_activity_summary", "get_ai_provider_health", "get_cloudflare_edge_health", "get_project_control_plane", "inspect_project_source"}
     assert not any("set_" in name or "update_" in name or "trade" in name for name in names)
     assert local_ai_tools.dispatch_tool("get_system_overview", {})["ok"] is True
 def test_unknown_tool_rejected():
@@ -231,3 +231,18 @@ def test_config_snapshot_reports_unreadable_existing_schema(tmp_path):
     assert result["available"] is False
     assert result["reason"] == "configuration_store_unavailable"
     assert result["snapshot_source"] == "schema_or_query_unavailable"
+
+
+def test_central_controller_tool_is_read_only(monkeypatch):
+    import central_ai_controller
+
+    monkeypatch.setattr(central_ai_controller, "status", lambda: {
+        "controller": "central_ai_supervisor", "engine_count": 8,
+        "strategy_count": 6, "broker_execution": False,
+    })
+    result = local_ai_tools.dispatch_tool("get_central_ai_controller_status", {})
+    assert result["ok"] is True
+    assert result["controller"] == "central_ai_supervisor"
+    assert result["engine_count"] == 8
+    assert result["strategy_count"] == 6
+    assert result["read_only"] is True

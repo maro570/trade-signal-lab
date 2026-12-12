@@ -318,7 +318,8 @@ def _resume_local_ai_server(was_running: bool) -> dict[str, Any]:
 
 
 def run_eight_engine_ensemble(candles: list[Any], timeframe: str,
-                              prediction_length: int = 3) -> dict[str, Any]:
+                              prediction_length: int = 3,
+                              engine_config: dict[str, Any] | None = None) -> dict[str, Any]:
     """Run the eight engines in a memory-exclusive window and safely restore local AI."""
     if not _ENSEMBLE_LOCK.acquire(blocking=False):
         raise RuntimeError("eight_engine_inference_already_running")
@@ -342,7 +343,7 @@ def run_eight_engine_ensemble(candles: list[Any], timeframe: str,
             raise RuntimeError(
                 f"eight_engine_low_memory_headroom:{available}MB_below_{minimum}MB"
             )
-        result = _run_eight_engine_ensemble_locked(candles, timeframe, prediction_length)
+        result = _run_eight_engine_ensemble_locked(candles, timeframe, prediction_length, engine_config)
     finally:
         execution_lock.release()
         if was_running:

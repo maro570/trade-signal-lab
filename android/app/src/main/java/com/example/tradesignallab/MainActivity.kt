@@ -431,6 +431,7 @@ private fun TradeDashboard() {
     var learningProposalItems by remember { mutableStateOf(JSONArray()) }
     var learningProposalBusy by remember { mutableStateOf(false) }
     var learningProposalStatus by remember { mutableStateOf("لم يتم تحميل مقترحات التعلم بعد.") }
+    var centralControllerStatus by remember { mutableStateOf<JSONObject?>(null) }
     var aiChatProvider by remember { mutableStateOf("local") }
     var aiChatMessages by remember { mutableStateOf(listOf<Pair<String, String>>()) }
     var aiChatInput by remember { mutableStateOf("") }
@@ -639,6 +640,7 @@ private fun TradeDashboard() {
                     var optimization: JSONObject? = null
                     var realHistory: JSONObject? = null
                     var researchBundle: JSONObject? = null
+                    var centralController: JSONObject? = null
                     if (appConfigToken.isNotBlank()) {
                         runCatching { TradeApiClient.aiSupervisorStrategyFamilyPerformance(baseUrl, appConfigToken) }
                             .onSuccess { strategies = it.optJSONArray("results") ?: JSONArray() }
@@ -654,6 +656,8 @@ private fun TradeDashboard() {
                             .onSuccess { engineHistory = it.optJSONArray("items") ?: JSONArray() }
                         runCatching { TradeApiClient.getDemoOptimizationProposals(baseUrl, appConfigToken) }
                             .onSuccess { optimization = it }
+                        runCatching { TradeApiClient.centralAiControllerStatus(baseUrl, appConfigToken) }
+                            .onSuccess { centralController = it }
                         runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) }
                             .onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
                             .onFailure { learningProposalStatus = "تعذر تحميل مقترحات Demo: ${it.message}" }
@@ -663,7 +667,7 @@ private fun TradeDashboard() {
                         runCatching { TradeApiClient.latestResearchEvidence(baseUrl, appConfigToken) }
                             .onSuccess { researchBundle = it }
                     }
-                    arrayOf(forecast, runtime, providers, strategies, events, controls, controlHistory, engines, engineHistory, optimization, realHistory, researchBundle)
+                    arrayOf(forecast, runtime, providers, strategies, events, controls, controlHistory, engines, engineHistory, optimization, realHistory, researchBundle, centralController)
                 }
             }
             result.onSuccess { values ->
@@ -681,6 +685,7 @@ private fun TradeDashboard() {
                 demoOptimization = values[9] as? JSONObject
                 realHistorySnapshot = values[10] as? JSONObject
                 researchEvidence = values[11] as? JSONObject
+                centralControllerStatus = values[12] as? JSONObject
                 realHistorySnapshot?.let { snapshot ->
                     realHistoryStatusText = when (snapshot.optString("status")) {
                         "skipped_no_real_profile" -> "حساب Real غير مربوط بعد."
@@ -1933,6 +1938,26 @@ private fun TradeDashboard() {
                         val statsProviderRows = statsProviders?.optJSONObject("providers") ?: JSONObject()
                         val configuredProviders = providerNames.count { statsProviderRows.optJSONObject(it)?.optBoolean("configured", false) == true }
                         UiSectionHeading("الأداء والتعلّم", "متابعة تلقائية مختصرة للمحركات والاستراتيجيات ومزودي AI")
+                        centralControllerStatus?.let { controller ->
+                            val engineBlock = controller.optJSONObject("engines") ?: JSONObject()
+                            val strategyBlock = controller.optJSONObject("strategies") ?: JSONObject()
+                            val forward = controller.optJSONObject("forward_engine_evidence") ?: JSONObject()
+                            Card(modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFF0B1B2B)),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF245344))) {
+                                Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                        Text("المنسّق المركزي للذكاء الاصطناعي", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                        Text(if (controller.optString("status") == "active_read_only_coordinator") "متصل بالبيانات" else "تحقق مطلوب",
+                                            color = if (controller.optString("status") == "active_read_only_coordinator") Color(0xFF65DDB0) else Color(0xFFFFC36B),
+                                            style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    Text("إشراف " + controller.optInt("engine_count") + " محركات و" + controller.optInt("strategy_count") + " استراتيجيات • إصدارات المحركات " + engineBlock.optInt("revision") + " والاستراتيجيات " + strategyBlock.optInt("revision"), style = MaterialTheme.typography.bodySmall)
+                                    Text("توقعات Demo المحسومة: " + forward.optInt("records_scanned") + " • موافقات التعلم المعلقة: " + controller.optInt("pending_approval_count"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("التعلم من Demo فقط • لا تغييرات تلقائية • لا تنفيذ أوامر • Real معطل", style = MaterialTheme.typography.labelSmall, color = Color(0xFF65DDB0))
+                                }
+                            }
+                        }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = { activeScreen = "analysis" }, modifier = Modifier.weight(1f)) {
                                 Icon(Icons.Filled.QueryStats, contentDescription = null)

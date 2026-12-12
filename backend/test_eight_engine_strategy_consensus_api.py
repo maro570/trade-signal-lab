@@ -32,8 +32,9 @@ def test_combined_consensus_runs_both_layers_and_never_sends_orders(monkeypatch)
     calls = {}
     monkeypatch.setenv("APP_CONFIG_TOKEN", "e" * 40)
 
-    def fake_engines(candles, timeframe, prediction_length):
+    def fake_engines(candles, timeframe, prediction_length, engine_config=None):
         calls["engines"] = (len(candles), timeframe, prediction_length)
+        calls["engine_config_received"] = isinstance(engine_config, dict)
         engine_ids = (
             "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
             "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m",
@@ -58,7 +59,11 @@ def test_combined_consensus_runs_both_layers_and_never_sends_orders(monkeypatch)
     )
     assert response.status_code == 200, response.text
     body = response.json()
-    assert calls == {"engines": (512, "5m", 3), "strategies": (512, "5m")}
+    assert calls == {
+        "engines": (512, "5m", 3),
+        "engine_config_received": True,
+        "strategies": (512, "5m"),
+    }
     assert body["consensus"]["direction"] == "BUY"
     assert body["consensus"]["live_eligible"] is False
     assert body["consensus"]["execution"] == "research_only_no_orders_sent"

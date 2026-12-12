@@ -28,6 +28,7 @@ import ai_provider_router
 import strategy_config_store
 import engine_config_store
 import ai_supervisor
+import agent_orchestrator
 import learning_approval_store
 import local_ai_runtime
 import demo_history_sync
@@ -4963,6 +4964,77 @@ def _require_supervisor_admin(token: str) -> None:
         raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required")
 
 
+@app.get("/ai/supervisor/central-controller")
+def ai_central_controller_status(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    import central_ai_controller
+    return central_ai_controller.status()
+
+
+@app.get("/ai/supervisor/workflows")
+def ai_workflow_list(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    return agent_orchestrator.list_recent_runs()
+
+
+@app.post("/ai/supervisor/workflows")
+async def ai_workflow_start(request: Request,
+                            x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict) or set(payload) != {"account_mode", "instrument", "timeframe"}:
+            raise ValueError("workflow_requires_account_mode_instrument_timeframe")
+        return agent_orchestrator.start_run(**payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+@app.get("/ai/supervisor/workflows/{run_id}")
+def ai_workflow_get(run_id: str,
+                    x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    try:
+        result = agent_orchestrator.get_run(run_id)
+        if result is None:
+            raise HTTPException(status_code=404, detail="workflow_run_not_found")
+        return result
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+@app.post("/ai/supervisor/workflows/{run_id}/step")
+async def ai_workflow_advance(run_id: str, request: Request,
+                              x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict) or set(payload) - {"outcome"}:
+            raise ValueError("workflow_step_arguments_invalid")
+        return agent_orchestrator.advance_run(run_id, outcome=payload.get("outcome", "completed"))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc).strip("'")) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=409 if "approval" in str(exc) or "terminal" in str(exc) else 422,
+                            detail=str(exc)) from None
+
+
+@app.post("/ai/supervisor/workflows/{run_id}/approval")
+async def ai_workflow_approval(run_id: str, request: Request,
+                               x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict) or set(payload) != {"decision"}:
+            raise ValueError("workflow_approval_requires_decision")
+        return agent_orchestrator.decide_approval(run_id, payload["decision"])
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc).strip("'")) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=409 if "approval" in str(exc) or "disabled" in str(exc) else 422,
+                            detail=str(exc)) from None
+
+
 def _estimate_ai_tokens(value: Any, output_reserve: int = 500) -> int:
     try:
         encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
@@ -6224,38 +6296,10 @@ def eight_engine_strategy_consensus_endpoint(
     if len(req.candles) < 512:
         raise HTTPException(status_code=422, detail="Consensus requires at least 512 chronological candles")
     try:
-        from eight_engine_runtime import run_eight_engine_ensemble
-        from strategy_engine import evaluate_strategies
-        from decision_fusion import fuse_research_decisions
-
-        engine_report = run_eight_engine_ensemble(req.candles, req.timeframe, prediction_length=3)
-        from forecast_monitor import record_engine_ensemble_forecasts
-        calibration_journal = record_engine_ensemble_forecasts(
-            symbol=req.symbol, timeframe=req.timeframe, candles=req.candles, ensemble=engine_report)
-        from exness_universe import infer_category
-        category, category_source = infer_category(req.symbol.upper().removesuffix("M").removesuffix("C"))
-        strategy_market = {
-            "forex_candidate": "forex", "commodities_candidate": "metals",
-            "indices_candidate": "indices", "crypto_candidate": "crypto",
-        }.get(category, "unknown")
-        if strategy_market == "metals" and req.symbol.upper().startswith(("USOIL", "UKOIL", "XNG", "NGAS")):
-            strategy_market = "energies"
-        saved_strategy_config = strategy_config_store.get_config()
-        strategy_report = evaluate_strategies(req.candles[-512:], req.timeframe,
-            config={"global": saved_strategy_config["global"],
-                    "strategies": saved_strategy_config["strategies"]},
-            market=strategy_market)
-        strategy_report["strategy_config_revision"] = int(saved_strategy_config["revision"])
-        consensus = fuse_research_decisions(engine_report, strategy_report)
-        return {
-            "symbol": req.symbol,
-            "timeframe": req.timeframe,
-            "execution": "research_only_no_orders_sent",
-            "consensus": consensus,
-            "eight_engine_ensemble": engine_report,
-            "six_strategy_ensemble": strategy_report,
-            "forward_calibration_journal": calibration_journal,
-        }
+        import central_ai_controller
+        return central_ai_controller.run_research_analysis(
+            symbol=req.symbol, timeframe=req.timeframe, candles=req.candles
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     except RuntimeError as exc:
