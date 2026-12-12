@@ -856,10 +856,10 @@ object TradeApiClient {
         }
     }
 
-    fun centralAiControllerStatus(baseUrl: String, adminToken: String): JSONObject {
+    fun centralAiControllerStatus(baseUrl: String, adminToken: String, accountMode: String = "demo"): JSONObject {
         require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لعرض حالة المنسّق المركزي." }
         requireServerReady(baseUrl)
-        val req = request(baseUrl, "/ai/supervisor/central-controller")
+        val req = request(baseUrl, "/ai/supervisor/central-controller?account_mode=$accountMode")
             .header("X-Admin-Token", adminToken.trim()).get().build()
         http.newCall(req).execute().use { response ->
             val text = response.body?.string().orEmpty()
