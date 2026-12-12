@@ -4277,12 +4277,12 @@ async def _ai_supervisor_start_loop():
                 real_profile = exness_profile_status().get("real", {})
                 if len(admin_token) >= 32 and real_profile.get("configured"):
                     with engine_config_store.account_scope("real"), strategy_config_store.account_scope("real"):
-                        real_strategy_cfg = engine_config_store.get_config()
-                        real_engine_cfg = strategy_config_store.get_config()
+                        real_engine_cfg = engine_config_store.get_config()
+                        real_strategy_cfg = strategy_config_store.get_config()
                     import learning_approval_store
                     recent_real_proposal = await asyncio.to_thread(
                         learning_approval_store.has_recent_proposal,
-                        real_engine_cfg["revision"], real_strategy_cfg["revision"], 24, "real"
+                        real_strategy_cfg["revision"], real_engine_cfg["revision"], 24, "real"
                     )
                     if not recent_real_proposal:
                         real_proposal = await asyncio.to_thread(
