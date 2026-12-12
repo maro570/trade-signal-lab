@@ -1,11 +1,7 @@
 name: Research stack validation
 
+# Automated checks run in CircleCI; this GitHub workflow is manual fallback only.
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - "research/**"
-      - ".github/workflows/research-validation.yml"
   workflow_dispatch:
 
 permissions:
