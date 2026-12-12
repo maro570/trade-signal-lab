@@ -60,15 +60,18 @@ def suggest_engine_weights(records: list[dict[str, Any]], current: dict[str, Any
             action, suggested, reason = "hold_insufficient_comparable_forward_samples", weight, "At least two engines need 30 resolved forecasts each for the same symbol, timeframe and horizon, with explicit matching account provenance within the selected account."
         else:
             smape = sum(x[0] for x in rows) / len(rows)
-            direction = sum(x[1] for x in rows) / len(rows)
+            directional_rows = [x for x in rows if x[1] is not None and x[3] > 0]
+            directional_samples = sum(x[3] for x in directional_rows)
+            direction = (sum(float(x[1]) * x[3] for x in directional_rows) / directional_samples
+                         if directional_samples else None)
             total = sum(x[2] for x in rows)
             peers = [(name, vals) for name, vals in samples.items() if name != engine]
             peer_smape = sum(sum(x[0] for x in vals) / len(vals) for _, vals in peers) / len(peers) if peers else None
-            if peer_smape is not None and smape <= peer_smape * 0.95 and direction >= 55:
+            if peer_smape is not None and smape <= peer_smape * 0.95 and direction is not None and direction >= 55:
                 suggested = min(2.0, round(weight + 0.05, 2))
                 action = "suggest_small_increase" if suggested > weight else "hold_at_cap"
                 reason = "Better comparable forward sMAPE by at least 5% and directional accuracy at least 55%."
-            elif peer_smape is not None and smape >= peer_smape * 1.05 and direction < 45:
+            elif peer_smape is not None and smape >= peer_smape * 1.05 and direction is not None and direction < 45:
                 suggested = max(0.5, round(weight - 0.05, 2))
                 action = "suggest_small_decrease" if suggested < weight else "hold_at_floor"
                 reason = "Worse comparable forward sMAPE by at least 5% and directional accuracy below 45%."
@@ -77,8 +80,9 @@ def suggest_engine_weights(records: list[dict[str, Any]], current: dict[str, Any
                 reason = "Comparable forward evidence does not justify changing this engine weight."
             suggestions.append({"engine": engine, "current_weight": weight,
                 "suggested_weight": suggested, "action": action, "reason": reason,
-                "resolved_samples": total, "comparable_groups": len(rows),
-                "mean_smape_pct": round(smape, 6), "mean_directional_accuracy_pct": round(direction, 4)})
+                "resolved_samples": total, "directional_samples": directional_samples,
+                "comparable_groups": len(rows), "mean_smape_pct": round(smape, 6),
+                "mean_directional_accuracy_pct": round(direction, 4) if direction is not None else None})
             proposed["engines"][engine]["weight"] = suggested
             continue
         suggestions.append({"engine": engine, "current_weight": weight,
