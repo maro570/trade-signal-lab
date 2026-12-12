@@ -11,9 +11,10 @@ a heavyweight dependency, or another model to the constrained Blitz process.
 
 Each transition is persisted in the existing `ai_learning.sqlite3` journal and emits a
 small AG-UI-shaped event (`RUN_STARTED`, `STEP_FINISHED`, `APPROVAL_GRANTED`,
-`APPROVAL_REJECTED`, `RUN_BLOCKED`, `RUN_ERROR`, or `RUN_FINISHED`). The current
-Local AI tool catalog exposes recent workflow progress through the read-only
-`get_analysis_workflow_status` tool.
+`APPROVAL_REJECTED`, `RUN_BLOCKED`, `RUN_ERROR`, or `RUN_FINISHED`). The authenticated backend exposes start/list/detail/step/approval routes under
+`/ai/supervisor/workflows`. The current Local AI tool catalog exposes recent workflow
+progress through the read-only `get_analysis_workflow_status` tool. Each route uses the
+existing `X-Admin-Token` check.
 
 ## Boundaries
 
@@ -42,7 +43,8 @@ Local AI tool catalog exposes recent workflow progress through the read-only
 
 ## Verification
 
-CircleCI backend tests discover `backend/test_agent_orchestrator.py`. No new Python
+CircleCI backend tests discover the state-machine and authenticated API tests in
+`backend/test_agent_orchestrator.py` and `backend/test_agent_orchestrator_api.py`. No new Python
 runtime dependency is required. The graph is not considered end-to-end integrated with
 the Android progress UI until an authenticated backend route and client event consumer
 are connected and exercised against the deployed Blitz app.
