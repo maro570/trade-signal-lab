@@ -1155,7 +1155,7 @@ object TradeApiClient {
             .put("mode", mode).put("candles", candles)
         val selected = JSONArray()
         providers.distinct().forEach { selected.put(it) }
-        // An empty provider list deliberately delegates to the server's quota-aware six-provider router.
+        // An empty provider list deliberately delegates to the server's quota-aware primary-provider router.
         return postJson(baseUrl, "/ai/review", JSONObject().put("analysis", analysis)
             .put("providers", selected))
     }
