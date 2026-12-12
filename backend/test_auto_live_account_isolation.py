@@ -228,3 +228,32 @@ def test_strategy_forward_outcomes_are_account_isolated_and_not_trade_pnl(monkey
     assert demo["results"][0]["directional_accuracy_pct"] == 100.0
     assert real["results"][0]["directional_accuracy_pct"] == 100.0
     assert demo["basis"] == "forward_directional_accuracy_not_trade_pnl"
+
+
+def test_rearming_resumes_saved_scan_and_risk_progress(monkeypatch, tmp_path):
+    import auto_live
+    import main
+
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "resume.sqlite3"))
+    auto_live.set_state(account_mode="demo", instrument="EURUSD", timeframe="5m",
+        scan_all="1", scan_cursor="18", scan_total="120", scan_processed="90",
+        scan_candle_cursors='{"EURUSD|5m":12345}', scan_recent_candidates='["candidate-a"]',
+        day="2026-12-12", day_equity="1000", orders_sent="2",
+        pending_candidate="pending-a", pending_expires_at="9999999999",
+        pending_candidate_id="candidate-a", last_candle_ts="12345")
+    resumed = main._auto_live_resume_fields("demo", "EURUSD", "5m", True, scan_total=125)
+    assert resumed["scan_cursor"] == "18"
+    assert resumed["scan_processed"] == "90"
+    assert resumed["scan_total"] == 125
+    assert resumed["scan_candle_cursors"] == '{"EURUSD|5m":12345}'
+    assert resumed["scan_recent_candidates"] == '["candidate-a"]'
+    assert resumed["day"] == "2026-12-12"
+    assert resumed["day_equity"] == "1000"
+    assert resumed["orders_sent"] == "2"
+    assert resumed["pending_candidate_id"] == "candidate-a"
+    changed_scope = main._auto_live_resume_fields("demo", "XAUUSD", "15m", True, scan_total=60)
+    assert changed_scope["scan_cursor"] == "0"
+    assert changed_scope["scan_candle_cursors"] == "{}"
+    assert changed_scope["last_candle_ts"] == "0"
+    assert changed_scope["day"] == "2026-12-12"
+    assert changed_scope["orders_sent"] == "2"
