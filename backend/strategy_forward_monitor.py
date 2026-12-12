@@ -58,7 +58,7 @@ def record_and_resolve(*, account_mode: str, symbol: str, timeframe: str,
                        horizon_candles: int = 3) -> dict[str, Any]:
     if account_mode not in {"demo", "real"}:
         raise ValueError("strategy_forward_account_mode_invalid")
-    if timeframe not in TIMEFRAME_SECONDS or len(candles) < 2:
+    if timeframe not in TIMEFRAME_SECONDS or not isinstance(candles, list) or len(candles) < 1:
         raise ValueError("strategy_forward_market_window_invalid")
     if not isinstance(horizon_candles, int) or not 1 <= horizon_candles <= 12:
         raise ValueError("strategy_forward_horizon_invalid")
