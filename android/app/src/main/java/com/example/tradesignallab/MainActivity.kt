@@ -2152,7 +2152,27 @@ private fun TradeDashboard() {
                                 }
                                 HorizontalDivider(color = Color(0xFF254457))
                                 Text("آخر نتيجة تحليل", fontWeight = FontWeight.SemiBold)
-                                Text(analysisText.take(260).ifBlank { "لا توجد نتيجة تحليل مسجلة بعد." },
+                                val latestAnalysisText = (0 until supervisorEvents.length())
+                                    .mapNotNull { supervisorEvents.optJSONObject(it) }
+                                    .filter { it.optString("event_type") == "analysis" }
+                                    .maxByOrNull { it.optString("occurred_at") }
+                                    ?.let { event ->
+                                        val payload = event.optJSONObject("payload") ?: JSONObject()
+                                        val details = payload.optJSONObject("details") ?: JSONObject()
+                                        details.optString("summary").ifBlank {
+                                            payload.optString("reason").ifBlank {
+                                                buildString {
+                                                    append(payload.optString("symbol", "—"))
+                                                    append(" • ")
+                                                    append(payload.optString("timeframe", "—"))
+                                                    append(" • ")
+                                                    append(payload.optString("direction", "WAIT"))
+                                                    if (payload.has("score")) append(" • القوة ${payload.optInt("score")}")
+                                                }
+                                            }
+                                        }
+                                    }.orEmpty()
+                                Text(latestAnalysisText.take(260).ifBlank { "لا توجد نتيجة تحليل مسجلة بعد." },
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 3)
                                 val latestExecutionRequest = liveJournalItems.firstOrNull()
