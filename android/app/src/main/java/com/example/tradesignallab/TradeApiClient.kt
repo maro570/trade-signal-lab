@@ -1045,6 +1045,64 @@ object TradeApiClient {
         }
     }
 
+    fun runWalkForwardEvaluation(
+        baseUrl: String,
+        adminToken: String,
+        symbol: String,
+        timeframe: String,
+        market: String,
+        candles: JSONArray,
+        splitRatio: Double,
+        roundTripCostBps: Double
+    ): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لتقييم Walk-forward." }
+        require(symbol.matches(Regex("[A-Za-z0-9._-]{1,32}"))) { "رمز الأداة غير صالح." }
+        require(timeframe in setOf("1m", "5m", "15m", "30m", "1h", "4h")) { "الفريم غير مدعوم." }
+        require(market in setOf("forex", "metals", "energies", "indices", "crypto")) { "تصنيف السوق غير صالح." }
+        require(candles.length() in 120..2000) { "Walk-forward يحتاج 120 إلى 2000 شمعة مؤرخة." }
+        require(splitRatio in 0.5..0.85) { "نسبة التدريب خارج النطاق المسموح." }
+        require(roundTripCostBps.isFinite() && roundTripCostBps in 0.0..500.0) {
+            "أدخل تكلفة دورة كاملة صريحة بالنقاط الأساسية؛ لا يتم تخمينها."
+        }
+        requireServerReady(baseUrl)
+        val body = JSONObject().put("symbol", symbol).put("timeframe", timeframe)
+            .put("market", market).put("candles", candles)
+            .put("split_ratio", splitRatio).put("round_trip_cost_bps", roundTripCostBps)
+        val req = request(baseUrl, "/research/walk-forward")
+            .header("X-Admin-Token", adminToken.trim())
+            .post(body.toString().toRequestBody(jsonType)).build()
+        researchHttp.newCall(req).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${text.take(500)}")
+            return JSONObject(text)
+        }
+    }
+
+    fun runDemoMonteCarloRisk(
+        baseUrl: String,
+        adminToken: String,
+        tradeReturns: JSONArray,
+        startingBalance: Double,
+        simulations: Int = 1000
+    ): JSONObject {
+        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لاختبار Monte Carlo." }
+        require(tradeReturns.length() in 1..10000) { "أدخل عوائد صفقات Demo المغلقة فقط." }
+        require(startingBalance.isFinite() && startingBalance > 0) { "الرصيد الابتدائي غير صالح." }
+        require(simulations in 100..5000) { "عدد المحاكاة يجب أن يكون بين 100 و5000." }
+        requireServerReady(baseUrl)
+        val body = JSONObject().put("account_mode", "demo")
+            .put("trade_returns", tradeReturns).put("starting_balance", startingBalance)
+            .put("simulations", simulations).put("seed", 42)
+        val req = request(baseUrl, "/research/monte-carlo-risk")
+            .header("X-Admin-Token", adminToken.trim())
+            .post(body.toString().toRequestBody(jsonType)).build()
+        researchHttp.newCall(req).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${text.take(500)}")
+            return JSONObject(text)
+        }
+    }
+
     fun recordSupervisorEvent(
         baseUrl: String,
         adminToken: String,
