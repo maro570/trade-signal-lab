@@ -312,7 +312,10 @@ def resolve_due_engine_forecasts(*, symbol: str, timeframe: str, candles: list[A
     return resolved
 
 def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
-                                     candles: list[Any], ensemble: dict[str, Any]) -> dict[str, int]:
+                                     candles: list[Any], ensemble: dict[str, Any],
+                                     account_mode: str = "unknown") -> dict[str, int]:
+    if account_mode not in {"demo", "real", "unknown"}:
+        raise ValueError("invalid_forecast_account_mode")
     """Journal each successful engine's horizon forecast once and resolve matured rows."""
     if timeframe not in _TIMEFRAME_SECONDS:
         raise ValueError("Unsupported timeframe")
@@ -346,7 +349,7 @@ def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
                 continue
             if not math.isfinite(forecast_close) or forecast_close <= 0:
                 continue
-            source_key = f"eight-engine:{symbol.strip().upper()}:{timeframe}:{engine_id}:{origin_timestamp}:{horizon}"
+            source_key = f"eight-engine:{account_mode}:{symbol.strip().upper()}:{timeframe}:{engine_id}:{origin_timestamp}:{horizon}"
             initialize_store()
             with _connect() as conn:
                 exists = conn.execute("SELECT 1 FROM forecast_observations WHERE source_key=?", (source_key,)).fetchone()
@@ -356,7 +359,7 @@ def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
             record_forecast(symbol=symbol, timeframe=timeframe, model=engine_id,
                 horizon_candles=horizon, origin_close=origin_close, forecast_close=forecast_close,
                 target_timestamp=origin_timestamp + _TIMEFRAME_SECONDS[timeframe] * horizon,
-                market_regime="unknown", source_key=source_key)
+                market_regime="unknown", source_key=source_key, account_mode=account_mode)
             recorded += 1
     return {"recorded": recorded, "duplicates_or_existing": duplicates,
             "resolved": resolved, "engines_seen": len(rows)}
