@@ -384,7 +384,7 @@ async def chat_with_provider(name: str, messages: list[dict[str, str]]) -> dict[
     response_payload = _cloudflare_result(payload) if name == "cloudflare" else payload
     usage = _normalized_usage(response_payload)
     if name == "gemini":
-        answer = "\\n".join(
+        answer = "\n".join(
             part.get("text", "")
             for candidate in payload.get("candidates", [])
             for part in candidate.get("content", {}).get("parts", [])
