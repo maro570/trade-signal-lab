@@ -15,10 +15,10 @@ def suggest_engine_weights(records: list[dict[str, Any]], current: dict[str, Any
         key: dict(value) for key, value in current["engines"].items()
     }}
     comparable: dict[tuple[str, str, int], dict[str, list[dict[str, Any]]]] = defaultdict(lambda: defaultdict(list))
-    if account_mode != "demo":
-        raise ValueError("engine weight learning is restricted to Demo forward evidence")
+    if account_mode not in {"demo", "real"}:
+        raise ValueError("engine weight learning requires explicit Demo or Real forward evidence")
     for row in records:
-        if row.get("account_mode", "unknown") != "demo":
+        if row.get("account_mode", "unknown") != account_mode:
             continue
         if row.get("actual_close") is None:
             continue
@@ -57,7 +57,7 @@ def suggest_engine_weights(records: list[dict[str, Any]], current: dict[str, Any
         rows = samples.get(engine, [])
         weight = float(current["engines"][engine]["weight"])
         if not rows:
-            action, suggested, reason = "hold_insufficient_comparable_forward_samples", weight, "At least two engines need 30 resolved forecasts each for the same symbol, timeframe and horizon, with explicit matching account provenance."
+            action, suggested, reason = "hold_insufficient_comparable_forward_samples", weight, "At least two engines need 30 resolved forecasts each for the same symbol, timeframe and horizon, with explicit matching account provenance within the selected account."
         else:
             smape = sum(x[0] for x in rows) / len(rows)
             direction = sum(x[1] for x in rows) / len(rows)
