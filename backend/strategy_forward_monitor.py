@@ -124,9 +124,14 @@ def performance_report(*, account_mode: str, minimum_samples: int = 30) -> dict[
         raise ValueError("strategy_forward_account_mode_invalid")
     db = _connect()
     try:
+        all_resolved = int(db.execute("""SELECT COUNT(*) FROM strategy_signal_observations
+            WHERE account_mode=? AND actual_close IS NOT NULL""", (account_mode,)).fetchone()[0])
+        # A flat outcome has no directional information. Exclude it from both
+        # accuracy and the minimum-sample gate instead of counting every SELL
+        # as correct when price did not move.
         rows = db.execute("""SELECT strategy,direction,origin_close,actual_close
             FROM strategy_signal_observations
-            WHERE account_mode=? AND actual_close IS NOT NULL
+            WHERE account_mode=? AND actual_close IS NOT NULL AND actual_close != origin_close
             ORDER BY resolved_at DESC""", (account_mode,)).fetchall()
         pending = db.execute("""SELECT COUNT(*) FROM strategy_signal_observations
             WHERE account_mode=? AND actual_close IS NULL""", (account_mode,)).fetchone()[0]
@@ -146,7 +151,9 @@ def performance_report(*, account_mode: str, minimum_samples: int = 30) -> dict[
                         "directional_accuracy_pct": round(100 * correct / len(sample), 3) if sample else None,
                         "eligible_for_adjustment": len(sample) >= minimum_samples})
     return {"account_mode": account_mode, "minimum_samples": minimum_samples,
-            "resolved_samples": len(rows), "pending_samples": int(pending),
+            "resolved_samples": len(rows),
+            "non_directional_samples": max(0, all_resolved - len(rows)),
+            "pending_samples": int(pending),
             "results": results, "basis": "forward_directional_accuracy_not_trade_pnl",
             "execution": "research_only_no_orders_sent"}
 
