@@ -80,8 +80,8 @@ object TradeApiClient {
         .build()
     // Eight isolated CPU engines run sequentially; this explicit research call needs a longer budget.
     private val researchHttp = http.newBuilder()
-        .readTimeout(20, TimeUnit.MINUTES)
-        .callTimeout(25, TimeUnit.MINUTES)
+        .readTimeout(35, TimeUnit.MINUTES)
+        .callTimeout(35, TimeUnit.MINUTES)
         .build()
 
     /** Returns the health-check round-trip time in milliseconds or throws on an unhealthy response. */
