@@ -136,7 +136,7 @@ def test_engine_and_strategy_configs_are_separate_by_account(monkeypatch, tmp_pa
 def test_forward_forecast_evidence_is_account_attributed(monkeypatch, tmp_path):
     import forecast_monitor
 
-    monkeypatch.setenv("TSL_FORECAST_DB_PATH", str(tmp_path / "forecasts.sqlite3"))
+    monkeypatch.setenv("TSL_RESEARCH_DB", str(tmp_path / "forecasts.sqlite3"))
     for mode in ("demo", "real"):
         row = forecast_monitor.record_forecast(
             symbol="EURUSD", timeframe="5m", model="chronos_2",
