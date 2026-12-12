@@ -1045,7 +1045,8 @@ object TradeApiClient {
         adminToken: String,
         symbol: String,
         timeframe: String,
-        candles: JSONArray
+        candles: JSONArray,
+        accountMode: String = "demo"
     ): JSONObject {
         require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لتشغيل المحركات والاستراتيجيات." }
         require(candles.length() == 512) { "يجب إرسال 512 شمعة مكتملة بالضبط إلى طبقة الدمج." }
@@ -1053,7 +1054,7 @@ object TradeApiClient {
         require(symbol.matches(Regex("[A-Za-z0-9._-]{1,11}"))) { "رمز الأداة غير صالح." }
         requireServerReady(baseUrl)
         val body = JSONObject().put("symbol", symbol).put("timeframe", timeframe)
-            .put("mode", "forex").put("candles", candles)
+            .put("mode", "forex").put("account_mode", accountMode).put("candles", candles)
         val req = request(baseUrl, "/research/eight-engine-strategy-consensus")
             .header("X-Admin-Token", adminToken.trim())
             .post(body.toString().toRequestBody(jsonType)).build()
