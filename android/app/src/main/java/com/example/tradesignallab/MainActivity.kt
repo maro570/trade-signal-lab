@@ -1493,7 +1493,7 @@ private fun TradeDashboard() {
                                     val statusLabel = when {
                                         !serverConnected -> "الخادم غير متصل"
                                         state == null -> "لم يُفحص"
-                                        id == "local" && ready -> "جاهز"
+                                        id == "local" && ready -> "صحة الخادم ناجحة"
                                         id == "local" && state.optBoolean("enabled", false) -> "مفعّل • غير جاهز"
                                         id == "local" -> "غير مفعّل"
                                         !configured -> "غير مُعدّ"
@@ -1550,12 +1550,16 @@ private fun TradeDashboard() {
                                 ?.let { java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(it * 1000L)) }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 UiMetricCard("llama.cpp", localHealthLabel,
-                                    if (localStatus?.optBoolean("memory_guard_passed", false) == true) "حاجز الذاكرة اجتاز" else "فحص صحة الخادم فقط",
-                                    if (localStatus?.optBoolean("ready", false) == true) Color(0xFF42DDAA) else Color(0xFFFFC36B),
+                                    when {
+                                        localStatus == null -> "لا يوجد تقرير فحص"
+                                        localStatus.optBoolean("memory_guard_passed", false) -> "حاجز الذاكرة اجتاز"
+                                        else -> "حاجز الذاكرة لم يجتز"
+                                    },
+                                    if (serverConnected && localStatus?.optBoolean("ready", false) == true) Color(0xFF42DDAA) else Color(0xFFFFC36B),
                                     Modifier.weight(1f))
                                 UiMetricCard("بحث الإنترنت", internetSearchLabel,
                                     internetCheckedAt?.let { "DuckDuckGo • $it" } ?: "DuckDuckGo • غير مفحوص",
-                                    if (localStatus?.optString("internet_search_status") == "available") Color(0xFF42DDAA) else Color(0xFFFFC36B),
+                                    if (serverConnected && localStatus?.optString("internet_search_status") == "available") Color(0xFF42DDAA) else Color(0xFFFFC36B),
                                     Modifier.weight(1f))
                             }
                             Text("حالة llama.cpp هنا هي فحص صحة الخادم وليست اختبار توليد نص. اختبار الإنترنت يفحص نقطة DuckDuckGo الفعلية. التلقائي يستخدم التوجيه المتاح ثم يحاول المحلي عند تعذر المزودين. لا يستطيع أي مزود تنفيذ صفقة أو تغيير إعدادات.",
