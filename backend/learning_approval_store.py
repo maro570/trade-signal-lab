@@ -1,4 +1,4 @@
-"""Persistent, explicit-approval workflow for Demo-derived configuration proposals."""
+"""Persistent, explicit-approval workflow for account-scoped configuration proposals."""
 from __future__ import annotations
 
 import json
@@ -83,6 +83,8 @@ def has_recent_proposal(strategy_revision: int, engine_revision: int,
     starts a cooldown so rejecting an unchanged candidate does not trigger
     another notification every supervisor cycle.
     """
+    if account_mode not in {"demo", "real"}:
+        raise ValueError("invalid_proposal_account_mode")
     if not isinstance(strategy_revision, int) or strategy_revision < 0:
         raise ValueError("invalid_strategy_revision")
     if not isinstance(engine_revision, int) or engine_revision < 0:
