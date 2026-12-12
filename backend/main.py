@@ -3500,16 +3500,14 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
     if blocked:
         if req.account_mode == "demo":
             # Preserve the external start contract while safely degrading to read-only research.
+            resume = _auto_live_resume_fields("demo", req.instrument, req.timeframe, req.scan_all_assets)
             auto_live.set_state(
                 armed="1", research_only="1", account_mode="demo",
                 instrument=req.instrument.upper(), timeframe=req.timeframe,
-                last_candle_ts="0", failures=0, halted_reason="",
-                pending_candidate="", pending_expires_at="0", pending_candidate_id="",
-                last_decision="", last_reason="read_only_research_fallback:" + blocked[:160],
-                scan_all="1" if req.scan_all_assets else "0", scan_cursor=0, scan_total=0,
-                scan_processed=0, scan_skipped=0, scan_last_instrument="", scan_last_timeframe="",
-                scan_candle_cursors="{}", scan_recent_candidates="[]",
-                require_trade_approval="1",
+                failures=0, halted_reason="",
+                last_reason="read_only_research_fallback:" + blocked[:160],
+                scan_all="1" if req.scan_all_assets else "0",
+                require_trade_approval="1", **resume,
             )
             status = exness_live_auto_status()
             status["start_notice"] = "Demo execution gates are not ready; started read-only research instead. No orders were sent."
