@@ -2476,6 +2476,13 @@ private fun TradeDashboard() {
                         Spacer(Modifier.width(7.dp))
                         Text("العودة إلى مركز الأداء")
                     }
+                    AnalysisWorkbench(
+                        baseUrl = baseUrl,
+                        backendApiToken = backendApiToken,
+                        adminToken = appConfigToken,
+                        serverConnected = serverConnected,
+                        onAnalysisSaved = { analysisHistoryRefreshTrigger++ }
+                    )
                     AnalysisHistoryScreen(
                         events = analysisHistoryItems,
                         loading = analysisHistoryLoading,
