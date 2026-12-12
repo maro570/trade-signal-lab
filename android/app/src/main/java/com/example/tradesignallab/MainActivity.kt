@@ -1084,6 +1084,7 @@ private fun TradeDashboard() {
     // Historical broker deals are fetched separately for the currently selected
     // account profile. This is not the execution-request journal.
     LaunchedEffect(serverConnected, baseUrl, backendApiToken, historyAccountMode, manualRefreshTrigger, activeScreen) {
+        var historyRetryDelayMs = 60_000L
         while (true) {
             if (activeScreen == "trades" && serverConnected && baseUrl.isNotBlank() && backendApiToken.isNotBlank()) {
                 val mode = if (historyAccountMode == "real") "real" else "demo"
@@ -1112,11 +1113,13 @@ private fun TradeDashboard() {
                     } else {
                         "حساب ${mode.uppercase()} • ${loaded.size} حدثًا • $rangeLabel."
                     }
+                    historyRetryDelayMs = 60_000L
                 }.onFailure { error ->
-                    brokerDealsMessage = "تعذر تحميل سجل Exness التاريخي: ${error.message ?: "خطأ اتصال"}"
+                    historyRetryDelayMs = (historyRetryDelayMs * 2L).coerceAtMost(15L * 60L * 1000L)
+                    brokerDealsMessage = "تعذر تحميل سجل Exness التاريخي: ${error.message ?: "خطأ اتصال"}؛ ستتم إعادة المحاولة بعد ${historyRetryDelayMs / 60_000L} دقيقة."
                 }
             }
-            delay(60_000L)
+            delay(if (activeScreen == "trades") historyRetryDelayMs else 60_000L)
         }
     }
 
