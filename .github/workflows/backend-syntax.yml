@@ -1,18 +1,7 @@
 name: Backend syntax check
 
+# Automated checks run in CircleCI; this GitHub workflow is manual fallback only.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "backend/**/*.py"
-      - "scripts/**/*.py"
-      - ".github/workflows/backend-syntax.yml"
-  pull_request:
-    branches: [main]
-    paths:
-      - "backend/**/*.py"
-      - "scripts/**/*.py"
-      - ".github/workflows/backend-syntax.yml"
   workflow_dispatch:
 
 permissions:
