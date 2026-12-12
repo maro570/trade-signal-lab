@@ -1113,15 +1113,14 @@ def test_retry_after_supports_http_date_and_bounds_wait():
 
 
 
-def test_documentation_example_hosts_are_rejected_as_discovery_gateways():
+def test_both_official_exness_api_hosts_are_accepted_as_discovery_gateways():
     from exness_api import _discovery_gateway_url, ExnessConfigError
 
-    with pytest.raises(ExnessConfigError, match="documentation example"):
-        _discovery_gateway_url("https://api.exness.com")
-    with pytest.raises(ExnessConfigError, match="documentation example"):
-        _discovery_gateway_url("https://api.exness-api.com")
+    assert _discovery_gateway_url("https://api.exness.com") == "https://api.exness.com"
+    assert _discovery_gateway_url("https://api.exness-api.com") == "https://api.exness-api.com"
     assert _discovery_gateway_url("https://gateway-test.exness.com") == "https://gateway-test.exness.com"
-
+    with pytest.raises(ExnessConfigError):
+        _discovery_gateway_url("https://example.org")
 
 def test_access_point_discovery_rejects_account_id_mismatch(monkeypatch):
     import exness_api
