@@ -1219,8 +1219,30 @@ private fun TradeDashboard() {
                         .maxByOrNull { it.optString("occurred_at") }
                     val latestAnalysisPayload = latestAnalysisEvent?.optJSONObject("payload") ?: JSONObject()
                     val latestAnalysisDetails = latestAnalysisPayload.optJSONObject("details") ?: JSONObject()
+                    val latestAnalysisSymbol = latestAnalysisPayload.optString("symbol", "—")
+                    val latestAnalysisTimeframe = latestAnalysisPayload.optString("timeframe", "—")
+                    val latestAnalysisDirection = when (latestAnalysisPayload.optString("direction").uppercase()) {
+                        "BUY", "CALL" -> "شراء"
+                        "SELL", "PUT" -> "بيع"
+                        "WAIT" -> "انتظار"
+                        else -> "غير محدد"
+                    }
                     val latestAnalysisSummary = latestAnalysisDetails.optString("summary").ifBlank {
-                        latestAnalysisPayload.optString("reason").ifBlank { latestAnalysisPayload.optString("status") }
+                        latestAnalysisPayload.optString("reason").ifBlank {
+                            latestAnalysisPayload.optString("status").ifBlank {
+                                if (latestAnalysisEvent == null) "" else buildString {
+                                    append("$latestAnalysisSymbol • $latestAnalysisTimeframe • $latestAnalysisDirection")
+                                    if (latestAnalysisPayload.has("score")) append(" • القوة ${latestAnalysisPayload.optInt("score")}")
+                                    val quality = latestAnalysisPayload.optString("quality")
+                                    if (quality.isNotBlank()) append(" • الجودة $quality")
+                                }
+                            }
+                        }
+                    }
+                    val latestAnalysisSourceLabel = when {
+                        latestAnalysisEvent == null -> "لا توجد نتيجة تحليل محفوظة"
+                        latestAnalysisPayload.optBoolean("data_is_live", false) -> "مصدر البيانات: مباشر"
+                        else -> "مصدر البيانات: غير مباشر أو غير مؤكد"
                     }
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -1371,10 +1393,10 @@ private fun TradeDashboard() {
                                         maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        latestAnalysisEvent?.optString("occurred_at")?.takeIf { it.isNotBlank() }
-                                            ?.let { "آخر حدث مسجل: $it" } ?: "بانتظار أول نتيجة تحليل محفوظة",
+                                        "$latestAnalysisSourceLabel • " + (latestAnalysisEvent?.optString("occurred_at")?.takeIf { it.isNotBlank() }
+                                            ?.let { "آخر حدث: $it" } ?: "بانتظار أول نتيجة تحليل محفوظة"),
                                         color = Color(0xFF7894A8), style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                        maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                     )
                                 }
                                 TextButton(onClick = { activeScreen = "analysis" }) { Text("التفاصيل") }
