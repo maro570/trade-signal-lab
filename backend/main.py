@@ -28,6 +28,7 @@ import ai_provider_router
 import strategy_config_store
 import engine_config_store
 import ai_supervisor
+import agent_orchestrator
 import learning_approval_store
 import local_ai_runtime
 import demo_history_sync
@@ -4961,6 +4962,70 @@ def _require_supervisor_admin(token: str) -> None:
     expected = os.getenv("APP_CONFIG_TOKEN", "").strip()
     if len(expected) < 32 or not hmac.compare_digest(token, expected):
         raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required")
+
+
+@app.get("/ai/supervisor/workflows")
+def ai_workflow_list(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    return agent_orchestrator.list_recent_runs()
+
+
+@app.post("/ai/supervisor/workflows")
+async def ai_workflow_start(request: Request,
+                            x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict) or set(payload) != {"account_mode", "instrument", "timeframe"}:
+            raise ValueError("workflow_requires_account_mode_instrument_timeframe")
+        return agent_orchestrator.start_run(**payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+@app.get("/ai/supervisor/workflows/{run_id}")
+def ai_workflow_get(run_id: str,
+                    x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    try:
+        result = agent_orchestrator.get_run(run_id)
+        if result is None:
+            raise HTTPException(status_code=404, detail="workflow_run_not_found")
+        return result
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+@app.post("/ai/supervisor/workflows/{run_id}/step")
+async def ai_workflow_advance(run_id: str, request: Request,
+                              x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict) or set(payload) - {"outcome"}:
+            raise ValueError("workflow_step_arguments_invalid")
+        return agent_orchestrator.advance_run(run_id, outcome=payload.get("outcome", "completed"))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc).strip("'")) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=409 if "approval" in str(exc) or "terminal" in str(exc) else 422,
+                            detail=str(exc)) from None
+
+
+@app.post("/ai/supervisor/workflows/{run_id}/approval")
+async def ai_workflow_approval(run_id: str, request: Request,
+                               x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    _require_supervisor_admin(x_admin_token)
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict) or set(payload) != {"decision"}:
+            raise ValueError("workflow_approval_requires_decision")
+        return agent_orchestrator.decide_approval(run_id, payload["decision"])
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc).strip("'")) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=409 if "approval" in str(exc) or "disabled" in str(exc) else 422,
+                            detail=str(exc)) from None
 
 
 def _estimate_ai_tokens(value: Any, output_reserve: int = 500) -> int:
