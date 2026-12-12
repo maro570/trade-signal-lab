@@ -11,9 +11,17 @@ import engine_config_store
 import strategy_config_store
 
 
-def status() -> dict[str, Any]:
-    # Reuse the sanitized read-only snapshots: config GET helpers initialize
-    # missing SQLite stores, so do not call their mutating get_config methods here.
+def status(account_mode: str = "demo") -> dict[str, Any]:
+    if account_mode not in {"demo", "real"}:
+        raise ValueError("account_mode must be demo or real")
+    from contextlib import ExitStack
+    with ExitStack() as stack:
+        stack.enter_context(engine_config_store.account_scope(account_mode))
+        stack.enter_context(strategy_config_store.account_scope(account_mode))
+        return _status_for_account(account_mode)
+
+
+def _status_for_account(account_mode: str) -> dict[str, Any]:
     import local_ai_tools
 
     engines = local_ai_tools._config_snapshot(
@@ -30,6 +38,7 @@ def status() -> dict[str, Any]:
     strategy_rows = strategies.get("strategies", {}) if isinstance(strategies, dict) else {}
     return {
         "controller": "central_ai_supervisor",
+        "account_mode": account_mode,
         "status": "active_read_only_coordinator" if learning.get("ok") else "degraded_read_only",
         "engine_count": len(engine_config_store.ENGINE_IDS),
         "strategy_count": len(strategy_config_store.STRATEGY_IDS),
@@ -47,13 +56,14 @@ def status() -> dict[str, Any]:
             "configuration": strategies,
             "configured_strategy_count": len(strategy_rows),
         },
-        "demo_learning": learning.get("demo_learning", {}),
+        "demo_learning": learning.get("demo_learning", {}) if account_mode == "demo" else {},
         "forward_engine_evidence": learning.get("forward_engine_evidence", {}),
+        "account_scoped_configuration": True,
         "pending_proposals": learning.get("pending_proposals", []),
         "pending_approval_count": learning.get("pending_approval_count", 0),
         "evidence_blockers": learning.get("evidence_blockers", []),
-        "learning_policy": "closed_cost_inclusive_demo_only",
-        "real_data_used_for_learning": False,
+        "learning_policy": ("closed_cost_inclusive_demo_and_account_scoped_forward_forecasts" if account_mode == "demo" else "real_account_scoped_forward_forecasts_only_until_cost_and_strategy_attribution_verified"),
+        "real_data_used_for_learning": account_mode == "real",
         "automatic_configuration_changes": False,
         "broker_execution": False,
         "real_trading_enabled": False,
@@ -62,16 +72,28 @@ def status() -> dict[str, Any]:
 
 
 def run_research_analysis(*, symbol: str, timeframe: str,
-                          candles: list[dict[str, Any]]) -> dict[str, Any]:
-    """Coordinate the production research path across all engines and strategies.
+                          candles: list[dict[str, Any]], account_mode: str = "demo") -> dict[str, Any]:
+    """Coordinate the production research path using account-isolated settings.
 
     Both ensembles receive the same closed-candle window and versioned settings.
     Fusion remains fail-closed. This function has no broker execution capability.
     """
     if timeframe not in {"1m", "5m", "15m", "30m", "1h", "4h"}:
         raise ValueError("unsupported_timeframe")
+    if account_mode not in {"demo", "real"}:
+        raise ValueError("account_mode must be demo or real")
     if len(candles) < 512:
         raise ValueError("consensus_requires_512_candles")
+    from contextlib import ExitStack
+    with ExitStack() as stack:
+        stack.enter_context(engine_config_store.account_scope(account_mode))
+        stack.enter_context(strategy_config_store.account_scope(account_mode))
+        return _run_research_analysis_for_account(symbol, timeframe, candles, account_mode)
+
+
+def _run_research_analysis_for_account(symbol: str, timeframe: str,
+                                       candles: list[dict[str, Any]],
+                                       account_mode: str) -> dict[str, Any]:
     engine_config = engine_config_store.get_config()
     strategy_config = strategy_config_store.get_config()
 
@@ -85,7 +107,8 @@ def run_research_analysis(*, symbol: str, timeframe: str,
         candles, timeframe, prediction_length=3, engine_config=engine_config
     )
     calibration_journal = record_engine_ensemble_forecasts(
-        symbol=symbol, timeframe=timeframe, candles=candles, ensemble=engine_report
+        symbol=symbol, timeframe=timeframe, candles=candles, ensemble=engine_report,
+        account_mode=account_mode
     )
     category, _category_source = infer_category(
         symbol.upper().removesuffix("M").removesuffix("C")
@@ -109,6 +132,7 @@ def run_research_analysis(*, symbol: str, timeframe: str,
     return {
         "symbol": symbol,
         "timeframe": timeframe,
+        "account_mode": account_mode,
         "execution": "research_only_no_orders_sent",
         "consensus": consensus,
         "eight_engine_ensemble": engine_report,
@@ -116,6 +140,7 @@ def run_research_analysis(*, symbol: str, timeframe: str,
         "forward_calibration_journal": calibration_journal,
         "central_controller": {
             "controller": "central_ai_supervisor",
+            "account_mode": account_mode,
             "engine_config_revision": int(engine_config["revision"]),
             "strategy_config_revision": int(strategy_config["revision"]),
             "engine_count": len(engine_config_store.ENGINE_IDS),
