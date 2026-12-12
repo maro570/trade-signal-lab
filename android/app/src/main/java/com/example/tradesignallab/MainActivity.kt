@@ -719,8 +719,9 @@ private fun TradeDashboard() {
                 localAiRuntimeStatus = localStatus
                 localAiStatusLoading = false
             }
-        } else if (activeScreen == "ai" && appConfigToken.isBlank()) {
-            localAiRuntimeStatus = null
+        } else if (activeScreen == "ai") {
+            localAiStatusLoading = false
+            if (appConfigToken.isBlank()) localAiRuntimeStatus = null
         }
     }
 
@@ -1526,7 +1527,37 @@ private fun TradeDashboard() {
                                         enabled = !aiChatBusy, label = { Text(label) })
                                 }
                             }
-                            Text("المحلي يرسل الرسائل إلى llama.cpp على الخادم. التلقائي يستخدم التوجيه المتاح ثم يحاول المحلي عند تعذر المزودين. لا يستطيع أي مزود تنفيذ صفقة أو تغيير إعدادات.",
+                            val localStatus = localAiRuntimeStatus
+                            val localHealthLabel = when {
+                                !serverConnected -> "الخادم غير متصل"
+                                localAiStatusLoading -> "جارٍ الفحص"
+                                localStatus == null && appConfigToken.isBlank() -> "يتطلب رمز الإدارة"
+                                localStatus == null -> "لم يصل تقرير الفحص"
+                                localStatus.optBoolean("ready", false) -> "فحص الصحة ناجح"
+                                else -> "غير جاهز"
+                            }
+                            val internetSearchLabel = when {
+                                !serverConnected -> "الخادم غير متصل"
+                                localAiStatusLoading -> "جارٍ الفحص"
+                                localStatus == null && appConfigToken.isBlank() -> "يتطلب رمز الإدارة"
+                                localStatus == null -> "لم يصل تقرير الفحص"
+                                localStatus.optString("internet_search_status") == "available" -> "متاح"
+                                localStatus.optString("internet_search_status") == "unavailable" -> "غير متاح"
+                                else -> "لم يُتحقق"
+                            }
+                            val internetCheckedAt = localStatus?.optLong("internet_search_checked_at", 0L)?.takeIf { it > 0L }
+                                ?.let { java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(it * 1000L)) }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                UiMetricCard("llama.cpp", localHealthLabel,
+                                    if (localStatus?.optBoolean("memory_guard_passed", false) == true) "حاجز الذاكرة اجتاز" else "فحص صحة الخادم فقط",
+                                    if (localStatus?.optBoolean("ready", false) == true) Color(0xFF42DDAA) else Color(0xFFFFC36B),
+                                    Modifier.weight(1f))
+                                UiMetricCard("بحث الإنترنت", internetSearchLabel,
+                                    internetCheckedAt?.let { "DuckDuckGo • $it" } ?: "DuckDuckGo • غير مفحوص",
+                                    if (localStatus?.optString("internet_search_status") == "available") Color(0xFF42DDAA) else Color(0xFFFFC36B),
+                                    Modifier.weight(1f))
+                            }
+                            Text("حالة llama.cpp هنا هي فحص صحة الخادم وليست اختبار توليد نص. اختبار الإنترنت يفحص نقطة DuckDuckGo الفعلية. التلقائي يستخدم التوجيه المتاح ثم يحاول المحلي عند تعذر المزودين. لا يستطيع أي مزود تنفيذ صفقة أو تغيير إعدادات.",
                                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
