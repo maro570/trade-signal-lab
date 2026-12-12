@@ -4,6 +4,9 @@ parameters:
   run_secure_bridge:
     type: boolean
     default: false
+  run_android_release:
+    type: boolean
+    default: false
 
 jobs:
   backend-checks:
@@ -185,6 +188,57 @@ jobs:
             node --check research/ai-evals/assertions.cjs
             node --test research/ai-evals/test_promptfoo.mjs
 
+  android-release:
+    docker:
+      - image: cimg/android:2026.11.1
+    resource_class: medium
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Require CircleCI release signing variables
+          command: |
+            test -n "$ANDROID_KEYSTORE_BASE64" || { echo "Missing ANDROID_KEYSTORE_BASE64"; exit 1; }
+            test -n "$ANDROID_KEYSTORE_PASSWORD" || { echo "Missing ANDROID_KEYSTORE_PASSWORD"; exit 1; }
+            test -n "$ANDROID_KEY_ALIAS" || { echo "Missing ANDROID_KEY_ALIAS"; exit 1; }
+            test -n "$ANDROID_KEY_PASSWORD" || { echo "Missing ANDROID_KEY_PASSWORD"; exit 1; }
+      - run:
+          name: Install Android API 35 build tools
+          command: |
+            yes | sdkmanager --licenses >/dev/null || true
+            sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - run:
+          name: Restore release signing key
+          command: |
+            KEYSTORE="$HOME/tsl-release.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+            test -s "$KEYSTORE"
+            printf 'export ANDROID_KEYSTORE_PATH=%q\n' "$KEYSTORE" >> "$BASH_ENV"
+            printf 'export ANDROID_KEYSTORE_PASSWORD=%q\n' "$ANDROID_KEYSTORE_PASSWORD" >> "$BASH_ENV"
+            printf 'export ANDROID_KEY_ALIAS=%q\n' "$ANDROID_KEY_ALIAS" >> "$BASH_ENV"
+            printf 'export ANDROID_KEY_PASSWORD=%q\n' "$ANDROID_KEY_PASSWORD" >> "$BASH_ENV"
+      - run:
+          name: Run Android tests and lint
+          working_directory: ~/project/android
+          command: |
+            bash ./gradlew --no-daemon --stacktrace testDebugUnitTest lintDebug
+      - run:
+          name: Build signed release APK
+          working_directory: ~/project/android
+          command: bash ./gradlew --no-daemon --stacktrace assembleRelease
+      - run:
+          name: Verify APK and write SHA-256
+          command: |
+            APK="android/app/build/outputs/apk/release/app-release.apk"
+            test -s "$APK"
+            sha256sum "$APK" | tee android-apk-sha256.txt
+      - store_artifacts:
+          path: android/app/build/outputs/apk/release/app-release.apk
+          destination: trade-signal-lab-signed-release.apk
+      - store_artifacts:
+          path: android-apk-sha256.txt
+          destination: android-apk-sha256.txt
+
   secure-blitz-circleci-bridge:
     docker:
       - image: cimg/node:22.15
@@ -211,6 +265,14 @@ workflows:
       - desloppify-audit
       - cloudflare-worker-check
       - android-debug-apk:
+          requires:
+            - backend-checks
+
+  android-release:
+    when: << pipeline.parameters.run_android_release >>
+    jobs:
+      - backend-checks
+      - android-release:
           requires:
             - backend-checks
 
