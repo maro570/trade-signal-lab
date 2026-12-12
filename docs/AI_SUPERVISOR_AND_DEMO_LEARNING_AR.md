@@ -22,6 +22,7 @@
 - GEMINI_API_KEY وGEMINI_MODEL.
 - GROQ_API_KEY وGROQ_MODEL.
 - CLOUDFLARE_API_TOKEN وCLOUDFLARE_ACCOUNT_ID وCLOUDFLARE_AI_MODEL.
+- CLOUDFLARE_AI_GATEWAY_ID=trade-signal-lab-ai اختياري لتوجيه الطلبات عبر بوابة Cloudflare الموجودة؛ يتطلب الرمز صلاحية AI Gateway Run. اتركه فارغاً إذا لم تكن الصلاحية موجودة.
 - ZAI_API_KEY وZAI_MODEL؛ النموذج المعتمد هو glm-4.7-flash.
 - TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS: القيمة المستهدفة بعد التحقق من لوحات الحسابات هي gemini,groq,cloudflare,zai.
 - TSL_AI_SUPERVISOR_INTERVAL_SECONDS: الفاصل بين المراجعات الآلية، افتراضياً 900 ثانية.
@@ -29,7 +30,7 @@
 - TSL_AI_LEARNING_DB_PATH: مسار قاعدة التعلم، الافتراضي TSL_DATA_DIR/ai_learning.sqlite3.
 - TSL_AI_LEARNING_PERSISTENT=true: لا تفعّله إلا بعد التحقق فعلياً من أن المسار يقع على وحدة تخزين دائمة مركبة.
 
-تسعير Z.AI الرسمي يسرد GLM-4.7-Flash مجانياً حالياً؛ هذا لا يعني أن الحصة غير محدودة أو أن كل حساب له نفس حدود المعدل. راجع لوحة الحساب قبل تحديد سقف يومي. كل مزود لا يدخل قائمة السماح إلا بعد التحقق من الخطة والحصة الخاصة بالحساب.
+تسعير Z.AI الرسمي يسرد GLM-4.7-Flash مجانياً حالياً؛ هذا لا يعني أن الحصة غير محدودة أو أن كل حساب له نفس حدود المعدل. راجع لوحة الحساب قبل تحديد سقف يومي. كل مزود لا يدخل قائمة السماح إلا بعد التحقق من الخطة والحصة الخاصة بالحساب. تظل سجلات AI Gateway معطلة في الحساب حالياً لحماية خصوصية المحادثات؛ لا تفعّل جمع payloads.
 
 وجود SQLite أو نجاح الكتابة لا يثبت أن البيانات ستبقى بعد حذف الحاوية أو إعادة النشر. إذا لم يؤكد المشغّل التخزين الدائم، سيعرض النظام durability_confirmed=false وتحذيراً واضحاً.
 
