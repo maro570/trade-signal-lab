@@ -391,6 +391,9 @@ private fun TradeDashboard() {
     var accountSaveStatus by remember { mutableStateOf("بيانات الحساب تُحفظ على الخادم المشفر.") }
     var realAccountSummary by remember { mutableStateOf("لم يتم تحميل رصيد الحساب الحقيقي بعد.") }
     var demoAccountSummary by remember { mutableStateOf("لم يتم تحميل رصيد الحساب التجريبي بعد.") }
+    var realAccountSnapshot by remember { mutableStateOf<JSONObject?>(null) }
+    var demoAccountSnapshot by remember { mutableStateOf<JSONObject?>(null) }
+    var accountSnapshotsUpdatedAt by remember { mutableStateOf("") }
 
     LaunchedEffect(latestExnessAccountState) {
         val update = latestExnessAccountState ?: return@LaunchedEffect
@@ -1031,6 +1034,12 @@ private fun TradeDashboard() {
                 }
 
                 cycle.third?.let { accounts ->
+                    accounts.first?.let { realAccountSnapshot = JSONObject(it.toString()) }
+                    accounts.second?.let { demoAccountSnapshot = JSONObject(it.toString()) }
+                    if (accounts.first != null || accounts.second != null) {
+                        accountSnapshotsUpdatedAt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+                            .format(java.util.Date())
+                    }
                     realAccountSummary = accounts.first?.let { payload ->
                         if (!payload.optBoolean("configured", true)) "ملف Exness Real غير مهيأ. Demo يعمل بصورة مستقلة."
                         else "${payload.optString("account_name", "Exness Real")} • الرصيد ${payload.optString("balance")} ${payload.optString("currency")} • حقوق الملكية ${payload.optString("equity")} • الهامش المستخدم ${payload.optString("used_margin")}"
@@ -1591,6 +1600,8 @@ private fun TradeDashboard() {
                     val filteredBrokerDeals = brokerDealItems.filter { event ->
                         event.optString("account_mode", historyAccountMode).lowercase() == historyAccountMode
                     }
+                    val selectedAccountSnapshot = if (historyAccountMode == "real") realAccountSnapshot else demoAccountSnapshot
+                    val selectedOpenPositions = selectedAccountSnapshot?.optJSONArray("open_positions")
                     UiSectionHeading("الصفقات", "سجل مختصر ومنفصل لكل حساب")
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = historyAccountMode == "demo", onClick = {
@@ -1601,6 +1612,67 @@ private fun TradeDashboard() {
                             historyAccountMode = "real"
                             prefs.edit().putString("history_account_mode", "real").apply()
                         }, label = { Text("Real") }, modifier = Modifier.weight(1f))
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = Color(0xFF0B1B2B),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1B4B55)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Text("المراكز المفتوحة لدى Exness", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                Text(
+                                    selectedOpenPositions?.length()?.toString() ?: "—",
+                                    color = Color(0xFF62E6B9), fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                "الحساب ${historyAccountMode.uppercase()} • آخر تحديث: ${accountSnapshotsUpdatedAt.ifBlank { "لم يُحمّل بعد" }}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            when {
+                                selectedAccountSnapshot == null ->
+                                    Text("لم يتم تحميل لقطة الحساب بعد.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                !selectedAccountSnapshot.optBoolean("configured", false) ->
+                                    Text("ملف Exness ${historyAccountMode.uppercase()} غير مهيأ.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                !selectedAccountSnapshot.optBoolean("connection_verified", false) ->
+                                    Text("لم يؤكد Exness اتصال هذا الحساب؛ لا يمكن عرض مراكز موثوقة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                selectedOpenPositions == null ->
+                                    Text("لم تُرجع لقطة الحساب قائمة مراكز صالحة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                selectedOpenPositions.length() == 0 ->
+                                    Text("لا توجد مراكز مفتوحة حاليًا في هذا الحساب.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                else -> {
+                                    for (index in 0 until selectedOpenPositions.length()) {
+                                        val position = selectedOpenPositions.optJSONObject(index) ?: continue
+                                        val direction = when (position.optString("direction").uppercase()) {
+                                            "BUY", "LONG" -> "شراء"
+                                            "SELL", "SHORT" -> "بيع"
+                                            else -> position.optString("direction", "—")
+                                        }
+                                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                                Text("${position.optString("instrument", "—")} • $direction",
+                                                    fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                                Text(position.optString("volume", "—"), color = Color(0xFF62E6B9),
+                                                    style = MaterialTheme.typography.labelMedium)
+                                            }
+                                            Text(
+                                                "سعر الفتح: ${position.optString("open_price", "—")} • العمولة: ${position.optString("commission", "—")} • السواب: ${position.optString("swap", "—")}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text("معرّف المركز: ${position.optString("position_id", "—")} • ${position.optString("create_time", "—")}",
+                                                style = MaterialTheme.typography.labelSmall, color = Color(0xFF7894A8))
+                                        }
+                                        if (index < selectedOpenPositions.length() - 1) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    }
+                                }
+                            }
+                            Text("البيانات للقراءة فقط. لا يتم تقدير الربح العائم إذا لم يقدمه مصدر Exness.",
+                                style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD))
+                        }
                     }
                     Surface(shape = RoundedCornerShape(22.dp), color = Color(0xFF0B1B2B),
                         border = androidx.compose.foundation.BorderStroke(1.dp, if (pendingTradeCandidate != null) Color(0xFFFFC36B) else Color(0xFF173F55)),
