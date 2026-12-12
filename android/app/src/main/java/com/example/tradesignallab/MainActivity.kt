@@ -414,6 +414,8 @@ private fun TradeDashboard() {
     var statsForecast by remember { mutableStateOf<JSONObject?>(null) }
     var statsRuntime by remember { mutableStateOf<JSONObject?>(null) }
     var statsProviders by remember { mutableStateOf<JSONObject?>(null) }
+    var localAiRuntimeStatus by remember { mutableStateOf<JSONObject?>(null) }
+    var localAiStatusLoading by remember { mutableStateOf(false) }
     var statsStrategies by remember { mutableStateOf<JSONArray?>(null) }
     var strategyConfig by remember { mutableStateOf<JSONObject?>(null) }
     var strategyConfigHistory by remember { mutableStateOf(JSONArray()) }
@@ -695,19 +697,28 @@ private fun TradeDashboard() {
 
     LaunchedEffect(activeScreen, serverConnected, baseUrl, backendApiToken, appConfigToken) {
         if (activeScreen in setOf("home", "ai") && serverConnected && backendApiToken.isNotBlank()) {
-            val (runtime, providers, strategies) = withContext(Dispatchers.IO) {
+            val (dashboardData, localStatus) = withContext(Dispatchers.IO) {
                 TradeApiClient.setApiToken(backendApiToken)
-                Triple(
+                val dashboard = Triple(
                     runCatching { TradeApiClient.modelRuntimeStatus(baseUrl) }.getOrNull(),
                     runCatching { TradeApiClient.aiProviderStatus(baseUrl) }.getOrNull(),
                     if (appConfigToken.isNotBlank()) runCatching {
                         TradeApiClient.getStrategyConfig(baseUrl, appConfigToken)
                     }.getOrNull() else null
                 )
+                val local = if (activeScreen == "ai" && appConfigToken.isNotBlank()) {
+                    runCatching { TradeApiClient.localAIStatus(baseUrl, appConfigToken) }.getOrNull()
+                } else null
+                dashboard to local
             }
-            runtime?.let { statsRuntime = it }
-            providers?.let { statsProviders = it }
-            strategies?.let { strategyConfig = it }
+            dashboardData.first?.let { statsRuntime = it }
+            dashboardData.second?.let { statsProviders = it }
+            dashboardData.third?.let { strategyConfig = it }
+            if (activeScreen == "ai" && appConfigToken.isNotBlank()) {
+                localAiRuntimeStatus = localStatus
+            }
+        } else if (activeScreen == "ai" && appConfigToken.isBlank()) {
+            localAiRuntimeStatus = null
         }
     }
 
