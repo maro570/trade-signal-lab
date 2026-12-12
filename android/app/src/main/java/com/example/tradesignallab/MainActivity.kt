@@ -658,7 +658,7 @@ private fun TradeDashboard() {
                             .onSuccess { optimization = it }
                         runCatching { TradeApiClient.centralAiControllerStatus(baseUrl, appConfigToken, liveAccountMode) }
                             .onSuccess { centralController = it }
-                        runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) }
+                        runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken, liveAccountMode) }
                             .onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
                             .onFailure { learningProposalStatus = "تعذر تحميل مقترحات الحساب: ${it.message}" }
                         runCatching { TradeApiClient.realHistoryStatus(baseUrl, appConfigToken) }
@@ -2394,7 +2394,7 @@ private fun TradeDashboard() {
                                         learningProposalStatus = "جارٍ تقييم أدلة Demo المغلقة والتوقعات المحققة؛ لن تتغير الإعدادات تلقائيًا."
                                         scope.launch {
                                             val created = withContext(Dispatchers.IO) {
-                                                runCatching { TradeApiClient.createLearningProposal(baseUrl, appConfigToken) }
+                                                runCatching { TradeApiClient.createLearningProposal(baseUrl, appConfigToken, liveAccountMode) }
                                             }
                                             created.onSuccess { response ->
                                                 learningProposalStatus = when (response.optString("status")) {
@@ -2408,7 +2408,7 @@ private fun TradeDashboard() {
                                                 learningProposalStatus = "تعذر إنشاء الاقتراح: " + (it.message ?: "خطأ اتصال")
                                             }
                                             val latest = withContext(Dispatchers.IO) {
-                                                runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) }
+                                                runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken, liveAccountMode) }
                                             }
                                             latest.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
                                                 .onFailure { learningProposalStatus += " • تعذر تحديث قائمة الموافقات." }
@@ -2473,7 +2473,7 @@ private fun TradeDashboard() {
                                                     } }
                                                     decision.onSuccess { learningProposalStatus = "تمت الموافقة على التغيير المقترح." }
                                                         .onFailure { learningProposalStatus = "تعذرت الموافقة: " + it.message }
-                                                    val latest = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) } }
+                                                    val latest = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken, liveAccountMode) } }
                                                     latest.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
                                                     learningProposalBusy = false
                                                     statsRefreshTrigger++
@@ -2487,7 +2487,7 @@ private fun TradeDashboard() {
                                                     } }
                                                     decision.onSuccess { learningProposalStatus = "تم رفض الاقتراح؛ لم تتغير الإعدادات." }
                                                         .onFailure { learningProposalStatus = "تعذر الرفض: " + it.message }
-                                                    val latest = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) } }
+                                                    val latest = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken, liveAccountMode) } }
                                                     latest.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
                                                     learningProposalBusy = false
                                                 }
@@ -2901,7 +2901,7 @@ private fun TradeDashboard() {
                                                 } }
                                                 result.onSuccess { learningProposalStatus = "تم اعتماد التعديل بعد موافقتك." }
                                                     .onFailure { learningProposalStatus = "تعذرت الموافقة: " + it.message }
-                                                val pending = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) } }
+                                                val pending = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken, liveAccountMode) } }
                                                 pending.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
                                                 learningProposalBusy = false
                                             }
@@ -2914,7 +2914,7 @@ private fun TradeDashboard() {
                                                 } }
                                                 result.onSuccess { learningProposalStatus = "تم رفض التعديل دون تغيير الإعدادات." }
                                                     .onFailure { learningProposalStatus = "تعذر الرفض: " + it.message }
-                                                val pending = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) } }
+                                                val pending = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken, liveAccountMode) } }
                                                 pending.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
                                                 learningProposalBusy = false
                                             }
