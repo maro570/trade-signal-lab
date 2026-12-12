@@ -39,13 +39,17 @@ fun AnalysisHistoryScreen(
 ) {
     var accountFilter by remember { mutableStateOf("all") }
     var typeFilter by remember { mutableStateOf("all") }
-    val rows = remember(events, accountFilter, typeFilter) {
+    var timeframeFilter by remember { mutableStateOf("all") }
+    val rows = remember(events, accountFilter, typeFilter, timeframeFilter) {
         (0 until events.length()).mapNotNull { events.optJSONObject(it) }
             .filter { event ->
                 val account = event.optString("account_mode", "system").lowercase()
                 val type = event.optString("event_type")
+                val payload = event.optJSONObject("payload") ?: JSONObject()
+                val timeframe = payload.optString("timeframe").lowercase()
                 (accountFilter == "all" || account == accountFilter) &&
-                    (typeFilter == "all" || type == typeFilter)
+                    (typeFilter == "all" || type == typeFilter) &&
+                    (timeframeFilter == "all" || timeframe == timeframeFilter)
             }
     }
     val analysisCount = rows.count { it.optString("event_type") == "analysis" }
@@ -102,6 +106,12 @@ fun AnalysisHistoryScreen(
         Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("all" to "الكل", "analysis" to "تحليل", "risk_gate" to "مخاطر", "execution_status" to "تنفيذ").forEach { (key, label) ->
                 FilterChip(selected = typeFilter == key, onClick = { typeFilter = key }, label = { Text(label) })
+            }
+        }
+        Text("الإطار الزمني", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("all" to "كل الأطر", "1m" to "1m", "5m" to "5m", "15m" to "15m", "30m" to "30m", "1h" to "1h", "4h" to "4h").forEach { (key, label) ->
+                FilterChip(selected = timeframeFilter == key, onClick = { timeframeFilter = key }, label = { Text(label) })
             }
         }
 
