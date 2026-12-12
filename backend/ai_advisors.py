@@ -2,7 +2,7 @@
 No credentials or candle history are logged or returned.
 """
 from __future__ import annotations
-import asyncio, json, os, time
+import asyncio, json, os, re, time
 from typing import Any
 import httpx
 
@@ -12,6 +12,17 @@ PROVIDERS = {
     "cloudflare": {"env": "CLOUDFLARE_API_TOKEN", "default_model": "@cf/qwen/qwen3.8-27b", "endpoint": ""},
     "zai": {"env": "ZAI_API_KEY", "default_model": "glm-4.7-flash", "endpoint": "https://api.z.ai/api/paas/v4/chat/completions"},
 }
+
+
+def _apply_cloudflare_gateway(headers: dict[str, str]) -> None:
+    """Route Workers AI through the configured authenticated AI Gateway, when enabled."""
+    gateway_id = os.getenv("CLOUDFLARE_AI_GATEWAY_ID", "").strip()
+    if not gateway_id:
+        return
+    if len(gateway_id) > 64 or not re.fullmatch(r"[a-z0-9_]+(?:-[a-z0-9_]+)*", gateway_id):
+        raise ValueError("invalid_cloudflare_ai_gateway_id")
+    headers["cf-aig-gateway-id"] = gateway_id
+
 
 # In-process telemetry is deliberately non-persistent and resets on backend restart.
 # It never stores prompts, credentials, or provider response bodies.
@@ -110,6 +121,7 @@ def provider_status() -> dict[str, Any]:
                       "metrics_scope": "process_since_restart"}
         if name=="cloudflare":
             result[name]["account_id_configured"]=bool(os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip())
+            result[name]["gateway_id"] = os.getenv("CLOUDFLARE_AI_GATEWAY_ID", "").strip() or None
             result[name]["configured"] = configured and result[name]["account_id_configured"]
     return result
 
@@ -210,6 +222,8 @@ async def review_with_provider(name: str, snapshot: dict[str, Any],
     review_snapshot = snapshot
     user="Review this sanitized technical snapshot. It is not a request to execute or place a trade:\n"+json.dumps(review_snapshot, ensure_ascii=False, allow_nan=False)
     headers={"Content-Type":"application/json"}
+    if name == "cloudflare":
+        _apply_cloudflare_gateway(headers)
     if name=="gemini":
         headers["x-goog-api-key"]=key
         schema={"type":"object","properties":{
@@ -305,6 +319,8 @@ async def chat_with_provider(name: str, messages: list[dict[str, str]]) -> dict[
     if not safe_messages or safe_messages[-1]["role"] != "user":
         raise ValueError("last chat message must be a user message")
     headers = {"Content-Type": "application/json"}
+    if name == "cloudflare":
+        _apply_cloudflare_gateway(headers)
     if name == "gemini":
         headers["x-goog-api-key"] = key
         body = {"system_instruction": {"parts": [{"text": CHAT_SYSTEM}]},
