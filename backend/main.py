@@ -3454,6 +3454,37 @@ def exness_live_auto_status():
             "note": "Positions are protected by exchange-side SL/TP. Stopping auto-trading does not close open positions."}
 
 
+def _auto_live_resume_fields(account_mode: str, instrument: str, timeframe: str,
+                             scan_all_assets: bool, scan_total: int | None = None) -> dict[str, Any]:
+    """Preserve account progress when re-arming; reset cursors only when scope changes."""
+    previous = auto_live.get_state(account_mode)
+    same_market = (previous.get("instrument") == instrument.upper()
+                   and previous.get("timeframe") == timeframe)
+    same_scan = previous.get("scan_all") == ("1" if scan_all_assets else "0")
+    preserve_scan = same_scan and scan_all_assets
+    return {
+        "last_candle_ts": previous.get("last_candle_ts", "0") if same_market else "0",
+        "day": previous.get("day", ""),
+        "day_equity": previous.get("day_equity", ""),
+        "orders_sent": previous.get("orders_sent", "0"),
+        "market_data_cooldown_until": previous.get("market_data_cooldown_until", "0"),
+        "scan_cursor": previous.get("scan_cursor", "0") if preserve_scan else "0",
+        "scan_total": scan_total if scan_total is not None else (previous.get("scan_total", "0") if preserve_scan else "0"),
+        "last_scan_key": previous.get("last_scan_key", "") if preserve_scan else "",
+        "scan_processed": previous.get("scan_processed", "0") if preserve_scan else "0",
+        "scan_skipped": previous.get("scan_skipped", "0") if preserve_scan else "0",
+        "scan_last_instrument": previous.get("scan_last_instrument", "") if preserve_scan else "",
+        "scan_last_timeframe": previous.get("scan_last_timeframe", "") if preserve_scan else "",
+        "scan_candle_cursors": previous.get("scan_candle_cursors", "{}") if preserve_scan else "{}",
+        "scan_recent_candidates": previous.get("scan_recent_candidates", "[]") if preserve_scan else "[]",
+        "pending_candidate": previous.get("pending_candidate", ""),
+        "pending_expires_at": previous.get("pending_expires_at", "0"),
+        "pending_candidate_id": previous.get("pending_candidate_id", ""),
+        "last_decision": previous.get("last_decision", ""),
+        "last_reason": previous.get("last_reason", ""),
+    }
+
+
 @app.post("/exness/live/auto/start")
 def exness_live_auto_start(req: AutoLiveStartRequest,
                            x_live_trade_confirm: str = Header(default="", alias="X-Live-Trade-Confirm")):
@@ -3533,14 +3564,15 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
         provider_configuration = ai_provider_status().get(req.ai_provider, {})
         if not provider_configuration.get("configured", False):
             raise HTTPException(422, f"{req.ai_provider} credentials or required account settings are not configured on the backend; AI review not started")
-    auto_live.set_state(armed="1", research_only="0", account_mode=req.account_mode, instrument=req.instrument.upper(),
-                        timeframe=req.timeframe, min_score=req.min_score, position_value=req.position_value,
-                        ai_provider=req.ai_provider, failures=0, halted_reason="", last_candle_ts=0, day="", day_equity="",
-                        scan_all="1" if req.scan_all_assets else "0", scan_cursor=0, scan_total=scan_total, last_scan_key="",
-                        scan_processed=0, scan_skipped=0, scan_last_instrument="", scan_last_timeframe="",
-                        scan_candle_cursors="{}", scan_recent_candidates="[]",
+    resume = _auto_live_resume_fields(req.account_mode, req.instrument, req.timeframe,
+                                       req.scan_all_assets, scan_total=scan_total)
+    auto_live.set_state(armed="1", research_only="0", account_mode=req.account_mode,
+                        instrument=req.instrument.upper(), timeframe=req.timeframe,
+                        min_score=req.min_score, position_value=req.position_value,
+                        ai_provider=req.ai_provider, failures=0, halted_reason="",
+                        scan_all="1" if req.scan_all_assets else "0",
                         require_trade_approval="1" if req.require_trade_approval else "0",
-                        pending_candidate="", pending_expires_at="0", pending_candidate_id="")
+                        **resume)
     status = exness_live_auto_status()
     status["daily_pnl_check"] = {"available": True, "result": daily_risk}
     return status
@@ -3561,15 +3593,13 @@ def exness_live_auto_research_start(
         raise HTTPException(422, "Supported timeframes: 1m, 5m, 15m, 30m, 1h, 4h")
     if not exness_profile_status().get(req.account_mode, {}).get("configured"):
         raise HTTPException(422, f"{req.account_mode} Exness profile is not configured")
+    resume = _auto_live_resume_fields(req.account_mode, req.instrument, req.timeframe,
+                                       req.scan_all_assets)
     auto_live.set_state(
         armed="1", research_only="1", account_mode=req.account_mode,
         instrument=req.instrument.upper(), timeframe=req.timeframe,
-        last_candle_ts="0", failures=0, halted_reason="", pending_candidate="",
-        pending_expires_at="0", pending_candidate_id="", last_decision="",
-        scan_all="1" if req.scan_all_assets else "0", scan_cursor=0, scan_total=0,
-        scan_processed=0, scan_skipped=0, scan_last_instrument="", scan_last_timeframe="",
-        scan_candle_cursors="{}", scan_recent_candidates="[]",
-        last_reason="read_only_research_cycle_armed",
+        failures=0, halted_reason="", scan_all="1" if req.scan_all_assets else "0",
+        last_reason="read_only_research_cycle_armed", **resume,
     )
     return exness_live_auto_status()
 
