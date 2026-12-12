@@ -27,6 +27,11 @@ def test_walk_forward_api_is_authenticated_and_never_live(tmp_path, monkeypatch)
     assert data["live_eligible"] is False
     assert data["execution"] == "research_only_no_orders_sent"
     assert len(data["results"]) == 6
+    assert data["walk_forward_window_count"] == 3
+    for result in data["results"]:
+        assert len(result["walk_forward_windows"]) == 3
+        assert sum(window["bars"] for window in result["walk_forward_windows"]) == data["out_of_sample_bars"]
+        assert all("longest_losing_streak" in window for window in result["walk_forward_windows"])
 
 
 def test_walk_forward_api_rejects_implicit_cost_assumption(monkeypatch):
@@ -36,3 +41,51 @@ def test_walk_forward_api_rejects_implicit_cost_assumption(monkeypatch):
         headers={"X-Admin-Token": "w" * 40}, json=payload)
     assert response.status_code == 422
     assert "cost must be supplied explicitly" in response.text
+
+
+def test_walk_forward_metrics_report_longest_losing_streak():
+    from historical_validation import _metrics
+    metrics = _metrics([-1.0, -2.0, 0.5, -3.0, -4.0, -5.0, 2.0], 2.5)
+    assert metrics["longest_losing_streak"] == 3
+
+
+def test_monte_carlo_endpoint_is_admin_only_demo_only_and_fixed_seed(monkeypatch):
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "m" * 40)
+    client = TestClient(main.app)
+    payload = {
+        "account_mode": "demo",
+        "trade_returns": [10.0, -5.0, -5.0, 12.0],
+        "simulations": 100,
+    }
+    assert client.post("/research/monte-carlo-risk", json=payload).status_code == 403
+    response = client.post(
+        "/research/monte-carlo-risk",
+        headers={"X-Admin-Token": "m" * 40},
+        json=payload,
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["account_mode"] == "demo"
+    assert data["simulations"] == 100
+    assert data["seed"] == 42
+    assert data["execution"] == "research_only_no_orders_sent"
+    assert data["live_eligible"] is False
+    assert data["promotion_eligible"] is False
+    assert data["data_provenance"] == "caller_supplied_demo_returns_not_broker_verified"
+    assert data["costs_verified"] is False
+
+    real_payload = {**payload, "account_mode": "real"}
+    rejected = client.post(
+        "/research/monte-carlo-risk",
+        headers={"X-Admin-Token": "m" * 40},
+        json=real_payload,
+    )
+    assert rejected.status_code == 422
+
+    over_limit = {**payload, "simulations": 5001}
+    rejected_limit = client.post(
+        "/research/monte-carlo-risk",
+        headers={"X-Admin-Token": "m" * 40},
+        json=over_limit,
+    )
+    assert rejected_limit.status_code == 422

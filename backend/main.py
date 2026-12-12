@@ -278,11 +278,20 @@ class RiskCheckRequest(BaseModel):
 
 
 class MonteCarloRiskRequest(BaseModel):
+    account_mode: str = "demo"
     trade_returns: List[float] = Field(min_length=1, max_length=10000)
-    starting_balance: float = 1000.0
-    simulations: int = Field(default=1000, ge=100, le=10000)
+    starting_balance: float = Field(default=1000.0, gt=0)
+    simulations: int = Field(default=1000, ge=100, le=5000)
     trades_per_path: Optional[int] = Field(default=None, ge=1, le=10000)
-    seed: int = 42
+    seed: int = Field(default=42, ge=42, le=42)
+
+    @model_validator(mode="after")
+    def validate_monte_carlo_request(self):
+        if self.account_mode != "demo":
+            raise ValueError("monte_carlo_accepts_demo_returns_only")
+        if any(not math.isfinite(value) for value in self.trade_returns):
+            raise ValueError("monte_carlo_returns_must_be_finite")
+        return self
 
 
 class VisionReconstructionRequest(BaseModel):
@@ -4472,9 +4481,28 @@ def risk_check_endpoint(req: RiskCheckRequest):
     except ValueError as exc:raise HTTPException(422,str(exc))
 
 @app.post("/research/monte-carlo-risk")
-def monte_carlo_risk_endpoint(req: MonteCarloRiskRequest):
-    try:return monte_carlo_risk(req.trade_returns,req.starting_balance,req.simulations,req.trades_per_path,req.seed)
-    except ValueError as exc:raise HTTPException(422,str(exc))
+def monte_carlo_risk_endpoint(
+    req: MonteCarloRiskRequest,
+    x_admin_token: str = Header(default="", alias="X-Admin-Token"),
+):
+    _require_supervisor_admin(x_admin_token)
+    try:
+        result = monte_carlo_risk(
+            req.trade_returns, req.starting_balance, req.simulations,
+            req.trades_per_path, req.seed,
+        )
+        return {
+            **result,
+            "account_mode": "demo",
+            "seed": req.seed,
+            "data_provenance": "caller_supplied_demo_returns_not_broker_verified",
+            "costs_verified": False,
+            "promotion_eligible": False,
+            "execution": "research_only_no_orders_sent",
+            "live_eligible": False,
+        }
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
 
 @app.get("/models/registry")
 def models_registry_endpoint():

@@ -13,7 +13,8 @@ def candles(n=180):
 
 def test_walk_forward_is_chronological_cost_inclusive_and_research_only():
     result = walk_forward_evaluate(candles(), "EURUSD", "5m", round_trip_cost_bps=2.5)
-    assert result["validation"] == "chronological_walk_forward_holdout"
+    assert result["validation"] == "three_window_chronological_walk_forward_holdout"
+    assert result["walk_forward_window_count"] == 3
     assert result["warmup_bars"] == 108
     assert result["out_of_sample_bars"] == 72
     assert result["execution"] == "research_only_no_orders_sent"
@@ -21,6 +22,10 @@ def test_walk_forward_is_chronological_cost_inclusive_and_research_only():
     assert result["promotion_eligible"] is False
     assert len(result["results"]) == 6
     assert all(item["costs_included"] for item in result["results"])
+    for item in result["results"]:
+        assert len(item["walk_forward_windows"]) == 3
+        assert sum(window["bars"] for window in item["walk_forward_windows"]) == 72
+        assert all("longest_losing_streak" in window for window in item["walk_forward_windows"])
 
 
 def test_walk_forward_rejects_insufficient_and_non_chronological_data():

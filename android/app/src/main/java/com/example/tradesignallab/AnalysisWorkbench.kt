@@ -39,6 +39,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 @Composable
 fun AnalysisWorkbench(
@@ -53,6 +54,8 @@ fun AnalysisWorkbench(
     var busy by remember { mutableStateOf(false) }
     var stage by remember { mutableStateOf("اختر أداة وفريمًا ثم شغّل التحليل البحثي.") }
     var result by remember { mutableStateOf<JSONObject?>(null) }
+    var indicatorResult by remember { mutableStateOf<JSONObject?>(null) }
+    var indicatorNotice by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val canRun = serverConnected && backendApiToken.isNotBlank() &&
@@ -104,6 +107,8 @@ fun AnalysisWorkbench(
                         busy = true
                         error = ""
                         result = null
+                        indicatorResult = null
+                        indicatorNotice = ""
                         stage = "جارٍ جلب شموع Exness Demo المكتملة..."
                         scope.launch {
                             val candlesResult = withContext(Dispatchers.IO) {
@@ -125,7 +130,25 @@ fun AnalysisWorkbench(
                                 return@launch
                             }
                             val candles = candlesResult.getOrThrow()
-                            stage = "تم التحقق من ${candles.length()} شمعة مكتملة. جارٍ تشغيل المحركات الثمانية والاستراتيجيات الستة..."
+                            stage = "تم التحقق من ${candles.length()} شمعة مكتملة. جارٍ حساب EMA وRSI وATR والتباعد المؤكد..."
+                            val indicatorCall = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    TradeApiClient.setApiToken(backendApiToken)
+                                    TradeApiClient.calculateIndicatorSeries(
+                                        baseUrl = baseUrl,
+                                        symbol = instrument.trim(),
+                                        timeframe = timeframe,
+                                        candles = candles
+                                    )
+                                }
+                            }
+                            if (indicatorCall.isSuccess) {
+                                indicatorResult = indicatorCall.getOrThrow()
+                                indicatorNotice = "تم حساب المؤشرات من نفس شموع Exness Demo المكتملة."
+                            } else {
+                                indicatorNotice = "تعذر تحميل المؤشرات الإضافية؛ سيستمر تحليل المحركات دون اختلاق قيم."
+                            }
+                            stage = "المؤشرات جاهزة أو تم تسجيل تعذرها. جارٍ تشغيل المحركات الثمانية والاستراتيجيات الستة..."
                             val analysisResult = withContext(Dispatchers.IO) {
                                 runCatching {
                                     TradeApiClient.setApiToken(backendApiToken)
@@ -223,6 +246,11 @@ fun AnalysisWorkbench(
             }
         }
         result?.let { ConsensusResultCard(it) }
+        indicatorResult?.let { IndicatorSummaryCard(it) }
+        if (indicatorNotice.isNotBlank()) {
+            Text(indicatorNotice, style = MaterialTheme.typography.labelSmall,
+                color = if (indicatorResult != null) Color(0xFF62E6B9) else Color(0xFFFFC36B))
+        }
     }
 }
 
@@ -347,4 +375,61 @@ private fun blockerLabel(code: String): String = when (code) {
     "engine_strategy_direction_disagreement" -> "اتجاه المحركات مختلف عن اتجاه الاستراتيجيات."
     "market_regime_not_approved_for_research_consensus" -> "حالة السوق خارج الأنظمة المقبولة للدمج."
     else -> code
+}
+
+
+@Composable
+private fun IndicatorSummaryCard(report: JSONObject) {
+    val series = report.optJSONObject("series") ?: JSONObject()
+    val divergence = report.optJSONObject("divergence") ?: JSONObject()
+    val divergenceLabel = when (divergence.optString("type", "none")) {
+        "regular_bullish" -> "تباعد صاعد مؤكد"
+        "regular_bearish" -> "تباعد هابط مؤكد"
+        else -> "لا يوجد تباعد مؤكد"
+    }
+    val confirmation = when (divergence.optString("type", "none")) {
+        "regular_bullish" -> divergence.optJSONObject("bullish")?.optInt("confirmation_index", -1) ?: -1
+        "regular_bearish" -> divergence.optJSONObject("bearish")?.optInt("confirmation_index", -1) ?: -1
+        else -> -1
+    }
+    fun latest(key: String): Double? {
+        val values = series.optJSONArray(key) ?: return null
+        if (values.length() == 0) return null
+        val raw = values.opt(values.length() - 1)
+        return (raw as? Number)?.toDouble()?.takeIf { it.isFinite() }
+    }
+    fun formatted(value: Double?, digits: Int): String =
+        value?.let { String.format(Locale.US, "%.${digits}f", it) } ?: "غير متاح"
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF0B1B2B)),
+        border = BorderStroke(1.dp, Color(0xFF1B4B55))
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("المؤشرات الفنية المؤكدة", style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold, color = Color(0xFFEAF3F7))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ResultMetric("EMA 9", formatted(latest("ema_9"), 5), Modifier.weight(1f))
+                ResultMetric("EMA 21", formatted(latest("ema_21"), 5), Modifier.weight(1f))
+                ResultMetric("EMA 50", formatted(latest("ema_50"), 5), Modifier.weight(1f))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ResultMetric("RSI 14", formatted(latest("rsi_14"), 2), Modifier.weight(1f))
+                ResultMetric("ATR 14", formatted(latest("atr_14"), 5), Modifier.weight(1f))
+            }
+            Text(divergenceLabel, color = when (divergence.optString("type")) {
+                "regular_bullish" -> Color(0xFF62E6B9)
+                "regular_bearish" -> Color(0xFFFFB86B)
+                else -> Color(0xFF9CB5C4)
+            }, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+            if (confirmation >= 0) {
+                Text("اكتمل التأكيد بعد إغلاق الشمعة رقم ${confirmation + 1} ضمن العينة.",
+                    style = MaterialTheme.typography.labelSmall, color = Color(0xFF9CB5C4))
+            }
+            Text("المصدر: شموع Exness Demo نفسها • الحساب بحثي فقط ولا يرسل أوامر.",
+                style = MaterialTheme.typography.labelSmall, color = Color(0xFF9CB5C4))
+        }
+    }
 }

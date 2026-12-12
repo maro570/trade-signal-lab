@@ -174,6 +174,13 @@ def test_monte_carlo_risk_is_reproducible():
     assert 'max_drawdown_pct_percentiles' in a
 
 
+def test_monte_carlo_risk_caps_simulations_at_5000():
+    import pytest
+    from advanced import monte_carlo_risk
+    with pytest.raises(ValueError, match="100..5000"):
+        monte_carlo_risk([1.0, -1.0], simulations=5001, seed=42)
+
+
 def test_ai_provider_status_never_exposes_keys(monkeypatch):
     from ai_advisors import provider_status
     monkeypatch.setenv("ZAI_API_KEY", "secret-test-value")

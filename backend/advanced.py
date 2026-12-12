@@ -83,8 +83,8 @@ def monte_carlo_risk(returns: list[float], starting_balance: float = 1000,
         raise ValueError("provide 1..10000 finite trade returns")
     if starting_balance <= 0 or not math.isfinite(starting_balance):
         raise ValueError("starting_balance must be positive")
-    if not 100 <= simulations <= 10000:
-        raise ValueError("simulations must be 100..10000")
+    if not 100 <= simulations <= 5000:
+        raise ValueError("simulations must be 100..5000")
     count = trades_per_path or len(returns)
     if not 1 <= count <= 10000:
         raise ValueError("trades_per_path must be 1..10000")

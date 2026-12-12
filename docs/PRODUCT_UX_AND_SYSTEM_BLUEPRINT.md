@@ -42,6 +42,8 @@ Secondary workspaces:
 ### Analysis
 - Dedicated page with instrument and allowed timeframe selector (1m, 5m, 15m, 30m, 1h, 4h only).
 - Display candle freshness, validated candle count, and the exact engines/strategies that responded.
+- Show EMA 9/21/50, RSI 14, ATR 14 and only confirmed regular bullish/bearish divergence from the same completed Exness candles; mark warm-up values unavailable rather than zero.
+- Use the official Exness API as the market-data source. Do not add MediaProjection/OCR chart scraping as a parallel source when account-authorized candle data is available.
 - Eight-engine ensemble requires all eight engines and 512 validated closed candles. Any missing/failed engine means WAIT.
 - Show direction, rule confluence, disagreement, and reasons. Do not label raw scores as probabilities.
 - Separate market-data errors from empty trade history; no closed Demo deals is a normal empty state, not a critical failure.
