@@ -33,6 +33,17 @@ def _status_for_account(account_mode: str) -> dict[str, Any]:
     learning = local_ai_tools.dispatch_tool("get_learning_control_status", {})
     if not learning.get("ok"):
         learning = {"ok": False, "evidence_blockers": ["learning_control_status_unavailable"]}
+    import forecast_monitor
+    forward_report = forecast_monitor.performance_report(
+        limit=5000, minimum_samples=30, account_mode=account_mode)
+    forward_evidence = {
+        "account_mode": account_mode,
+        "samples": int((forward_report.get("metrics") or {}).get("samples", 0) or 0),
+        "pending_observations": int(forward_report.get("pending_observations", 0) or 0),
+        "model_diagnostics": forward_report.get("model_diagnostics", {}),
+        "source": "account_tagged_forward_forecasts",
+        "execution": "research_only_no_orders_sent",
+    }
 
     engine_rows = engines.get("engines", {}) if isinstance(engines, dict) else {}
     strategy_rows = strategies.get("strategies", {}) if isinstance(strategies, dict) else {}
@@ -57,13 +68,14 @@ def _status_for_account(account_mode: str) -> dict[str, Any]:
             "configured_strategy_count": len(strategy_rows),
         },
         "demo_learning": learning.get("demo_learning", {}) if account_mode == "demo" else {},
-        "forward_engine_evidence": learning.get("forward_engine_evidence", {}),
+        "forward_engine_evidence": forward_evidence,
         "account_scoped_configuration": True,
         "pending_proposals": learning.get("pending_proposals", []),
         "pending_approval_count": learning.get("pending_approval_count", 0),
         "evidence_blockers": learning.get("evidence_blockers", []),
         "learning_policy": ("closed_cost_inclusive_demo_and_account_scoped_forward_forecasts" if account_mode == "demo" else "real_account_scoped_forward_forecasts_only_until_cost_and_strategy_attribution_verified"),
-        "real_data_used_for_learning": account_mode == "real",
+        "real_data_used_for_learning": account_mode == "real" and forward_evidence["samples"] > 0,
+        "real_trade_outcomes_used": False,
         "automatic_configuration_changes": False,
         "broker_execution": False,
         "real_trading_enabled": False,
