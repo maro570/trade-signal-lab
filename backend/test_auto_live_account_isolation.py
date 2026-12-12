@@ -190,3 +190,41 @@ def test_learning_proposals_are_listed_separately_by_account(monkeypatch, tmp_pa
         evidence={"account_mode": "real", "real_data_used": True}, account_mode="real")
     assert [item["proposal_id"] for item in learning_approval_store.list_proposals(account_mode="demo")] == [demo["proposal_id"]]
     assert [item["proposal_id"] for item in learning_approval_store.list_proposals(account_mode="real")] == [real["proposal_id"]]
+
+
+def test_strategy_forward_outcomes_are_account_isolated_and_not_trade_pnl(monkeypatch, tmp_path):
+    import time
+    import strategy_forward_monitor
+
+    monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
+    origin_ts = int(time.time()) - 5000
+    target_ts = origin_ts + 5 * 60 * 3
+    signals = {"strategy_signals": [
+        {"strategy": "ema_directional_efficiency_trend", "direction": "BUY",
+         "strength": 2, "enabled": True, "applicable": True}
+    ]}
+    origin = [{"timestamp": origin_ts, "open": 1.1, "high": 1.101,
+               "low": 1.099, "close": 1.1}]
+    for mode in ("demo", "real"):
+        result = strategy_forward_monitor.record_and_resolve(
+            account_mode=mode, symbol="EURUSD", timeframe="5m",
+            candles=origin, strategy_report=signals)
+        assert result["recorded"] == 1
+        duplicate = strategy_forward_monitor.record_and_resolve(
+            account_mode=mode, symbol="EURUSD", timeframe="5m",
+            candles=origin, strategy_report=signals)
+        assert duplicate["recorded"] == 0
+
+    later = origin + [{"timestamp": target_ts, "open": 1.1, "high": 1.103,
+                       "low": 1.1, "close": 1.102}]
+    for mode in ("demo", "real"):
+        strategy_forward_monitor.record_and_resolve(
+            account_mode=mode, symbol="EURUSD", timeframe="5m",
+            candles=later, strategy_report={"strategy_signals": []})
+    demo = strategy_forward_monitor.performance_report(account_mode="demo")
+    real = strategy_forward_monitor.performance_report(account_mode="real")
+    assert demo["resolved_samples"] == 1
+    assert real["resolved_samples"] == 1
+    assert demo["results"][0]["directional_accuracy_pct"] == 100.0
+    assert real["results"][0]["directional_accuracy_pct"] == 100.0
+    assert demo["basis"] == "forward_directional_accuracy_not_trade_pnl"
