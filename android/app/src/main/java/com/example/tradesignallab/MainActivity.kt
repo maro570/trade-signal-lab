@@ -2431,7 +2431,7 @@ private fun TradeDashboard() {
                                         val strategyRows = evidence.optJSONArray("strategy_suggestions") ?: JSONArray()
                                         val parameterRows = evidence.optJSONArray("strategy_parameter_suggestions") ?: JSONArray()
                                         val engineRows = evidence.optJSONArray("engine_suggestions") ?: JSONArray()
-                                        Text((if (liveAccountMode == "demo") "أدلة Demo" else "أدلة Real الأمامية؛ نتائج الصفقات غير مستخدمة") + " • " + evidence.optInt("forward_forecast_samples") + " توقعًا أماميًا • " + evidence.optInt("qualified_comparable_engine_groups") + " مجموعات محركات قابلة للمقارنة",
+                                        Text((if (liveAccountMode == "demo") "أدلة Demo" else "أدلة Real الأمامية؛ نتائج الصفقات غير مستخدمة") + " • " + evidence.optInt("forward_forecast_samples") + " توقعًا أماميًا • " + evidence.optInt("forward_strategy_samples") + " إشارة استراتيجية محسومة • " + evidence.optInt("qualified_comparable_engine_groups") + " مجموعات محركات قابلة للمقارنة",
                                             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         for (j in 0 until minOf(strategyRows.length(), 6)) {
                                             val item = strategyRows.optJSONObject(j) ?: continue
