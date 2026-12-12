@@ -5011,10 +5011,11 @@ def _require_supervisor_admin(token: str) -> None:
 
 
 @app.get("/ai/supervisor/central-controller")
-def ai_central_controller_status(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+def ai_central_controller_status(account_mode: str = "demo",
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
     import central_ai_controller
-    return central_ai_controller.status()
+    return central_ai_controller.status(account_mode)
 
 
 @app.get("/ai/supervisor/workflows")
