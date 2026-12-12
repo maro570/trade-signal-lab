@@ -691,8 +691,26 @@ private fun TradeDashboard() {
         }
     }
 
+    LaunchedEffect(activeScreen, serverConnected, baseUrl, backendApiToken, appConfigToken) {
+        if (activeScreen in setOf("home", "ai") && serverConnected && backendApiToken.isNotBlank()) {
+            val (runtime, providers, strategies) = withContext(Dispatchers.IO) {
+                TradeApiClient.setApiToken(backendApiToken)
+                Triple(
+                    runCatching { TradeApiClient.modelRuntimeStatus(baseUrl) }.getOrNull(),
+                    runCatching { TradeApiClient.aiProviderStatus(baseUrl) }.getOrNull(),
+                    if (appConfigToken.isNotBlank()) runCatching {
+                        TradeApiClient.getStrategyConfig(baseUrl, appConfigToken)
+                    }.getOrNull() else null
+                )
+            }
+            runtime?.let { statsRuntime = it }
+            providers?.let { statsProviders = it }
+            strategies?.let { strategyConfig = it }
+        }
+    }
+
     LaunchedEffect(activeScreen, baseUrl, appConfigToken, analysisHistoryRefreshTrigger) {
-        if (activeScreen == "stats") {
+        if (activeScreen == "analysis") {
             if (appConfigToken.isBlank()) {
                 analysisHistoryStatus = "أدخل APP_CONFIG_TOKEN لقراءة سجل التحليل المحفوظ على الخادم."
             } else {
@@ -1434,13 +1452,38 @@ private fun TradeDashboard() {
                                 listOf("local" to "العقل المحلي", "gemini" to "Gemini", "groq" to "Groq",
                                     "cloudflare" to "Cloudflare", "zai" to "Z.AI").forEach { (id, label) ->
                                     val state = providerStatus.optJSONObject(id)
-                                    val ready = state?.let { it.optBoolean("ready", it.optBoolean("configured", false)) } == true
+                                    val configured = state?.optBoolean("configured", false) == true
+                                    val metrics = state?.optJSONObject("metrics")
+                                    val lastStatus = metrics?.optString("last_status", "not_called") ?: "not_called"
+                                    val ready = if (id == "local") {
+                                        state?.optBoolean("ready", false) == true
+                                    } else {
+                                        configured && lastStatus == "ok"
+                                    }
+                                    val statusLabel = when {
+                                        state == null -> "لم يُفحص"
+                                        id == "local" && ready -> "جاهز"
+                                        id == "local" && state.optBoolean("enabled", false) -> "مفعّل • غير جاهز"
+                                        id == "local" -> "غير مفعّل"
+                                        !configured -> "غير مُعدّ"
+                                        lastStatus == "ok" -> "استجاب آخر مرة"
+                                        lastStatus == "not_called" -> "مُعدّ • لم يُختبر"
+                                        else -> "آخر محاولة فشلت"
+                                    }
+                                    val statusColor = when {
+                                        ready -> Color(0xFF65E8B9)
+                                        configured && lastStatus == "not_called" -> Color(0xFFFFD27A)
+                                        configured && lastStatus != "not_called" -> Color(0xFFFF8B9A)
+                                        else -> Color(0xFFB4C2CF)
+                                    }
+                                    val latency = metrics?.optLong("last_latency_ms", -1L)?.takeIf { it >= 0L }
                                     Surface(shape = RoundedCornerShape(50),
-                                        color = if (ready) Color(0xFF123F35) else Color(0xFF263342)) {
-                                        Text("$label • ${if (ready) "جاهز" else "غير جاهز"}",
+                                        color = statusColor.copy(alpha = .12f),
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, statusColor.copy(alpha = .28f))) {
+                                        Text("$label • $statusLabel" + (latency?.let { " • ${it}ms" } ?: ""),
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (ready) Color(0xFF65E8B9) else Color(0xFFB4C2CF))
+                                            color = statusColor)
                                     }
                                 }
                             }
