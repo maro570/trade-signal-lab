@@ -6296,38 +6296,10 @@ def eight_engine_strategy_consensus_endpoint(
     if len(req.candles) < 512:
         raise HTTPException(status_code=422, detail="Consensus requires at least 512 chronological candles")
     try:
-        from eight_engine_runtime import run_eight_engine_ensemble
-        from strategy_engine import evaluate_strategies
-        from decision_fusion import fuse_research_decisions
-
-        engine_report = run_eight_engine_ensemble(req.candles, req.timeframe, prediction_length=3)
-        from forecast_monitor import record_engine_ensemble_forecasts
-        calibration_journal = record_engine_ensemble_forecasts(
-            symbol=req.symbol, timeframe=req.timeframe, candles=req.candles, ensemble=engine_report)
-        from exness_universe import infer_category
-        category, category_source = infer_category(req.symbol.upper().removesuffix("M").removesuffix("C"))
-        strategy_market = {
-            "forex_candidate": "forex", "commodities_candidate": "metals",
-            "indices_candidate": "indices", "crypto_candidate": "crypto",
-        }.get(category, "unknown")
-        if strategy_market == "metals" and req.symbol.upper().startswith(("USOIL", "UKOIL", "XNG", "NGAS")):
-            strategy_market = "energies"
-        saved_strategy_config = strategy_config_store.get_config()
-        strategy_report = evaluate_strategies(req.candles[-512:], req.timeframe,
-            config={"global": saved_strategy_config["global"],
-                    "strategies": saved_strategy_config["strategies"]},
-            market=strategy_market)
-        strategy_report["strategy_config_revision"] = int(saved_strategy_config["revision"])
-        consensus = fuse_research_decisions(engine_report, strategy_report)
-        return {
-            "symbol": req.symbol,
-            "timeframe": req.timeframe,
-            "execution": "research_only_no_orders_sent",
-            "consensus": consensus,
-            "eight_engine_ensemble": engine_report,
-            "six_strategy_ensemble": strategy_report,
-            "forward_calibration_journal": calibration_journal,
-        }
+        import central_ai_controller
+        return central_ai_controller.run_research_analysis(
+            symbol=req.symbol, timeframe=req.timeframe, candles=req.candles
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     except RuntimeError as exc:
