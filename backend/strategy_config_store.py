@@ -44,7 +44,10 @@ REGIMES = ("trend", "range", "transition", "high_volatility")
 def _path() -> Path:
     configured = os.getenv("TSL_STRATEGY_CONFIG_DB_PATH", "").strip()
     if configured:
-        return Path(configured)
+        path = Path(configured)
+        if _ACCOUNT_MODE.get() == "real":
+            path = path.with_name(path.stem + ".real" + path.suffix)
+        return path
     base = Path(os.getenv("TSL_DATA_DIR", str(Path(__file__).resolve().parent / "data")))
     suffix = ".real" if _ACCOUNT_MODE.get() == "real" else ""
     return base / ("strategy_config" + suffix + ".sqlite3")
