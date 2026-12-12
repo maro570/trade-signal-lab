@@ -11,6 +11,21 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+import contextvars
+from contextlib import contextmanager
+
+_ACCOUNT_MODE = contextvars.ContextVar("strategy_config_account_mode", default="demo")
+
+@contextmanager
+def account_scope(mode: str):
+    if mode not in {"demo", "real"}:
+        raise ValueError("account_mode must be demo or real")
+    token = _ACCOUNT_MODE.set(mode)
+    try:
+        yield
+    finally:
+        _ACCOUNT_MODE.reset(token)
+
 from timeframe_catalog import TIMEFRAMES as SUPPORTED_TIMEFRAMES
 
 STRATEGY_IDS = (
@@ -30,7 +45,9 @@ def _path() -> Path:
     configured = os.getenv("TSL_STRATEGY_CONFIG_DB_PATH", "").strip()
     if configured:
         return Path(configured)
-    return Path(os.getenv("TSL_DATA_DIR", str(Path(__file__).resolve().parent / "data"))) / "strategy_config.sqlite3"
+    base = Path(os.getenv("TSL_DATA_DIR", str(Path(__file__).resolve().parent / "data")))
+    suffix = ".real" if _ACCOUNT_MODE.get() == "real" else ""
+    return base / ("strategy_config" + suffix + ".sqlite3")
 
 
 def _defaults() -> dict[str, Any]:
