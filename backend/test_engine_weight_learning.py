@@ -50,7 +50,7 @@ def test_different_timeframes_are_not_compared():
 
 
 
-def test_engine_weight_learning_is_demo_only_and_rejects_real_proposals():
+def test_engine_weight_learning_keeps_demo_and_real_evidence_separate():
     current = _config()
     rows = []
     for model in ("chronos_2", "toto_2_4m"):
@@ -69,9 +69,13 @@ def test_engine_weight_learning_is_demo_only_and_rejects_real_proposals():
     assert demo["toto_2_4m"]["action"] == "suggest_small_decrease"
     assert demo_config["engines"]["chronos_2"]["weight"] == 1.05
     assert demo_config["engines"]["toto_2_4m"]["weight"] == 0.95
-    with pytest.raises(ValueError, match="restricted to Demo"):
-        learning.suggest_engine_weights(rows, current, account_mode="real")
-    with pytest.raises(ValueError, match="restricted to Demo"):
+    real_config, real_suggestions = learning.suggest_engine_weights(rows, current, account_mode="real")
+    real = {x["engine"]: x for x in real_suggestions}
+    assert real["toto_2_4m"]["action"] == "suggest_small_increase"
+    assert real["chronos_2"]["action"] == "suggest_small_decrease"
+    assert real_config["engines"]["toto_2_4m"]["weight"] == 1.05
+    assert real_config["engines"]["chronos_2"]["weight"] == 0.95
+    with pytest.raises(ValueError, match="explicit Demo or Real"):
         learning.suggest_engine_weights(rows, current, account_mode=None)
 
 
