@@ -150,3 +150,43 @@ def test_forward_forecast_evidence_is_account_attributed(monkeypatch, tmp_path):
     assert real["metrics"]["samples"] == 1
     assert demo["records"][0]["account_mode"] == "demo"
     assert real["records"][0]["account_mode"] == "real"
+
+
+def test_real_forward_engine_learning_never_consumes_demo_or_unknown_rows():
+    from engine_weight_learning import suggest_engine_weights
+    import engine_config_store
+
+    config = engine_config_store._defaults()
+    real_records = []
+    for index in range(30):
+        origin = 1.1
+        actual = 1.101 + index * 0.000001
+        real_records.append({"account_mode": "real", "symbol": "EURUSD", "timeframe": "5m",
+            "horizon_candles": 1, "model": "chronos_2", "origin_close": origin,
+            "forecast_close": actual, "actual_close": actual})
+        real_records.append({"account_mode": "real", "symbol": "EURUSD", "timeframe": "5m",
+            "horizon_candles": 1, "model": "granite_ttm_r2", "origin_close": origin,
+            "forecast_close": actual + 0.01, "actual_close": actual})
+    proposed, real_suggestions = suggest_engine_weights(real_records, config, 30, "real")
+    assert any(item["action"].startswith("suggest_") for item in real_suggestions)
+    assert proposed["engines"]["chronos_2"]["weight"] >= 1.0
+    demo_proposed, demo_suggestions = suggest_engine_weights(real_records, config, 30, "demo")
+    assert all(item["action"].startswith("hold_") for item in demo_suggestions)
+    assert demo_proposed == config
+
+
+def test_learning_proposals_are_listed_separately_by_account(monkeypatch, tmp_path):
+    import learning_approval_store
+
+    monkeypatch.setenv("TSL_AI_LEARNING_DB_PATH", str(tmp_path / "learning.sqlite3"))
+    common = {
+        "strategy_revision": 0, "engine_revision": 0,
+        "strategy_config": {"global": {}, "strategies": {}},
+        "engine_config": {"global": {}, "engines": {}},
+    }
+    demo = learning_approval_store.create_proposal(**common,
+        evidence={"account_mode": "demo", "real_data_used": False}, account_mode="demo")
+    real = learning_approval_store.create_proposal(**common,
+        evidence={"account_mode": "real", "real_data_used": True}, account_mode="real")
+    assert [item["proposal_id"] for item in learning_approval_store.list_proposals(account_mode="demo")] == [demo["proposal_id"]]
+    assert [item["proposal_id"] for item in learning_approval_store.list_proposals(account_mode="real")] == [real["proposal_id"]]
