@@ -681,7 +681,14 @@ private fun TradeDashboard() {
                 demoOptimization = values[9] as? JSONObject
                 realHistorySnapshot = values[10] as? JSONObject
                 researchEvidence = values[11] as? JSONObject
-                if (realHistorySnapshot != null) realHistoryStatusText = if (realHistorySnapshot?.optString("status") == "skipped_no_real_profile") "حساب Real غير مربوط بعد." else "تم تحميل سجل Real المنفصل؛ المزامنة للقراءة فقط."
+                realHistorySnapshot?.let { snapshot ->
+                    realHistoryStatusText = when (snapshot.optString("status")) {
+                        "skipped_no_real_profile" -> "حساب Real غير مربوط بعد."
+                        "blocked_gateway_update_required" -> "مزامنة سجل Real متوقفة: يلزم تحديث Exness Gateway المحفوظ."
+                        "disabled" -> "مزامنة سجل Real معطلة من إعدادات الخادم."
+                        else -> "تم تحميل حالة سجل Real المنفصل؛ المزامنة للقراءة فقط."
+                    }
+                }
                 demoOptimizationStatus = if (demoOptimization != null) "اقتراحات مبنية على صفقات Demo المغلقة فقط • لا تغييرات تلقائية" else "لا توجد بيانات كافية أو تعذر تحميل الاقتراحات."
                 statsLoadText = if (appConfigToken.isBlank()) {
                     "تم تحميل أداء المحركات ومزودي AI. أدخل APP_CONFIG_TOKEN لعرض نتائج الاستراتيجيات وسجل مراجعات AI."
