@@ -36,6 +36,8 @@ def _status_for_account(account_mode: str) -> dict[str, Any]:
     import forecast_monitor
     forward_report = forecast_monitor.performance_report(
         limit=5000, minimum_samples=30, account_mode=account_mode)
+    import strategy_forward_monitor
+    strategy_forward_evidence = strategy_forward_monitor.performance_report(account_mode=account_mode)
     forward_evidence = {
         "account_mode": account_mode,
         "samples": int((forward_report.get("metrics") or {}).get("samples", 0) or 0),
@@ -69,6 +71,7 @@ def _status_for_account(account_mode: str) -> dict[str, Any]:
         },
         "demo_learning": learning.get("demo_learning", {}) if account_mode == "demo" else {},
         "forward_engine_evidence": forward_evidence,
+        "forward_strategy_evidence": strategy_forward_evidence,
         "account_scoped_configuration": True,
         "pending_proposals": learning.get("pending_proposals", []),
         "pending_approval_count": learning.get("pending_approval_count", 0),
@@ -139,6 +142,10 @@ def _run_research_analysis_for_account(symbol: str, timeframe: str,
                 "strategies": strategy_config["strategies"]},
         market=strategy_market,
     )
+    from strategy_forward_monitor import record_and_resolve as record_strategy_forward
+    strategy_report["forward_learning_journal"] = record_strategy_forward(
+        account_mode=account_mode, symbol=symbol, timeframe=timeframe,
+        candles=candles[-512:], strategy_report=strategy_report)
     strategy_report["strategy_config_revision"] = int(strategy_config["revision"])
     consensus = fuse_research_decisions(engine_report, strategy_report)
     return {
