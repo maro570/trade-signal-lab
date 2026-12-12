@@ -82,3 +82,48 @@ def create_demo_proposal() -> dict[str, Any]:
             "status": proposal["status"], "qualified_strategy_count": len(qualified),
             "approval_required": True, "configuration_applied": False,
             "broker_execution": False, "real_trading_enabled": False}
+
+
+def review_demo_proposal(proposal_id: str, decision: str, note: str = "") -> dict[str, Any]:
+    """Approve and apply a Demo proposal with optimistic revision checks, or reject it.
+
+    This is a configuration-only approval path. It never enables Real trading or
+    authorizes a broker order. Only strategy parameters are currently learnable.
+    """
+    proposal = learning_approval_store.get_proposal(proposal_id)
+    if proposal.get("status") != "pending":
+        raise ValueError("learning_proposal_already_decided")
+    if decision not in {"approved", "rejected"}:
+        raise ValueError("invalid_proposal_decision")
+    if decision == "rejected":
+        return learning_approval_store.decide(proposal_id, "rejected", note)
+
+    engines = engine_config_store.get_config()
+    strategies = strategy_config_store.get_config()
+    if (int(engines["revision"]) != int(proposal["base_engine_revision"])
+            or int(strategies["revision"]) != int(proposal["base_strategy_revision"])):
+        learning_approval_store.decide(proposal_id, "stale", "configuration_revision_conflict")
+        raise ValueError("learning_proposal_stale_revision")
+    expected_engine = {"global": engines["global"], "engines": engines["engines"]}
+    if proposal.get("engine_config") != expected_engine:
+        raise ValueError("engine_changes_not_supported_by_learning_approval")
+    evidence = proposal.get("evidence", {})
+    if (not isinstance(evidence, dict) or evidence.get("account_mode") != "demo"
+            or evidence.get("real_data_used") is not False
+            or evidence.get("source") != "cost_inclusive_closed_demo_trade_outcomes"):
+        raise ValueError("learning_proposal_demo_evidence_invalid")
+    applied = strategy_config_store.save_config(
+        proposal["strategy_config"],
+        expected_revision=int(strategies["revision"]),
+        reason="approved_demo_learning_proposal",
+    )
+    decided = learning_approval_store.decide(proposal_id, "approved", note)
+    return {
+        "proposal": decided,
+        "applied_strategy_revision": applied["revision"],
+        "configuration_applied": True,
+        "account_mode": "demo",
+        "real_data_used": False,
+        "broker_execution": False,
+        "real_trading_enabled": False,
+    }
