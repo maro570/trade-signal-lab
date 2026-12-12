@@ -69,3 +69,29 @@ The existing combined consensus endpoint currently runs engine and strategy ense
 those internal stages are recorded after that combined call returns; this is not a live per-engine
 stream. The workflow's final approval is an analysis-workflow acknowledgement only, never trading
 authorization. Real execution remains disabled.
+
+
+## Existing approval workflow reuse and Android control-plane card
+
+The central controller is intentionally read-only. It exposes all eight engine
+configurations and comparable, resolved Demo forward-forecast evidence alongside
+the six strategy families and closed cost-inclusive Demo evidence. The Local AI
+system prompt explicitly directs it to consult this controller before discussing
+engine/strategy tuning.
+
+Proposal creation, review, and application continue through the repository's
+existing authenticated endpoints:
+- `POST /ai/supervisor/optimization/proposals`
+- `GET /ai/supervisor/optimization/proposals/pending`
+- `POST /ai/supervisor/optimization/decision`
+
+This preserves the established atomic/compensating rollback path, revision checks,
+Demo evidence qualification, audit events, and the existing Android approval UI.
+No parallel proposal or approval subsystem is introduced.
+
+The Android Performance screen now loads
+`GET /ai/supervisor/central-controller` and displays the central coordinator,
+engine/strategy revisions, resolved Demo forecast sample count, and pending
+learning approvals. Approval buttons remain in the existing Notifications/
+Performance proposal surfaces. Workflow acknowledgement remains separate from
+learning proposal approval and from broker trade approval.
