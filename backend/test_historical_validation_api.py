@@ -70,6 +70,9 @@ def test_monte_carlo_endpoint_is_admin_only_demo_only_and_fixed_seed(monkeypatch
     assert data["seed"] == 42
     assert data["execution"] == "research_only_no_orders_sent"
     assert data["live_eligible"] is False
+    assert data["promotion_eligible"] is False
+    assert data["data_provenance"] == "caller_supplied_demo_returns_not_broker_verified"
+    assert data["costs_verified"] is False
 
     real_payload = {**payload, "account_mode": "real"}
     rejected = client.post(
