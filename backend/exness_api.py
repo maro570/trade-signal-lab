@@ -96,8 +96,11 @@ def _discovery_gateway_url(value: str) -> str:
     """Validate the account's Gateway copied from Exness Key Management DNS widget."""
     gateway = _base_url(value, "EXN_DISCOVERY_BASE_URL")
     host = (urlsplit(gateway).hostname or "").lower()
-    # Exness publishes both API gateway hostnames; accept them as configured
-    # discovery gateways. Keep HTTPS and official-domain validation below.
+    if host in {"api.exness.com", "api.exness-api.com"}:
+        raise ExnessConfigError(
+            "The entered host is a documentation example, not the Trader API Gateway. "
+            "Copy the Gateway host from Exness Key Management DNS widget."
+        )
     if not (host == "exness.com" or host.endswith(".exness.com")
             or host == "exness-api.com" or host.endswith(".exness-api.com")):
         raise ExnessConfigError("EXN_DISCOVERY_BASE_URL must be the official Exness Gateway host")
