@@ -272,7 +272,7 @@ def performance_report(*, symbol: str | None = None, timeframe: str | None = Non
                           if clause not in {"actual_close IS NOT NULL", "ensemble_complete=1"}]
         legacy_sql = " AND ".join(["ensemble_complete=0", *legacy_clauses])
         unverified_legacy = conn.execute(
-            f"SELECT COUNT(*) FROM forecast_observations WHERE {legacy_sql}", params
+            f"SELECT COUNT(*) FROM forecast_observations WHERE {legacy_sql}", params[:-1]
         ).fetchone()[0]
     completed = [dict(r) for r in rows]
 
