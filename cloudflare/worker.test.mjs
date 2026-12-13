@@ -108,3 +108,65 @@ test("Blitz MCP proxy enforces auth, bounds input, and keeps upstream secret ser
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("Blitz MCP proxy accepts the deployed TSL_API_TOKEN binding", async () => {
+  const originalFetch = globalThis.fetch;
+  let upstreamCalled = false;
+  globalThis.fetch = async () => {
+    upstreamCalled = true;
+    return Response.json({ jsonrpc: "2.0", id: 1, result: { ok: true } }, { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(
+      request("/blitz-mcp", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${callerToken}`,
+          "content-type": "application/json",
+        },
+        body: "{}",
+      }),
+      { TSL_API_TOKEN: callerToken, BLITZ_API_TOKEN: blitzToken },
+    );
+    assert.equal(response.status, 200);
+    assert.equal(upstreamCalled, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("edge health performs a bounded read-only probe of the backend /health route", async () => {
+  const originalFetch = globalThis.fetch;
+  let requestedUrl = "";
+  globalThis.fetch = async (input) => {
+    requestedUrl = String(input);
+    return Response.json({ status: "ok" }, { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(request("/__tsl/edge-health"), {});
+    const payload = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(requestedUrl, "https://bakar.prod.page/health");
+    assert.equal(payload.upstream_application_probed, true);
+    assert.equal(payload.upstream_ok, true);
+    assert.equal(payload.upstream_status, 200);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("edge health reports backend failure without claiming upstream health", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ status: "unavailable" }, { status: 503 });
+  try {
+    const response = await worker.fetch(request("/__tsl/edge-health"), {});
+    const payload = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(payload.upstream_application_probed, true);
+    assert.equal(payload.upstream_ok, false);
+    assert.equal(payload.upstream_status, 503);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
