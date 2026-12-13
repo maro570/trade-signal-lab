@@ -3733,6 +3733,11 @@ def _exness_live_auto_approve_locked(req: AutoLiveCandidateDecision,
         auto_live.set_state(pending_candidate="", pending_expires_at="0", pending_candidate_id="")
         raise HTTPException(410, "Opportunity expired; no order was sent")
     mode = candidate.get("account_mode")
+    if mode not in {"demo", "real"} or mode != st.get("account_mode") or mode != auto_live.active_account():
+        raise HTTPException(
+            409,
+            "Candidate account does not match the selected account; no order was sent",
+        )
     blocked = _auto_live_flags(mode)
     if blocked:
         raise HTTPException(423, f"Trading blocked: {blocked}")
