@@ -43,8 +43,9 @@ def test_state_roundtrip(tmp_path, monkeypatch):
 def test_backend_restart_disarms_engine_and_clears_pending_candidate(tmp_path, monkeypatch):
     import main
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "restart.db"))
+    al.select_account("real")
     al.set_state(
-        armed="1", account_mode="real",
+        armed="1",
         pending_candidate="stale-candidate",
         pending_candidate_id="real-EURUSD-5m-123-BUY", pending_expires_at="9999999999",
     )
@@ -211,7 +212,8 @@ def test_approval_mode_cannot_disable_confirmation_before_live_lifecycle_is_read
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "approval-mode.db"))
     monkeypatch.setenv("APP_CONFIG_TOKEN", "a" * 40)
     monkeypatch.setattr(main, "_auto_live_flags", lambda mode: None)
-    al.set_state(armed="1", account_mode="real", require_trade_approval="1",
+    al.select_account("real")
+    al.set_state(armed="1", require_trade_approval="1",
                  pending_candidate='{"candidate_id":"real-EURUSD-5m-123-buy"}',
                  pending_candidate_id="real-EURUSD-5m-123-buy")
     response = TestClient(main.app).post("/exness/live/auto/approval-mode",
@@ -274,7 +276,8 @@ def _patch_auto_pipeline(monkeypatch, tmp_path, *, strategy_direction="WAIT"):
 
 def test_auto_cycle_runs_all_eight_engines_even_when_strategy_direction_is_wait(tmp_path, monkeypatch):
     main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="WAIT")
-    al.set_state(armed="1", account_mode="real", instrument="EURUSD", timeframe="5m")
+    al.select_account("real")
+    al.set_state(armed="1", instrument="EURUSD", timeframe="5m")
     result = main._auto_live_cycle()
     assert calls["engine"] == 1
     assert result["decision"] == "WAIT"
@@ -659,7 +662,8 @@ def test_incomplete_eight_engine_batch_is_not_written_to_calibration_journal(tmp
     journal_calls = []
     monkeypatch.setattr(forecast_monitor, "record_engine_ensemble_forecasts",
                         lambda **kwargs: journal_calls.append(kwargs) or {"recorded": 1})
-    al.set_state(armed="1", account_mode="demo", instrument="EURUSD", timeframe="5m")
+    al.select_account("demo")
+    al.set_state(armed="1", instrument="EURUSD", timeframe="5m")
 
     result = main._auto_live_cycle()
 
