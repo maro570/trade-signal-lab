@@ -57,7 +57,8 @@ def test_lifecycle_halts_armed_unconfigured_profile_without_broker_request(tmp_p
 
 def test_lifecycle_recovers_pending_real_operation_and_snapshots_positions(tmp_path, monkeypatch):
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto.db"))
-    auto_live.set_state(armed="1", account_mode="real")
+    auto_live.select_account("real")
+    auto_live.set_state(armed="1")
     monkeypatch.setattr(main, "unresolved_requests", lambda limit=100: [{
         "idempotency_key": "real:open-001", "operation_id": "12345",
         "status": "accepted", "action": "open",
@@ -90,7 +91,8 @@ def test_lifecycle_recovers_pending_real_operation_and_snapshots_positions(tmp_p
 
 def test_lifecycle_halts_when_open_position_has_no_broker_protection(tmp_path, monkeypatch):
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto.db"))
-    auto_live.set_state(armed="1", account_mode="real")
+    auto_live.select_account("real")
+    auto_live.set_state(armed="1")
     monkeypatch.setattr(main, "unresolved_requests", lambda limit=100: [])
     class FakeReadClient:
         @classmethod
@@ -111,7 +113,8 @@ def test_lifecycle_halts_when_open_position_has_no_broker_protection(tmp_path, m
 
 def test_lifecycle_halts_when_broker_protection_is_non_finite(tmp_path, monkeypatch):
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto.db"))
-    auto_live.set_state(armed="1", account_mode="real")
+    auto_live.select_account("real")
+    auto_live.set_state(armed="1")
     monkeypatch.setattr(main, "unresolved_requests", lambda limit=100: [])
     class FakeReadClient:
         @classmethod
@@ -135,7 +138,8 @@ def test_lifecycle_halts_when_broker_protection_is_non_finite(tmp_path, monkeypa
 
 def test_lifecycle_halts_when_stop_and_target_are_identical(tmp_path, monkeypatch):
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto.db"))
-    auto_live.set_state(armed="1", account_mode="real")
+    auto_live.select_account("real")
+    auto_live.set_state(armed="1")
     monkeypatch.setattr(main, "unresolved_requests", lambda limit=100: [])
     class FakeReadClient:
         @classmethod
@@ -157,7 +161,8 @@ def test_lifecycle_halts_when_stop_and_target_are_identical(tmp_path, monkeypatc
 
 def test_lifecycle_rejects_unrecognized_success_status(tmp_path, monkeypatch):
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto.db"))
-    auto_live.set_state(armed="1", account_mode="real")
+    auto_live.select_account("real")
+    auto_live.set_state(armed="1")
     monkeypatch.setattr(main, "unresolved_requests", lambda limit=100: [{
         "idempotency_key": "real:open-005", "operation_id": "12349",
         "status": "pending", "action": "open",
@@ -182,7 +187,8 @@ def test_lifecycle_rejects_unrecognized_success_status(tmp_path, monkeypatch):
 
 def test_lifecycle_rejects_operation_id_correlation_mismatch(tmp_path, monkeypatch):
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto.db"))
-    auto_live.set_state(armed="1", account_mode="real")
+    auto_live.select_account("real")
+    auto_live.set_state(armed="1")
     monkeypatch.setattr(main, "unresolved_requests", lambda limit=100: [{
         "idempotency_key": "real:open-006", "operation_id": "12350",
         "status": "pending", "action": "open",
@@ -207,7 +213,8 @@ def test_lifecycle_rejects_operation_id_correlation_mismatch(tmp_path, monkeypat
 
 def test_lifecycle_rejects_client_request_id_correlation_mismatch(tmp_path, monkeypatch):
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto.db"))
-    auto_live.set_state(armed="1", account_mode="real")
+    auto_live.select_account("real")
+    auto_live.set_state(armed="1")
     monkeypatch.setattr(main, "unresolved_requests", lambda limit=100: [{
         "idempotency_key": "real:open-007", "operation_id": "12351",
         "status": "pending", "action": "open",
@@ -233,7 +240,8 @@ def test_lifecycle_rejects_client_request_id_correlation_mismatch(tmp_path, monk
 
 def test_lifecycle_halts_when_sltp_levels_are_on_wrong_side(tmp_path, monkeypatch):
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto.db"))
-    auto_live.set_state(armed="1", account_mode="real")
+    auto_live.select_account("real")
+    auto_live.set_state(armed="1")
     monkeypatch.setattr(main, "unresolved_requests", lambda limit=100: [])
     class FakeReadClient:
         @classmethod
@@ -255,7 +263,8 @@ def test_lifecycle_halts_when_sltp_levels_are_on_wrong_side(tmp_path, monkeypatc
 
 def test_lifecycle_rejects_missing_client_request_id(tmp_path, monkeypatch):
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto.db"))
-    auto_live.set_state(armed="1", account_mode="real")
+    auto_live.select_account("real")
+    auto_live.set_state(armed="1")
     monkeypatch.setattr(main, "unresolved_requests", lambda limit=100: [{
         "idempotency_key": "real:open-008", "operation_id": "12352",
         "status": "pending", "action": "open",
@@ -281,7 +290,8 @@ def test_lifecycle_rejects_missing_client_request_id(tmp_path, monkeypatch):
 
 def test_lifecycle_reports_pending_operation_without_calling_it_reconciled(tmp_path, monkeypatch):
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto.db"))
-    auto_live.set_state(armed="1", account_mode="real")
+    auto_live.select_account("real")
+    auto_live.set_state(armed="1")
     monkeypatch.setattr(main, "unresolved_requests", lambda limit=100: [{
         "idempotency_key": "real:open-009", "operation_id": "12353",
         "status": "pending", "action": "open",
