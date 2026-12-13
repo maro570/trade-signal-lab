@@ -14,7 +14,7 @@ async function proxyBlitzMcp(request, env, requestId) {
   if (request.method !== "POST") {
     return new Response("Method not allowed", { status: 405, headers: { allow: "POST", "cache-control": "no-store" } });
   }
-  const callerToken = env?.TSL_CONTROL_TOKEN || "";
+  const callerToken = env?.TSL_CONTROL_TOKEN || env?.TSL_API_TOKEN || "";
   const blitzToken = env?.BLITZ_API_TOKEN || "";
   const auth = request.headers.get("authorization") || "";
   const supplied = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : "";
@@ -80,6 +80,27 @@ export default {
     // Public, read-only edge probe for the local AI supervisor. This route does not
     // contact the application origin and never exposes secrets or account data.
     if (request.method === "GET" && incoming.pathname === "/__tsl/edge-health") {
+      let upstreamStatus = 0;
+      let upstreamOk = false;
+      try {
+        const healthResponse = await fetch(new URL("/health", ORIGIN).toString(), {
+          method: "GET",
+          headers: { accept: "application/json" },
+          redirect: "manual",
+          signal: AbortSignal.timeout(3000),
+        });
+        upstreamStatus = healthResponse.status;
+        if (healthResponse.status === 200) {
+          const healthPayload = await healthResponse.json();
+          upstreamOk = healthPayload?.status === "ok";
+        }
+      } catch (error) {
+        console.warn(JSON.stringify({
+          event: "upstream_health_probe_error",
+          request_id: edgeRequestId,
+          error_name: error instanceof Error ? error.name : "UnknownError",
+        }));
+      }
       return Response.json({
         status: "ok",
         component: "cloudflare_worker",
@@ -87,13 +108,16 @@ export default {
         request_id: edgeRequestId,
         observed_at: new Date().toISOString(),
         proxy_origin_configured: Boolean(ORIGIN),
+        upstream_application_probed: true,
+        upstream_ok: upstreamOk,
+        upstream_status: upstreamStatus,
       }, {
         status: 200,
         headers: {
           "cache-control": "no-store",
           "x-tsl-edge-gateway": "cloudflare",
           "x-tsl-request-id": edgeRequestId,
-          "x-tsl-upstream-status": "not_probed",
+          "x-tsl-upstream-status": String(upstreamStatus),
         },
       });
     }
