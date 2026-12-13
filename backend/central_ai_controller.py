@@ -126,10 +126,21 @@ def _run_research_analysis_for_account(symbol: str, timeframe: str,
     engine_report = run_eight_engine_ensemble(
         candles, timeframe, prediction_length=3, engine_config=engine_config
     )
-    calibration_journal = record_engine_ensemble_forecasts(
-        symbol=symbol, timeframe=timeframe, candles=candles, ensemble=engine_report,
-        account_mode=account_mode
-    )
+    if (engine_report.get("complete") is True
+            and int(engine_report.get("engines_succeeded", 0)) == 8):
+        calibration_journal = record_engine_ensemble_forecasts(
+            symbol=symbol, timeframe=timeframe, candles=candles, ensemble=engine_report,
+            account_mode=account_mode
+        )
+    else:
+        calibration_journal = {
+            "recorded": 0,
+            "resolved": 0,
+            "skipped": 0,
+            "reason": "incomplete_eight_engine_ensemble",
+            "engines_expected": 8,
+            "engines_succeeded": int(engine_report.get("engines_succeeded", 0) or 0),
+        }
     category, _category_source = infer_category(
         symbol.upper().removesuffix("M").removesuffix("C")
     )
