@@ -302,9 +302,7 @@ workflows:
       - desloppify-audit
       - cloudflare-worker-check
       - graphify-codebase-map
-      - android-debug-apk:
-          requires:
-            - backend-checks
+      - android-debug-apk
 
   android-release:
     when: << pipeline.parameters.run_android_release >>
