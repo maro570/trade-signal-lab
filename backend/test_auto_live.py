@@ -499,6 +499,7 @@ def test_unarmed_account_lifecycle_failure_does_not_halt_other_selected_account(
     monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": True}, "real": {"configured": True}})
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "separate-state.db"))
     monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "separate-journal.db"))
+    auto_live.select_account("real")
     auto_live.set_state(armed="1", account_mode="real", lifecycle_status="healthy")
     monkeypatch.setattr(main, "unresolved_requests", lambda limit=200: [])
     halted = []
@@ -691,7 +692,18 @@ def test_multiple_positions_refusal_does_not_pin_all_assets_scanner(tmp_path, mo
     import strategy_forward_monitor
 
     main, _ = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
+    import time
+    from types import SimpleNamespace
+    now = int(time.time())
+    last_closed = (now // 300) * 300 - 300
+    fresh_candles = [
+        SimpleNamespace(timestamp=last_closed - 511 * 300 + index * 300,
+                        open=1.1, high=1.101, low=1.099, close=1.1)
+        for index in range(512)
+    ]
+    monkeypatch.setattr(main, "_auto_live_candles", lambda *a, **k: fresh_candles)
     monkeypatch.setattr(main, "_auto_scan_universe", lambda *a, **k: ["EURUSD", "GBPUSD"])
+    monkeypatch.setattr(main, "_auto_scan_pairs", lambda universe: [("EURUSD", "5m"), ("GBPUSD", "5m")])
     monkeypatch.setattr(forecast_monitor, "record_engine_ensemble_forecasts",
                         lambda **kwargs: {"recorded": 0})
     monkeypatch.setattr(strategy_forward_monitor, "record_and_resolve",
