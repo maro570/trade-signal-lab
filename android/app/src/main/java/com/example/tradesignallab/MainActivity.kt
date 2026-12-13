@@ -2117,9 +2117,9 @@ private fun TradeDashboard() {
                                 progress = engineCount / 8f)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            UiMetricCard("مزودو AI", "$configuredProviders/4",
+                            UiMetricCard("مزودو AI", "$configuredProviders/5",
                                 "مهيأون", Color(0xFF6BBEFF), Modifier.weight(1f),
-                                progress = configuredProviders / 4f)
+                                progress = configuredProviders / 5f)
                             UiMetricCard("توقعات معلقة", (statsForecast?.optInt("pending_observations", 0) ?: 0).toString(),
                                 "تنتظر التحقق", Color(0xFFFFC36B), Modifier.weight(1f))
                         }
@@ -2327,9 +2327,9 @@ private fun TradeDashboard() {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text("مراجعة AI", fontWeight = FontWeight.SemiBold)
-                                        Text("Gemini • Groq • Cloudflare • Z.AI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("Gemini • Groq • Cloudflare • Z.AI • FreeLLMAPI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    Text("$configuredProviders/4", color = Color(0xFF55E7B5), fontWeight = FontWeight.Bold)
+                                    Text("$configuredProviders/5", color = Color(0xFF55E7B5), fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
