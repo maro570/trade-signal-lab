@@ -166,4 +166,4 @@ def test_all_flat_forward_outcomes_have_no_directional_accuracy_and_do_not_crash
     assert report["metrics"]["non_directional_samples"] == 2
     assert report["metrics"]["directional_accuracy_pct"] is None
     assert report["model_diagnostics"]["leaderboard"][0]["eligible"] is False
-    assert report["model_diagnostics"]["model_health"][0]["status"] == "insufficient_history" or report["model_diagnostics"]["model_health"][0]["status"] in {"watch", "no_clear_deterioration"}
+    assert report["model_diagnostics"]["model_health"][0]["status"] == "no_clear_deterioration"
