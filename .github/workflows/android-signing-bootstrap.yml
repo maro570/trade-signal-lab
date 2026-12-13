@@ -1,10 +1,10 @@
-name: Initialize persistent Android signing key
+name: Android signing bootstrap (disabled for existing installs)
 
 on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: "Type CREATE to generate a new permanent signing key. Run only once."
+        description: "Disabled: an existing installed app requires its original signing key."
         required: true
         type: string
 
@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   generate-signing-key:
-    if: inputs.confirm == 'CREATE'
+    if: false # Never generate a replacement key for an already-installed app.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
