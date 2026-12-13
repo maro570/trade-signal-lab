@@ -2111,12 +2111,22 @@ private fun TradeDashboard() {
                                 else if (accuracy >= 50.0) Color(0xFF42DDAA) else Color(0xFFFF7187)
                             val engineCount = engines?.length() ?: 0
                             val engineAccent = if (engineCount == 8) Color(0xFF42DDAA) else Color(0xFFFFB86B)
+                            val totalForecastSamples = headline?.optInt("samples", 0) ?: 0
+                            val directionalForecastSamples = headline?.optInt("directional_samples", 0) ?: 0
                             UiMetricCard("دقة الاتجاه", if (accuracy != null && accuracy.isFinite()) "${"%.1f".format(accuracy)}%" else "—",
-                                "${headline?.optInt("samples", 0) ?: 0} عينة", accuracyAccent, Modifier.weight(1f),
+                                "$directionalForecastSamples عينة اتجاهية من $totalForecastSamples", accuracyAccent, Modifier.weight(1f),
                                 progress = accuracy?.takeIf { it.isFinite() }?.toFloat()?.div(100f))
                             UiMetricCard("المحركات", "$engineCount/8",
                                 "جاهزية المجموعة", engineAccent, Modifier.weight(1f),
                                 progress = engineCount / 8f)
+                        }
+                        val unverifiedForecasts = statsForecast?.optInt("unverified_legacy_observations", 0) ?: 0
+                        if (unverifiedForecasts > 0) {
+                            Text(
+                                "تم الاحتفاظ بـ $unverifiedForecasts سجل توقع تاريخي غير موثق اكتمال المحركات الثمانية؛ لا يدخل في التعلم أو ترتيب المحركات.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFFFC36B)
+                            )
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             UiMetricCard("مزودو AI", "$configuredProviders/5",
