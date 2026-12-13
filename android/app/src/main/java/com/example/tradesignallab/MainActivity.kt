@@ -1587,8 +1587,10 @@ private fun TradeDashboard() {
                                 listOf("local" to "محلي", "auto" to "تلقائي", "gemini" to "Gemini",
                                     "groq" to "Groq", "cloudflare" to "Cloudflare", "zai" to "Z.AI",
                                     "freellmapi" to "FreeLLMAPI").forEach { (id, label) ->
+                                    val providerConfigured = id in setOf("local", "auto")
+                                        || providerStatus.optJSONObject(id)?.optBoolean("configured", false) == true
                                     FilterChip(selected = aiChatProvider == id, onClick = { aiChatProvider = id },
-                                        enabled = !aiChatBusy, label = { Text(label) })
+                                        enabled = !aiChatBusy && providerConfigured, label = { Text(label) })
                                 }
                             }
                             val localStatus = localAiRuntimeStatus
