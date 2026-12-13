@@ -196,6 +196,18 @@ def test_legacy_unverified_forecasts_are_preserved_but_excluded_from_learning(mo
         target_timestamp=1300, source_key="verified-complete-batch",
         account_mode="demo", ensemble_complete=True,
     )
+    pending_verified = forecast_monitor.record_forecast(
+        symbol="EURUSD", timeframe="5m", model="chronos_2",
+        horizon_candles=1, origin_close=1.1, forecast_close=1.13,
+        target_timestamp=1600, source_key="verified-pending",
+        account_mode="demo", ensemble_complete=True,
+    )
+    pending_legacy = forecast_monitor.record_forecast(
+        symbol="EURUSD", timeframe="5m", model="chronos_2",
+        horizon_candles=1, origin_close=1.1, forecast_close=1.14,
+        target_timestamp=1900, source_key="legacy-pending",
+        account_mode="demo", ensemble_complete=False,
+    )
     forecast_monitor.resolve_forecast(legacy["id"], 1.12)
     forecast_monitor.resolve_forecast(verified["id"], 1.13)
 
@@ -205,8 +217,11 @@ def test_legacy_unverified_forecasts_are_preserved_but_excluded_from_learning(mo
     )
 
     assert report["metrics"]["samples"] == 1
-    assert report["unverified_legacy_observations"] == 1
+    assert report["pending_observations"] == 1
+    assert report["unverified_legacy_observations"] == 2
     assert report["records"][0]["source_key"] == "verified-complete-batch"
+    assert pending_verified["actual_close"] is None
+    assert pending_legacy["actual_close"] is None
     assert legacy["ensemble_complete"] == 0
     assert verified["ensemble_complete"] == 1
 
