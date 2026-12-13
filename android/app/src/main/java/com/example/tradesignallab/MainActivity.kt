@@ -1021,8 +1021,13 @@ private fun TradeDashboard() {
                 val status = cycle.first
                 if (status != null) {
                     val orders = status.optInt("orders_sent", 0)
-                    val previous = prefs.getInt("last_live_orders_sent", -1)
-                    val mode = status.optString("account_mode", "real")
+                    val mode = status.optString("account_mode", liveAccountMode)
+                    val orderCounterKey = if (mode == "demo") {
+                        "last_live_orders_sent_demo"
+                    } else {
+                        "last_live_orders_sent_real"
+                    }
+                    val previous = prefs.getInt(orderCounterKey, -1)
 
                     liveArmed = status.optBoolean("armed", false)
                     if (mode in setOf("demo", "real")) {
@@ -1046,7 +1051,9 @@ private fun TradeDashboard() {
                             "الحساب: ${if (mode == "real") "حقيقي" else "Demo"} • ${status.optString("instrument")} • راجع حالة التنفيذ النهائية في Exness."
                         )
                     }
-                    prefs.edit().putInt("last_live_orders_sent", orders).apply()
+                    if (mode in setOf("demo", "real")) {
+                        prefs.edit().putInt(orderCounterKey, orders).apply()
+                    }
                 } else {
                     liveStatusText = "تعذر تحديث حالة المحرك. ستتم إعادة المحاولة تلقائياً."
                 }
