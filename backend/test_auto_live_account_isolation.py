@@ -87,7 +87,24 @@ def test_account_switch_waits_for_inflight_cycle(monkeypatch, tmp_path):
     auto_live.select_account("demo")
     entered = threading.Event()
     release = threading.Event()
+    blocked_on_lock = threading.Event()
     switched = threading.Event()
+
+    class ObservedLock:
+        def __init__(self):
+            self.lock = threading.RLock()
+        def __enter__(self):
+            if threading.current_thread().name == "switch-thread":
+                if not self.lock.acquire(blocking=False):
+                    blocked_on_lock.set()
+                    self.lock.acquire()
+            else:
+                self.lock.acquire()
+            return self
+        def __exit__(self, exc_type, exc, tb):
+            self.lock.release()
+
+    monkeypatch.setattr(auto_live, "_ACTIVE_ACCOUNT_LOCK", ObservedLock())
 
     def run_cycle():
         with auto_live.active_account_cycle() as mode:
@@ -100,12 +117,13 @@ def test_account_switch_waits_for_inflight_cycle(monkeypatch, tmp_path):
         auto_live.select_account("real")
         switched.set()
 
-    cycle_thread = threading.Thread(target=run_cycle)
-    switch_thread = threading.Thread(target=switch)
+    cycle_thread = threading.Thread(target=run_cycle, name="cycle-thread")
+    switch_thread = threading.Thread(target=switch, name="switch-thread")
     cycle_thread.start()
     switch_thread.start()
     assert entered.wait(2)
-    assert not switched.wait(0.05)
+    assert blocked_on_lock.wait(2)
+    assert not switched.is_set()
     release.set()
     cycle_thread.join(2)
     switch_thread.join(2)
@@ -203,7 +221,12 @@ def test_real_forward_engine_learning_never_consumes_demo_or_unknown_rows():
     assert proposed == real_only_proposed
     assert real_suggestions == real_only_suggestions
 
-    # Demo/unknown rows may improve Demo evidence, but cannot alter Real proposals.
+    demo_proposed, demo_suggestions = suggest_engine_weights(
+        real_records + contaminants, config, 30, "demo")
+    assert len(demo_suggestions) == len(config["engines"])
+    assert any(item["action"].startswith("suggest_") for item in demo_suggestions)
+    assert demo_proposed != config
+    # Demo evidence can inform Demo proposals but cannot alter the Real proposal above.
 
 
 def test_learning_proposals_are_listed_separately_by_account(monkeypatch, tmp_path):
@@ -322,6 +345,11 @@ def test_flat_forward_outcomes_do_not_inflate_directional_accuracy_or_sample_gat
     assert report["resolved_samples"] == 0
     assert report["non_directional_samples"] == 2
     assert report["pending_samples"] == 0
+    assert len(report["results"]) == len(strategy_forward_monitor.STRATEGIES)
+    assert {row["strategy_key"] for row in report["results"]} >= {
+        "ema_directional_efficiency_trend", "donchian_atr_breakout"
+    }
+    assert all(row["directional_accuracy_pct"] is None for row in report["results"])
     assert all(not row["eligible_for_adjustment"] for row in report["results"])
 
 
@@ -530,18 +558,20 @@ def test_central_research_does_not_calibrate_partial_engine_ensemble(monkeypatch
 
 def test_partial_legacy_migration_is_completed_without_overwriting_namespaced_values(monkeypatch, tmp_path):
     import sqlite3
+    from contextlib import closing
     import auto_live
 
     path = tmp_path / "partially-migrated.sqlite3"
-    with sqlite3.connect(path) as db:
-        db.execute("CREATE TABLE auto_live_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-        db.executemany("INSERT INTO auto_live_state(key,value) VALUES(?,?)", [
-            ("account_mode", "real"),
-            ("armed", "1"),
-            ("instrument", "GBPUSD"),
-            ("scan_cursor", "29"),
-            ("real:instrument", "XAUUSD"),
-        ])
+    with closing(sqlite3.connect(path)) as db:
+        with db:
+            db.execute("CREATE TABLE auto_live_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            db.executemany("INSERT INTO auto_live_state(key,value) VALUES(?,?)", [
+                ("account_mode", "real"),
+                ("armed", "1"),
+                ("instrument", "GBPUSD"),
+                ("scan_cursor", "29"),
+                ("real:instrument", "XAUUSD"),
+            ])
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(path))
 
     migrated = auto_live.get_state("real")
@@ -552,7 +582,7 @@ def test_partial_legacy_migration_is_completed_without_overwriting_namespaced_va
 
     auto_live.set_state(account_mode="real", instrument="USDJPY")
     assert auto_live.get_state("real")["instrument"] == "USDJPY"
-    with sqlite3.connect(path) as db:
+    with closing(sqlite3.connect(path)) as db:
         marker = db.execute(
             "SELECT value FROM auto_live_state WHERE key='__legacy_migration_complete__'"
         ).fetchone()
