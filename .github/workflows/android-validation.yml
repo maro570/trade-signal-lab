@@ -6,6 +6,7 @@ on:
     paths:
       - "android/**"
       - ".github/workflows/android-validation.yml"
+      - ".github/workflows/android-apk.yml"
   pull_request:
     branches: [main]
     paths:
