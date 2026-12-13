@@ -143,6 +143,33 @@ jobs:
           path: reports/desloppify
           destination: desloppify-audit
 
+  graphify-codebase-map:
+    docker:
+      - image: cimg/python:3.12
+    resource_class: medium
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Install Graphify CLI
+          command: |
+            python -m pip install --user uv
+            export PATH="$HOME/.local/bin:$PATH"
+            uv tool install graphifyy
+            export PATH="$(uv tool dir --bin):$PATH"
+            graphify --version
+      - run:
+          name: Build offline codebase knowledge graph
+          command: |
+            export PATH="$HOME/.local/bin:$PATH"
+            export PATH="$(uv tool dir --bin):$PATH"
+            graphify extract . --code-only
+            test -s graphify-out/graph.json
+            test -s graphify-out/GRAPH_REPORT.md
+      - store_artifacts:
+          path: graphify-out
+          destination: graphify-codebase-map
+
   cloudflare-worker-check:
     docker:
       - image: cimg/node:22.15
@@ -264,6 +291,7 @@ workflows:
       - research-promptfoo-checks
       - desloppify-audit
       - cloudflare-worker-check
+      - graphify-codebase-map
       - android-debug-apk:
           requires:
             - backend-checks
