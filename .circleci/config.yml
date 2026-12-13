@@ -153,6 +153,9 @@ jobs:
           name: Validate Cloudflare Worker JavaScript
           command: node --input-type=module --check < cloudflare/worker.js
       - run:
+          name: Test authenticated read-only MCP control tools
+          command: node --test cloudflare/worker.test.mjs
+      - run:
           name: Validate Wrangler configuration without deploying
           command: npx --yes wrangler@4 deploy cloudflare/worker.js --name trade-signal-lab --compatibility-date 2026-12-06 --dry-run
 
