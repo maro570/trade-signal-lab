@@ -460,3 +460,36 @@ def test_freellmapi_is_accepted_by_chat_and_provider_test_requests():
 
     assert chat.provider == "freellmapi"
     assert provider_test.provider == "freellmapi"
+
+
+
+def test_freellmapi_is_selectable_for_explicit_chat_and_auto_fallback(monkeypatch, tmp_path):
+    import asyncio
+    import main
+
+    monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "freellmapi")
+    configured = {"freellmapi": {"configured": True}}
+    monkeypatch.setattr(main, "ai_provider_status", lambda: configured)
+    monkeypatch.setattr(main.ai_provider_router, "available_providers",
+                        lambda _configured: ["freellmapi"])
+    monkeypatch.setattr(main.ai_provider_router, "select_provider",
+                        lambda providers: providers[0] if providers else None)
+    monkeypatch.setattr(main.ai_provider_router, "reserve_request", lambda *_args: True)
+    monkeypatch.setattr(main.ai_provider_router, "record_result", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(main.ai_provider_router, "status", lambda: {})
+    calls = []
+
+    async def fake_chat(provider, messages):
+        calls.append(provider)
+        return {"provider": provider, "status": "ok", "model": "auto",
+                "reply": "gateway reply", "usage": {"input_tokens": 2, "output_tokens": 3}}
+
+    monkeypatch.setattr(main, "chat_with_provider", fake_chat)
+    routed = asyncio.run(main._run_routed_ai_chat(
+        [{"role": "user", "content": "hello"}], requested_provider="freellmapi"
+    ))
+
+    assert calls == ["freellmapi"]
+    assert routed["selected_provider"] == "freellmapi"
+    assert routed["result"]["reply"] == "gateway reply"
