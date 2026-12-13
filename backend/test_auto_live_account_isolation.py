@@ -44,6 +44,19 @@ def test_account_scope_routes_background_state_writes_to_correct_account(monkeyp
     assert auto_live.get_state("demo")["last_decision"] == ""
 
 
+
+def test_account_scoped_arming_does_not_change_global_active_account(monkeypatch, tmp_path):
+    import auto_live
+
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "scoped-arming.sqlite3"))
+    auto_live.select_account("demo")
+    with auto_live.account_scope("real"):
+        auto_live.set_state(armed="1", last_decision="REAL_PREPARED")
+
+    assert auto_live.active_account() == "demo"
+    assert auto_live.get_state("demo")["armed"] == "0"
+    assert auto_live.get_state("real")["armed"] == "1"
+
 def test_legacy_single_account_state_migrates_without_loss(monkeypatch, tmp_path):
     import sqlite3
     import auto_live
