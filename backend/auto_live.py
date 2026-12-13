@@ -117,7 +117,7 @@ def set_state(**values: Any) -> None:
     selected = explicit_mode or _ACCOUNT_SCOPE.get() or active_account()
     if selected not in {"demo", "real"}:
         raise ValueError("account_mode must be demo or real")
-    changes_active = explicit_mode is not None or values.get("armed") == "1" or values.get("armed") == 1
+    changes_active = explicit_mode is not None
     from contextlib import nullcontext
     lock = _ACTIVE_ACCOUNT_LOCK if changes_active else nullcontext()
     with lock:
