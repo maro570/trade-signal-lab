@@ -92,7 +92,8 @@ def initialize_store() -> None:
             target_timestamp INTEGER,
             actual_close REAL CHECK(actual_close IS NULL OR actual_close > 0),
             resolved_at INTEGER,
-            source_key TEXT
+            source_key TEXT,
+            ensemble_complete INTEGER NOT NULL DEFAULT 0 CHECK(ensemble_complete IN (0,1))
         )""")
         # Additive migration: preserve existing v1.16+ observations in place.
         columns = {row[1] for row in conn.execute("PRAGMA table_info(forecast_observations)")}
@@ -102,6 +103,10 @@ def initialize_store() -> None:
             conn.execute("ALTER TABLE forecast_observations ADD COLUMN source_key TEXT")
         if "account_mode" not in columns:
             conn.execute("ALTER TABLE forecast_observations ADD COLUMN account_mode TEXT NOT NULL DEFAULT 'unknown'")
+        if "ensemble_complete" not in columns:
+            # Historical rows were written before the all-eight gate was enforced.
+            # Preserve them but exclude them from trusted directional learning.
+            conn.execute("ALTER TABLE forecast_observations ADD COLUMN ensemble_complete INTEGER NOT NULL DEFAULT 0")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_forecast_source_key ON forecast_observations(source_key) WHERE source_key IS NOT NULL")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_forecast_lookup ON forecast_observations(symbol, timeframe, model, created_at)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_forecast_pending ON forecast_observations(actual_close, target_timestamp)")
@@ -112,16 +117,22 @@ def record_forecast(*, symbol: str, timeframe: str, model: str,
                     horizon_candles: int, origin_close: float,
                     forecast_close: float, target_timestamp: int | None = None,
                     market_regime: str = "unknown", source_key: str | None = None,
-                    account_mode: str = "unknown") -> dict[str, Any]:
+                    account_mode: str = "unknown",
+                    ensemble_complete: bool = False) -> dict[str, Any]:
+    if not isinstance(ensemble_complete, bool):
+        raise ValueError("ensemble_complete_must_be_boolean")
+    if ensemble_complete and account_mode not in {"demo", "real"}:
+        raise ValueError("verified_forecast_requires_explicit_account_mode")
     initialize_store()
     with _connect() as conn:
         cur = conn.execute("""INSERT OR IGNORE INTO forecast_observations
-            (created_at,symbol,timeframe,model,horizon_candles,origin_close,forecast_close,target_timestamp,market_regime,source_key,account_mode)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+            (created_at,symbol,timeframe,model,horizon_candles,origin_close,forecast_close,target_timestamp,market_regime,source_key,account_mode,ensemble_complete)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
             (int(time.time()), symbol.strip().upper(), timeframe, model.strip().lower(),
              horizon_candles, origin_close, forecast_close, target_timestamp,
              (market_regime or "unknown").strip().lower()[:32], source_key,
-             account_mode.strip().lower() if account_mode in {"demo", "real"} else "unknown"))
+             account_mode.strip().lower() if account_mode in {"demo", "real"} else "unknown",
+             1 if ensemble_complete else 0))
         row = (conn.execute("SELECT * FROM forecast_observations WHERE source_key=?", (source_key,)).fetchone()
                if source_key and cur.rowcount == 0 else
                conn.execute("SELECT * FROM forecast_observations WHERE id=?", (cur.lastrowid,)).fetchone())
@@ -144,17 +155,21 @@ def resolve_forecast(forecast_id: int, actual_close: float) -> dict[str, Any]:
 
 def _metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
     if not rows:
-        return {"samples": 0, "mae": None, "smape_pct": None,
-                "directional_accuracy_pct": None}
+        return {"samples": 0, "directional_samples": 0, "non_directional_samples": 0,
+                "mae": None, "smape_pct": None, "directional_accuracy_pct": None}
     errors = [abs(r["forecast_close"] - r["actual_close"]) for r in rows]
     smape = [200 * e / (abs(r["forecast_close"]) + abs(r["actual_close"]))
              for e, r in zip(errors, rows)
              if abs(r["forecast_close"]) + abs(r["actual_close"]) > 1e-15]
-    correct = [((r["forecast_close"] >= r["origin_close"]) ==
-                (r["actual_close"] >= r["origin_close"])) for r in rows]
-    return {"samples": len(rows), "mae": round(sum(errors) / len(errors), 10),
+    directional_rows = [r for r in rows
+                        if abs(float(r["actual_close"]) - float(r["origin_close"])) > 1e-12]
+    correct = [((r["forecast_close"] > r["origin_close"]) ==
+                (r["actual_close"] > r["origin_close"])) for r in directional_rows]
+    return {"samples": len(rows), "directional_samples": len(directional_rows),
+            "non_directional_samples": len(rows) - len(directional_rows),
+            "mae": round(sum(errors) / len(errors), 10),
             "smape_pct": round(sum(smape) / len(smape), 6) if smape else 0.0,
-            "directional_accuracy_pct": round(100 * sum(correct) / len(correct), 4)}
+            "directional_accuracy_pct": round(100 * sum(correct) / len(correct), 4) if correct else None}
 
 
 def _model_diagnostics(rows: list[dict[str, Any]], *, minimum_samples: int,
@@ -168,7 +183,7 @@ def _model_diagnostics(rows: list[dict[str, Any]], *, minimum_samples: int,
     health = []
     for model_name, model_rows in by_model.items():
         metrics = _metrics(model_rows)
-        eligible = metrics["samples"] >= minimum_samples
+        eligible = metrics["directional_samples"] >= minimum_samples
         leaderboard.append({"model": model_name, "eligible": eligible,
                             "metrics": metrics,
                             "reason": None if eligible else "insufficient_samples"})
@@ -184,23 +199,36 @@ def _model_diagnostics(rows: list[dict[str, Any]], *, minimum_samples: int,
         direction_prev = previous["directional_accuracy_pct"]
         direction_now = recent["directional_accuracy_pct"]
         mae_ratio = (mae_now / mae_prev) if mae_prev and mae_prev > 1e-12 else None
-        direction_delta = direction_now - direction_prev
-        degraded = ((mae_ratio is not None and mae_ratio >= 1.25 and direction_delta <= -5.0)
-                    or (direction_delta <= -10.0))
-        watch = not degraded and ((mae_ratio is not None and mae_ratio >= 1.25)
-                                  or direction_delta <= -5.0)
+        direction_delta = (
+            direction_now - direction_prev
+            if direction_now is not None and direction_prev is not None else None
+        )
+        degraded = (
+            (mae_ratio is not None and mae_ratio >= 1.25
+             and direction_delta is not None and direction_delta <= -5.0)
+            or (direction_delta is not None and direction_delta <= -10.0)
+        )
+        watch = not degraded and (
+            (mae_ratio is not None and mae_ratio >= 1.25)
+            or (direction_delta is not None and direction_delta <= -5.0)
+        )
         health.append({"model": model_name,
                        "status": "degraded" if degraded else "watch" if watch else "no_clear_deterioration",
                        "window_samples": recent_window, "recent": recent,
                        "previous": previous,
                        "mae_ratio_recent_vs_previous": round(mae_ratio, 4) if mae_ratio is not None else None,
-                       "directional_accuracy_change_pp": round(direction_delta, 4),
+                       "directional_accuracy_change_pp": (
+                           round(direction_delta, 4) if direction_delta is not None else None
+                       ),
                        "note": "Research alert only; does not disable, promote, or switch models."})
 
     eligible = [item for item in leaderboard if item["eligible"]]
-    eligible.sort(key=lambda item: (item["metrics"]["smape_pct"],
-                                    -item["metrics"]["directional_accuracy_pct"],
-                                    item["model"]))
+    eligible.sort(key=lambda item: (
+        item["metrics"]["smape_pct"],
+        -(item["metrics"]["directional_accuracy_pct"]
+          if item["metrics"]["directional_accuracy_pct"] is not None else -1.0),
+        item["model"],
+    ))
     for rank, item in enumerate(eligible, 1):
         item["rank"] = rank
     for item in leaderboard:
@@ -220,7 +248,7 @@ def performance_report(*, symbol: str | None = None, timeframe: str | None = Non
                        recent_window: int = 20, account_mode: str | None = None) -> dict[str, Any]:
     """Accuracy report, conservative model ranking, drift checks and UTC buckets."""
     initialize_store()
-    clauses, params = ["actual_close IS NOT NULL"], []
+    clauses, params = ["actual_close IS NOT NULL", "ensemble_complete=1"], []
     if account_mode is not None:
         if account_mode not in {"demo", "real"}:
             raise ValueError("account_mode must be demo or real")
@@ -240,6 +268,12 @@ def performance_report(*, symbol: str | None = None, timeframe: str | None = Non
         pending_params = params[:-1]
         pending_sql = " AND ".join(["actual_close IS NULL", *pending_clauses])
         pending = conn.execute(f"SELECT COUNT(*) FROM forecast_observations WHERE {pending_sql}", pending_params).fetchone()[0]
+        legacy_clauses = [clause for clause in clauses
+                          if clause not in {"actual_close IS NOT NULL", "ensemble_complete=1"}]
+        legacy_sql = " AND ".join(["ensemble_complete=0", *legacy_clauses])
+        unverified_legacy = conn.execute(
+            f"SELECT COUNT(*) FROM forecast_observations WHERE {legacy_sql}", params[:-1]
+        ).fetchone()[0]
     completed = [dict(r) for r in rows]
 
     def grouped(key_fn):
@@ -265,9 +299,11 @@ def performance_report(*, symbol: str | None = None, timeframe: str | None = Non
         },
         "model_diagnostics": _model_diagnostics(completed, minimum_samples=minimum_samples,
                                                 recent_window=recent_window),
-        "pending_observations": pending, "records": completed,
+        "pending_observations": pending,
+        "unverified_legacy_observations": int(unverified_legacy),
+        "records": completed,
         "execution": "forward_calibration_only",
-        "warning": "Metrics describe only recorded observations and are not proof of future performance or profitability. Daily/weekly buckets use UTC and may be statistically weak when sample counts are small."
+        "warning": "Metrics describe only verified complete eight-engine observations and are not proof of future performance or profitability. Legacy observations without complete-ensemble provenance are preserved but excluded from learning. Daily/weekly buckets use UTC and may be statistically weak when sample counts are small."
     }
 
 
@@ -300,7 +336,7 @@ def resolve_due_engine_forecasts(*, symbol: str, timeframe: str, candles: list[A
         rows = conn.execute(
             f"SELECT id,target_timestamp FROM forecast_observations "
             f"WHERE symbol=? AND timeframe=? AND actual_close IS NULL "
-            f"AND target_timestamp IN ({placeholders})",
+            f"AND ensemble_complete=1 AND target_timestamp IN ({placeholders})",
             [symbol.strip().upper(), timeframe, *actuals.keys()]).fetchall()
         now = int(time.time())
         for row in rows:
@@ -312,8 +348,11 @@ def resolve_due_engine_forecasts(*, symbol: str, timeframe: str, candles: list[A
     return resolved
 
 def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
-                                     candles: list[Any], ensemble: dict[str, Any]) -> dict[str, int]:
+                                     candles: list[Any], ensemble: dict[str, Any],
+                                     account_mode: str = "unknown") -> dict[str, int]:
     """Journal each successful engine's horizon forecast once and resolve matured rows."""
+    if account_mode not in {"demo", "real"}:
+        raise ValueError("complete_engine_forecasts_require_explicit_account_mode")
     if timeframe not in _TIMEFRAME_SECONDS:
         raise ValueError("Unsupported timeframe")
     if len(candles) < 512:
@@ -326,11 +365,47 @@ def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
     if origin_timestamp <= 0 or not math.isfinite(origin_close) or origin_close <= 0:
         raise ValueError("Invalid forecast origin candle")
     resolved = resolve_due_engine_forecasts(symbol=symbol, timeframe=timeframe, candles=candles)
+    rows = ensemble.get("engines", []) if isinstance(ensemble, dict) else []
+    if not isinstance(rows, list):
+        rows = []
     if origin_timestamp + _TIMEFRAME_SECONDS[timeframe] > int(time.time()):
         return {"recorded": 0, "duplicates_or_existing": 0, "resolved": resolved,
-                "engines_seen": len(ensemble.get("engines", [])),
-                "skipped_open_origin_candle": 1}
-    rows = ensemble.get("engines", []) if isinstance(ensemble, dict) else []
+                "engines_seen": len(rows), "skipped_open_origin_candle": 1}
+    expected_engines = {
+        "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
+        "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m",
+    }
+    engine_ids = [
+        str(item.get("engine_id", "")).strip().lower()
+        for item in rows if isinstance(item, dict)
+    ]
+    forecast_lists = [
+        item.get("forecast_close") for item in rows if isinstance(item, dict)
+    ]
+    lengths = {len(values) for values in forecast_lists if isinstance(values, list)}
+    try:
+        engines_succeeded = int(ensemble.get("engines_succeeded", 0) or 0) if isinstance(ensemble, dict) else 0
+    except (TypeError, ValueError):
+        engines_succeeded = 0
+    complete_batch = (
+        isinstance(ensemble, dict)
+        and ensemble.get("complete") is True
+        and engines_succeeded == 8
+        and len(rows) == 8
+        and set(engine_ids) == expected_engines
+        and len(engine_ids) == 8
+        and len(forecast_lists) == 8
+        and len(lengths) == 1
+        and bool(lengths)
+        and 1 <= next(iter(lengths)) <= 12
+        and all(isinstance(values, list) and values
+                and all(not isinstance(value, bool) and isinstance(value, (int, float))
+                        and math.isfinite(float(value)) and float(value) > 0 for value in values)
+                for values in forecast_lists)
+    )
+    if not complete_batch:
+        return {"recorded": 0, "duplicates_or_existing": 0, "resolved": resolved,
+                "engines_seen": len(rows), "skipped_incomplete_ensemble": 1}
     recorded = duplicates = 0
     for engine in rows:
         if not isinstance(engine, dict):
@@ -346,7 +421,9 @@ def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
                 continue
             if not math.isfinite(forecast_close) or forecast_close <= 0:
                 continue
-            source_key = f"eight-engine:{symbol.strip().upper()}:{timeframe}:{engine_id}:{origin_timestamp}:{horizon}"
+            # Version the source key so previously stored partial/legacy rows
+            # cannot block a verified complete-batch observation for the same candle.
+            source_key = f"eight-engine-complete-v1:{account_mode}:{symbol.strip().upper()}:{timeframe}:{engine_id}:{origin_timestamp}:{horizon}"
             initialize_store()
             with _connect() as conn:
                 exists = conn.execute("SELECT 1 FROM forecast_observations WHERE source_key=?", (source_key,)).fetchone()
@@ -356,7 +433,8 @@ def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
             record_forecast(symbol=symbol, timeframe=timeframe, model=engine_id,
                 horizon_candles=horizon, origin_close=origin_close, forecast_close=forecast_close,
                 target_timestamp=origin_timestamp + _TIMEFRAME_SECONDS[timeframe] * horizon,
-                market_regime="unknown", source_key=source_key)
+                market_regime="unknown", source_key=source_key, account_mode=account_mode,
+                ensemble_complete=True)
             recorded += 1
     return {"recorded": recorded, "duplicates_or_existing": duplicates,
             "resolved": resolved, "engines_seen": len(rows)}

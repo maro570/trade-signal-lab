@@ -17,7 +17,7 @@ from typing import Any, Iterable
 
 
 DEFAULT_DB = Path(__file__).resolve().parents[1] / "backend" / "data" / "forecast_monitor.sqlite3"
-GROUP_FIELDS = ("symbol", "timeframe", "horizon_candles", "market_regime", "model")
+GROUP_FIELDS = ("account_mode", "symbol", "timeframe", "horizon_candles", "market_regime", "model")
 
 
 def _read_rows(db_path: Path) -> list[dict[str, Any]]:
@@ -33,9 +33,9 @@ def _read_rows(db_path: Path) -> list[dict[str, Any]]:
             raise ValueError("forecast_observations table is missing")
         columns = {row["name"] for row in conn.execute(
             "PRAGMA table_info(forecast_observations)")}
-        required = {"symbol", "timeframe", "model", "horizon_candles",
-                    "origin_close", "forecast_close", "actual_close",
-                    "created_at", "resolved_at"}
+        required = {"account_mode", "ensemble_complete", "symbol", "timeframe",
+                    "model", "horizon_candles", "origin_close", "forecast_close",
+                    "actual_close", "created_at", "resolved_at"}
         missing = sorted(required - columns)
         if missing:
             raise ValueError("forecast journal schema missing: " + ",".join(missing))
@@ -43,7 +43,7 @@ def _read_rows(db_path: Path) -> list[dict[str, Any]]:
         target_expr = "target_timestamp" if "target_timestamp" in columns else "NULL AS target_timestamp"
         query = f"""SELECT symbol,timeframe,model,horizon_candles,origin_close,
                            forecast_close,actual_close,created_at,resolved_at,
-                           {target_expr},{regime_expr}
+                           account_mode,ensemble_complete,{target_expr},{regime_expr}
                     FROM forecast_observations
                     WHERE actual_close IS NOT NULL
                     ORDER BY COALESCE(target_timestamp,resolved_at,created_at) ASC"""
@@ -58,6 +58,7 @@ def _valid_row(row: dict[str, Any]) -> bool:
         horizon = int(row["horizon_candles"])
         return (all(math.isfinite(v) and v > 0 for v in values)
                 and 1 <= horizon <= 12
+                and row.get("timeframe") in {"1m", "5m", "15m", "30m", "1h", "4h"}
                 and all(str(row.get(k, "")).strip() for k in ("symbol", "timeframe", "model")))
     except (KeyError, TypeError, ValueError, OverflowError):
         return False
@@ -65,11 +66,11 @@ def _valid_row(row: dict[str, Any]) -> bool:
 
 def metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
     if not rows:
-        return {"samples": 0, "mae": None, "smape_pct": None,
-                "directional_accuracy_pct": None}
+        return {"samples": 0, "directional_samples": 0, "non_directional_samples": 0,
+                "mae": None, "smape_pct": None, "directional_accuracy_pct": None}
     errors: list[float] = []
     smapes: list[float] = []
-    correct = 0
+    directional_rows = []
     for row in rows:
         origin = float(row["origin_close"])
         forecast = float(row["forecast_close"])
@@ -78,12 +79,19 @@ def metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
         denom = abs(forecast) + abs(actual)
         if denom > 1e-15:
             smapes.append(200.0 * abs(forecast - actual) / denom)
-        correct += int((forecast >= origin) == (actual >= origin))
+        if abs(actual - origin) > 1e-12:
+            directional_rows.append((origin, forecast, actual))
+    correct = sum((forecast > origin) == (actual > origin)
+                  for origin, forecast, actual in directional_rows)
     return {
         "samples": len(rows),
+        "directional_samples": len(directional_rows),
+        "non_directional_samples": len(rows) - len(directional_rows),
         "mae": round(sum(errors) / len(errors), 10),
         "smape_pct": round(sum(smapes) / len(smapes), 6) if smapes else None,
-        "directional_accuracy_pct": round(100.0 * correct / len(rows), 4),
+        "directional_accuracy_pct": (
+            round(100.0 * correct / len(directional_rows), 4) if directional_rows else None
+        ),
     }
 
 
@@ -104,7 +112,13 @@ def chronological_split(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, 
 
 def evaluate_rows(rows: Iterable[dict[str, Any]], minimum_samples: int = 30) -> dict[str, Any]:
     source_rows = [dict(row) for row in rows]
-    valid = [row for row in source_rows if _valid_row(row)]
+    verified = [
+        row for row in source_rows
+        if row.get("ensemble_complete") in (1, True)
+        and row.get("account_mode") in {"demo", "real"}
+    ]
+    unverified_rows = len(source_rows) - len(verified)
+    valid = [row for row in verified if _valid_row(row)]
     groups: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
     for row in valid:
         key = tuple(row.get(field) if row.get(field) not in (None, "") else "unknown"
@@ -114,30 +128,34 @@ def evaluate_rows(rows: Iterable[dict[str, Any]], minimum_samples: int = 30) -> 
     reports = []
     for key, cohort in sorted(groups.items(), key=lambda item: tuple(map(str, item[0]))):
         splits = chronological_split(cohort)
+        cohort_metrics = metrics(cohort)
+        directional_samples = cohort_metrics["directional_samples"]
         reports.append({
             "cohort": dict(zip(GROUP_FIELDS, key)),
-            "eligible_for_comparison": len(cohort) >= minimum_samples,
-            "eligibility_reason": None if len(cohort) >= minimum_samples else "insufficient_samples",
-            "total": metrics(cohort),
+            "eligible_for_comparison": directional_samples >= minimum_samples,
+            "eligibility_reason": None if directional_samples >= minimum_samples else "insufficient_directional_samples",
+            "total": cohort_metrics,
             "train": metrics(splits["train"]),
             "validation": metrics(splits["validation"]),
             "holdout": metrics(splits["holdout"]),
             "holdout_policy": "untouched_report_only_no_parameter_tuning",
         })
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "created_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "source": "forecast_observations_read_only",
         "rows_seen": len(source_rows),
+        "verified_rows": len(verified),
+        "unverified_rows": unverified_rows,
         "valid_rows": len(valid),
-        "invalid_rows": len(source_rows) - len(valid),
+        "invalid_rows": len(verified) - len(valid),
         "minimum_samples": minimum_samples,
         "grouping": list(GROUP_FIELDS),
         "groups": reports,
         "engine_count_changed": False,
         "engine_weights_changed": False,
         "orders_sent": False,
-        "warning": "Forecast accuracy is not trading profitability. Groups are not pooled across symbols, timeframes, horizons, regimes, or models.",
+        "warning": "Only complete eight-engine batches with explicit Demo/Real provenance are eligible. Legacy/unverified rows are preserved but excluded; flat outcomes are excluded from directional accuracy. Forecast accuracy is not trading profitability, and cohorts are not pooled across accounts, symbols, timeframes, horizons, regimes, or models.",
     }
 
 

@@ -95,7 +95,7 @@ def test_central_controller_endpoint_is_admin_protected_and_read_only(monkeypatc
 
     monkeypatch.setenv("APP_CONFIG_TOKEN", "w" * 40)
     monkeypatch.setenv("TSL_AI_LEARNING_DB_PATH", str(tmp_path / "workflow.sqlite3"))
-    monkeypatch.setattr(central_ai_controller, "status", lambda: {
+    monkeypatch.setattr(central_ai_controller, "status", lambda account_mode="demo": {
         "controller": "central_ai_supervisor", "engine_count": 8, "strategy_count": 6,
         "broker_execution": False, "real_trading_enabled": False,
     })

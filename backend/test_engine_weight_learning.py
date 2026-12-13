@@ -50,7 +50,7 @@ def test_different_timeframes_are_not_compared():
 
 
 
-def test_engine_weight_learning_is_demo_only_and_rejects_real_proposals():
+def test_engine_weight_learning_keeps_demo_and_real_evidence_separate():
     current = _config()
     rows = []
     for model in ("chronos_2", "toto_2_4m"):
@@ -69,9 +69,13 @@ def test_engine_weight_learning_is_demo_only_and_rejects_real_proposals():
     assert demo["toto_2_4m"]["action"] == "suggest_small_decrease"
     assert demo_config["engines"]["chronos_2"]["weight"] == 1.05
     assert demo_config["engines"]["toto_2_4m"]["weight"] == 0.95
-    with pytest.raises(ValueError, match="restricted to Demo"):
-        learning.suggest_engine_weights(rows, current, account_mode="real")
-    with pytest.raises(ValueError, match="restricted to Demo"):
+    real_config, real_suggestions = learning.suggest_engine_weights(rows, current, account_mode="real")
+    real = {x["engine"]: x for x in real_suggestions}
+    assert real["toto_2_4m"]["action"] == "suggest_small_increase"
+    assert real["chronos_2"]["action"] == "suggest_small_decrease"
+    assert real_config["engines"]["toto_2_4m"]["weight"] == 1.05
+    assert real_config["engines"]["chronos_2"]["weight"] == 0.95
+    with pytest.raises(ValueError, match="explicit Demo or Real"):
         learning.suggest_engine_weights(rows, current, account_mode=None)
 
 
@@ -89,3 +93,48 @@ def test_unknown_account_provenance_is_excluded_from_mode_specific_learning():
     assert proposed == current
     assert all(x["action"] == "hold_insufficient_comparable_forward_samples"
                for x in suggestions)
+
+
+
+def test_flat_actual_moves_are_excluded_from_engine_directional_accuracy():
+    current = _config()
+    rows = []
+    for index in range(30):
+        # Engine A forecasts the actual upward move accurately.
+        rows.append({"account_mode": "real", "symbol": "EURUSD", "timeframe": "5m",
+            "horizon_candles": 1, "model": "chronos_2", "origin_close": 1.1,
+            "forecast_close": 1.101, "actual_close": 1.102})
+        # Engine B predicts down, but the realized price is flat. Flat outcomes
+        # must not be counted as successful SELL direction calls.
+        rows.append({"account_mode": "real", "symbol": "EURUSD", "timeframe": "5m",
+            "horizon_candles": 1, "model": "granite_ttm_r2", "origin_close": 1.1,
+            "forecast_close": 1.099, "actual_close": 1.1})
+    _, suggestions = learning.suggest_engine_weights(rows, current, minimum_samples=30, account_mode="real")
+    by_engine = {row["engine"]: row for row in suggestions}
+    assert by_engine["granite_ttm_r2"]["mean_directional_accuracy_pct"] is None
+    assert by_engine["granite_ttm_r2"]["directional_samples"] == 0
+    assert by_engine["granite_ttm_r2"]["action"] == "hold_insufficient_comparable_forward_samples"
+
+
+
+def test_flat_rows_do_not_satisfy_minimum_directional_sample_gate():
+    current = _config()
+    rows = []
+    for model in ("chronos_2", "toto_2_4m"):
+        for index in range(30):
+            # Each engine has 30 resolved rows, but only one has direction.
+            actual = 1.1 if index < 29 else 1.101
+            forecast = 1.101 if model == "chronos_2" else 1.099
+            rows.append({"account_mode": "demo", "symbol": "EURUSD", "timeframe": "5m",
+                "horizon_candles": 1, "model": model, "origin_close": 1.1,
+                "forecast_close": forecast, "actual_close": actual})
+
+    proposed, suggestions = learning.suggest_engine_weights(
+        rows, current, minimum_samples=30, account_mode="demo"
+    )
+
+    assert proposed == current
+    by_engine = {row["engine"]: row for row in suggestions}
+    for model in ("chronos_2", "toto_2_4m"):
+        assert by_engine[model]["action"] == "hold_insufficient_comparable_forward_samples"
+        assert by_engine[model]["directional_samples"] == 1

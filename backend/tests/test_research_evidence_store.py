@@ -75,10 +75,24 @@ def test_safe_account_mode_provenance_is_preserved(tmp_path, monkeypatch):
 def test_research_optimizer_packet_is_visible_but_never_approval_authority(monkeypatch):
     import main
 
-    monkeypatch.setattr(main.research_evidence_store, "latest_bundle", lambda: {
+    monkeypatch.setattr(main.research_evidence_store, "latest_bundle", lambda account_mode="demo": {
         "status": "available",
         "generated_at_utc": "2026-12-09T00:00:00Z",
         "reports": {
+            "engine_weight_proposals": {
+                "status": "available",
+                "summary": {
+                    "status": "available", "cohort_count": 2,
+                    "proposals": [
+                        {"cohort": {"account_mode": "demo", "symbol": "EURUSD",
+                                    "timeframe": "5m", "horizon_candles": 1},
+                         "candidates": [{"engine": "chronos_2"}]},
+                        {"cohort": {"account_mode": "real", "symbol": "EURUSD",
+                                    "timeframe": "5m", "horizon_candles": 1},
+                         "candidates": [{"engine": "tirex"}]},
+                    ],
+                },
+            },
             "strategy_parameter_optimizer": {
                 "status": "available",
                 "summary": {
@@ -102,4 +116,65 @@ def test_research_optimizer_packet_is_visible_but_never_approval_authority(monke
     assert packet["holdout_passed_research_candidates"] == 1
     assert packet["candidates"][0]["candidate_minimum_strength"] == 2
     assert packet["approval_eligible"] is False
+    assert packet["engine_weight_research"]["cohort_count"] == 1
+    assert len(packet["engine_weight_research"]["groups"]) == 1
+    assert packet["engine_weight_research"]["groups"][0]["account_mode"] == "demo"
     assert packet["block_reason"] == "research_worker_summary_is_not_server_verified_exness_demo_cost_evidence"
+
+
+
+def test_latest_bundle_filters_forecast_and_engine_evidence_by_account_mode(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_RESEARCH_EVIDENCE_DB_PATH", str(tmp_path / "account-evidence.sqlite3"))
+    value = bundle()
+    value["reports"]["forecast_benchmark"]["summary"] = {
+        "rows_seen": 100, "verified_rows": 80, "unverified_rows": 20,
+        "valid_rows": 80, "invalid_rows": 0,
+        "groups": [
+            {"cohort": {"account_mode": "demo", "symbol": "EURUSD"},
+             "total": {"samples": 30}},
+            {"cohort": {"account_mode": "real", "symbol": "EURUSD"},
+             "total": {"samples": 50}},
+        ],
+    }
+    value["reports"]["engine_weight_proposals"] = {
+        "status": "available",
+        "summary": {
+            "status": "available", "cohort_count": 2,
+            "proposals": [
+                {"cohort": {"account_mode": "demo", "symbol": "EURUSD"}, "candidates": []},
+                {"cohort": {"account_mode": "real", "symbol": "EURUSD"}, "candidates": []},
+            ],
+        },
+    }
+    value["reports"]["strategy_parameter_optimizer"]["summary"] = {
+        "status": "candidates_available",
+        "account_mode": "research_dataset_unverified",
+        "changes": [],
+    }
+    store.save_bundle(value)
+
+    demo = store.latest_bundle(account_mode="demo")
+    real = store.latest_bundle(account_mode="real")
+
+    assert demo["account_mode"] == "demo"
+    assert [row["cohort"]["account_mode"] for row in
+            demo["reports"]["forecast_benchmark"]["summary"]["groups"]] == ["demo"]
+    assert demo["reports"]["forecast_benchmark"]["summary"]["account_verified_samples"] == 30
+    assert "unverified_rows" not in demo["reports"]["forecast_benchmark"]["summary"]
+    assert [row["cohort"]["account_mode"] for row in
+            demo["reports"]["engine_weight_proposals"]["summary"]["proposals"]] == ["demo"]
+    assert "strategy_parameter_optimizer" in demo["reports"]
+
+    assert real["account_mode"] == "real"
+    assert [row["cohort"]["account_mode"] for row in
+            real["reports"]["forecast_benchmark"]["summary"]["groups"]] == ["real"]
+    assert [row["cohort"]["account_mode"] for row in
+            real["reports"]["engine_weight_proposals"]["summary"]["proposals"]] == ["real"]
+    assert "strategy_parameter_optimizer" not in real["reports"]
+
+
+def test_latest_bundle_rejects_invalid_account_mode(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_RESEARCH_EVIDENCE_DB_PATH", str(tmp_path / "invalid-account-mode.sqlite3"))
+    store.save_bundle(bundle())
+    with pytest.raises(ValueError, match="account_mode must be demo or real"):
+        store.latest_bundle(account_mode="all")

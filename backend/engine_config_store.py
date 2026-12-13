@@ -7,6 +7,21 @@ import json, math, os, sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+import contextvars
+from contextlib import contextmanager
+
+_ACCOUNT_MODE = contextvars.ContextVar("engine_config_account_mode", default="demo")
+
+@contextmanager
+def account_scope(mode: str):
+    if mode not in {"demo", "real"}:
+        raise ValueError("account_mode must be demo or real")
+    token = _ACCOUNT_MODE.set(mode)
+    try:
+        yield
+    finally:
+        _ACCOUNT_MODE.reset(token)
+
 from timeframe_catalog import TIMEFRAMES as SUPPORTED_TIMEFRAMES
 
 ENGINE_IDS = ("chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
@@ -17,8 +32,13 @@ TIMEFRAMES = SUPPORTED_TIMEFRAMES
 def _path() -> Path:
     configured = os.getenv("TSL_ENGINE_CONFIG_DB_PATH", "").strip()
     if configured:
-        return Path(configured)
-    return Path(os.getenv("TSL_DATA_DIR", str(Path(__file__).resolve().parent / "data"))) / "engine_config.sqlite3"
+        path = Path(configured)
+        if _ACCOUNT_MODE.get() == "real":
+            path = path.with_name(path.stem + ".real" + path.suffix)
+        return path
+    base = Path(os.getenv("TSL_DATA_DIR", str(Path(__file__).resolve().parent / "data")))
+    suffix = ".real" if _ACCOUNT_MODE.get() == "real" else ""
+    return base / ("engine_config" + suffix + ".sqlite3")
 
 
 def _defaults() -> dict[str, Any]:

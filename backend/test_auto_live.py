@@ -43,8 +43,9 @@ def test_state_roundtrip(tmp_path, monkeypatch):
 def test_backend_restart_disarms_engine_and_clears_pending_candidate(tmp_path, monkeypatch):
     import main
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "restart.db"))
+    al.select_account("real")
     al.set_state(
-        armed="1", account_mode="real",
+        armed="1",
         pending_candidate="stale-candidate",
         pending_candidate_id="real-EURUSD-5m-123-BUY", pending_expires_at="9999999999",
     )
@@ -211,7 +212,8 @@ def test_approval_mode_cannot_disable_confirmation_before_live_lifecycle_is_read
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "approval-mode.db"))
     monkeypatch.setenv("APP_CONFIG_TOKEN", "a" * 40)
     monkeypatch.setattr(main, "_auto_live_flags", lambda mode: None)
-    al.set_state(armed="1", account_mode="real", require_trade_approval="1",
+    al.select_account("real")
+    al.set_state(armed="1", require_trade_approval="1",
                  pending_candidate='{"candidate_id":"real-EURUSD-5m-123-buy"}',
                  pending_candidate_id="real-EURUSD-5m-123-buy")
     response = TestClient(main.app).post("/exness/live/auto/approval-mode",
@@ -256,6 +258,8 @@ def _patch_auto_pipeline(monkeypatch, tmp_path, *, strategy_direction="WAIT"):
     calls = {"engine": 0}
     def run_engine(*args, **kwargs):
         calls["engine"] += 1
+        calls["engine_config"] = kwargs.get("engine_config")
+        calls["account_mode"] = kwargs.get("engine_config", {}).get("account_mode")
         return engine_report
     monkeypatch.setattr(eight_engine_runtime, "run_eight_engine_ensemble", run_engine)
     strategy_report = {"direction": strategy_direction, "market_regime": "trend",
@@ -272,9 +276,30 @@ def _patch_auto_pipeline(monkeypatch, tmp_path, *, strategy_direction="WAIT"):
 
 def test_auto_cycle_runs_all_eight_engines_even_when_strategy_direction_is_wait(tmp_path, monkeypatch):
     main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="WAIT")
-    al.set_state(armed="1", account_mode="real", instrument="EURUSD", timeframe="5m")
+    al.select_account("real")
+    al.set_state(armed="1", instrument="EURUSD", timeframe="5m")
     result = main._auto_live_cycle()
     assert calls["engine"] == 1
+    assert result["decision"] == "WAIT"
+
+
+def test_auto_cycle_passes_selected_account_engine_weights_to_ensemble(tmp_path, monkeypatch):
+    main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="WAIT")
+    engine_ids = (
+        "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
+        "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m",
+    )
+    config = {"revision": 17, "account_mode": "real",
+        "global": {"minimum_active_engines": 8, "maximum_dispersion_pct": 2.0},
+        "engines": {key: {"enabled": True, "weight": 1.25, "timeframes": ["5m"]}
+                    for key in engine_ids}}
+    monkeypatch.setattr(main.engine_config_store, "get_config", lambda: config)
+    al.select_account("real")
+    al.set_state(armed="1", instrument="EURUSD", timeframe="5m")
+    result = main._auto_live_cycle()
+    assert calls["engine"] == 1
+    assert calls.get("engine_config") is config
+    assert calls["account_mode"] == "real"
     assert result["decision"] == "WAIT"
 
 
@@ -285,7 +310,8 @@ def test_auto_cycle_preserves_real_account_mode_in_pending_candidate(tmp_path, m
         "volume": "0.01", "notional": "1100.00", "account_currency": "USD",
         "risk_reward": 1.33, "status": "pretrade_checks_passed_waiting_for_explicit_approval",
     })
-    al.set_state(armed="1", account_mode="real", instrument="EURUSD", timeframe="5m",
+    al.select_account("real")
+    al.set_state(armed="1", instrument="EURUSD", timeframe="5m",
                  position_value="1100")
     result = main._auto_live_cycle()
     assert calls["engine"] == 1
@@ -459,10 +485,11 @@ def test_lifecycle_force_checks_unarmed_configured_account_and_keeps_account_sta
     monkeypatch.setattr(main.ExnessReadOnlyClient, "from_profile", FakeReadClient.from_profile)
     result = main._reconcile_live_lifecycle("demo", force=True)
     assert result["status"] == "healthy"
-    state = auto_live.get_state()
-    assert state["lifecycle_demo_status"] == "healthy"
-    assert state["lifecycle_demo_positions_count"] == "0"
-    assert state["lifecycle_status"] == "not_checked"
+    demo_state = auto_live.get_state("demo")
+    real_state = auto_live.get_state("real")
+    assert demo_state["lifecycle_status"] == "healthy"
+    assert demo_state["lifecycle_positions_count"] == "0"
+    assert real_state["lifecycle_status"] == "not_checked"
 
 
 def test_unarmed_account_lifecycle_failure_does_not_halt_other_selected_account(monkeypatch, tmp_path):
@@ -489,11 +516,12 @@ def test_unarmed_account_lifecycle_failure_does_not_halt_other_selected_account(
     with pytest.raises(ValueError, match="open_position_missing_broker_side_sl_tp"):
         main._reconcile_live_lifecycle("demo", force=True)
     assert halted == []
-    state = auto_live.get_state()
-    assert state["lifecycle_demo_status"] == "degraded"
-    assert state["lifecycle_status"] == "healthy"
-    assert state["armed"] == "1"
-    assert state["account_mode"] == "real"
+    demo_state = auto_live.get_state("demo")
+    real_state = auto_live.get_state("real")
+    assert demo_state["lifecycle_status"] == "degraded"
+    assert real_state["lifecycle_status"] == "healthy"
+    assert real_state["armed"] == "1"
+    assert auto_live.active_account() == "real"
 
 
 def test_market_data_cooldown_state_persists(tmp_path, monkeypatch):
@@ -584,3 +612,104 @@ def test_auto_live_candles_blocks_stale_or_recently_gapped_series():
         def read_candles(self, *args): return {"candles": rows}
     with pytest.raises(ValueError, match="recent_candle_gap"):
         main._auto_live_candles(FakeClient(), "EURUSD", "5m", 512)
+
+
+
+def test_rearming_clears_stale_pending_candidate_but_preserves_learning_progress(tmp_path, monkeypatch):
+    import main
+
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "rearm-candidate.db"))
+    al.select_account("demo")
+    al.set_state(
+        account_mode="demo",
+        instrument="EURUSD",
+        timeframe="5m",
+        scan_all="1",
+        scan_cursor="23",
+        scan_candle_cursors='{"EURUSD|5m":12345}',
+        pending_candidate='{"candidate_id":"old-EURUSD-5m"}',
+        pending_candidate_id="old-EURUSD-5m",
+        pending_expires_at="9999999999",
+        orders_sent="4",
+    )
+
+    resume = main._auto_live_resume_fields("demo", "GBPUSD", "15m", False)
+
+    assert resume["pending_candidate"] == ""
+    assert resume["pending_candidate_id"] == ""
+    assert resume["pending_expires_at"] == "0"
+    assert resume["scan_cursor"] == "0"
+    # Durable progress/evidence counters are not reset by starting a new session.
+    assert resume["orders_sent"] == "4"
+
+
+def test_incomplete_eight_engine_batch_is_not_written_to_calibration_journal(tmp_path, monkeypatch):
+    import main
+    import eight_engine_runtime
+    import forecast_monitor
+
+    _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
+    incomplete = {
+        "complete": False,
+        "engines_expected": 8,
+        "engines_succeeded": 7,
+        "minimum_active_engines": 8,
+        "active_engine_ids": ["chronos_2"],
+        "engines": [{"engine_id": "chronos_2"}],
+        "failures": [{"engine_id": "tirex", "error": "memory_guard"}],
+        "research_direction": "BUY",
+    }
+    monkeypatch.setattr(eight_engine_runtime, "run_eight_engine_ensemble",
+                        lambda *args, **kwargs: incomplete)
+    journal_calls = []
+    monkeypatch.setattr(forecast_monitor, "record_engine_ensemble_forecasts",
+                        lambda **kwargs: journal_calls.append(kwargs) or {"recorded": 1})
+    al.select_account("demo")
+    al.set_state(armed="1", instrument="EURUSD", timeframe="5m")
+
+    result = main._auto_live_cycle()
+
+    assert result["decision"] == "WAIT"
+    assert "eight_engine_ensemble_incomplete" in result["reason"]
+    assert journal_calls == []
+
+def test_configured_live_volume_cap_rejects_malformed_or_nonpositive_values(monkeypatch):
+    import main
+    import pytest
+
+    for raw in ("abc", "", "NaN", "Infinity", "0", "-0.01"):
+        monkeypatch.setenv("LIVE_TRADING_MAX_VOLUME", raw)
+        with pytest.raises(ValueError, match="configured_volume_cap_invalid"):
+            main._configured_live_volume_cap()
+
+    monkeypatch.setenv("LIVE_TRADING_MAX_VOLUME", "0.02")
+    assert str(main._configured_live_volume_cap()) == "0.02"
+
+def test_multiple_positions_refusal_does_not_pin_all_assets_scanner(tmp_path, monkeypatch):
+    import main
+    import forecast_monitor
+    import strategy_forward_monitor
+
+    main, _ = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
+    monkeypatch.setattr(main, "_auto_scan_universe", lambda *a, **k: ["EURUSD", "GBPUSD"])
+    monkeypatch.setattr(forecast_monitor, "record_engine_ensemble_forecasts",
+                        lambda **kwargs: {"recorded": 0})
+    monkeypatch.setattr(strategy_forward_monitor, "record_and_resolve",
+                        lambda **kwargs: {"recorded": 0})
+    def refuse_ambiguous_close(*args, **kwargs):
+        raise ValueError("exit_refused_multiple_positions_for_instrument")
+    monkeypatch.setattr(main, "_auto_live_close_opposite_position", refuse_ambiguous_close)
+
+    al.select_account("demo")
+    al.set_state(armed="1", account_mode="demo", instrument="EURUSD",
+                 timeframe="5m", scan_all="1", scan_cursor="0",
+                 scan_processed="0", orders_sent="0")
+
+    result = main._auto_live_cycle()
+    state = al.get_state()
+
+    assert result["decision"] == "WAIT"
+    assert result["reason"] == "opposite_signal_exit_refused_multiple_positions"
+    assert state["scan_cursor"] == "1"
+    assert state["scan_processed"] == "1"
+    assert state["orders_sent"] == "0"

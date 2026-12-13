@@ -33,3 +33,17 @@ def test_upload_requires_https_or_loopback(tmp_path):
         assert "HTTPS" in str(exc)
     else:
         raise AssertionError("remote HTTP endpoint must be rejected")
+
+
+
+def test_bundle_preserves_account_mode_but_still_removes_account_identifiers(tmp_path):
+    (tmp_path / "forecast-benchmark.json").write_text(json.dumps({
+        "groups": [{"cohort": {"account_mode": "demo", "account_id": "sensitive",
+                                "symbol": "EURUSD", "model": "Chronos-2"}}]
+    }), encoding="utf-8")
+
+    bundle = build_bundle(tmp_path)
+    cohort = bundle["reports"]["forecast_benchmark"]["summary"]["groups"][0]["cohort"]
+
+    assert cohort["account_mode"] == "demo"
+    assert "account_id" not in cohort
