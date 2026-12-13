@@ -453,3 +453,51 @@ def test_explicit_start_rearms_only_requested_account_inside_switch_lock(monkeyp
     assert auto_live.get_state("real")["armed"] == "1"
     assert auto_live.get_state("demo")["instrument"] == "EURUSD"
     assert auto_live.get_state("real")["instrument"] == "XAUUSD"
+
+
+
+def test_central_research_does_not_calibrate_partial_engine_ensemble(monkeypatch, tmp_path):
+    import central_ai_controller
+    import decision_fusion
+    import eight_engine_runtime
+    import engine_config_store
+    import exness_universe
+    import forecast_monitor
+    import strategy_config_store
+    import strategy_engine
+    import strategy_forward_monitor
+
+    monkeypatch.setenv("TSL_ENGINE_CONFIG_DB_PATH", str(tmp_path / "engines.sqlite3"))
+    monkeypatch.setenv("TSL_STRATEGY_CONFIG_DB_PATH", str(tmp_path / "strategies.sqlite3"))
+    incomplete = {
+        "complete": False,
+        "engines_expected": 8,
+        "engines_succeeded": 7,
+        "engines": [{"engine_id": "chronos_2"}],
+        "failures": [{"engine_id": "tirex", "error": "memory_guard"}],
+        "research_direction": "WAIT",
+    }
+    monkeypatch.setattr(eight_engine_runtime, "run_eight_engine_ensemble",
+                        lambda *args, **kwargs: incomplete)
+    monkeypatch.setattr(strategy_engine, "evaluate_strategies",
+                        lambda *args, **kwargs: {"direction": "WAIT", "strategy_signals": []})
+    monkeypatch.setattr(decision_fusion, "fuse_research_decisions",
+                        lambda *args, **kwargs: {"direction": "WAIT", "blockers": ["incomplete_ensemble"]})
+    monkeypatch.setattr(exness_universe, "infer_category",
+                        lambda symbol: ("forex_candidate", "test"))
+    monkeypatch.setattr(strategy_forward_monitor, "record_and_resolve",
+                        lambda **kwargs: {"recorded": 0, "resolved": 0})
+    forecast_calls = []
+    monkeypatch.setattr(forecast_monitor, "record_engine_ensemble_forecasts",
+                        lambda **kwargs: forecast_calls.append(kwargs) or {"recorded": 1})
+
+    candles = [{"open": 1.1, "high": 1.11, "low": 1.09, "close": 1.1}
+               for _ in range(512)]
+    result = central_ai_controller.run_research_analysis(
+        symbol="EURUSD", timeframe="5m", candles=candles, account_mode="demo"
+    )
+
+    assert result["forward_calibration_journal"]["recorded"] == 0
+    assert result["forward_calibration_journal"]["reason"] == "incomplete_eight_engine_ensemble"
+    assert result["forward_calibration_journal"]["engines_succeeded"] == 7
+    assert forecast_calls == []
