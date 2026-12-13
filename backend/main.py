@@ -1544,7 +1544,7 @@ async def ai_supervisor_demo_history_review(
                 "order_history_api_window_complete": orders_complete,
                 "reviewers": {}, "settings_changed": False, "orders_sent": False,
                 "real_trading_enabled_by_ai": False,
-                "next_step": "Finish both the Exness Demo deals and closed-orders history windows before requesting the four-agent review.",
+                "next_step": "Finish both the Exness Demo deals and closed-orders history windows before requesting the five-provider review.",
             }
         strategy_config = strategy_config_store.get_config()
         engine_config = engine_config_store.get_config()
@@ -1572,7 +1572,7 @@ async def ai_supervisor_demo_history_review(
         estimated_tokens = _estimate_ai_tokens(snapshot, 900)
         run_id = str(time.time_ns())
         reviewers = {}
-        review_provider_order = ["gemini", "groq", "cloudflare", "zai"]
+        review_provider_order = ["gemini", "groq", "cloudflare", "zai", "freellmapi"]
         for provider in review_provider_order:
             if not configured.get(provider, {}).get("configured"):
                 reviewers[provider] = {"status": "skipped_not_configured"}
@@ -1621,6 +1621,7 @@ async def ai_supervisor_demo_history_review(
             "status": "reviewed" if successful else "no_successful_reviewer",
             "reviewers": reviewers, "successful_reviewers": successful,
             "all_four_reviewers_succeeded": all(name in successful for name in ("gemini", "groq", "cloudflare", "zai")),
+            "all_five_reviewers_succeeded": all(name in successful for name in ("gemini", "groq", "cloudflare", "zai", "freellmapi")),
             "provider_router": ai_provider_router.status(),
             "raw_deals_or_identifiers_sent_to_ai": False,
             "settings_changed": False, "settings_recommendations_require_manual_review": True,
