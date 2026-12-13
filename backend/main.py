@@ -3195,9 +3195,6 @@ def _auto_live_cycle_for_active_account() -> dict:
             candles[-512:], timeframe, prediction_length=3,
             engine_config=engine_config_store.get_config())
         from forecast_monitor import record_engine_ensemble_forecasts
-        calibration_journal = record_engine_ensemble_forecasts(
-            symbol=instrument, timeframe=timeframe, candles=candles[-512:], ensemble=engine_report,
-            account_mode=mode)
         if (engine_report.get("complete") is not True
                 or int(engine_report.get("engines_succeeded", 0)) != 8):
             # Do not advance the all-assets scanner or candle cursor on a resource
@@ -3208,6 +3205,11 @@ def _auto_live_cycle_for_active_account() -> dict:
                 for item in engine_report.get("failures", []) if isinstance(item, dict)
             ]
             return done("WAIT", "eight_engine_ensemble_incomplete:" + ",".join(failure_ids))
+        # Only complete eight-engine batches enter calibration; partial forecasts
+        # are not comparable to full ensembles and must never pollute the journal.
+        calibration_journal = record_engine_ensemble_forecasts(
+            symbol=instrument, timeframe=timeframe, candles=candles[-512:], ensemble=engine_report,
+            account_mode=mode)
         consensus = fuse_research_decisions(engine_report, strategy_report)
         exit_result = _auto_live_close_opposite_position(
             client, mode, instrument, timeframe, candle_ts, consensus, research_only
@@ -3508,9 +3510,11 @@ def _auto_live_resume_fields(account_mode: str, instrument: str, timeframe: str,
         "scan_last_timeframe": previous.get("scan_last_timeframe", "") if preserve_scan else "",
         "scan_candle_cursors": previous.get("scan_candle_cursors", "{}") if preserve_scan else "{}",
         "scan_recent_candidates": previous.get("scan_recent_candidates", "[]") if preserve_scan else "[]",
-        "pending_candidate": previous.get("pending_candidate", ""),
-        "pending_expires_at": previous.get("pending_expires_at", "0"),
-        "pending_candidate_id": previous.get("pending_candidate_id", ""),
+        # A new start/re-arm is a new execution session. Never carry an old
+        # candidate across a changed instrument, timeframe or research mode.
+        "pending_candidate": "",
+        "pending_expires_at": "0",
+        "pending_candidate_id": "",
         "last_decision": previous.get("last_decision", ""),
         "last_reason": previous.get("last_reason", ""),
     }
