@@ -684,3 +684,32 @@ def test_configured_live_volume_cap_rejects_malformed_or_nonpositive_values(monk
 
     monkeypatch.setenv("LIVE_TRADING_MAX_VOLUME", "0.02")
     assert str(main._configured_live_volume_cap()) == "0.02"
+
+def test_multiple_positions_refusal_does_not_pin_all_assets_scanner(tmp_path, monkeypatch):
+    import main
+    import forecast_monitor
+    import strategy_forward_monitor
+
+    main, _ = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
+    monkeypatch.setattr(main, "_auto_scan_universe", lambda *a, **k: ["EURUSD", "GBPUSD"])
+    monkeypatch.setattr(forecast_monitor, "record_engine_ensemble_forecasts",
+                        lambda **kwargs: {"recorded": 0})
+    monkeypatch.setattr(strategy_forward_monitor, "record_and_resolve",
+                        lambda **kwargs: {"recorded": 0})
+    def refuse_ambiguous_close(*args, **kwargs):
+        raise ValueError("exit_refused_multiple_positions_for_instrument")
+    monkeypatch.setattr(main, "_auto_live_close_opposite_position", refuse_ambiguous_close)
+
+    al.select_account("demo")
+    al.set_state(armed="1", account_mode="demo", instrument="EURUSD",
+                 timeframe="5m", scan_all="1", scan_cursor="0",
+                 scan_processed="0", orders_sent="0")
+
+    result = main._auto_live_cycle()
+    state = al.get_state()
+
+    assert result["decision"] == "WAIT"
+    assert result["reason"] == "opposite_signal_exit_refused_multiple_positions"
+    assert state["scan_cursor"] == "1"
+    assert state["scan_processed"] == "1"
+    assert state["orders_sent"] == "0"
