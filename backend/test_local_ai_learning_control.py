@@ -41,6 +41,7 @@ def test_local_ai_forward_forecast_metrics_are_demo_only(monkeypatch):
 
     assert queries
     assert "account_mode='demo'" in queries[0]
+    assert "ensemble_complete=1" in queries[0]
     assert report["account_mode"] == "demo"
     assert report["pending_or_unresolved_included"] is False
     assert report["automatic_engine_changes"] is False
