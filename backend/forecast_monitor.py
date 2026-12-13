@@ -217,7 +217,9 @@ def _model_diagnostics(rows: list[dict[str, Any]], *, minimum_samples: int,
                        "window_samples": recent_window, "recent": recent,
                        "previous": previous,
                        "mae_ratio_recent_vs_previous": round(mae_ratio, 4) if mae_ratio is not None else None,
-                       "directional_accuracy_change_pp": round(direction_delta, 4),
+                       "directional_accuracy_change_pp": (
+                           round(direction_delta, 4) if direction_delta is not None else None
+                       ),
                        "note": "Research alert only; does not disable, promote, or switch models."})
 
     eligible = [item for item in leaderboard if item["eligible"]]
