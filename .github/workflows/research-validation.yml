@@ -1,11 +1,23 @@
 name: Research stack validation
 
-# Automated checks run in CircleCI; this GitHub workflow is manual fallback only.
 on:
+  push:
+    branches: [main]
+    paths:
+      - "research/**"
+      - ".github/workflows/research-validation.yml"
+  pull_request:
+    paths:
+      - "research/**"
+      - ".github/workflows/research-validation.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: research-validation-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   research-tests:
@@ -27,7 +39,7 @@ jobs:
       - name: Run research tests
         run: python -m pytest -q research/tests
       - name: Check Promptfoo provider JavaScript
-        run: node --check research/ai-evals/reviewProvider.mjs && node --check research/ai-evals/assertions.cjs
+        run: node --input-type=module --check < research/ai-evals/reviewProvider.mjs && node --check research/ai-evals/assertions.cjs
       - name: Test Promptfoo provider and safety assertions without live services
         run: node --test research/ai-evals/test_promptfoo.mjs
 
