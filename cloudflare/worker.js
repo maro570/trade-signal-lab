@@ -1,15 +1,129 @@
 const ORIGIN = "https://bakar.prod.page";
 
+function tokenEqual(left, right) {
+  const a = new TextEncoder().encode(String(left || ""));
+  const b = new TextEncoder().encode(String(right || ""));
+  if (a.length !== b.length || a.length === 0) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+async function proxyBlitzMcp(request, env, requestId) {
+  if (request.method !== "POST") {
+    return new Response("Method not allowed", {
+      status: 405,
+      headers: { allow: "POST", "cache-control": "no-store" },
+    });
+  }
+
+  // Match the secret names already bound to the deployed Worker.
+  const callerToken = env?.TSL_API_TOKEN || "";
+  const blitzToken = env?.BLITZ_API_TOKEN || "";
+  const auth = request.headers.get("authorization") || "";
+  const supplied = auth.toLowerCase().startsWith("bearer ")
+    ? auth.slice(7).trim()
+    : "";
+
+  if (String(callerToken).length < 32 || !blitzToken) {
+    return Response.json(
+      { error: "blitz_gateway_not_configured" },
+      { status: 503, headers: { "cache-control": "no-store" } },
+    );
+  }
+  if (!tokenEqual(supplied, callerToken)) {
+    return Response.json(
+      { error: "authentication_required" },
+      {
+        status: 401,
+        headers: {
+          "www-authenticate": "Bearer",
+          "cache-control": "no-store",
+        },
+      },
+    );
+  }
+
+  const contentType = request.headers.get("content-type") || "";
+  if (!contentType.toLowerCase().includes("application/json")) {
+    return new Response("Content-Type must be application/json", {
+      status: 415,
+      headers: { "cache-control": "no-store" },
+    });
+  }
+  const declaredLength = Number(request.headers.get("content-length") || 0);
+  if (declaredLength > 256 * 1024) {
+    return new Response("Request body too large", {
+      status: 413,
+      headers: { "cache-control": "no-store" },
+    });
+  }
+  const raw = await request.arrayBuffer();
+  if (raw.byteLength > 256 * 1024) {
+    return new Response("Request body too large", {
+      status: 413,
+      headers: { "cache-control": "no-store" },
+    });
+  }
+
+  const headers = new Headers({
+    authorization: `Bearer ${blitzToken}`,
+    "content-type": "application/json",
+    accept: request.headers.get("accept") || "application/json, text/event-stream",
+  });
+  for (const name of ["mcp-protocol-version", "mcp-session-id", "last-event-id"]) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  headers.set("x-tsl-request-id", requestId);
+
+  let upstream;
+  try {
+    upstream = await fetch(new Request("https://mcp.blitz.cloud/mcp", {
+      method: "POST",
+      headers,
+      body: raw,
+      redirect: "manual",
+    }));
+  } catch {
+    return Response.json(
+      { error: "blitz_upstream_unreachable", request_id: requestId },
+      { status: 502, headers: { "cache-control": "no-store" } },
+    );
+  }
+
+  const responseHeaders = new Headers();
+  for (const name of ["content-type", "mcp-session-id", "mcp-protocol-version", "retry-after"]) {
+    const value = upstream.headers.get(name);
+    if (value) responseHeaders.set(name, value);
+  }
+  responseHeaders.set("cache-control", "no-store");
+  responseHeaders.set("x-tsl-request-id", requestId);
+  console.log(JSON.stringify({
+    event: "blitz_mcp_proxy",
+    request_id: requestId,
+    upstream_status: upstream.status,
+  }));
+  return new Response(upstream.body, {
+    status: upstream.status,
+    headers: responseHeaders,
+  });
+}
+
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
     const startedAt = Date.now();
     const edgeRequestId = request.headers.get("cf-ray") || crypto.randomUUID();
     const incoming = new URL(request.url);
+
+    if (incoming.pathname === "/blitz-mcp") {
+      return proxyBlitzMcp(request, env, edgeRequestId);
+    }
+
     const target = new URL(incoming.pathname + incoming.search, ORIGIN);
     const isWebSocket = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
 
-    // Public, read-only edge probe for the local AI supervisor. This route does not
-    // contact the application origin and never exposes secrets or account data.
+    // This is an edge-only probe; it deliberately does not claim the origin is healthy.
     if (request.method === "GET" && incoming.pathname === "/__tsl/edge-health") {
       return Response.json({
         status: "ok",
@@ -29,8 +143,6 @@ export default {
       });
     }
 
-    // WebSocket upgrades must be forwarded intact. Do not rebuild the 101 response:
-    // the Workers runtime owns the upgraded socket and returns the upstream response.
     if (isWebSocket) {
       try {
         const headers = new Headers(request.headers);
@@ -89,7 +201,6 @@ export default {
       }
     }
 
-    // Normal HTTP requests remain uncached and retain the existing proxy behavior.
     const headers = new Headers(request.headers);
     headers.delete("host");
     headers.delete("cf-connecting-ip");
@@ -141,24 +252,21 @@ export default {
         error_name: error instanceof Error ? error.name : "UnknownError",
         duration_ms: Date.now() - startedAt,
       }));
-      return Response.json(
-        {
-          status: "unavailable",
-          component: "upstream_api",
-          gateway: "cloudflare",
-          request_id: edgeRequestId,
+      return Response.json({
+        status: "unavailable",
+        component: "upstream_api",
+        gateway: "cloudflare",
+        request_id: edgeRequestId,
+      }, {
+        status: 502,
+        headers: {
+          "cache-control": "no-store",
+          "x-tsl-edge-gateway": "cloudflare",
+          "x-tsl-request-id": edgeRequestId,
+          "x-tsl-upstream-status": "unavailable",
+          "x-tsl-edge-duration-ms": String(Date.now() - startedAt),
         },
-        {
-          status: 502,
-          headers: {
-            "cache-control": "no-store",
-            "x-tsl-edge-gateway": "cloudflare",
-            "x-tsl-request-id": edgeRequestId,
-            "x-tsl-upstream-status": "unavailable",
-            "x-tsl-edge-duration-ms": String(Date.now() - startedAt),
-          },
-        },
-      );
+      });
     }
   },
 };
