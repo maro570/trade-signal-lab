@@ -36,7 +36,7 @@ python research/statsforecast_baseline.py --input matched-candles.csv \\
   --horizon 1 --windows 5
 ```
 
-Compare it only against the same symbol, timeframe, source, horizon and market regime as the eight approved engines. It never enters the production engine registry.
+Compare it only against the same account mode, symbol, timeframe, source, horizon and market regime as the eight approved engines. It never enters the production engine registry.
 
 ### Evidently drift report
 
@@ -74,7 +74,7 @@ The live API shares limited memory with the eight approved inference engines. Ev
 
 1. Export a read-only snapshot of the forecast journal and, when available, the complete Demo position/equity ledger.
 2. Validate schema, timestamps, duplicates, missingness, instrument/timeframe/horizon alignment and cost completeness.
-3. Benchmark all eight existing engines separately. Statistical baselines are comparators, not active engines.
+3. Benchmark all eight existing engines separately within each account mode. Demo and Real are never pooled. Statistical baselines are comparators, not active engines.
 4. Run Optuna only on training/validation windows with bounded search spaces and explicit complexity penalties.
 5. Evaluate the chosen candidate once on the untouched chronological holdout and on walk-forward windows.
 6. Include spread, commission, swap, fees and slippage for strategy PnL. If any cost is missing, the trade is excluded from net-PnL optimization rather than assigned zero cost.
