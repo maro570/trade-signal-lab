@@ -1022,6 +1022,7 @@ private fun TradeDashboard() {
                 if (status != null) {
                     val orders = status.optInt("orders_sent", 0)
                     val mode = status.optString("account_mode", liveAccountMode)
+                        .takeIf { it in setOf("demo", "real") } ?: liveAccountMode
                     val orderCounterKey = if (mode == "demo") {
                         "last_live_orders_sent_demo"
                     } else {
