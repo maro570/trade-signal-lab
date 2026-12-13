@@ -482,7 +482,7 @@ def test_central_research_does_not_calibrate_partial_engine_ensemble(monkeypatch
     monkeypatch.setattr(strategy_engine, "evaluate_strategies",
                         lambda *args, **kwargs: {"direction": "WAIT", "strategy_signals": []})
     monkeypatch.setattr(decision_fusion, "fuse_research_decisions",
-                        lambda *args, **kwargs: {"direction": "WAIT", "blockers": ["incomplete_ensemble"]})
+                        lambda *args, **kwargs: {"direction": "BUY", "live_eligible": True, "blockers": []})
     monkeypatch.setattr(exness_universe, "infer_category",
                         lambda symbol: ("forex_candidate", "test"))
     monkeypatch.setattr(strategy_forward_monitor, "record_and_resolve",
@@ -500,4 +500,7 @@ def test_central_research_does_not_calibrate_partial_engine_ensemble(monkeypatch
     assert result["forward_calibration_journal"]["recorded"] == 0
     assert result["forward_calibration_journal"]["reason"] == "incomplete_eight_engine_ensemble"
     assert result["forward_calibration_journal"]["engines_succeeded"] == 7
+    assert result["consensus"]["direction"] == "WAIT"
+    assert result["consensus"]["live_eligible"] is False
+    assert "eight_engine_ensemble_incomplete" in result["consensus"]["blockers"]
     assert forecast_calls == []
