@@ -35,7 +35,7 @@ def test_engine_forecasts_are_journaled_once_and_resolved_on_future_closed_candl
     }
 
     first = record_engine_ensemble_forecasts(
-        symbol="EURUSD", timeframe="1m", candles=candles, ensemble=report)
+        symbol="EURUSD", timeframe="1m", candles=candles, ensemble=report, account_mode="demo")
     second = record_engine_ensemble_forecasts(
         symbol="EURUSD", timeframe="1m", candles=candles, ensemble=report)
 
@@ -56,7 +56,7 @@ def test_engine_forecasts_are_journaled_once_and_resolved_on_future_closed_candl
     assert time.time() > target_ts + 60
     resolved = record_engine_ensemble_forecasts(
         symbol="EURUSD", timeframe="1m",
-        candles=candles + future, ensemble={"engines": []})
+        candles=candles + future, ensemble={"engines": []}, account_mode="demo")
     assert resolved["resolved"] == 24
 
     chronos = performance_report(symbol="EURUSD", timeframe="1m", model="chronos_2",
@@ -72,7 +72,7 @@ def test_engine_forecasts_are_journaled_once_and_resolved_on_future_closed_candl
 def test_engine_forecast_journal_ignores_incomplete_engine_rows(monkeypatch, tmp_path):
     monkeypatch.setenv("TSL_RESEARCH_DB", str(tmp_path / "partial.sqlite3"))
     result = record_engine_ensemble_forecasts(
-        symbol="EURUSD", timeframe="5m", candles=_candles(),
+        symbol="EURUSD", timeframe="5m", candles=_candles(), account_mode="demo",
         ensemble={"engines": [
             {"engine_id": "broken", "forecast_close": []},
             {"forecast_close": [10.1]},
