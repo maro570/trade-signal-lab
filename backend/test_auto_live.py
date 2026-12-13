@@ -294,7 +294,8 @@ def test_auto_cycle_passes_selected_account_engine_weights_to_ensemble(tmp_path,
         "engines": {key: {"enabled": True, "weight": 1.25, "timeframes": ["5m"]}
                     for key in engine_ids}}
     monkeypatch.setattr(main.engine_config_store, "get_config", lambda: config)
-    al.set_state(armed="1", account_mode="real", instrument="EURUSD", timeframe="5m")
+    al.select_account("real")
+    al.set_state(armed="1", instrument="EURUSD", timeframe="5m")
     result = main._auto_live_cycle()
     assert calls["engine"] == 1
     assert calls.get("engine_config") is config
@@ -309,7 +310,8 @@ def test_auto_cycle_preserves_real_account_mode_in_pending_candidate(tmp_path, m
         "volume": "0.01", "notional": "1100.00", "account_currency": "USD",
         "risk_reward": 1.33, "status": "pretrade_checks_passed_waiting_for_explicit_approval",
     })
-    al.set_state(armed="1", account_mode="real", instrument="EURUSD", timeframe="5m",
+    al.select_account("real")
+    al.set_state(armed="1", instrument="EURUSD", timeframe="5m",
                  position_value="1100")
     result = main._auto_live_cycle()
     assert calls["engine"] == 1
