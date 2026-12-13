@@ -429,3 +429,27 @@ def test_explicit_account_mode_state_write_never_changes_global_selection(monkey
     assert auto_live.get_state("demo")["armed"] == "0"
     assert auto_live.get_state("real")["armed"] == "1"
     assert auto_live.get_state("real")["last_decision"] == "REAL_PREPARED"
+
+
+
+def test_explicit_start_rearms_only_requested_account_inside_switch_lock(monkeypatch, tmp_path):
+    import auto_live
+    import main
+
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "start-switch-lock.sqlite3"))
+    auto_live.select_account("demo")
+    auto_live.set_state(armed="1", instrument="EURUSD", scan_cursor="12")
+    with auto_live.account_scope("real"):
+        auto_live.set_state(armed="1", instrument="XAUUSD", scan_cursor="4")
+
+    # This is the same critical section used by the start endpoints. The
+    # re-entrant lock must cover disarm, selection and the requested re-arm.
+    with auto_live.active_account_cycle():
+        main._select_auto_live_account_for_start("real")
+        auto_live.set_state(account_mode="real", armed="1")
+
+    assert auto_live.active_account() == "real"
+    assert auto_live.get_state("demo")["armed"] == "0"
+    assert auto_live.get_state("real")["armed"] == "1"
+    assert auto_live.get_state("demo")["instrument"] == "EURUSD"
+    assert auto_live.get_state("real")["instrument"] == "XAUUSD"
