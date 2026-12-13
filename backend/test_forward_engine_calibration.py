@@ -266,3 +266,6 @@ def test_forecast_performance_api_scopes_metrics_to_selected_account(monkeypatch
     assert real["metrics"]["samples"] == 0
     assert calls[0]["account_mode"] == "demo"
     assert calls[1]["account_mode"] == "real"
+    import pytest
+    with pytest.raises(main.HTTPException):
+        main.forecast_performance(timeframe="1d", account_mode="demo")
