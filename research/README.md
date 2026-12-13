@@ -7,6 +7,7 @@ This directory is a **separate research worker**, not part of the Blitz API imag
 The existing backend journal is the source of truth for forward forecast outcomes. This CLI opens that SQLite database in read-only mode and reports only verified complete eight-engine batches with explicit Demo/Real provenance. Legacy rows remain in the journal but are excluded from learning. Each cohort is isolated by:
 
 - account mode (Demo or Real; never pooled)
+- supported intraday timeframe only: 1m, 5m, 15m, 30m, 1h, or 4h (daily and higher are excluded)
 - instrument / symbol
 - timeframe
 - forecast horizon
