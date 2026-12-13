@@ -3543,6 +3543,7 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
             # Preserve the external start contract while safely degrading to read-only research.
             resume = _auto_live_resume_fields("demo", req.instrument, req.timeframe, req.scan_all_assets)
             resume["last_reason"] = "read_only_research_fallback:" + blocked[:160]
+            _select_auto_live_account_for_start("demo")
             auto_live.set_state(
                 armed="1", research_only="1", account_mode="demo",
                 instrument=req.instrument.upper(), timeframe=req.timeframe,
@@ -3605,6 +3606,7 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
             raise HTTPException(422, f"{req.ai_provider} credentials or required account settings are not configured on the backend; AI review not started")
     resume = _auto_live_resume_fields(req.account_mode, req.instrument, req.timeframe,
                                        req.scan_all_assets, scan_total=scan_total)
+    _select_auto_live_account_for_start(req.account_mode)
     auto_live.set_state(armed="1", research_only="0", account_mode=req.account_mode,
                         instrument=req.instrument.upper(), timeframe=req.timeframe,
                         min_score=req.min_score, position_value=req.position_value,
@@ -3635,6 +3637,7 @@ def exness_live_auto_research_start(
     resume = _auto_live_resume_fields(req.account_mode, req.instrument, req.timeframe,
                                        req.scan_all_assets)
     resume["last_reason"] = "read_only_research_cycle_armed"
+    _select_auto_live_account_for_start(req.account_mode)
     auto_live.set_state(
         armed="1", research_only="1", account_mode=req.account_mode,
         instrument=req.instrument.upper(), timeframe=req.timeframe,
