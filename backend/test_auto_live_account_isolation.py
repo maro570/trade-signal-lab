@@ -378,3 +378,40 @@ def test_selecting_already_active_account_does_not_claim_it_was_disarmed(monkeyp
     assert payload["armed"] is True
     assert "already selected" in payload["switch_notice"]
     assert "disarmed" not in payload["switch_notice"]
+
+
+
+def test_approval_rejects_candidate_from_a_different_account(monkeypatch, tmp_path):
+    import json
+    import time
+    from fastapi.testclient import TestClient
+    import auto_live
+    import main
+
+    token = "test-approval-token-that-is-long-enough"
+    monkeypatch.setenv("APP_CONFIG_TOKEN", token)
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "cross-account-approval.sqlite3"))
+    auto_live.select_account("demo")
+    candidate = {
+        "candidate_id": "candidate-123456",
+        "account_mode": "real",
+        "expires_at": int(time.time()) + 600,
+    }
+    auto_live.set_state(
+        armed="1",
+        account_mode="demo",
+        pending_candidate=json.dumps(candidate),
+        pending_candidate_id=candidate["candidate_id"],
+        pending_expires_at=str(candidate["expires_at"]),
+    )
+
+    response = TestClient(main.app).post(
+        "/exness/live/auto/approve",
+        json={"candidate_id": candidate["candidate_id"]},
+        headers={"X-Live-Trade-Confirm": token},
+    )
+
+    assert response.status_code == 409
+    assert "does not match the selected account" in response.json()["detail"]
+    assert auto_live.active_account() == "demo"
+    assert auto_live.get_state("demo")["pending_candidate_id"] == candidate["candidate_id"]
