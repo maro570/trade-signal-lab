@@ -350,7 +350,7 @@ class AIChatRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_chat(self):
-        if self.provider not in {"auto", "local", "gemini", "groq", "cloudflare", "zai"}:
+        if self.provider not in {"auto", "local", "gemini", "groq", "cloudflare", "zai", "freellmapi"}:
             raise ValueError("unsupported AI chat provider")
         if any(item.role not in {"user", "assistant"} for item in self.messages):
             raise ValueError("chat roles must be user or assistant")
@@ -377,8 +377,8 @@ class AIProviderTestRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_provider(self):
-        if self.provider not in {"gemini", "groq", "cloudflare", "zai"}:
-            raise ValueError("provider must be one of the four supported AI providers")
+        if self.provider not in {"gemini", "groq", "cloudflare", "zai", "freellmapi"}:
+            raise ValueError("unsupported AI provider")
         return self
 
 
