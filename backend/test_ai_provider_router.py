@@ -520,3 +520,15 @@ def test_freellmapi_rejects_urls_with_credentials_or_query(monkeypatch):
         monkeypatch.setenv("FREELLMAPI_BASE_URL", value)
         with pytest.raises(ValueError, match="invalid_freellmapi_base_url"):
             ai_advisors._freellmapi_base_url()
+
+
+
+def test_freellmapi_requires_https_for_remote_gateways(monkeypatch):
+    import pytest
+    import ai_advisors
+
+    monkeypatch.setenv("FREELLMAPI_BASE_URL", "http://gateway.example/v1")
+    with pytest.raises(ValueError, match="freellmapi_https_required_for_remote_gateway"):
+        ai_advisors._freellmapi_base_url()
+    monkeypatch.setenv("FREELLMAPI_BASE_URL", "http://127.0.0.1:3001/v1")
+    assert ai_advisors._freellmapi_base_url() == "http://127.0.0.1:3001/v1"
