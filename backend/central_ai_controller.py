@@ -126,8 +126,11 @@ def _run_research_analysis_for_account(symbol: str, timeframe: str,
     engine_report = run_eight_engine_ensemble(
         candles, timeframe, prediction_length=3, engine_config=engine_config
     )
-    if (engine_report.get("complete") is True
-            and int(engine_report.get("engines_succeeded", 0)) == 8):
+    ensemble_complete = (
+        engine_report.get("complete") is True
+        and int(engine_report.get("engines_succeeded", 0)) == 8
+    )
+    if ensemble_complete:
         calibration_journal = record_engine_ensemble_forecasts(
             symbol=symbol, timeframe=timeframe, candles=candles, ensemble=engine_report,
             account_mode=account_mode
@@ -163,7 +166,19 @@ def _run_research_analysis_for_account(symbol: str, timeframe: str,
         account_mode=account_mode, symbol=symbol, timeframe=timeframe,
         candles=candles[-512:], strategy_report=strategy_report)
     strategy_report["strategy_config_revision"] = int(strategy_config["revision"])
-    consensus = fuse_research_decisions(engine_report, strategy_report)
+    if ensemble_complete:
+        consensus = fuse_research_decisions(engine_report, strategy_report)
+    else:
+        # Central control plane must fail closed even if a downstream fusion
+        # implementation accidentally returns an actionable partial consensus.
+        consensus = {
+            "direction": "WAIT",
+            "live_eligible": False,
+            "blockers": ["eight_engine_ensemble_incomplete"],
+            "reason": "All eight required engines must succeed on the same closed-candle window.",
+            "engines_expected": 8,
+            "engines_succeeded": int(engine_report.get("engines_succeeded", 0) or 0),
+        }
     return {
         "symbol": symbol,
         "timeframe": timeframe,
