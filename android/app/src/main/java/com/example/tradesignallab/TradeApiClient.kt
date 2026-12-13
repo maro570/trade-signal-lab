@@ -656,8 +656,10 @@ object TradeApiClient {
         }
     }
 
-    fun forecastPerformance(baseUrl: String): JSONObject =
-        getJson(baseUrl, "/research/forecast-performance?limit=500&minimum_samples=30")
+    fun forecastPerformance(baseUrl: String, accountMode: String): JSONObject {
+        require(accountMode in setOf("demo", "real")) { "حدد حساب Demo أو Real لعرض دقة التوقعات." }
+        return getJson(baseUrl, "/research/forecast-performance?account_mode=$accountMode&limit=500&minimum_samples=30")
+    }
 
     fun modelRuntimeStatus(baseUrl: String): JSONObject =
         getJson(baseUrl, "/research/model-runtime/status")
