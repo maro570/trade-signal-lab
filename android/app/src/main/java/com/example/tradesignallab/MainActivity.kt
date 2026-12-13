@@ -895,6 +895,17 @@ private fun TradeDashboard() {
                     else demoCurrency ?: prefs.getString("demo_account_currency", "—") ?: "—"
                     prefs.edit().putString("live_account_currency", liveAccountCurrency).apply()
                     live?.let {
+                        val serverMode = it.optString("account_mode")
+                        if (serverMode in setOf("demo", "real")) {
+                            liveAccountMode = serverMode
+                            prefs.edit().putString("live_account_mode", serverMode).apply()
+                            liveAccountCurrency = if (serverMode == "real") {
+                                realCurrency ?: prefs.getString("real_account_currency", "—") ?: "—"
+                            } else {
+                                demoCurrency ?: prefs.getString("demo_account_currency", "—") ?: "—"
+                            }
+                            prefs.edit().putString("live_account_currency", liveAccountCurrency).apply()
+                        }
                         liveArmed = it.optBoolean("armed", false)
                         realAutoExecuteWithoutApproval = !it.optBoolean("require_trade_approval", true)
                         prefs.edit().putBoolean("real_auto_execute_without_approval", realAutoExecuteWithoutApproval).apply()
@@ -1203,12 +1214,9 @@ private fun TradeDashboard() {
                                     } }
                                     result.onSuccess { status ->
                                         liveArmed = status.optBoolean("armed", false)
-                                        if (liveArmed) {
-                                            liveAccountMode = status.optString("account_mode", liveAccountMode).takeIf { it in setOf("demo", "real") } ?: liveAccountMode
-                                            prefs.edit().putString("live_account_mode", liveAccountMode).apply()
-                                        } else {
-                                            liveAccountMode = prefs.getString("live_account_mode", "demo") ?: "demo"
-                                        }
+                                        liveAccountMode = status.optString("account_mode", liveAccountMode)
+                                            .takeIf { it in setOf("demo", "real") } ?: liveAccountMode
+                                        prefs.edit().putString("live_account_mode", liveAccountMode).apply()
                                         liveStatusText = "الحالة: " + (if (liveArmed) "مفعّل" else "متوقف") + " • الحساب: " + (if (liveAccountMode == "real") "حقيقي" else "تجريبي") + " • آخر قرار: " + status.optString("last_decision", "—")
                                     }.onFailure { liveStatusText = "تعذر جلب الحالة: " + (it.message ?: "خطأ اتصال") }
                                     liveBusy = false
