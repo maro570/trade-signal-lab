@@ -20,19 +20,28 @@ def _candles(count=512, start=1_700_000_000):
 def test_engine_forecasts_are_journaled_once_and_resolved_on_future_closed_candle(monkeypatch, tmp_path):
     monkeypatch.setenv("TSL_RESEARCH_DB", str(tmp_path / "forward.sqlite3"))
     candles = _candles()
-    report = {"engines": [
-        {"engine_id": "chronos_2", "forecast_close": [10.6, 10.7, 10.8]},
-        {"engine_id": "tirex", "forecast_close": [10.5, 10.6, 10.7]},
-    ]}
+    report = {
+        "complete": True, "engines_expected": 8, "engines_succeeded": 8,
+        "engines": [
+            {"engine_id": "chronos_bolt_tiny", "forecast_close": [10.6, 10.7, 10.8]},
+            {"engine_id": "chronos_2", "forecast_close": [10.6, 10.7, 10.8]},
+            {"engine_id": "granite_ttm_r2", "forecast_close": [10.6, 10.7, 10.8]},
+            {"engine_id": "kronos_mini", "forecast_close": [10.6, 10.7, 10.8]},
+            {"engine_id": "toto_2_22m", "forecast_close": [10.6, 10.7, 10.8]},
+            {"engine_id": "toto_2_4m", "forecast_close": [10.6, 10.7, 10.8]},
+            {"engine_id": "tirex", "forecast_close": [10.5, 10.6, 10.7]},
+            {"engine_id": "sundial_base_128m", "forecast_close": [10.6, 10.7, 10.8]},
+        ],
+    }
 
     first = record_engine_ensemble_forecasts(
         symbol="EURUSD", timeframe="1m", candles=candles, ensemble=report)
     second = record_engine_ensemble_forecasts(
         symbol="EURUSD", timeframe="1m", candles=candles, ensemble=report)
 
-    assert first["recorded"] == 6
+    assert first["recorded"] == 24
     assert second["recorded"] == 0
-    assert second["duplicates_or_existing"] == 6
+    assert second["duplicates_or_existing"] == 24
 
     target_ts = candles[-1]["timestamp"]
     future = [
@@ -48,7 +57,7 @@ def test_engine_forecasts_are_journaled_once_and_resolved_on_future_closed_candl
     resolved = record_engine_ensemble_forecasts(
         symbol="EURUSD", timeframe="1m",
         candles=candles + future, ensemble={"engines": []})
-    assert resolved["resolved"] == 6
+    assert resolved["resolved"] == 24
 
     chronos = performance_report(symbol="EURUSD", timeframe="1m", model="chronos_2",
                                   horizon_candles=3)
@@ -71,6 +80,7 @@ def test_engine_forecast_journal_ignores_incomplete_engine_rows(monkeypatch, tmp
         ]})
     assert result["recorded"] == 0
     assert result["engines_seen"] == 3
+    assert result["skipped_incomplete_ensemble"] == 1
 
 
 
@@ -107,9 +117,9 @@ def test_forward_forecast_journal_uses_durable_data_dir_and_preserves_legacy_row
 
     with sqlite3.connect(target) as db:
         row = db.execute(
-            "SELECT symbol,model,account_mode,market_regime FROM forecast_observations"
+            "SELECT symbol,model,account_mode,market_regime,ensemble_complete FROM forecast_observations"
         ).fetchone()
-    assert row == ("EURUSD", "chronos_2", "unknown", "unknown")
+    assert row == ("EURUSD", "chronos_2", "unknown", "unknown", 0)
     assert legacy.is_file()
 
 
@@ -154,7 +164,7 @@ def test_all_flat_forward_outcomes_have_no_directional_accuracy_and_do_not_crash
             symbol="EURUSD", timeframe="5m", model="chronos_2",
             horizon_candles=1, origin_close=1.1, forecast_close=1.11,
             target_timestamp=1000 + index * 300, source_key=f"flat-{index}",
-            account_mode="demo",
+            account_mode="demo", ensemble_complete=True,
         )
         forecast_monitor.resolve_forecast(row["id"], 1.1)
 
