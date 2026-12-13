@@ -112,3 +112,12 @@ def test_unverified_and_unknown_account_rows_are_preserved_but_not_benchmarked()
     assert report["verified_rows"] == 0
     assert report["unverified_rows"] == 2
     assert report["groups"] == []
+
+
+
+def test_daily_and_higher_timeframes_are_not_eligible_for_research_benchmarks():
+    report = evaluate_rows([_row(1, timeframe="1d")], minimum_samples=1)
+    assert report["rows_seen"] == 1
+    assert report["valid_rows"] == 0
+    assert report["invalid_rows"] == 1
+    assert report["groups"] == []
