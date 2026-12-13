@@ -4,9 +4,22 @@ const ORIGIN = "https://bakar.prod.page";
 function blitzTokenEqual(left, right) {
   const a = new TextEncoder().encode(String(left || ""));
   const b = new TextEncoder().encode(String(right || ""));
-  if (a.length !== b.length || a.length === 0) return false;
+  const sameLength = a.byteLength === b.byteLength;
+  const subtle = globalThis.crypto?.subtle;
+  if (typeof subtle?.timingSafeEqual === "function") {
+    // Compare equal-sized buffers on both paths so the expected token length
+    // is not exposed by an early return.
+    const probe = a.byteLength > 0 ? a : new Uint8Array(1);
+    const equal = sameLength && a.byteLength > 0
+      ? subtle.timingSafeEqual(a, b)
+      : (subtle.timingSafeEqual(probe, probe), false);
+    return sameLength && a.byteLength > 0 && equal;
+  }
+  // Node's test runtime may not expose Workers' timingSafeEqual extension.
+  // Keep the same-length fallback constant-time for local unit tests.
+  if (!sameLength || a.byteLength === 0) return false;
   let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  for (let i = 0; i < a.byteLength; i++) diff |= a[i] ^ b[i];
   return diff === 0;
 }
 
