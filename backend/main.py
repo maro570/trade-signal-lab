@@ -5396,10 +5396,14 @@ def _research_optimizer_review_packet() -> dict[str, Any]:
     engine_groups = engine_summary.get("proposals", [])
     if not isinstance(engine_groups, list):
         engine_groups = []
-    try:
-        engine_cohort_count = max(0, int(engine_summary.get("cohort_count", 0) or 0))
-    except (TypeError, ValueError):
-        engine_cohort_count = 0
+    # Defense in depth: Demo history review must never receive Real cohorts,
+    # even if an older or malformed stored bundle bypasses the store filter.
+    engine_groups = [
+        group for group in engine_groups if isinstance(group, dict)
+        and isinstance(group.get("cohort"), dict)
+        and group["cohort"].get("account_mode") == "demo"
+    ]
+    engine_cohort_count = len(engine_groups)
     compact_engine_groups = []
     for group in engine_groups[:4]:
         if not isinstance(group, dict):
