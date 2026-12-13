@@ -131,7 +131,8 @@ def performance_report(*, account_mode: str, minimum_samples: int = 30) -> dict[
         # as correct when price did not move.
         rows = db.execute("""SELECT strategy,direction,origin_close,actual_close
             FROM strategy_signal_observations
-            WHERE account_mode=? AND actual_close IS NOT NULL AND actual_close != origin_close
+            WHERE account_mode=? AND actual_close IS NOT NULL
+              AND ABS(actual_close - origin_close) > 1e-12
             ORDER BY resolved_at DESC""", (account_mode,)).fetchall()
         pending = db.execute("""SELECT COUNT(*) FROM strategy_signal_observations
             WHERE account_mode=? AND actual_close IS NULL""", (account_mode,)).fetchone()[0]
