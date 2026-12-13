@@ -118,3 +118,52 @@ def test_forward_forecast_journal_explicit_path_overrides_data_dir(monkeypatch, 
     monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path / "durable"))
     monkeypatch.setenv("TSL_RESEARCH_DB", str(explicit))
     assert forecast_monitor._db_path() == explicit
+
+
+
+def test_forward_directional_accuracy_excludes_flat_actual_outcomes(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_RESEARCH_DB", str(tmp_path / "flat-outcomes.sqlite3"))
+    flat = forecast_monitor.record_forecast(
+        symbol="EURUSD", timeframe="5m", model="chronos_2",
+        horizon_candles=1, origin_close=1.1, forecast_close=1.11,
+        target_timestamp=1000, source_key="flat-outcome", account_mode="demo",
+    )
+    wrong = forecast_monitor.record_forecast(
+        symbol="EURUSD", timeframe="5m", model="chronos_2",
+        horizon_candles=1, origin_close=1.1, forecast_close=1.11,
+        target_timestamp=1300, source_key="wrong-direction", account_mode="demo",
+    )
+    forecast_monitor.resolve_forecast(flat["id"], 1.1)
+    forecast_monitor.resolve_forecast(wrong["id"], 1.09)
+
+    report = performance_report(
+        symbol="EURUSD", timeframe="5m", model="chronos_2",
+        account_mode="demo", minimum_samples=1, recent_window=1,
+    )
+    metrics = report["metrics"]
+    assert metrics["samples"] == 2
+    assert metrics["directional_samples"] == 1
+    assert metrics["non_directional_samples"] == 1
+    assert metrics["directional_accuracy_pct"] == 0.0
+
+
+def test_all_flat_forward_outcomes_have_no_directional_accuracy_and_do_not_crash(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_RESEARCH_DB", str(tmp_path / "all-flat.sqlite3"))
+    for index in range(2):
+        row = forecast_monitor.record_forecast(
+            symbol="EURUSD", timeframe="5m", model="chronos_2",
+            horizon_candles=1, origin_close=1.1, forecast_close=1.11,
+            target_timestamp=1000 + index * 300, source_key=f"flat-{index}",
+            account_mode="demo",
+        )
+        forecast_monitor.resolve_forecast(row["id"], 1.1)
+
+    report = performance_report(
+        symbol="EURUSD", timeframe="5m", model="chronos_2",
+        account_mode="demo", minimum_samples=1, recent_window=1,
+    )
+    assert report["metrics"]["directional_samples"] == 0
+    assert report["metrics"]["non_directional_samples"] == 2
+    assert report["metrics"]["directional_accuracy_pct"] is None
+    assert report["model_diagnostics"]["leaderboard"][0]["eligible"] is False
+    assert report["model_diagnostics"]["model_health"][0]["status"] == "insufficient_history" or report["model_diagnostics"]["model_health"][0]["status"] in {"watch", "no_clear_deterioration"}
