@@ -446,3 +446,17 @@ def test_freellmapi_provider_status_never_exposes_unified_key(monkeypatch):
     assert status["base_url"] == "http://127.0.0.1:3001/v1"
     assert "api_key" not in status
     assert "test-unified-key-not-real" not in str(status)
+
+
+
+def test_freellmapi_is_accepted_by_chat_and_provider_test_requests():
+    import main
+
+    chat = main.AIChatRequest(
+        provider="freellmapi",
+        messages=[main.AIChatMessage(role="user", content="test")],
+    )
+    provider_test = main.AIProviderTestRequest(provider="freellmapi")
+
+    assert chat.provider == "freellmapi"
+    assert provider_test.provider == "freellmapi"
