@@ -397,9 +397,9 @@ def test_approval_rejects_candidate_from_a_different_account(monkeypatch, tmp_pa
         "account_mode": "real",
         "expires_at": int(time.time()) + 600,
     }
+    auto_live.select_account("demo")
     auto_live.set_state(
         armed="1",
-        account_mode="demo",
         pending_candidate=json.dumps(candidate),
         pending_candidate_id=candidate["candidate_id"],
         pending_expires_at=str(candidate["expires_at"]),
