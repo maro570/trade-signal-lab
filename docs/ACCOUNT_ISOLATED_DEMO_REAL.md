@@ -4,7 +4,7 @@
 
 Only one Exness account is selected for the automatic trading cycle at a time. The user may switch between Demo and Real without requiring engines or strategies to be disabled. The selected account's saved state is resumed; the other account's state remains stored and is not advanced by the trading cycle.
 
-The account selector is not an arming control. Switching never sends an order. The switch waits for an in-flight broker cycle to finish before it changes the active account.
+The account selector is not an arming control. Switching waits for an in-flight broker cycle to finish, disarms both the account being left and the account being selected, and clears only their pending trade approvals before changing the active account. Saved settings, scan cursors, risk-day history, counters and learning evidence remain intact. A user must manually re-arm after reviewing the selected account. Switching never sends an order or closes an existing broker position. Closing the Android app alone does not stop the server-side scheduler; use the server Stop control or account switch to disarm it.
 
 ## Durable account state
 
