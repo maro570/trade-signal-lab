@@ -23,7 +23,7 @@ def _db_path() -> Path:
 
 
 def _clean(value: Any, depth: int = 0) -> Any:
-    if depth > 5:
+    if depth > 8:
         raise ValueError("research_evidence_nesting_too_deep")
     if isinstance(value, dict):
         if len(value) > 100:
