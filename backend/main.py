@@ -5308,7 +5308,7 @@ def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-
                 "mode": "independent_all_eligible_providers_quota_aware",
                 "coordination_mode": "local_primary_coordinator_with_quota_aware_external_advisory_fallback",
                 "primary_provider": "local",
-                "fallback_providers": ["gemini", "groq", "cloudflare", "zai"],
+                "fallback_providers": ["gemini", "groq", "cloudflare", "zai", "freellmapi"],
                 "coordination_scope": "backend_server_only",
                 "settings_and_trade_changes_require_user_approval": True
             },
@@ -6145,7 +6145,7 @@ async def _run_routed_ai_chat(messages: list[dict[str, str]],
     """Route chat through configured primary providers with atomic quota reservations and fallback."""
     configured = ai_provider_status()
     candidates = [name for name in ai_provider_router.available_providers(configured)
-                  if name in {"gemini", "groq", "cloudflare", "zai"}]
+                  if name in ai_provider_router.PROVIDER_ORDER]
     if requested_provider != "auto":
         candidates = [name for name in candidates if name == requested_provider]
     remaining = list(candidates)
