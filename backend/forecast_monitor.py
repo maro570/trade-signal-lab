@@ -265,7 +265,7 @@ def performance_report(*, symbol: str | None = None, timeframe: str | None = Non
     with _connect() as conn:
         rows = conn.execute(f"SELECT * FROM forecast_observations WHERE {where} ORDER BY resolved_at DESC LIMIT ?", params).fetchall()
         pending_clauses = [c for c in clauses if c != "actual_close IS NOT NULL"]
-        pending_params = params[:-1]
+        pending_params = params
         pending_sql = " AND ".join(["actual_close IS NULL", *pending_clauses])
         pending = conn.execute(f"SELECT COUNT(*) FROM forecast_observations WHERE {pending_sql}", pending_params).fetchone()[0]
         legacy_clauses = [clause for clause in clauses
