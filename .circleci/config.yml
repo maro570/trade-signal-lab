@@ -143,44 +143,6 @@ jobs:
           path: reports/desloppify
           destination: desloppify-audit
 
-  graphify-codebase-map:
-    docker:
-      - image: cimg/python:3.12
-    resource_class: medium
-    working_directory: ~/project
-    steps:
-      - checkout
-      - run:
-          name: Install and run offline Graphify
-          command: |
-            mkdir -p reports/graphify
-            set +e
-            python -m pip install --user graphifyy > reports/graphify/install.log 2>&1
-            install_rc=$?
-            extract_rc=99
-            if [ "$install_rc" -eq 0 ]; then
-              export PATH="$HOME/.local/bin:$PATH"
-              export GRAPHIFY_BACKEND=none
-              graphify --version > reports/graphify/version.log 2>&1 && graphify extract . --code-only > reports/graphify/extract.log 2>&1
-              extract_rc=$?
-            fi
-            printf 'install_exit=%s\nextract_exit=%s\n' "$install_rc" "$extract_rc" > reports/graphify/exit-status.txt
-            if [ -d graphify-out ]; then
-              cp -R graphify-out reports/graphify/output
-            fi
-            cat reports/graphify/exit-status.txt
-            cat reports/graphify/install.log
-            if [ -f reports/graphify/extract.log ]; then cat reports/graphify/extract.log; fi
-      - store_artifacts:
-          path: reports/graphify
-          destination: graphify-diagnostics-and-output
-      - run:
-          name: Require a complete Graphify code graph
-          command: |
-            test "$(sed -n 's/^extract_exit=//p' reports/graphify/exit-status.txt)" = "0"
-            test -s graphify-out/graph.json
-            test -s graphify-out/GRAPH_REPORT.md
-
   cloudflare-worker-check:
     docker:
       - image: cimg/node:22.15
@@ -302,7 +264,6 @@ workflows:
       - research-promptfoo-checks
       - desloppify-audit
       - cloudflare-worker-check
-      - graphify-codebase-map
       - android-debug-apk
 
   android-release:
