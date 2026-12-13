@@ -297,7 +297,7 @@ def _forward_engine_metrics() -> dict[str, Any]:
     return {
         "account_mode": "demo",
         "storage_status": storage_status,
-        "source": "demo_only_forward_resolved_forecast_observations",
+        "source": "demo_only_verified_complete_eight_engine_forecasts",
         "pending_or_unresolved_included": False,
         "records_scanned": len(rows),
         "directional_samples": sum(item["directional_samples"] for item in items),
@@ -589,7 +589,7 @@ def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[st
         if forward.get("storage_status") != "available":
             blockers.append("forward_forecast_store_unavailable")
         elif not forward.get("records_scanned"):
-            blockers.append("no_resolved_forward_engine_forecasts")
+            blockers.append("no_verified_complete_eight_engine_forecasts")
         elif not forward.get("directional_samples"):
             blockers.append("no_directional_forward_engine_evidence")
         return {
