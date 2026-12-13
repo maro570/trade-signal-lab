@@ -53,7 +53,7 @@ jobs:
       - name: Ensure local AI weights are not packaged in Android
         shell: bash
         run: |
-          if find android -type f \\( -name '*.gguf' -o -name 'llama-server' \\) | grep -q .; then
+          if find android -type f \( -name '*.gguf' -o -name 'llama-server' \) | grep -q .; then
             echo "Local model weights or inference binary must never be packaged in Android."
             exit 1
           fi
@@ -63,7 +63,7 @@ jobs:
       - name: Check tracked files for likely secret-bearing files
         shell: bash
         run: |
-          if git ls-files | grep -E '(^|/)(\\.env|.*private.*key.*|.*api[_-]?secret.*)$' | grep -v '\\.env\\.example$'; then
+          if git ls-files | grep -E '(^|/)(\.env|.*private.*key.*|.*api[_-]?secret.*)$' | grep -v '\.env\.example$'; then
             echo "Potential secret-bearing file is tracked; refusing CI success."
             exit 1
           fi
