@@ -20,7 +20,7 @@ def test_local_ai_learning_control_status_does_not_create_or_mutate_evidence(mon
     assert result["pending_approval_count"] == 0
     assert result["current_revisions"] == {"strategy": 0, "engines": 0}
     assert "no_cost_inclusive_closed_demo_outcomes" in result["evidence_blockers"]
-    assert "no_resolved_forward_engine_forecasts" in result["evidence_blockers"]
+    assert "no_verified_complete_eight_engine_forecasts" in result["evidence_blockers"]
     assert result["policy"]["real_data_used_for_learning"] is False
     assert result["policy"]["explicit_user_approval_required"] is True
     assert result["policy"]["automatic_settings_changes"] is False
@@ -57,7 +57,7 @@ def test_learning_control_reports_unavailable_stores_instead_of_false_empty_evid
     assert "demo_learning_store_unavailable" in result["evidence_blockers"]
     assert "forward_forecast_store_unavailable" in result["evidence_blockers"]
     assert "no_cost_inclusive_closed_demo_outcomes" not in result["evidence_blockers"]
-    assert "no_resolved_forward_engine_forecasts" not in result["evidence_blockers"]
+    assert "no_verified_complete_eight_engine_forecasts" not in result["evidence_blockers"]
 
 
 def test_read_rows_with_status_distinguishes_missing_database_and_missing_table(tmp_path):
@@ -129,5 +129,5 @@ def test_learning_control_blocks_forward_learning_when_only_flat_outcomes_exist(
 
     result = local_ai_tools.dispatch_tool("get_learning_control_status", {})
 
-    assert "no_resolved_forward_engine_forecasts" not in result["evidence_blockers"]
+    assert "no_verified_complete_eight_engine_forecasts" not in result["evidence_blockers"]
     assert "no_directional_forward_engine_evidence" in result["evidence_blockers"]
