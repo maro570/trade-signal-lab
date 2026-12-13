@@ -73,3 +73,40 @@ def test_read_rows_with_status_distinguishes_missing_database_and_missing_table(
     rows, status = local_ai_tools._read_rows_with_status(existing, "SELECT * FROM missing_table")
     assert rows == []
     assert status == "schema_or_query_unavailable"
+
+
+
+def test_local_ai_forward_metrics_exclude_flat_outcomes_from_directional_accuracy(monkeypatch):
+    rows = [
+        {"model": "chronos_2", "symbol": "EURUSD", "timeframe": "5m",
+         "horizon_candles": 1, "origin_close": 1.1, "forecast_close": 1.11,
+         "actual_close": 1.1},
+        {"model": "chronos_2", "symbol": "EURUSD", "timeframe": "5m",
+         "horizon_candles": 1, "origin_close": 1.1, "forecast_close": 1.11,
+         "actual_close": 1.09},
+    ]
+    monkeypatch.setattr(local_ai_tools, "_read_rows_with_status",
+                        lambda *args, **kwargs: (rows, "available"))
+
+    report = local_ai_tools._forward_engine_metrics()
+
+    assert report["records_scanned"] == 2
+    assert report["directional_samples"] == 1
+    assert report["non_directional_samples"] == 1
+    assert report["groups"][0]["directional_accuracy_pct"] == 0.0
+
+
+def test_local_ai_forward_metrics_reports_no_accuracy_when_all_outcomes_are_flat(monkeypatch):
+    rows = [
+        {"model": "chronos_2", "symbol": "EURUSD", "timeframe": "5m",
+         "horizon_candles": 1, "origin_close": 1.1, "forecast_close": 1.11,
+         "actual_close": 1.1},
+    ]
+    monkeypatch.setattr(local_ai_tools, "_read_rows_with_status",
+                        lambda *args, **kwargs: (rows, "available"))
+
+    report = local_ai_tools._forward_engine_metrics()
+
+    assert report["directional_samples"] == 0
+    assert report["non_directional_samples"] == 1
+    assert report["groups"][0]["directional_accuracy_pct"] is None
