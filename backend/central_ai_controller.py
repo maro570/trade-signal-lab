@@ -46,6 +46,7 @@ def _status_for_account(account_mode: str) -> dict[str, Any]:
         "samples": int((forward_report.get("metrics") or {}).get("samples", 0) or 0),
         "directional_samples": int((forward_report.get("metrics") or {}).get("directional_samples", 0) or 0),
         "non_directional_samples": int((forward_report.get("metrics") or {}).get("non_directional_samples", 0) or 0),
+        "unverified_legacy_samples": int(forward_report.get("unverified_legacy_observations", 0) or 0),
         "pending_observations": int(forward_report.get("pending_observations", 0) or 0),
         "model_diagnostics": forward_report.get("model_diagnostics", {}),
         "source": "account_tagged_forward_forecasts",
