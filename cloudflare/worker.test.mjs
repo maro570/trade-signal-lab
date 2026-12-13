@@ -51,6 +51,19 @@ test("Blitz MCP proxy enforces auth, bounds input, and keeps upstream secret ser
     );
     assert.equal(unauthorized.status, 401);
 
+    const sameLengthWrongToken = await worker.fetch(
+      request("/blitz-mcp", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${"x".repeat(callerToken.length)}`,
+          "content-type": "application/json",
+        },
+        body: "{}",
+      }),
+      env,
+    );
+    assert.equal(sameLengthWrongToken.status, 401);
+
     const wrongType = await worker.fetch(
       request("/blitz-mcp", {
         method: "POST",
