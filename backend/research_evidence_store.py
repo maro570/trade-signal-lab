@@ -123,6 +123,8 @@ def _filter_bundle_for_account(bundle: dict[str, Any], account_mode: str) -> dic
     if isinstance(forecast, dict) and isinstance(forecast.get("summary"), dict):
         summary = forecast["summary"]
         groups = summary.get("groups", [])
+        if not isinstance(groups, list):
+            groups = []
         account_groups = [
             group for group in groups if isinstance(group, dict)
             and isinstance(group.get("cohort"), dict)
@@ -132,6 +134,7 @@ def _filter_bundle_for_account(bundle: dict[str, Any], account_mode: str) -> dic
         summary["account_mode"] = account_mode
         summary["account_verified_samples"] = sum(
             int((group.get("total") or {}).get("samples", 0) or 0)
+            if isinstance(group.get("total"), dict) else 0
             for group in account_groups
         )
         # These counters were computed across both accounts and cannot be safely
@@ -144,6 +147,8 @@ def _filter_bundle_for_account(bundle: dict[str, Any], account_mode: str) -> dic
     if isinstance(engine_report, dict) and isinstance(engine_report.get("summary"), dict):
         summary = engine_report["summary"]
         proposals = summary.get("proposals", [])
+        if not isinstance(proposals, list):
+            proposals = []
         account_proposals = [
             proposal for proposal in proposals if isinstance(proposal, dict)
             and isinstance(proposal.get("cohort"), dict)
