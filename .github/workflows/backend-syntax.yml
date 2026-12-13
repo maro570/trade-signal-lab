@@ -1,21 +1,69 @@
-name: Backend syntax check
+name: Backend regression checks
 
-# Automated checks run in CircleCI; this GitHub workflow is manual fallback only.
 on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "scripts/**"
+      - ".github/workflows/backend-syntax.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - "scripts/**"
+      - ".github/workflows/backend-syntax.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: backend-regression-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  compile:
+  backend-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Compile backend and maintenance-script Python sources (no data tests)
-        run: python -m compileall -q backend scripts
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-ml.txt
+            backend/requirements-vision.txt
+      - name: Install backend and regression-test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r backend/requirements.txt
+          python -m pip install -r backend/requirements-ml.txt -r backend/requirements-vision.txt pandas pytest
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile backend and validate shell scripts
+        run: |
+          python -m compileall -q backend
+          bash -n scripts/install_server_local_ai.sh
+          bash -n backend/FINALIZE_TSL_ONCE.sh
+      - name: Ensure local AI weights are not packaged in Android
+        shell: bash
+        run: |
+          if find android -type f \\( -name '*.gguf' -o -name 'llama-server' \\) | grep -q .; then
+            echo "Local model weights or inference binary must never be packaged in Android."
+            exit 1
+          fi
+      - name: Run backend regression suite
+        working-directory: backend
+        run: python -m pytest -q
+      - name: Check tracked files for likely secret-bearing files
+        shell: bash
+        run: |
+          if git ls-files | grep -E '(^|/)(\\.env|.*private.*key.*|.*api[_-]?secret.*)$' | grep -v '\\.env\\.example$'; then
+            echo "Potential secret-bearing file is tracked; refusing CI success."
+            exit 1
+          fi
