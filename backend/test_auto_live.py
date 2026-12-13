@@ -625,6 +625,7 @@ def test_rearming_clears_stale_pending_candidate_but_preserves_learning_progress
         pending_candidate='{"candidate_id":"old-EURUSD-5m"}',
         pending_candidate_id="old-EURUSD-5m",
         pending_expires_at="9999999999",
+        orders_sent="4",
     )
 
     resume = main._auto_live_resume_fields("demo", "GBPUSD", "15m", False)
@@ -634,7 +635,7 @@ def test_rearming_clears_stale_pending_candidate_but_preserves_learning_progress
     assert resume["pending_expires_at"] == "0"
     assert resume["scan_cursor"] == "0"
     # Durable progress/evidence counters are not reset by starting a new session.
-    assert resume["orders_sent"] == "0"
+    assert resume["orders_sent"] == "4"
 
 
 def test_incomplete_eight_engine_batch_is_not_written_to_calibration_journal(tmp_path, monkeypatch):
