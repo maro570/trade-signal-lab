@@ -248,3 +248,21 @@ def test_verified_batch_does_not_collide_with_legacy_partial_source_keys(monkeyp
     assert [row["ensemble_complete"] for row in rows] == [0, 1]
     assert rows[0]["source_key"] == legacy["source_key"]
     assert rows[1]["source_key"].startswith("eight-engine-complete-v1:")
+
+
+
+def test_forecast_performance_api_scopes_metrics_to_selected_account(monkeypatch):
+    import main
+    calls = []
+    monkeypatch.setattr(
+        forecast_monitor, "performance_report",
+        lambda **kwargs: calls.append(kwargs) or {"metrics": {"samples": 0}},
+    )
+
+    demo = main.forecast_performance(account_mode="demo")
+    real = main.forecast_performance(account_mode="real")
+
+    assert demo["metrics"]["samples"] == 0
+    assert real["metrics"]["samples"] == 0
+    assert calls[0]["account_mode"] == "demo"
+    assert calls[1]["account_mode"] == "real"
