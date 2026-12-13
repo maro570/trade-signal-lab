@@ -1345,21 +1345,53 @@ private fun TradeDashboard() {
                                     FilterChip(
                                         selected = liveAccountMode == "demo",
                                         onClick = {
-                                            liveAccountMode = "demo"
-                                            liveAccountCurrency = prefs.getString("demo_account_currency", liveAccountCurrency) ?: liveAccountCurrency
-                                            prefs.edit().putString("live_account_mode", "demo").putString("live_account_currency", liveAccountCurrency).apply()
+                                            if (liveAccountMode != "demo" && !liveBusy) scope.launch {
+                                                liveBusy = true
+                                                startStopMessage = "جارٍ تبديل الحساب بأمان بعد انتهاء دورة الحساب الحالية…"
+                                                val switched = withContext(Dispatchers.IO) { runCatching {
+                                                    TradeApiClient.setApiToken(backendApiToken)
+                                                    TradeApiClient.autoLiveSelectAccount(baseUrl, "demo")
+                                                } }
+                                                switched.onSuccess { status ->
+                                                    liveAccountMode = "demo"
+                                                    liveArmed = status.optBoolean("armed", false)
+                                                    realAutoExecuteWithoutApproval = !status.optBoolean("require_trade_approval", true)
+                                                    liveAccountCurrency = prefs.getString("demo_account_currency", liveAccountCurrency) ?: liveAccountCurrency
+                                                    prefs.edit().putString("live_account_mode", "demo")
+                                                        .putString("live_account_currency", liveAccountCurrency)
+                                                        .putBoolean("real_auto_execute_without_approval", realAutoExecuteWithoutApproval).apply()
+                                                    startStopMessage = "تم التبديل إلى Demo واستعادة حالته المحفوظة. التبديل لا يرسل أوامر تداول."
+                                                }.onFailure { startStopMessage = "فشل تبديل الحساب؛ ظل الحساب السابق محددًا: ${it.message ?: "خطأ اتصال"}" }
+                                                liveBusy = false
+                                            }
                                         },
-                                        enabled = !liveArmed && !liveBusy,
+                                        enabled = serverConnected && backendApiToken.isNotBlank() && !liveBusy,
                                         label = { Text("Demo") }, modifier = Modifier.weight(1f)
                                     )
                                     FilterChip(
                                         selected = liveAccountMode == "real",
                                         onClick = {
-                                            liveAccountMode = "real"
-                                            liveAccountCurrency = prefs.getString("real_account_currency", liveAccountCurrency) ?: liveAccountCurrency
-                                            prefs.edit().putString("live_account_mode", "real").putString("live_account_currency", liveAccountCurrency).apply()
+                                            if (liveAccountMode != "real" && !liveBusy) scope.launch {
+                                                liveBusy = true
+                                                startStopMessage = "جارٍ تبديل الحساب بأمان بعد انتهاء دورة الحساب الحالية…"
+                                                val switched = withContext(Dispatchers.IO) { runCatching {
+                                                    TradeApiClient.setApiToken(backendApiToken)
+                                                    TradeApiClient.autoLiveSelectAccount(baseUrl, "real")
+                                                } }
+                                                switched.onSuccess { status ->
+                                                    liveAccountMode = "real"
+                                                    liveArmed = status.optBoolean("armed", false)
+                                                    realAutoExecuteWithoutApproval = !status.optBoolean("require_trade_approval", true)
+                                                    liveAccountCurrency = prefs.getString("real_account_currency", liveAccountCurrency) ?: liveAccountCurrency
+                                                    prefs.edit().putString("live_account_mode", "real")
+                                                        .putString("live_account_currency", liveAccountCurrency)
+                                                        .putBoolean("real_auto_execute_without_approval", realAutoExecuteWithoutApproval).apply()
+                                                    startStopMessage = "تم التبديل إلى Real واستعادة حالته المحفوظة. التبديل لا يرسل أوامر تداول."
+                                                }.onFailure { startStopMessage = "فشل تبديل الحساب؛ ظل الحساب السابق محددًا: ${it.message ?: "خطأ اتصال"}" }
+                                                liveBusy = false
+                                            }
                                         },
-                                        enabled = !liveArmed && !liveBusy,
+                                        enabled = serverConnected && backendApiToken.isNotBlank() && !liveBusy,
                                         label = { Text("Real") }, modifier = Modifier.weight(1f)
                                     )
                                 }
