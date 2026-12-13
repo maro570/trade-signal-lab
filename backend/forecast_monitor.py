@@ -410,7 +410,9 @@ def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
                 continue
             if not math.isfinite(forecast_close) or forecast_close <= 0:
                 continue
-            source_key = f"eight-engine:{account_mode}:{symbol.strip().upper()}:{timeframe}:{engine_id}:{origin_timestamp}:{horizon}"
+            # Version the source key so previously stored partial/legacy rows
+            # cannot block a verified complete-batch observation for the same candle.
+            source_key = f"eight-engine-complete-v1:{account_mode}:{symbol.strip().upper()}:{timeframe}:{engine_id}:{origin_timestamp}:{horizon}"
             initialize_store()
             with _connect() as conn:
                 exists = conn.execute("SELECT 1 FROM forecast_observations WHERE source_key=?", (source_key,)).fetchone()
