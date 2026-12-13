@@ -672,3 +672,15 @@ def test_incomplete_eight_engine_batch_is_not_written_to_calibration_journal(tmp
     assert result["decision"] == "WAIT"
     assert "eight_engine_ensemble_incomplete" in result["reason"]
     assert journal_calls == []
+
+def test_configured_live_volume_cap_rejects_malformed_or_nonpositive_values(monkeypatch):
+    import main
+    import pytest
+
+    for raw in ("abc", "", "NaN", "Infinity", "0", "-0.01"):
+        monkeypatch.setenv("LIVE_TRADING_MAX_VOLUME", raw)
+        with pytest.raises(ValueError, match="configured_volume_cap_invalid"):
+            main._configured_live_volume_cap()
+
+    monkeypatch.setenv("LIVE_TRADING_MAX_VOLUME", "0.02")
+    assert str(main._configured_live_volume_cap()) == "0.02"
