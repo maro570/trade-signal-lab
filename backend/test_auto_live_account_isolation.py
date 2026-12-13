@@ -504,3 +504,39 @@ def test_central_research_does_not_calibrate_partial_engine_ensemble(monkeypatch
     assert result["consensus"]["live_eligible"] is False
     assert "eight_engine_ensemble_incomplete" in result["consensus"]["blockers"]
     assert forecast_calls == []
+
+
+
+def test_partial_legacy_migration_is_completed_without_overwriting_namespaced_values(monkeypatch, tmp_path):
+    import sqlite3
+    import auto_live
+
+    path = tmp_path / "partially-migrated.sqlite3"
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE auto_live_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        db.executemany("INSERT INTO auto_live_state(key,value) VALUES(?,?)", [
+            ("account_mode", "real"),
+            ("armed", "1"),
+            ("instrument", "GBPUSD"),
+            ("scan_cursor", "29"),
+            ("real:instrument", "XAUUSD"),
+        ])
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(path))
+
+    migrated = auto_live.get_state("real")
+    assert auto_live.active_account() == "real"
+    assert migrated["armed"] == "1"
+    assert migrated["instrument"] == "XAUUSD"
+    assert migrated["scan_cursor"] == "29"
+
+    auto_live.set_state(account_mode="real", instrument="USDJPY")
+    assert auto_live.get_state("real")["instrument"] == "USDJPY"
+    with sqlite3.connect(path) as db:
+        marker = db.execute(
+            "SELECT value FROM auto_live_state WHERE key='__legacy_migration_complete__'"
+        ).fetchone()
+        legacy_instrument = db.execute(
+            "SELECT value FROM auto_live_state WHERE key='instrument'"
+        ).fetchone()
+    assert marker == ("1",)
+    assert legacy_instrument == ("GBPUSD",)
