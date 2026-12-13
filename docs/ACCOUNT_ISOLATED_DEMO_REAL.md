@@ -24,6 +24,8 @@ Authenticated configuration APIs accept `account_mode=demo|real`. Android reads 
 - Both accounts journal engine forecasts only from a verified complete batch containing all eight required engines, on the same closed-candle window and with explicit account provenance. Legacy rows without complete-ensemble provenance are retained but excluded from learning. Engine-weight proposals compare only verified records from the selected account and only comparable symbol/timeframe/horizon groups.
 - Both accounts journal non-WAIT strategy signals and resolve them against later closed market candles. Flat outcomes are excluded from directional accuracy and from the minimum directional-sample gate; total, directional, and non-directional sample counts remain separately visible.
 - Forward signal accuracy is not profitability and is not net P&L. Real closed-trade outcome tuning remains blocked until commissions, fees, swaps, currency conversion, position linkage, and strategy attribution are verified.
+- Research bundles preserve the safe `account_mode` field. The research-evidence API and Android performance screen filter forecast/engine research groups to the selected account; Demo history AI review receives Demo-only research evidence, and the caller-supplied strategy optimizer is omitted from Real reports.
+- The phone forecast-performance endpoint is account-scoped and accepts only 1m/5m/15m/30m/1h/4h; daily and higher timeframes are excluded.
 - Proposals are stored with account mode. Approval updates only that account's engine/strategy configuration and still requires an explicit user decision. No proposal automatically sends orders.
 
 ## Safety boundaries
