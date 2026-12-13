@@ -56,12 +56,12 @@ function jsonRpcError(id, code, message, status = 200) {
 }
 
 async function fetchControlOrigin(path, env, requestId) {
-  if (!env?.APP_CONFIG_TOKEN || String(env.APP_CONFIG_TOKEN).length < 32) {
-    throw new Error("control_backend_admin_secret_not_configured");
+  if (!env?.TSL_CONTROL_TOKEN || String(env.TSL_CONTROL_TOKEN).length < 32) {
+    throw new Error("control_backend_secret_not_configured");
   }
   const headers = new Headers({
     "accept": "application/json",
-    "x-admin-token": env.APP_CONFIG_TOKEN,
+    "x-tsl-control-token": env.TSL_CONTROL_TOKEN,
     "x-tsl-request-id": requestId,
   });
   if (env.TSL_API_TOKEN) headers.set("authorization", `Bearer ${env.TSL_API_TOKEN}`);
@@ -84,15 +84,15 @@ async function callControlTool(name, args, env, requestId) {
   }
   if (name === "tsl_health") {
     if (Object.keys(args).length) throw new Error("tool_does_not_accept_arguments");
-    return fetchControlOrigin("/health", env, requestId);
+    return fetchControlOrigin("/__tsl/control/health", env, requestId);
   }
   if (name === "tsl_supervisor_status") {
     if (Object.keys(args).length) throw new Error("tool_does_not_accept_arguments");
-    return fetchControlOrigin("/ai/supervisor/status", env, requestId);
+    return fetchControlOrigin("/__tsl/control/supervisor", env, requestId);
   }
   if (name === "tsl_local_ai_status") {
     if (Object.keys(args).length) throw new Error("tool_does_not_accept_arguments");
-    return fetchControlOrigin("/ai/local/status", env, requestId);
+    return fetchControlOrigin("/__tsl/control/local-ai", env, requestId);
   }
   if (name === "tsl_recent_events") {
     const allowed = new Set(["account_mode", "limit"]);
@@ -102,7 +102,7 @@ async function callControlTool(name, args, env, requestId) {
     if (!["system", "demo"].includes(mode)) throw new Error("account_mode_must_be_system_or_demo");
     if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new Error("limit_must_be_between_1_and_50");
     const query = new URLSearchParams({ account_mode: mode, limit: String(limit) });
-    return fetchControlOrigin(`/ai/supervisor/events?${query.toString()}`, env, requestId);
+    return fetchControlOrigin(`/__tsl/control/events?${query.toString()}`, env, requestId);
   }
   throw new Error("tool_not_allowed");
 }
