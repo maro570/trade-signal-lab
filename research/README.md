@@ -4,15 +4,16 @@ This directory is a **separate research worker**, not part of the Blitz API imag
 
 ## First working tool: chronological forecast benchmark
 
-The existing backend journal is the source of truth for forward forecast outcomes. This CLI opens that SQLite database in read-only mode and reports each cohort separately by:
+The existing backend journal is the source of truth for forward forecast outcomes. This CLI opens that SQLite database in read-only mode and reports only verified complete eight-engine batches with explicit Demo/Real provenance. Legacy rows remain in the journal but are excluded from learning. Each cohort is isolated by:
 
+- account mode (Demo or Real; never pooled)
 - instrument / symbol
 - timeframe
 - forecast horizon
 - market regime
 - engine
 
-It uses a chronological 60/20/20 train/validation/holdout split. The holdout is report-only and must not be used for tuning. A cohort below the configured sample minimum is explicitly ineligible. It reports MAE, sMAPE and direction accuracy; these are forecast metrics, not evidence of profitable trading. It can optionally log aggregate metrics to MLflow.
+It uses a chronological 60/20/20 train/validation/holdout split. The holdout is report-only and must not be used for tuning. Eligibility is based on directional samples; flat outcomes are reported separately and do not inflate directional accuracy or satisfy the sample gate. A cohort below the configured directional-sample minimum is explicitly ineligible. It reports MAE, sMAPE and direction accuracy; these are forecast metrics, not evidence of profitable trading. It can optionally log aggregate metrics to MLflow.
 
 Example (run inside the isolated research image or a separate research host):
 
@@ -226,8 +227,9 @@ to optimize undocumented indicator constants such as RSI/EMA periods.
 ### Engine and strategy proposal reports
 
 The research cycle also emits `engine-weight-proposals.json`. It compares only the
-eight approved engines inside identical symbol/timeframe/horizon/regime cohorts and
-uses validation metrics only. Candidate multipliers are bounded to 0.90–1.10; holdout
+eight approved engines inside identical account-mode/symbol/timeframe/horizon/regime
+cohorts, never mixing Demo and Real evidence, and uses validation metrics only. The
+minimum validation sample gate counts directional outcomes, not flat observations. Candidate multipliers are bounded to 0.90–1.10; holdout
 metrics are reported separately and never used to calculate a proposal. The output is
 advisory only and does not update `engine_config.sqlite3`.
 
