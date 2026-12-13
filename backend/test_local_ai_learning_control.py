@@ -110,3 +110,23 @@ def test_local_ai_forward_metrics_reports_no_accuracy_when_all_outcomes_are_flat
     assert report["directional_samples"] == 0
     assert report["non_directional_samples"] == 1
     assert report["groups"][0]["directional_accuracy_pct"] is None
+
+
+
+def test_learning_control_blocks_forward_learning_when_only_flat_outcomes_exist(monkeypatch):
+    monkeypatch.setattr(local_ai_tools, "_read_rows", lambda *args, **kwargs: [])
+    monkeypatch.setattr(local_ai_tools, "_read_rows_with_status",
+                        lambda *args, **kwargs: ([], "available"))
+    monkeypatch.setattr(local_ai_tools, "_demo_metrics", lambda: {
+        "storage_status": "available", "strategies": [],
+    })
+    monkeypatch.setattr(local_ai_tools, "_forward_engine_metrics", lambda: {
+        "storage_status": "available", "records_scanned": 12,
+        "directional_samples": 0, "non_directional_samples": 12,
+        "groups": [], "account_mode": "demo",
+    })
+
+    result = local_ai_tools.dispatch_tool("get_learning_control_status", {})
+
+    assert "no_resolved_forward_engine_forecasts" not in result["evidence_blockers"]
+    assert "no_directional_forward_engine_evidence" in result["evidence_blockers"]
