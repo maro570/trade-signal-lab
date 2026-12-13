@@ -935,10 +935,11 @@ object TradeApiClient {
         }
     }
 
-    fun latestResearchEvidence(baseUrl: String, adminToken: String): JSONObject {
+    fun latestResearchEvidence(baseUrl: String, adminToken: String, accountMode: String): JSONObject {
         require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لعرض تقرير البحث." }
+        require(accountMode in setOf("demo", "real")) { "حدد حساب Demo أو Real لعرض تقرير البحث." }
         requireServerReady(baseUrl)
-        val req = request(baseUrl, "/ai/supervisor/research-evidence")
+        val req = request(baseUrl, "/ai/supervisor/research-evidence?account_mode=$accountMode")
             .header("X-Admin-Token", adminToken.trim()).get().build()
         http.newCall(req).execute().use { response ->
             val body = response.body?.string().orEmpty()
