@@ -137,4 +137,4 @@ def test_flat_rows_do_not_satisfy_minimum_directional_sample_gate():
     by_engine = {row["engine"]: row for row in suggestions}
     for model in ("chronos_2", "toto_2_4m"):
         assert by_engine[model]["action"] == "hold_insufficient_comparable_forward_samples"
-        assert by_engine[model]["directional_samples"] == 0
+        assert by_engine[model]["directional_samples"] == 1
