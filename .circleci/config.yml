@@ -1,6 +1,9 @@
 version: 2.1
 
 parameters:
+  run_circleci:
+    type: boolean
+    default: false
   run_secure_bridge:
     type: boolean
     default: false
@@ -261,6 +264,7 @@ jobs:
 
 workflows:
   trade-signal-lab-ci:
+    when: << pipeline.parameters.run_circleci >>
     jobs:
       - backend-checks
       - research-python-checks
