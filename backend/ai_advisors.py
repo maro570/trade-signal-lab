@@ -27,6 +27,9 @@ def _freellmapi_base_url() -> str:
         raise ValueError("invalid_freellmapi_base_url")
     try:
         parsed.port  # Force validation of malformed/out-of-range ports.
+    except ValueError as exc:
+        raise ValueError("invalid_freellmapi_base_url") from exc
+    try:
         loopback = parsed.hostname.lower() == "localhost" or ipaddress.ip_address(parsed.hostname).is_loopback
     except ValueError:
         loopback = parsed.hostname.lower() == "localhost"
