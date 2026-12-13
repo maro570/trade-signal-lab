@@ -8,7 +8,7 @@ The account selector is not an arming control. Switching waits for an in-flight 
 
 ## Durable account state
 
-`backend/auto_live.py` stores account-prefixed keys in the existing SQLite table. The legacy unscoped state is copied once into the account recorded by its old `account_mode` value (Demo when absent); original rows are retained for recovery. The state includes scan and candle cursors, last decision, candidate/approval state, cooldown, counters, risk-day values, and armed/research flags.
+`backend/auto_live.py` stores account-prefixed keys in the existing SQLite table. Legacy unscoped state is copied idempotently into the account recorded by its old `account_mode` value (Demo when absent), in one SQLite transaction with a completion marker. An interrupted/partially completed migration is resumed without overwriting namespaced values; original legacy rows are retained for recovery. The state includes scan and candle cursors, last decision, candidate/approval state, cooldown, counters, risk-day values, and armed/research flags.
 
 A backend restart continues to fail closed: both accounts are disarmed and stale pending candidates are cleared. This is a deliberate execution-safety rule, not an account-switch reset.
 
@@ -21,8 +21,8 @@ Authenticated configuration APIs accept `account_mode=demo|real`. Android reads 
 ## Learning evidence
 
 - Demo strategy proposals continue to use cost-inclusive closed Demo trade evidence and Demo-tagged forward forecasts.
-- Both accounts journal engine forward forecasts with explicit account provenance. Engine-weight proposals compare only records from the selected account and only comparable symbol/timeframe/horizon groups.
-- Both accounts journal non-WAIT strategy signals and resolve them against later closed market candles. Strategy-weight proposals can use this account-tagged forward directional-accuracy evidence.
+- Both accounts journal engine forecasts only from a verified complete batch containing all eight required engines, on the same closed-candle window and with explicit account provenance. Legacy rows without complete-ensemble provenance are retained but excluded from learning. Engine-weight proposals compare only verified records from the selected account and only comparable symbol/timeframe/horizon groups.
+- Both accounts journal non-WAIT strategy signals and resolve them against later closed market candles. Flat outcomes are excluded from directional accuracy and from the minimum directional-sample gate; total, directional, and non-directional sample counts remain separately visible.
 - Forward signal accuracy is not profitability and is not net P&L. Real closed-trade outcome tuning remains blocked until commissions, fees, swaps, currency conversion, position linkage, and strategy attribution are verified.
 - Proposals are stored with account mode. Approval updates only that account's engine/strategy configuration and still requires an explicit user decision. No proposal automatically sends orders.
 
