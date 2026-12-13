@@ -151,24 +151,34 @@ jobs:
     steps:
       - checkout
       - run:
-          name: Install Graphify CLI
+          name: Install and run offline Graphify
           command: |
-            python -m pip install --user uv
-            export PATH="$HOME/.local/bin:$PATH"
-            uv tool install graphifyy
-            export PATH="$(uv tool dir --bin):$PATH"
-            graphify --version
+            mkdir -p reports/graphify
+            set +e
+            python -m pip install --user graphifyy > reports/graphify/install.log 2>&1
+            install_rc=$?
+            extract_rc=99
+            if [ "$install_rc" -eq 0 ]; then
+              export PATH="$HOME/.local/bin:$PATH"
+              python -m graphify extract . --code-only > reports/graphify/extract.log 2>&1
+              extract_rc=$?
+            fi
+            printf 'install_exit=%s\nextract_exit=%s\n' "$install_rc" "$extract_rc" > reports/graphify/exit-status.txt
+            if [ -d graphify-out ]; then
+              cp -R graphify-out reports/graphify/output
+            fi
+            cat reports/graphify/exit-status.txt
+            cat reports/graphify/install.log
+            if [ -f reports/graphify/extract.log ]; then cat reports/graphify/extract.log; fi
+      - store_artifacts:
+          path: reports/graphify
+          destination: graphify-diagnostics-and-output
       - run:
-          name: Build offline codebase knowledge graph
+          name: Require a complete Graphify code graph
           command: |
-            export PATH="$HOME/.local/bin:$PATH"
-            export PATH="$(uv tool dir --bin):$PATH"
-            graphify extract . --code-only
+            test "$(sed -n 's/^extract_exit=//p' reports/graphify/exit-status.txt)" = "0"
             test -s graphify-out/graph.json
             test -s graphify-out/GRAPH_REPORT.md
-      - store_artifacts:
-          path: graphify-out
-          destination: graphify-codebase-map
 
   cloudflare-worker-check:
     docker:
