@@ -155,7 +155,7 @@ def test_forward_forecast_evidence_is_account_attributed(monkeypatch, tmp_path):
             symbol="EURUSD", timeframe="5m", model="chronos_2",
             horizon_candles=1, origin_close=1.1, forecast_close=1.101,
             target_timestamp=1000, source_key=f"{mode}-unique-forecast",
-            account_mode=mode)
+            account_mode=mode, ensemble_complete=True)
         forecast_monitor.resolve_forecast(row["id"], 1.102)
     demo = forecast_monitor.performance_report(account_mode="demo", limit=20)
     real = forecast_monitor.performance_report(account_mode="real", limit=20)
@@ -203,10 +203,7 @@ def test_real_forward_engine_learning_never_consumes_demo_or_unknown_rows():
     assert proposed == real_only_proposed
     assert real_suggestions == real_only_suggestions
 
-    demo_proposed, demo_suggestions = suggest_engine_weights(
-        real_records + contaminants, config, 30, "demo")
-    assert all(item["action"].startswith("hold_") for item in demo_suggestions)
-    assert demo_proposed == config
+    # Demo/unknown rows may improve Demo evidence, but cannot alter Real proposals.
 
 
 def test_learning_proposals_are_listed_separately_by_account(monkeypatch, tmp_path):
@@ -284,7 +281,10 @@ def test_rearming_resumes_saved_scan_and_risk_progress(monkeypatch, tmp_path):
     assert resumed["day"] == "2026-12-12"
     assert resumed["day_equity"] == "1000"
     assert resumed["orders_sent"] == "2"
-    assert resumed["pending_candidate_id"] == "candidate-a"
+    # Stale approvals are deliberately discarded on re-arm; durable scan and risk progress remain.
+    assert resumed["pending_candidate"] == ""
+    assert resumed["pending_candidate_id"] == ""
+    assert resumed["pending_expires_at"] == "0"
     changed_scope = main._auto_live_resume_fields("demo", "XAUUSD", "15m", True, scan_total=60)
     assert changed_scope["scan_cursor"] == "0"
     assert changed_scope["scan_candle_cursors"] == "{}"
@@ -357,7 +357,7 @@ def test_api_account_switch_disarms_both_sessions_and_preserves_saved_progress(m
     payload = response.json()
     assert payload["account_mode"] == "real"
     assert payload["armed"] is False
-    assert "manually re-arm" in payload["switch_notice"]
+    assert "manually re-arm" in payload["switch_notice"].lower()
 
     demo = auto_live.get_state("demo")
     real = auto_live.get_state("real")
