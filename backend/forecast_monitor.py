@@ -121,6 +121,8 @@ def record_forecast(*, symbol: str, timeframe: str, model: str,
                     ensemble_complete: bool = False) -> dict[str, Any]:
     if not isinstance(ensemble_complete, bool):
         raise ValueError("ensemble_complete_must_be_boolean")
+    if ensemble_complete and account_mode not in {"demo", "real"}:
+        raise ValueError("verified_forecast_requires_explicit_account_mode")
     initialize_store()
     with _connect() as conn:
         cur = conn.execute("""INSERT OR IGNORE INTO forecast_observations
