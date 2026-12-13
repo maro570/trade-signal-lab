@@ -49,7 +49,7 @@ def _status_for_account(account_mode: str) -> dict[str, Any]:
         "unverified_legacy_samples": int(forward_report.get("unverified_legacy_observations", 0) or 0),
         "pending_observations": int(forward_report.get("pending_observations", 0) or 0),
         "model_diagnostics": forward_report.get("model_diagnostics", {}),
-        "source": "account_tagged_forward_forecasts",
+        "source": "account_tagged_verified_complete_eight_engine_forecasts",
         "execution": "research_only_no_orders_sent",
     }
 
