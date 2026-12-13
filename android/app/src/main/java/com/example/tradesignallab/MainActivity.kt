@@ -3294,15 +3294,17 @@ private fun TradeDashboard() {
                                             liveAccountMode = "demo"
                                             liveArmed = status.optBoolean("armed", false)
                                             realAutoExecuteWithoutApproval = !status.optBoolean("require_trade_approval", true)
+                                            liveAccountCurrency = prefs.getString("demo_account_currency", liveAccountCurrency) ?: liveAccountCurrency
                                             prefs.edit().putString("live_account_mode", "demo")
+                                                .putString("live_account_currency", liveAccountCurrency)
                                                 .putBoolean("real_auto_execute_without_approval", realAutoExecuteWithoutApproval).apply()
-                                            liveStatusText = "تم التبديل إلى DEMO واستعادة حالته المحفوظة. لم يتم إرسال صفقة بسبب التبديل."
+                                            liveStatusText = "تم اختيار Demo بأمان. أُوقفت جلستا Demo وReal وحُفظ التقدم؛ أعد التشغيل يدويًا بعد المراجعة. لم تُرسل أي صفقة."
                                         }.onFailure {
                                             liveStatusText = "تعذر التبديل إلى DEMO: ${it.message ?: "تحقق من إعداد الحساب"}"
                                         }
                                         liveBusy = false
                                     }
-                                }, enabled = !liveBusy, label = { Text("Exness Demo") })
+                                }, enabled = serverConnected && backendApiToken.isNotBlank() && !liveBusy, label = { Text("Exness Demo") })
                                 FilterChip(selected = liveAccountMode == "real", onClick = {
                                     if (liveAccountMode != "real" && !liveBusy) scope.launch {
                                         liveBusy = true
@@ -3314,15 +3316,17 @@ private fun TradeDashboard() {
                                             liveAccountMode = "real"
                                             liveArmed = status.optBoolean("armed", false)
                                             realAutoExecuteWithoutApproval = !status.optBoolean("require_trade_approval", true)
+                                            liveAccountCurrency = prefs.getString("real_account_currency", liveAccountCurrency) ?: liveAccountCurrency
                                             prefs.edit().putString("live_account_mode", "real")
+                                                .putString("live_account_currency", liveAccountCurrency)
                                                 .putBoolean("real_auto_execute_without_approval", realAutoExecuteWithoutApproval).apply()
-                                            liveStatusText = "تم التبديل إلى REAL واستعادة حالته المحفوظة. لم يتم إرسال صفقة بسبب التبديل."
+                                            liveStatusText = "تم اختيار Real بأمان. أُوقفت جلستا Demo وReal وحُفظ التقدم؛ أعد التشغيل يدويًا بعد المراجعة. لم تُرسل أي صفقة."
                                         }.onFailure {
                                             liveStatusText = "تعذر التبديل إلى REAL: ${it.message ?: "تحقق من إعداد الحساب"}"
                                         }
                                         liveBusy = false
                                     }
-                                }, enabled = !liveBusy, label = { Text("Exness Real") })
+                                }, enabled = serverConnected && backendApiToken.isNotBlank() && !liveBusy, label = { Text("Exness Real") })
                             }
                             Text(if (liveAccountMode == "demo") "حساب Exness Demo" else "حساب Exness Real • فحوص أمان إلزامية", style = MaterialTheme.typography.bodySmall)
                         }
