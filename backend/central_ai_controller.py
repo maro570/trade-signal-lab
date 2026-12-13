@@ -30,17 +30,19 @@ def _status_for_account(account_mode: str) -> dict[str, Any]:
     strategies = local_ai_tools._config_snapshot(
         strategy_config_store._path(), "strategy_config", strategy_config_store._defaults()
     )
+    # Initialize additive forecast/strategy journal schemas before the local AI
+    # read-only evidence snapshot, so first-request status is not falsely degraded.
+    import forecast_monitor
+    forward_report = forecast_monitor.performance_report(
+        limit=5000, minimum_samples=30, account_mode=account_mode)
+    import strategy_forward_monitor
+    strategy_forward_evidence = strategy_forward_monitor.performance_report(account_mode=account_mode)
     learning = local_ai_tools.dispatch_tool("get_learning_control_status", {})
     if not learning.get("ok"):
         learning = {"ok": False, "evidence_blockers": ["learning_control_status_unavailable"]}
     pending_proposals = learning.get("pending_proposals", []) if isinstance(learning, dict) else []
     pending_proposals = [row for row in pending_proposals if isinstance(row, dict)
                          and row.get("account_mode", account_mode) == account_mode][:20]
-    import forecast_monitor
-    forward_report = forecast_monitor.performance_report(
-        limit=5000, minimum_samples=30, account_mode=account_mode)
-    import strategy_forward_monitor
-    strategy_forward_evidence = strategy_forward_monitor.performance_report(account_mode=account_mode)
     forward_evidence = {
         "account_mode": account_mode,
         "samples": int((forward_report.get("metrics") or {}).get("samples", 0) or 0),
