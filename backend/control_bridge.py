@@ -121,7 +121,18 @@ def control_recent_events(
     x_control_token: str = Header(default="", alias="X-TSL-Control-Token"),
 ):
     _authorize(x_control_token)
-    items = ai_supervisor.recent_events(account_mode, limit)
+    raw_items = ai_supervisor.recent_events(account_mode, limit)
+    # Event payloads are intentionally omitted: their schemas vary and may contain
+    # account or provider details that are not suitable for remote diagnostics.
+    items = [
+        {
+            key: item[key]
+            for key in ("event_id", "account_mode", "event_type", "occurred_at")
+            if key in item
+        }
+        for item in raw_items
+        if isinstance(item, dict)
+    ]
     _audit(request, "recent_events", account_mode=account_mode, limit=limit)
     return {
         "items": items,
