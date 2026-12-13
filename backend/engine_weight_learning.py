@@ -19,6 +19,7 @@ def suggest_engine_weights(records: list[dict[str, Any]], current: dict[str, Any
         key: dict(value) for key, value in current["engines"].items()
     }}
     comparable: dict[tuple[str, str, int], dict[str, list[dict[str, Any]]]] = defaultdict(lambda: defaultdict(list))
+    observed_counts: dict[str, list[int]] = defaultdict(lambda: [0, 0])
     for row in records:
         if not isinstance(row, dict) or row.get("account_mode", "unknown") != account_mode:
             continue
@@ -27,6 +28,11 @@ def suggest_engine_weights(records: list[dict[str, Any]], current: dict[str, Any
         model = str(row.get("model", "")).strip().lower()
         if model not in ENGINE_IDS:
             continue
+        origin = float(row["origin_close"])
+        actual = float(row["actual_close"])
+        observed_counts[model][0] += 1
+        if abs(actual - origin) > 1e-12:
+            observed_counts[model][1] += 1
         key = (str(row.get("symbol", "")).upper(), str(row.get("timeframe", "")),
                int(row.get("horizon_candles", 0)))
         comparable[key][model].append(row)
@@ -66,11 +72,12 @@ def suggest_engine_weights(records: list[dict[str, Any]], current: dict[str, Any
         weight = float(current["engines"][engine]["weight"])
         if not groups:
             action, suggested = "hold_insufficient_comparable_forward_samples", weight
-            reason = ("At least two engines need the minimum number of resolved forecasts for "
-                      "the same symbol, timeframe and horizon, with matching account provenance.")
+            reason = ("At least two engines need the minimum number of directional forward outcomes "
+                      "for the same symbol, timeframe and horizon, with matching account provenance.")
+            observed = observed_counts.get(engine, [0, 0])
             suggestions.append({"engine": engine, "current_weight": weight,
                 "suggested_weight": suggested, "action": action, "reason": reason,
-                "resolved_samples": 0, "directional_samples": 0, "comparable_groups": 0,
+                "resolved_samples": observed[0], "directional_samples": observed[1], "comparable_groups": 0,
                 "mean_smape_pct": None, "mean_directional_accuracy_pct": None})
             continue
 
