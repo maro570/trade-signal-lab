@@ -1421,9 +1421,12 @@ def ai_supervisor_store_research_evidence(
 
 @app.get("/ai/supervisor/research-evidence")
 def ai_supervisor_latest_research_evidence(
+        account_mode: str = "demo",
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     _require_supervisor_admin(x_admin_token)
-    return research_evidence_store.latest_bundle()
+    if account_mode not in {"demo", "real"}:
+        raise HTTPException(422, "account_mode must be demo or real")
+    return research_evidence_store.latest_bundle(account_mode=account_mode)
 
 
 def _summarize_demo_current_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
@@ -1502,7 +1505,7 @@ def ai_supervisor_demo_history_report(
             raise ValueError("Exness Demo account identity did not match the saved profile")
         report = demo_history_sync.evidence_report(client.account_id)
         report["current_snapshot_summary"] = _summarize_demo_current_snapshot(client.read_snapshot())
-        report["research_evidence"] = research_evidence_store.latest_bundle()
+        report["research_evidence"] = research_evidence_store.latest_bundle(account_mode="demo")
         report["strategy_performance"] = ai_supervisor.strategy_family_metrics()
         strategy_config = strategy_config_store.get_config()
         engine_config = engine_config_store.get_config()
@@ -1551,7 +1554,7 @@ async def ai_supervisor_demo_history_review(
         snapshot = {
             "account_mode": "demo",
             "demo_history_evidence": history_report,
-            "research_evidence": research_evidence_store.latest_bundle(),
+            "research_evidence": research_evidence_store.latest_bundle(account_mode="demo"),
             "strategy_performance": ai_supervisor.strategy_family_metrics(),
             "configuration_snapshot": {
                 "strategy_revision": strategy_config["revision"],
@@ -5354,7 +5357,7 @@ def ai_supervisor_strategy_family_performance(
 
 def _research_optimizer_review_packet() -> dict[str, Any]:
     """Expose isolated optimizer findings to AI and approval review without trusting them as broker evidence."""
-    bundle = research_evidence_store.latest_bundle()
+    bundle = research_evidence_store.latest_bundle(account_mode="demo")
     reports = bundle.get("reports", {}) if isinstance(bundle, dict) else {}
     envelope = reports.get("strategy_parameter_optimizer", {}) if isinstance(reports, dict) else {}
     optimizer_available = isinstance(envelope, dict) and envelope.get("status") == "available"
@@ -5366,11 +5369,11 @@ def _research_optimizer_review_packet() -> dict[str, Any]:
     changes = summary.get("changes", [])
     if not isinstance(changes, list):
         changes = []
-    candidates = []
+    strategy_candidates = []
     for row in changes[:6]:
         if not isinstance(row, dict):
             continue
-        candidates.append({
+        strategy_candidates.append({
             "strategy_key": str(row.get("strategy_key", ""))[:64],
             "status": str(row.get("status", "unknown"))[:64],
             "current_minimum_strength": row.get("current_minimum_strength"),
@@ -5400,8 +5403,9 @@ def _research_optimizer_review_packet() -> dict[str, Any]:
         if not isinstance(group, dict):
             continue
         cohort = group.get("cohort", {}) if isinstance(group.get("cohort"), dict) else {}
-        candidates = group.get("candidates", [])
+        engine_candidates = group.get("candidates", [])
         compact_engine_groups.append({
+            "account_mode": str(cohort.get("account_mode", "demo"))[:8],
             "symbol": str(cohort.get("symbol", ""))[:24],
             "timeframe": str(cohort.get("timeframe", ""))[:12],
             "horizon_candles": cohort.get("horizon_candles"),
@@ -5410,7 +5414,7 @@ def _research_optimizer_review_packet() -> dict[str, Any]:
                 "validation_samples": row.get("validation_samples"),
                 "proposed_weight_multiplier": row.get("proposed_weight_multiplier"),
                 "validation_directional_accuracy_pct": row.get("validation_directional_accuracy_pct"),
-            } for row in candidates[:8] if isinstance(row, dict)] if isinstance(candidates, list) else [],
+            } for row in engine_candidates[:8] if isinstance(row, dict)] if isinstance(engine_candidates, list) else [],
         })
     # The isolated research worker exports summaries, not a broker-verifiable attestation.
     # Therefore its output can inform AI review but can never independently authorize a setting change.
