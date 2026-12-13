@@ -347,8 +347,8 @@ def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
                                      candles: list[Any], ensemble: dict[str, Any],
                                      account_mode: str = "unknown") -> dict[str, int]:
     """Journal each successful engine's horizon forecast once and resolve matured rows."""
-    if account_mode not in {"demo", "real", "unknown"}:
-        raise ValueError("invalid_forecast_account_mode")
+    if account_mode not in {"demo", "real"}:
+        raise ValueError("complete_engine_forecasts_require_explicit_account_mode")
     if timeframe not in _TIMEFRAME_SECONDS:
         raise ValueError("Unsupported timeframe")
     if len(candles) < 512:
