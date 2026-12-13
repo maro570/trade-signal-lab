@@ -415,3 +415,17 @@ def test_approval_rejects_candidate_from_a_different_account(monkeypatch, tmp_pa
     assert "does not match the selected account" in response.json()["detail"]
     assert auto_live.active_account() == "demo"
     assert auto_live.get_state("demo")["pending_candidate_id"] == candidate["candidate_id"]
+
+
+
+def test_explicit_account_mode_state_write_never_changes_global_selection(monkeypatch, tmp_path):
+    import auto_live
+
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "explicit-state-write.sqlite3"))
+    auto_live.select_account("demo")
+    auto_live.set_state(account_mode="real", armed="1", last_decision="REAL_PREPARED")
+
+    assert auto_live.active_account() == "demo"
+    assert auto_live.get_state("demo")["armed"] == "0"
+    assert auto_live.get_state("real")["armed"] == "1"
+    assert auto_live.get_state("real")["last_decision"] == "REAL_PREPARED"
