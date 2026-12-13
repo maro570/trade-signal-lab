@@ -35,7 +35,11 @@ def suggest_engine_weights(records: list[dict[str, Any]], current: dict[str, Any
     # resolved forecasts from at least two distinct engines.
     samples: dict[str, list[tuple[float, float | None, int, int]]] = defaultdict(list)
     for group in comparable.values():
-        eligible = {model: rows for model, rows in group.items() if len(rows) >= minimum_samples}
+        eligible = {
+            model: rows for model, rows in group.items()
+            if sum(abs(float(row["actual_close"]) - float(row["origin_close"])) > 1e-12
+                   for row in rows) >= minimum_samples
+        }
         if len(eligible) < 2:
             continue
         for model, rows in eligible.items():
