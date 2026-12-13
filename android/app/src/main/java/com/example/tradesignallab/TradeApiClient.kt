@@ -435,6 +435,12 @@ object TradeApiClient {
 
     fun autoLiveStatus(baseUrl: String): JSONObject = getJson(baseUrl, "/exness/live/auto/status")
 
+    /** Switch accounts through the server; both sessions are disarmed while saved progress is retained. */
+    fun autoLiveSelectAccount(baseUrl: String, accountMode: String): JSONObject {
+        require(accountMode in setOf("demo", "real")) { "اختر حساب Exness Demo أو Real." }
+        return postJson(baseUrl, "/exness/live/auto/select", JSONObject().put("account_mode", accountMode))
+    }
+
     fun autoLivePending(baseUrl: String): JSONObject = getJson(baseUrl, "/exness/live/auto/pending")
 
     fun exnessLiveJournal(baseUrl: String, limit: Int = 100): JSONObject =
@@ -650,8 +656,10 @@ object TradeApiClient {
         }
     }
 
-    fun forecastPerformance(baseUrl: String): JSONObject =
-        getJson(baseUrl, "/research/forecast-performance?limit=500&minimum_samples=30")
+    fun forecastPerformance(baseUrl: String, accountMode: String): JSONObject {
+        require(accountMode in setOf("demo", "real")) { "حدد حساب Demo أو Real لعرض دقة التوقعات." }
+        return getJson(baseUrl, "/research/forecast-performance?account_mode=$accountMode&limit=500&minimum_samples=30")
+    }
 
     fun modelRuntimeStatus(baseUrl: String): JSONObject =
         getJson(baseUrl, "/research/model-runtime/status")
@@ -744,10 +752,10 @@ object TradeApiClient {
         }
     }
 
-    fun getStrategyConfig(baseUrl: String, adminToken: String): JSONObject {
+    fun getStrategyConfig(baseUrl: String, adminToken: String, accountMode: String = "demo"): JSONObject {
         require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لعرض إعدادات الاستراتيجيات." }
         requireServerReady(baseUrl)
-        val req = request(baseUrl, "/research/strategy-config")
+        val req = request(baseUrl, "/research/strategy-config?account_mode=$accountMode")
             .header("X-Admin-Token", adminToken.trim()).get().build()
         http.newCall(req).execute().use { response ->
             val body = response.body?.string().orEmpty()
@@ -757,12 +765,13 @@ object TradeApiClient {
     }
 
     fun saveStrategyConfig(baseUrl: String, adminToken: String, config: JSONObject,
-                           expectedRevision: Int, reason: String = "android_strategy_center"): JSONObject {
+                           expectedRevision: Int, reason: String = "android_strategy_center",
+                           accountMode: String = "demo"): JSONObject {
         require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لحفظ إعدادات الاستراتيجيات." }
         requireServerReady(baseUrl)
         val body = JSONObject(config.toString())
             .put("expected_revision", expectedRevision).put("reason", reason)
-        val req = request(baseUrl, "/research/strategy-config")
+        val req = request(baseUrl, "/research/strategy-config?account_mode=$accountMode")
             .header("X-Admin-Token", adminToken.trim())
             .put(body.toString().toRequestBody(jsonType)).build()
         http.newCall(req).execute().use { response ->
@@ -772,10 +781,10 @@ object TradeApiClient {
         }
     }
 
-    fun getStrategyConfigHistory(baseUrl: String, adminToken: String): JSONObject {
+    fun getStrategyConfigHistory(baseUrl: String, adminToken: String, accountMode: String = "demo"): JSONObject {
         require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لعرض سجل الإعدادات." }
         requireServerReady(baseUrl)
-        val req = request(baseUrl, "/research/strategy-config/history")
+        val req = request(baseUrl, "/research/strategy-config/history?account_mode=$accountMode")
             .header("X-Admin-Token", adminToken.trim()).get().build()
         http.newCall(req).execute().use { response ->
             val text = response.body?.string().orEmpty()
@@ -785,11 +794,11 @@ object TradeApiClient {
     }
 
     fun rollbackStrategyConfig(baseUrl: String, adminToken: String,
-                               revision: Int, expectedRevision: Int): JSONObject {
+                               revision: Int, expectedRevision: Int, accountMode: String = "demo"): JSONObject {
         require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم للتراجع عن الإعدادات." }
         requireServerReady(baseUrl)
         val body = JSONObject().put("revision", revision).put("expected_revision", expectedRevision)
-        val req = request(baseUrl, "/research/strategy-config/rollback")
+        val req = request(baseUrl, "/research/strategy-config/rollback?account_mode=$accountMode")
             .header("X-Admin-Token", adminToken.trim())
             .post(body.toString().toRequestBody(jsonType)).build()
         http.newCall(req).execute().use { response ->
@@ -799,10 +808,10 @@ object TradeApiClient {
         }
     }
 
-    fun getEngineConfig(baseUrl: String, adminToken: String): JSONObject {
+    fun getEngineConfig(baseUrl: String, adminToken: String, accountMode: String = "demo"): JSONObject {
         require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لعرض إعدادات المحركات." }
         requireServerReady(baseUrl)
-        val req = request(baseUrl, "/research/engine-config").header("X-Admin-Token", adminToken.trim()).get().build()
+        val req = request(baseUrl, "/research/engine-config?account_mode=$accountMode").header("X-Admin-Token", adminToken.trim()).get().build()
         http.newCall(req).execute().use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${text.take(300)}")
@@ -811,11 +820,11 @@ object TradeApiClient {
     }
 
     fun saveEngineConfig(baseUrl: String, adminToken: String, config: JSONObject,
-                         expectedRevision: Int): JSONObject {
+                         expectedRevision: Int, accountMode: String = "demo"): JSONObject {
         require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لحفظ إعدادات المحركات." }
         requireServerReady(baseUrl)
         val body = JSONObject(config.toString()).put("expected_revision", expectedRevision)
-        val req = request(baseUrl, "/research/engine-config").header("X-Admin-Token", adminToken.trim())
+        val req = request(baseUrl, "/research/engine-config?account_mode=$accountMode").header("X-Admin-Token", adminToken.trim())
             .put(body.toString().toRequestBody(jsonType)).build()
         http.newCall(req).execute().use { response ->
             val text = response.body?.string().orEmpty()
@@ -824,10 +833,10 @@ object TradeApiClient {
         }
     }
 
-    fun getEngineConfigHistory(baseUrl: String, adminToken: String): JSONObject {
+    fun getEngineConfigHistory(baseUrl: String, adminToken: String, accountMode: String = "demo"): JSONObject {
         require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لعرض سجل إعدادات المحركات." }
         requireServerReady(baseUrl)
-        val req = request(baseUrl, "/research/engine-config/history").header("X-Admin-Token", adminToken.trim()).get().build()
+        val req = request(baseUrl, "/research/engine-config/history?account_mode=$accountMode").header("X-Admin-Token", adminToken.trim()).get().build()
         http.newCall(req).execute().use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${text.take(300)}")
@@ -836,11 +845,11 @@ object TradeApiClient {
     }
 
     fun rollbackEngineConfig(baseUrl: String, adminToken: String, revision: Int,
-                             expectedRevision: Int): JSONObject {
+                             expectedRevision: Int, accountMode: String = "demo"): JSONObject {
         require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم للتراجع عن إعدادات المحركات." }
         requireServerReady(baseUrl)
         val body = JSONObject().put("revision", revision).put("expected_revision", expectedRevision)
-        val req = request(baseUrl, "/research/engine-config/rollback")
+        val req = request(baseUrl, "/research/engine-config/rollback?account_mode=$accountMode")
             .header("X-Admin-Token", adminToken.trim()).post(body.toString().toRequestBody(jsonType)).build()
         http.newCall(req).execute().use { response ->
             val text = response.body?.string().orEmpty()
@@ -849,10 +858,10 @@ object TradeApiClient {
         }
     }
 
-    fun centralAiControllerStatus(baseUrl: String, adminToken: String): JSONObject {
+    fun centralAiControllerStatus(baseUrl: String, adminToken: String, accountMode: String = "demo"): JSONObject {
         require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لعرض حالة المنسّق المركزي." }
         requireServerReady(baseUrl)
-        val req = request(baseUrl, "/ai/supervisor/central-controller")
+        val req = request(baseUrl, "/ai/supervisor/central-controller?account_mode=$accountMode")
             .header("X-Admin-Token", adminToken.trim()).get().build()
         http.newCall(req).execute().use { response ->
             val text = response.body?.string().orEmpty()
@@ -861,10 +870,10 @@ object TradeApiClient {
         }
     }
 
-    fun getDemoOptimizationProposals(baseUrl: String, adminToken: String): JSONObject {
-        require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لعرض اقتراحات تحسين Demo." }
+    fun getDemoOptimizationProposals(baseUrl: String, adminToken: String, accountMode: String = "demo"): JSONObject {
+        require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لعرض اقتراحات تحسين الحساب المحدد." }
         requireServerReady(baseUrl)
-        val req = request(baseUrl, "/ai/supervisor/optimization/proposals")
+        val req = request(baseUrl, "/ai/supervisor/optimization/proposals?account_mode=$accountMode")
             .header("X-Admin-Token", adminToken.trim()).get().build()
         http.newCall(req).execute().use { response ->
             val text = response.body?.string().orEmpty()
@@ -886,10 +895,10 @@ object TradeApiClient {
         }
     }
 
-    fun createLearningProposal(baseUrl: String, adminToken: String): JSONObject {
+    fun createLearningProposal(baseUrl: String, adminToken: String, accountMode: String = "demo"): JSONObject {
         require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لإنشاء مقترح التعلم." }
         requireServerReady(baseUrl)
-        val req = request(baseUrl, "/ai/supervisor/optimization/proposals")
+        val req = request(baseUrl, "/ai/supervisor/optimization/proposals?account_mode=$accountMode")
             .header("X-Admin-Token", adminToken.trim())
             .post(JSONObject().toString().toRequestBody(jsonType)).build()
         http.newCall(req).execute().use { response ->
@@ -899,10 +908,10 @@ object TradeApiClient {
         }
     }
 
-    fun pendingLearningProposals(baseUrl: String, adminToken: String): JSONObject {
+    fun pendingLearningProposals(baseUrl: String, adminToken: String, accountMode: String? = null): JSONObject {
         require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لعرض المقترحات." }
         requireServerReady(baseUrl)
-        val req = request(baseUrl, "/ai/supervisor/optimization/proposals/pending?limit=10")
+        val req = request(baseUrl, "/ai/supervisor/optimization/proposals/pending?limit=10" + (accountMode?.let { "&account_mode=$it" } ?: ""))
             .header("X-Admin-Token", adminToken.trim()).get().build()
         http.newCall(req).execute().use { response ->
             val body = response.body?.string().orEmpty()
@@ -928,10 +937,11 @@ object TradeApiClient {
         }
     }
 
-    fun latestResearchEvidence(baseUrl: String, adminToken: String): JSONObject {
+    fun latestResearchEvidence(baseUrl: String, adminToken: String, accountMode: String): JSONObject {
         require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لعرض تقرير البحث." }
+        require(accountMode in setOf("demo", "real")) { "حدد حساب Demo أو Real لعرض تقرير البحث." }
         requireServerReady(baseUrl)
-        val req = request(baseUrl, "/ai/supervisor/research-evidence")
+        val req = request(baseUrl, "/ai/supervisor/research-evidence?account_mode=$accountMode")
             .header("X-Admin-Token", adminToken.trim()).get().build()
         http.newCall(req).execute().use { response ->
             val body = response.body?.string().orEmpty()
@@ -1038,7 +1048,8 @@ object TradeApiClient {
         adminToken: String,
         symbol: String,
         timeframe: String,
-        candles: JSONArray
+        candles: JSONArray,
+        accountMode: String = "demo"
     ): JSONObject {
         require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لتشغيل المحركات والاستراتيجيات." }
         require(candles.length() == 512) { "يجب إرسال 512 شمعة مكتملة بالضبط إلى طبقة الدمج." }
@@ -1046,7 +1057,7 @@ object TradeApiClient {
         require(symbol.matches(Regex("[A-Za-z0-9._-]{1,11}"))) { "رمز الأداة غير صالح." }
         requireServerReady(baseUrl)
         val body = JSONObject().put("symbol", symbol).put("timeframe", timeframe)
-            .put("mode", "forex").put("candles", candles)
+            .put("mode", "forex").put("account_mode", accountMode).put("candles", candles)
         val req = request(baseUrl, "/research/eight-engine-strategy-consensus")
             .header("X-Admin-Token", adminToken.trim())
             .post(body.toString().toRequestBody(jsonType)).build()
@@ -1065,7 +1076,8 @@ object TradeApiClient {
         market: String,
         candles: JSONArray,
         splitRatio: Double,
-        roundTripCostBps: Double
+        roundTripCostBps: Double,
+        accountMode: String = "demo"
     ): JSONObject {
         require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لتقييم Walk-forward." }
         require(symbol.matches(Regex("[A-Za-z0-9._-]{1,32}"))) { "رمز الأداة غير صالح." }
@@ -1078,7 +1090,7 @@ object TradeApiClient {
         }
         requireServerReady(baseUrl)
         val body = JSONObject().put("symbol", symbol).put("timeframe", timeframe)
-            .put("market", market).put("candles", candles)
+            .put("market", market).put("account_mode", accountMode).put("candles", candles)
             .put("split_ratio", splitRatio).put("round_trip_cost_bps", roundTripCostBps)
         val req = request(baseUrl, "/research/walk-forward")
             .header("X-Admin-Token", adminToken.trim())
@@ -1209,7 +1221,7 @@ object TradeApiClient {
     fun chatWithAI(baseUrl: String, adminToken: String, provider: String,
                    messages: JSONArray): JSONObject {
         require(adminToken.isNotBlank()) { "أدخل APP_CONFIG_TOKEN في إعدادات الخادم لاستخدام محادثة AI." }
-        require(provider in setOf("auto", "local", "gemini", "groq", "cloudflare", "zai")) { "اختر الذكاء المحلي على الخادم أو التوجيه التلقائي أو أحد مزودي AI الأساسيين الأربعة." }
+        require(provider in setOf("auto", "local", "gemini", "groq", "cloudflare", "zai", "freellmapi")) { "اختر الذكاء المحلي أو التوجيه التلقائي أو أحد مزودي AI المهيئين على الخادم." }
         require(messages.length() in 1..16) { "سياق المحادثة غير صالح." }
         requireServerReady(baseUrl)
         val body = JSONObject().put("provider", provider).put("messages", messages)

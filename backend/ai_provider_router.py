@@ -11,8 +11,8 @@ import time
 from pathlib import Path
 from typing import Iterable
 
-# Only the four approved external providers are supported.
-PROVIDER_ORDER = ("gemini", "groq", "cloudflare", "zai")
+# External providers are opt-in through TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS.
+PROVIDER_ORDER = ("gemini", "groq", "cloudflare", "zai", "freellmapi")
 
 
 def _db_path() -> Path:
@@ -80,6 +80,7 @@ def _cap(provider: str, kind: str) -> int:
         ("groq", "request"): "0", ("groq", "token"): "0",
         ("cloudflare", "request"): "0", ("cloudflare", "token"): "0",
         ("zai", "request"): "0", ("zai", "token"): "0",
+        ("freellmapi", "request"): "0", ("freellmapi", "token"): "0",
     }
     raw = os.getenv(key)
     if raw is None:
@@ -113,7 +114,7 @@ def _confirmed_set(env_name: str) -> set[str]:
 
 
 def provider_api_allowed(name: str) -> bool:
-    """Only the four explicitly confirmed primary providers may use external APIs."""
+    """Only explicitly confirmed providers may use external APIs."""
     return name in PROVIDER_ORDER and name in _confirmed_set("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS")
 
 

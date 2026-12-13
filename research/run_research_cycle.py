@@ -30,14 +30,13 @@ def _run_forecast(db_path: Path, output_dir: Path, minimum_samples: int) -> dict
 
     rows = _read_rows(db_path)
     report = evaluate_rows(rows, minimum_samples=minimum_samples)
-    valid_rows = sum(int(group["total"]["samples"]) for group in report["groups"])
-    report["rows_seen"] = len(rows)
-    report["valid_rows"] = valid_rows
-    report["invalid_rows"] = len(rows) - valid_rows
+    valid_rows = int(report["valid_rows"])
     report["source_rows"] = "read_only_forecast_journal"
     report["orders_sent"] = False
     _write_json(output_dir / "forecast-benchmark.json", report)
     return {"status": "available", "rows_seen": len(rows),
+            "verified_rows": int(report["verified_rows"]),
+            "unverified_rows": int(report["unverified_rows"]),
             "valid_rows": valid_rows, "group_count": len(report["groups"])}
 
 

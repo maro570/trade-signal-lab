@@ -4,15 +4,17 @@ This directory is a **separate research worker**, not part of the Blitz API imag
 
 ## First working tool: chronological forecast benchmark
 
-The existing backend journal is the source of truth for forward forecast outcomes. This CLI opens that SQLite database in read-only mode and reports each cohort separately by:
+The existing backend journal is the source of truth for forward forecast outcomes. This CLI opens that SQLite database in read-only mode and reports only verified complete eight-engine batches with explicit Demo/Real provenance. Legacy rows remain in the journal but are excluded from learning. Each cohort is isolated by:
 
+- account mode (Demo or Real; never pooled)
+- supported intraday timeframe only: 1m, 5m, 15m, 30m, 1h, or 4h (daily and higher are excluded)
 - instrument / symbol
 - timeframe
 - forecast horizon
 - market regime
 - engine
 
-It uses a chronological 60/20/20 train/validation/holdout split. The holdout is report-only and must not be used for tuning. A cohort below the configured sample minimum is explicitly ineligible. It reports MAE, sMAPE and direction accuracy; these are forecast metrics, not evidence of profitable trading. It can optionally log aggregate metrics to MLflow.
+It uses a chronological 60/20/20 train/validation/holdout split. The holdout is report-only and must not be used for tuning. Eligibility is based on directional samples; flat outcomes are reported separately and do not inflate directional accuracy or satisfy the sample gate. A cohort below the configured directional-sample minimum is explicitly ineligible. It reports MAE, sMAPE and direction accuracy; these are forecast metrics, not evidence of profitable trading. It can optionally log aggregate metrics to MLflow.
 
 Example (run inside the isolated research image or a separate research host):
 
@@ -35,7 +37,7 @@ python research/statsforecast_baseline.py --input matched-candles.csv \\
   --horizon 1 --windows 5
 ```
 
-Compare it only against the same symbol, timeframe, source, horizon and market regime as the eight approved engines. It never enters the production engine registry.
+Compare it only against the same account mode, symbol, timeframe, source, horizon and market regime as the eight approved engines. It never enters the production engine registry.
 
 ### Evidently drift report
 
@@ -73,7 +75,7 @@ The live API shares limited memory with the eight approved inference engines. Ev
 
 1. Export a read-only snapshot of the forecast journal and, when available, the complete Demo position/equity ledger.
 2. Validate schema, timestamps, duplicates, missingness, instrument/timeframe/horizon alignment and cost completeness.
-3. Benchmark all eight existing engines separately. Statistical baselines are comparators, not active engines.
+3. Benchmark all eight existing engines separately within each account mode. Demo and Real are never pooled. Statistical baselines are comparators, not active engines.
 4. Run Optuna only on training/validation windows with bounded search spaces and explicit complexity penalties.
 5. Evaluate the chosen candidate once on the untouched chronological holdout and on walk-forward windows.
 6. Include spread, commission, swap, fees and slippage for strategy PnL. If any cost is missing, the trade is excluded from net-PnL optimization rather than assigned zero cost.
@@ -226,8 +228,9 @@ to optimize undocumented indicator constants such as RSI/EMA periods.
 ### Engine and strategy proposal reports
 
 The research cycle also emits `engine-weight-proposals.json`. It compares only the
-eight approved engines inside identical symbol/timeframe/horizon/regime cohorts and
-uses validation metrics only. Candidate multipliers are bounded to 0.90–1.10; holdout
+eight approved engines inside identical account-mode/symbol/timeframe/horizon/regime
+cohorts, never mixing Demo and Real evidence, and uses validation metrics only. The
+minimum validation sample gate counts directional outcomes, not flat observations. Candidate multipliers are bounded to 0.90–1.10; holdout
 metrics are reported separately and never used to calculate a proposal. The output is
 advisory only and does not update `engine_config.sqlite3`.
 

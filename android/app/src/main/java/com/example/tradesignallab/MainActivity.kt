@@ -461,7 +461,7 @@ private fun TradeDashboard() {
             while (true) {
                 val pending = withContext(Dispatchers.IO) {
                     runCatching {
-                        TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken)
+                        TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken, liveAccountMode)
                     }
                 }
                 pending.onSuccess {
@@ -621,14 +621,14 @@ private fun TradeDashboard() {
         }
     }
 
-    LaunchedEffect(activeScreen, baseUrl, backendApiToken, appConfigToken, statsRefreshTrigger) {
+    LaunchedEffect(activeScreen, baseUrl, backendApiToken, appConfigToken, statsRefreshTrigger, liveAccountMode) {
         if (activeScreen == "stats") {
             statsLoading = true
             statsLoadText = "جارٍ تحميل تقارير الأداء من الخادم..."
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     TradeApiClient.setApiToken(backendApiToken)
-                    val forecast = TradeApiClient.forecastPerformance(baseUrl)
+                    val forecast = TradeApiClient.forecastPerformance(baseUrl, liveAccountMode)
                     val runtime = TradeApiClient.modelRuntimeStatus(baseUrl)
                     val providers = TradeApiClient.aiProviderStatus(baseUrl)
                     var strategies: JSONArray? = null
@@ -646,25 +646,25 @@ private fun TradeDashboard() {
                             .onSuccess { strategies = it.optJSONArray("results") ?: JSONArray() }
                         runCatching { TradeApiClient.aiSupervisorEvents(baseUrl, appConfigToken, "system", 100) }
                             .onSuccess { events = it.optJSONArray("items") ?: JSONArray() }
-                        runCatching { TradeApiClient.getStrategyConfig(baseUrl, appConfigToken) }
+                        runCatching { TradeApiClient.getStrategyConfig(baseUrl, appConfigToken, liveAccountMode) }
                             .onSuccess { controls = it }
-                        runCatching { TradeApiClient.getStrategyConfigHistory(baseUrl, appConfigToken) }
+                        runCatching { TradeApiClient.getStrategyConfigHistory(baseUrl, appConfigToken, liveAccountMode) }
                             .onSuccess { controlHistory = it.optJSONArray("items") ?: JSONArray() }
-                        runCatching { TradeApiClient.getEngineConfig(baseUrl, appConfigToken) }
+                        runCatching { TradeApiClient.getEngineConfig(baseUrl, appConfigToken, liveAccountMode) }
                             .onSuccess { engines = it }
-                        runCatching { TradeApiClient.getEngineConfigHistory(baseUrl, appConfigToken) }
+                        runCatching { TradeApiClient.getEngineConfigHistory(baseUrl, appConfigToken, liveAccountMode) }
                             .onSuccess { engineHistory = it.optJSONArray("items") ?: JSONArray() }
-                        runCatching { TradeApiClient.getDemoOptimizationProposals(baseUrl, appConfigToken) }
+                        runCatching { TradeApiClient.getDemoOptimizationProposals(baseUrl, appConfigToken, liveAccountMode) }
                             .onSuccess { optimization = it }
-                        runCatching { TradeApiClient.centralAiControllerStatus(baseUrl, appConfigToken) }
+                        runCatching { TradeApiClient.centralAiControllerStatus(baseUrl, appConfigToken, liveAccountMode) }
                             .onSuccess { centralController = it }
-                        runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) }
+                        runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken, liveAccountMode) }
                             .onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
-                            .onFailure { learningProposalStatus = "تعذر تحميل مقترحات Demo: ${it.message}" }
+                            .onFailure { learningProposalStatus = "تعذر تحميل مقترحات الحساب: ${it.message}" }
                         runCatching { TradeApiClient.realHistoryStatus(baseUrl, appConfigToken) }
                             .onSuccess { realHistory = it }
                             .onFailure { realHistoryStatusText = "تعذر تحميل سجل Real: ${it.message}" }
-                        runCatching { TradeApiClient.latestResearchEvidence(baseUrl, appConfigToken) }
+                        runCatching { TradeApiClient.latestResearchEvidence(baseUrl, appConfigToken, liveAccountMode) }
                             .onSuccess { researchBundle = it }
                     }
                     arrayOf(forecast, runtime, providers, strategies, events, controls, controlHistory, engines, engineHistory, optimization, realHistory, researchBundle, centralController)
@@ -694,7 +694,7 @@ private fun TradeDashboard() {
                         else -> "تم تحميل حالة سجل Real المنفصل؛ المزامنة للقراءة فقط."
                     }
                 }
-                demoOptimizationStatus = if (demoOptimization != null) "اقتراحات مبنية على صفقات Demo المغلقة فقط • لا تغييرات تلقائية" else "لا توجد بيانات كافية أو تعذر تحميل الاقتراحات."
+                demoOptimizationStatus = if (demoOptimization != null) "مقترحات تحسين منفصلة للحساب المحدد • لا تغييرات تلقائية" else "لا توجد بيانات كافية أو تعذر تحميل الاقتراحات."
                 statsLoadText = if (appConfigToken.isBlank()) {
                     "تم تحميل أداء المحركات ومزودي AI. أدخل APP_CONFIG_TOKEN لعرض نتائج الاستراتيجيات وسجل مراجعات AI."
                 } else {
@@ -707,7 +707,7 @@ private fun TradeDashboard() {
         }
     }
 
-    LaunchedEffect(activeScreen, serverConnected, baseUrl, backendApiToken, appConfigToken) {
+    LaunchedEffect(activeScreen, serverConnected, baseUrl, backendApiToken, appConfigToken, liveAccountMode) {
         if (activeScreen in setOf("home", "ai") && serverConnected && backendApiToken.isNotBlank()) {
             if (activeScreen == "ai" && appConfigToken.isNotBlank()) localAiStatusLoading = true
             val dashboardData = withContext(Dispatchers.IO) {
@@ -716,7 +716,7 @@ private fun TradeDashboard() {
                     runCatching { TradeApiClient.modelRuntimeStatus(baseUrl) }.getOrNull(),
                     runCatching { TradeApiClient.aiProviderStatus(baseUrl) }.getOrNull(),
                     if (appConfigToken.isNotBlank()) runCatching {
-                        TradeApiClient.getStrategyConfig(baseUrl, appConfigToken)
+                        TradeApiClient.getStrategyConfig(baseUrl, appConfigToken, liveAccountMode)
                     }.getOrNull() else null
                 )
             }
@@ -895,6 +895,17 @@ private fun TradeDashboard() {
                     else demoCurrency ?: prefs.getString("demo_account_currency", "—") ?: "—"
                     prefs.edit().putString("live_account_currency", liveAccountCurrency).apply()
                     live?.let {
+                        val serverMode = it.optString("account_mode")
+                        if (serverMode in setOf("demo", "real")) {
+                            liveAccountMode = serverMode
+                            prefs.edit().putString("live_account_mode", serverMode).apply()
+                            liveAccountCurrency = if (serverMode == "real") {
+                                realCurrency ?: prefs.getString("real_account_currency", "—") ?: "—"
+                            } else {
+                                demoCurrency ?: prefs.getString("demo_account_currency", "—") ?: "—"
+                            }
+                            prefs.edit().putString("live_account_currency", liveAccountCurrency).apply()
+                        }
                         liveArmed = it.optBoolean("armed", false)
                         realAutoExecuteWithoutApproval = !it.optBoolean("require_trade_approval", true)
                         prefs.edit().putBoolean("real_auto_execute_without_approval", realAutoExecuteWithoutApproval).apply()
@@ -1010,15 +1021,19 @@ private fun TradeDashboard() {
                 val status = cycle.first
                 if (status != null) {
                     val orders = status.optInt("orders_sent", 0)
-                    val previous = prefs.getInt("last_live_orders_sent", -1)
-                    val mode = status.optString("account_mode", "real")
+                    val mode = status.optString("account_mode", liveAccountMode)
+                        .takeIf { it in setOf("demo", "real") } ?: liveAccountMode
+                    val orderCounterKey = if (mode == "demo") {
+                        "last_live_orders_sent_demo"
+                    } else {
+                        "last_live_orders_sent_real"
+                    }
+                    val previous = prefs.getInt(orderCounterKey, -1)
 
                     liveArmed = status.optBoolean("armed", false)
-                    if (liveArmed && mode in setOf("demo", "real")) {
+                    if (mode in setOf("demo", "real")) {
                         liveAccountMode = mode
                         prefs.edit().putString("live_account_mode", liveAccountMode).apply()
-                    } else {
-                        liveAccountMode = prefs.getString("live_account_mode", "demo") ?: "demo"
                     }
 
                     if (liveArmed) {
@@ -1037,7 +1052,9 @@ private fun TradeDashboard() {
                             "الحساب: ${if (mode == "real") "حقيقي" else "Demo"} • ${status.optString("instrument")} • راجع حالة التنفيذ النهائية في Exness."
                         )
                     }
-                    prefs.edit().putInt("last_live_orders_sent", orders).apply()
+                    if (mode in setOf("demo", "real")) {
+                        prefs.edit().putInt(orderCounterKey, orders).apply()
+                    }
                 } else {
                     liveStatusText = "تعذر تحديث حالة المحرك. ستتم إعادة المحاولة تلقائياً."
                 }
@@ -1075,12 +1092,21 @@ private fun TradeDashboard() {
                         else "${payload.optString("account_name", "Exness Real")} • الرصيد ${payload.optString("balance")} ${payload.optString("currency")} • حقوق الملكية ${payload.optString("equity")} • الهامش المستخدم ${payload.optString("used_margin")}"
                     } ?: "تعذر تحديث حساب Real؛ تحقق من اتصال الخادم."
 
-                    accounts.second?.let {
-                    accounts.first?.optString("currency", "")?.takeIf { it.isNotBlank() }?.let { prefs.edit().putString("real_account_currency", it).apply() }
-                    accounts.second?.optString("currency", "")?.takeIf { it.isNotBlank() }?.let { prefs.edit().putString("demo_account_currency", it).apply() }
-                    liveAccountCurrency = if (liveAccountMode == "real") accounts.first?.optString("currency", prefs.getString("real_account_currency", liveAccountCurrency) ?: liveAccountCurrency) ?: liveAccountCurrency
-                    else accounts.second?.optString("currency", prefs.getString("demo_account_currency", liveAccountCurrency) ?: liveAccountCurrency) ?: liveAccountCurrency
+                    accounts.first?.optString("currency", "")?.takeIf { it.isNotBlank() }?.let {
+                        prefs.edit().putString("real_account_currency", it).apply()
+                    }
+                    accounts.second?.optString("currency", "")?.takeIf { it.isNotBlank() }?.let {
+                        prefs.edit().putString("demo_account_currency", it).apply()
+                    }
+                    liveAccountCurrency = if (liveAccountMode == "real") {
+                        accounts.first?.optString("currency", "")?.takeIf { it.isNotBlank() }
+                            ?: prefs.getString("real_account_currency", liveAccountCurrency) ?: liveAccountCurrency
+                    } else {
+                        accounts.second?.optString("currency", "")?.takeIf { it.isNotBlank() }
+                            ?: prefs.getString("demo_account_currency", liveAccountCurrency) ?: liveAccountCurrency
+                    }
                     prefs.edit().putString("live_account_currency", liveAccountCurrency).apply()
+                    accounts.second?.let {
                         demoAccountSummary = if (!it.optBoolean("configured", true)) "ملف Exness Demo غير مهيأ."
                         else "${it.optString("account_name", "Exness Demo")} • الرصيد ${it.optString("balance")} ${it.optString("currency")} • حقوق الملكية ${it.optString("equity")}"
                     } ?: run { demoAccountSummary = "تعذر تحديث حساب Demo؛ تحقق من اتصال الخادم." }
@@ -1205,12 +1231,9 @@ private fun TradeDashboard() {
                                     } }
                                     result.onSuccess { status ->
                                         liveArmed = status.optBoolean("armed", false)
-                                        if (liveArmed) {
-                                            liveAccountMode = status.optString("account_mode", liveAccountMode).takeIf { it in setOf("demo", "real") } ?: liveAccountMode
-                                            prefs.edit().putString("live_account_mode", liveAccountMode).apply()
-                                        } else {
-                                            liveAccountMode = prefs.getString("live_account_mode", "demo") ?: "demo"
-                                        }
+                                        liveAccountMode = status.optString("account_mode", liveAccountMode)
+                                            .takeIf { it in setOf("demo", "real") } ?: liveAccountMode
+                                        prefs.edit().putString("live_account_mode", liveAccountMode).apply()
                                         liveStatusText = "الحالة: " + (if (liveArmed) "مفعّل" else "متوقف") + " • الحساب: " + (if (liveAccountMode == "real") "حقيقي" else "تجريبي") + " • آخر قرار: " + status.optString("last_decision", "—")
                                     }.onFailure { liveStatusText = "تعذر جلب الحالة: " + (it.message ?: "خطأ اتصال") }
                                     liveBusy = false
@@ -1347,21 +1370,53 @@ private fun TradeDashboard() {
                                     FilterChip(
                                         selected = liveAccountMode == "demo",
                                         onClick = {
-                                            liveAccountMode = "demo"
-                                            liveAccountCurrency = prefs.getString("demo_account_currency", liveAccountCurrency) ?: liveAccountCurrency
-                                            prefs.edit().putString("live_account_mode", "demo").putString("live_account_currency", liveAccountCurrency).apply()
+                                            if (liveAccountMode != "demo" && !liveBusy) scope.launch {
+                                                liveBusy = true
+                                                startStopMessage = "جارٍ تبديل الحساب بأمان بعد انتهاء دورة الحساب الحالية…"
+                                                val switched = withContext(Dispatchers.IO) { runCatching {
+                                                    TradeApiClient.setApiToken(backendApiToken)
+                                                    TradeApiClient.autoLiveSelectAccount(baseUrl, "demo")
+                                                } }
+                                                switched.onSuccess { status ->
+                                                    liveAccountMode = "demo"
+                                                    liveArmed = status.optBoolean("armed", false)
+                                                    realAutoExecuteWithoutApproval = !status.optBoolean("require_trade_approval", true)
+                                                    liveAccountCurrency = prefs.getString("demo_account_currency", liveAccountCurrency) ?: liveAccountCurrency
+                                                    prefs.edit().putString("live_account_mode", "demo")
+                                                        .putString("live_account_currency", liveAccountCurrency)
+                                                        .putBoolean("real_auto_execute_without_approval", realAutoExecuteWithoutApproval).apply()
+                                                    startStopMessage = "تم التبديل إلى Demo بأمان. تم إيقاف جلسة التداول للحسابين وحفظ التقدم؛ أعد التشغيل يدويًا بعد المراجعة."
+                                                }.onFailure { startStopMessage = "فشل تبديل الحساب؛ ظل الحساب السابق محددًا: ${it.message ?: "خطأ اتصال"}" }
+                                                liveBusy = false
+                                            }
                                         },
-                                        enabled = !liveArmed && !liveBusy,
+                                        enabled = serverConnected && backendApiToken.isNotBlank() && !liveBusy,
                                         label = { Text("Demo") }, modifier = Modifier.weight(1f)
                                     )
                                     FilterChip(
                                         selected = liveAccountMode == "real",
                                         onClick = {
-                                            liveAccountMode = "real"
-                                            liveAccountCurrency = prefs.getString("real_account_currency", liveAccountCurrency) ?: liveAccountCurrency
-                                            prefs.edit().putString("live_account_mode", "real").putString("live_account_currency", liveAccountCurrency).apply()
+                                            if (liveAccountMode != "real" && !liveBusy) scope.launch {
+                                                liveBusy = true
+                                                startStopMessage = "جارٍ تبديل الحساب بأمان بعد انتهاء دورة الحساب الحالية…"
+                                                val switched = withContext(Dispatchers.IO) { runCatching {
+                                                    TradeApiClient.setApiToken(backendApiToken)
+                                                    TradeApiClient.autoLiveSelectAccount(baseUrl, "real")
+                                                } }
+                                                switched.onSuccess { status ->
+                                                    liveAccountMode = "real"
+                                                    liveArmed = status.optBoolean("armed", false)
+                                                    realAutoExecuteWithoutApproval = !status.optBoolean("require_trade_approval", true)
+                                                    liveAccountCurrency = prefs.getString("real_account_currency", liveAccountCurrency) ?: liveAccountCurrency
+                                                    prefs.edit().putString("live_account_mode", "real")
+                                                        .putString("live_account_currency", liveAccountCurrency)
+                                                        .putBoolean("real_auto_execute_without_approval", realAutoExecuteWithoutApproval).apply()
+                                                    startStopMessage = "تم التبديل إلى Real بأمان. تم إيقاف جلسة التداول للحسابين وحفظ التقدم؛ أعد التشغيل يدويًا بعد المراجعة."
+                                                }.onFailure { startStopMessage = "فشل تبديل الحساب؛ ظل الحساب السابق محددًا: ${it.message ?: "خطأ اتصال"}" }
+                                                liveBusy = false
+                                            }
                                         },
-                                        enabled = !liveArmed && !liveBusy,
+                                        enabled = serverConnected && backendApiToken.isNotBlank() && !liveBusy,
                                         label = { Text("Real") }, modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -1495,7 +1550,8 @@ private fun TradeDashboard() {
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                 listOf("local" to "العقل المحلي", "gemini" to "Gemini", "groq" to "Groq",
-                                    "cloudflare" to "Cloudflare", "zai" to "Z.AI").forEach { (id, label) ->
+                                    "cloudflare" to "Cloudflare", "zai" to "Z.AI",
+                                    "freellmapi" to "FreeLLMAPI").forEach { (id, label) ->
                                     val state = providerStatus.optJSONObject(id)
                                     val configured = state?.optBoolean("configured", false) == true
                                     val metrics = state?.optJSONObject("metrics")
@@ -1538,9 +1594,12 @@ private fun TradeDashboard() {
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf("local" to "محلي", "auto" to "تلقائي", "gemini" to "Gemini",
-                                    "groq" to "Groq", "cloudflare" to "Cloudflare", "zai" to "Z.AI").forEach { (id, label) ->
+                                    "groq" to "Groq", "cloudflare" to "Cloudflare", "zai" to "Z.AI",
+                                    "freellmapi" to "FreeLLMAPI").forEach { (id, label) ->
+                                    val providerConfigured = id in setOf("local", "auto")
+                                        || providerStatus.optJSONObject(id)?.optBoolean("configured", false) == true
                                     FilterChip(selected = aiChatProvider == id, onClick = { aiChatProvider = id },
-                                        enabled = !aiChatBusy, label = { Text(label) })
+                                        enabled = !aiChatBusy && providerConfigured, label = { Text(label) })
                                 }
                             }
                             val localStatus = localAiRuntimeStatus
@@ -1934,7 +1993,7 @@ private fun TradeDashboard() {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                         val headline = statsForecast?.optJSONObject("metrics")
                         val engines = statsRuntime?.optJSONArray("active_eight_engines")
-                        val providerNames = listOf("gemini", "groq", "cloudflare", "zai")
+                        val providerNames = listOf("gemini", "groq", "cloudflare", "zai", "freellmapi")
                         val statsProviderRows = statsProviders?.optJSONObject("providers") ?: JSONObject()
                         val configuredProviders = providerNames.count { statsProviderRows.optJSONObject(it)?.optBoolean("configured", false) == true }
                         UiSectionHeading("الأداء والتعلّم", "متابعة تلقائية مختصرة للمحركات والاستراتيجيات ومزودي AI")
@@ -2061,17 +2120,27 @@ private fun TradeDashboard() {
                                 else if (accuracy >= 50.0) Color(0xFF42DDAA) else Color(0xFFFF7187)
                             val engineCount = engines?.length() ?: 0
                             val engineAccent = if (engineCount == 8) Color(0xFF42DDAA) else Color(0xFFFFB86B)
+                            val totalForecastSamples = headline?.optInt("samples", 0) ?: 0
+                            val directionalForecastSamples = headline?.optInt("directional_samples", 0) ?: 0
                             UiMetricCard("دقة الاتجاه", if (accuracy != null && accuracy.isFinite()) "${"%.1f".format(accuracy)}%" else "—",
-                                "${headline?.optInt("samples", 0) ?: 0} عينة", accuracyAccent, Modifier.weight(1f),
+                                "$directionalForecastSamples عينة اتجاهية من $totalForecastSamples", accuracyAccent, Modifier.weight(1f),
                                 progress = accuracy?.takeIf { it.isFinite() }?.toFloat()?.div(100f))
                             UiMetricCard("المحركات", "$engineCount/8",
                                 "جاهزية المجموعة", engineAccent, Modifier.weight(1f),
                                 progress = engineCount / 8f)
                         }
+                        val unverifiedForecasts = statsForecast?.optInt("unverified_legacy_observations", 0) ?: 0
+                        if (unverifiedForecasts > 0) {
+                            Text(
+                                "تم الاحتفاظ بـ $unverifiedForecasts سجل توقع تاريخي غير موثق اكتمال المحركات الثمانية؛ لا يدخل في التعلم أو ترتيب المحركات.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFFFC36B)
+                            )
+                        }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            UiMetricCard("مزودو AI", "$configuredProviders/4",
+                            UiMetricCard("مزودو AI", "$configuredProviders/5",
                                 "مهيأون", Color(0xFF6BBEFF), Modifier.weight(1f),
-                                progress = configuredProviders / 4f)
+                                progress = configuredProviders / 5f)
                             UiMetricCard("توقعات معلقة", (statsForecast?.optInt("pending_observations", 0) ?: 0).toString(),
                                 "تنتظر التحقق", Color(0xFFFFC36B), Modifier.weight(1f))
                         }
@@ -2101,7 +2170,11 @@ private fun TradeDashboard() {
                                         .firstOrNull { it.optString("model").equals(engine, ignoreCase = true) }
                                     val modelMetrics = modelRow?.optJSONObject("metrics")
                                     val engineEvidence = if (modelMetrics != null) {
-                                        "دقة الاتجاه ${"%.1f".format(modelMetrics.optDouble("directional_accuracy_pct", 0.0))}% • ${modelMetrics.optInt("samples")} عينة"
+                                        val accuracy = modelMetrics.optDouble("directional_accuracy_pct", Double.NaN)
+                                        val accuracyText = if (accuracy.isFinite()) "${"%.1f".format(accuracy)}%" else "غير متاح"
+                                        val directionalSamples = modelMetrics.optInt("directional_samples", 0)
+                                        val resolvedSamples = modelMetrics.optInt("samples", 0)
+                                        "دقة الاتجاه $accuracyText • $directionalSamples عينة اتجاهية من $resolvedSamples"
                                     } else if (isActive) "بانتظار شموع لاحقة للتحقق" else "غير ظاهر ضمن المجموعة"
                                     val engineError = if (modelMetrics != null) {
                                         "MAE ${modelMetrics.optString("mae", "—")} • sMAPE ${modelMetrics.optString("smape_pct", "—")}%"
@@ -2279,9 +2352,9 @@ private fun TradeDashboard() {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text("مراجعة AI", fontWeight = FontWeight.SemiBold)
-                                        Text("Gemini • Groq • Cloudflare • Z.AI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("Gemini • Groq • Cloudflare • Z.AI • FreeLLMAPI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    Text("$configuredProviders/4", color = Color(0xFF55E7B5), fontWeight = FontWeight.Bold)
+                                    Text("$configuredProviders/5", color = Color(0xFF55E7B5), fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -2396,7 +2469,7 @@ private fun TradeDashboard() {
                                         learningProposalStatus = "جارٍ تقييم أدلة Demo المغلقة والتوقعات المحققة؛ لن تتغير الإعدادات تلقائيًا."
                                         scope.launch {
                                             val created = withContext(Dispatchers.IO) {
-                                                runCatching { TradeApiClient.createLearningProposal(baseUrl, appConfigToken) }
+                                                runCatching { TradeApiClient.createLearningProposal(baseUrl, appConfigToken, liveAccountMode) }
                                             }
                                             created.onSuccess { response ->
                                                 learningProposalStatus = when (response.optString("status")) {
@@ -2410,7 +2483,7 @@ private fun TradeDashboard() {
                                                 learningProposalStatus = "تعذر إنشاء الاقتراح: " + (it.message ?: "خطأ اتصال")
                                             }
                                             val latest = withContext(Dispatchers.IO) {
-                                                runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) }
+                                                runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken, liveAccountMode) }
                                             }
                                             latest.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
                                                 .onFailure { learningProposalStatus += " • تعذر تحديث قائمة الموافقات." }
@@ -2420,7 +2493,7 @@ private fun TradeDashboard() {
                                     },
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text(if (learningProposalBusy) "جارٍ تقييم الأدلة..." else "حلّل Demo وأنشئ اقتراح تحسين للموافقة")
+                                    Text(if (learningProposalBusy) "جارٍ تقييم الأدلة..." else if (liveAccountMode == "demo") "حلّل Demo وأنشئ اقتراح تحسين للموافقة" else "حلّل Real وأنشئ اقتراح تحسين للموافقة")
                                 }
                                 if (learningProposalItems.length() == 0) {
                                     Text("لا توجد اقتراحات معلقة.", style = MaterialTheme.typography.bodySmall)
@@ -2428,12 +2501,12 @@ private fun TradeDashboard() {
                                     for (i in 0 until minOf(learningProposalItems.length(), 8)) {
                                         val proposal = learningProposalItems.optJSONObject(i) ?: continue
                                         val pending = proposal.optString("status", "pending") == "pending"
-                                        Text("اقتراح " + proposal.optString("proposal_id", "—"), fontWeight = FontWeight.SemiBold)
+                                        Text("اقتراح " + proposal.optString("account_mode", liveAccountMode).uppercase() + ": " + proposal.optString("proposal_id", "—"), fontWeight = FontWeight.SemiBold)
                                         val evidence = proposal.optJSONObject("evidence") ?: JSONObject()
                                         val strategyRows = evidence.optJSONArray("strategy_suggestions") ?: JSONArray()
                                         val parameterRows = evidence.optJSONArray("strategy_parameter_suggestions") ?: JSONArray()
                                         val engineRows = evidence.optJSONArray("engine_suggestions") ?: JSONArray()
-                                        Text("أدلة Demo فقط • " + evidence.optInt("forward_forecast_samples") + " توقعًا أماميًا • " + evidence.optInt("qualified_comparable_engine_groups") + " مجموعات محركات قابلة للمقارنة",
+                                        Text((if (liveAccountMode == "demo") "أدلة Demo" else "أدلة Real الأمامية؛ نتائج الصفقات غير مستخدمة") + " • " + evidence.optInt("forward_forecast_samples") + " توقعًا أماميًا • " + evidence.optInt("forward_strategy_samples") + " إشارة استراتيجية محسومة • " + evidence.optInt("qualified_comparable_engine_groups") + " مجموعات محركات قابلة للمقارنة",
                                             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         for (j in 0 until minOf(strategyRows.length(), 6)) {
                                             val item = strategyRows.optJSONObject(j) ?: continue
@@ -2475,7 +2548,7 @@ private fun TradeDashboard() {
                                                     } }
                                                     decision.onSuccess { learningProposalStatus = "تمت الموافقة على التغيير المقترح." }
                                                         .onFailure { learningProposalStatus = "تعذرت الموافقة: " + it.message }
-                                                    val latest = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) } }
+                                                    val latest = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken, liveAccountMode) } }
                                                     latest.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
                                                     learningProposalBusy = false
                                                     statsRefreshTrigger++
@@ -2489,7 +2562,7 @@ private fun TradeDashboard() {
                                                     } }
                                                     decision.onSuccess { learningProposalStatus = "تم رفض الاقتراح؛ لم تتغير الإعدادات." }
                                                         .onFailure { learningProposalStatus = "تعذر الرفض: " + it.message }
-                                                    val latest = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) } }
+                                                    val latest = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken, liveAccountMode) } }
                                                     latest.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
                                                     learningProposalBusy = false
                                                 }
@@ -2823,8 +2896,8 @@ private fun TradeDashboard() {
                                 for (index in 0 until minOf(learningProposalItems.length(), 10)) {
                                     val proposal = learningProposalItems.optJSONObject(index) ?: continue
                                     val evidence = proposal.optJSONObject("evidence") ?: JSONObject()
-                                    Text("اقتراح Demo: " + proposal.optString("proposal_id", "—"), fontWeight = FontWeight.SemiBold)
-                                    Text("أدلة Demo فقط • " + evidence.optInt("forward_forecast_samples") +
+                                    Text("اقتراح " + (proposal.optString("account_mode", liveAccountMode).uppercase()) + ": " + proposal.optString("proposal_id", "—"), fontWeight = FontWeight.SemiBold)
+                                    Text((if (liveAccountMode == "demo") "أدلة Demo" else "توقعات Real الأمامية فقط؛ نتائج الصفقات غير مستخدمة") + " • " + evidence.optInt("forward_forecast_samples") +
                                         " توقعًا أماميًا • " + evidence.optInt("qualified_comparable_engine_groups") + " مجموعات محركات مؤهلة",
                                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     val strategyRows = evidence.optJSONArray("strategy_suggestions") ?: JSONArray()
@@ -2903,7 +2976,7 @@ private fun TradeDashboard() {
                                                 } }
                                                 result.onSuccess { learningProposalStatus = "تم اعتماد التعديل بعد موافقتك." }
                                                     .onFailure { learningProposalStatus = "تعذرت الموافقة: " + it.message }
-                                                val pending = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) } }
+                                                val pending = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken, liveAccountMode) } }
                                                 pending.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
                                                 learningProposalBusy = false
                                             }
@@ -2916,7 +2989,7 @@ private fun TradeDashboard() {
                                                 } }
                                                 result.onSuccess { learningProposalStatus = "تم رفض التعديل دون تغيير الإعدادات." }
                                                     .onFailure { learningProposalStatus = "تعذر الرفض: " + it.message }
-                                                val pending = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken) } }
+                                                val pending = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken, liveAccountMode) } }
                                                 pending.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
                                                 learningProposalBusy = false
                                             }
@@ -3214,13 +3287,55 @@ private fun TradeDashboard() {
                         UiMetricCard("الحساب", liveAccountMode.uppercase(), "Exness", if (liveAccountMode == "demo") Color(0xFF6BBEFF) else Color(0xFFFFC36B), Modifier.weight(1f))
                         UiMetricCard("الموافقة", if (realAutoExecuteWithoutApproval) "تلقائي" else "يدوي", "قبل التنفيذ", if (realAutoExecuteWithoutApproval) Color(0xFFFFC36B) else Color(0xFF42DDAA), Modifier.weight(1f))
                     }
-                    Text("محرك واحد لـ Demo وReal؛ يتطلب تأكيدًا عند التشغيل.", style = MaterialTheme.typography.bodySmall)
+                    Text("جلسة واحدة نشطة بالتبادل؛ إعدادات وتقدم Demo وReal محفوظة بشكل مستقل.", style = MaterialTheme.typography.bodySmall)
                     Surface(shape = MaterialTheme.shapes.large, color = Color(0xFF082A2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF12C995))) {
                         Column(Modifier.fillMaxWidth().padding(12.dp)) {
                             Text("حساب التنفيذ", fontWeight = FontWeight.Bold, color = Color(0xFF35E6A7))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(selected = liveAccountMode == "demo", onClick = { liveAccountMode = "demo"; prefs.edit().putString("live_account_mode", "demo").apply() }, enabled = !liveArmed, label = { Text("Exness Demo") })
-                                FilterChip(selected = liveAccountMode == "real", onClick = { liveAccountMode = "real"; prefs.edit().putString("live_account_mode", "real").apply() }, enabled = !liveArmed, label = { Text("Exness Real") })
+                                FilterChip(selected = liveAccountMode == "demo", onClick = {
+                                    if (liveAccountMode != "demo" && !liveBusy) scope.launch {
+                                        liveBusy = true
+                                        val switched = withContext(Dispatchers.IO) { runCatching {
+                                            TradeApiClient.setApiToken(backendApiToken)
+                                            TradeApiClient.autoLiveSelectAccount(baseUrl, "demo")
+                                        } }
+                                        switched.onSuccess { status ->
+                                            liveAccountMode = "demo"
+                                            liveArmed = status.optBoolean("armed", false)
+                                            realAutoExecuteWithoutApproval = !status.optBoolean("require_trade_approval", true)
+                                            liveAccountCurrency = prefs.getString("demo_account_currency", liveAccountCurrency) ?: liveAccountCurrency
+                                            prefs.edit().putString("live_account_mode", "demo")
+                                                .putString("live_account_currency", liveAccountCurrency)
+                                                .putBoolean("real_auto_execute_without_approval", realAutoExecuteWithoutApproval).apply()
+                                            liveStatusText = "تم اختيار Demo بأمان. أُوقفت جلستا Demo وReal وحُفظ التقدم؛ أعد التشغيل يدويًا بعد المراجعة. لم تُرسل أي صفقة."
+                                        }.onFailure {
+                                            liveStatusText = "تعذر التبديل إلى DEMO: ${it.message ?: "تحقق من إعداد الحساب"}"
+                                        }
+                                        liveBusy = false
+                                    }
+                                }, enabled = serverConnected && backendApiToken.isNotBlank() && !liveBusy, label = { Text("Exness Demo") })
+                                FilterChip(selected = liveAccountMode == "real", onClick = {
+                                    if (liveAccountMode != "real" && !liveBusy) scope.launch {
+                                        liveBusy = true
+                                        val switched = withContext(Dispatchers.IO) { runCatching {
+                                            TradeApiClient.setApiToken(backendApiToken)
+                                            TradeApiClient.autoLiveSelectAccount(baseUrl, "real")
+                                        } }
+                                        switched.onSuccess { status ->
+                                            liveAccountMode = "real"
+                                            liveArmed = status.optBoolean("armed", false)
+                                            realAutoExecuteWithoutApproval = !status.optBoolean("require_trade_approval", true)
+                                            liveAccountCurrency = prefs.getString("real_account_currency", liveAccountCurrency) ?: liveAccountCurrency
+                                            prefs.edit().putString("live_account_mode", "real")
+                                                .putString("live_account_currency", liveAccountCurrency)
+                                                .putBoolean("real_auto_execute_without_approval", realAutoExecuteWithoutApproval).apply()
+                                            liveStatusText = "تم اختيار Real بأمان. أُوقفت جلستا Demo وReal وحُفظ التقدم؛ أعد التشغيل يدويًا بعد المراجعة. لم تُرسل أي صفقة."
+                                        }.onFailure {
+                                            liveStatusText = "تعذر التبديل إلى REAL: ${it.message ?: "تحقق من إعداد الحساب"}"
+                                        }
+                                        liveBusy = false
+                                    }
+                                }, enabled = serverConnected && backendApiToken.isNotBlank() && !liveBusy, label = { Text("Exness Real") })
                             }
                             Text(if (liveAccountMode == "demo") "حساب Exness Demo" else "حساب Exness Real • فحوص أمان إلزامية", style = MaterialTheme.typography.bodySmall)
                         }

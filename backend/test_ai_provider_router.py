@@ -3,15 +3,16 @@ import time
 import ai_provider_router as router
 
 
-def test_only_four_approved_external_providers_are_routable(monkeypatch, tmp_path):
+def test_only_explicitly_approved_external_providers_are_routable(monkeypatch, tmp_path):
     monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
-    configured = {name: {"configured": True} for name in ("gemini", "groq", "cloudflare", "zai")}
+    configured = {name: {"configured": True} for name in ("gemini", "groq", "cloudflare", "zai", "freellmapi")}
     monkeypatch.delenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", raising=False)
     assert router.available_providers(configured) == []
-    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "cloudflare,groq,zai,gemini")
-    assert router.available_providers(configured) == ["gemini", "groq", "cloudflare", "zai"]
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "cloudflare,groq,zai,gemini,freellmapi")
+    assert router.available_providers(configured) == ["gemini", "groq", "cloudflare", "zai", "freellmapi"]
     assert router.provider_api_allowed("gemini") is True
     assert router.provider_api_allowed("zai") is True
+    assert router.provider_api_allowed("freellmapi") is True
 
 
 def test_provider_rotation_uses_persistent_usage_counts(monkeypatch, tmp_path):
@@ -72,6 +73,7 @@ def test_other_providers_require_explicit_free_tier_allowlist(monkeypatch):
     assert router.provider_api_allowed("cloudflare") is True
     assert router.provider_api_allowed("zai") is True
     assert router.provider_api_allowed("groq") is False
+    assert router.provider_api_allowed("freellmapi") is False
 
 
 def test_provider_status_exposes_free_policy_and_router_without_secrets(monkeypatch, tmp_path):
@@ -213,8 +215,8 @@ def test_gemini_is_primary_and_groq_is_fallback_when_both_free_confirmed(monkeyp
 def test_provider_roles_are_distinct_and_zai_leads_supervision():
     from ai_advisors import PROVIDER_ROLES, provider_system_prompt
 
-    assert set(PROVIDER_ROLES) == {"gemini", "groq", "cloudflare", "zai"}
-    assert len(set(PROVIDER_ROLES.values())) == 4
+    assert set(PROVIDER_ROLES) == {"gemini", "groq", "cloudflare", "zai", "freellmapi"}
+    assert len(set(PROVIDER_ROLES.values())) == 5
     assert "lead technical market analyst" in provider_system_prompt("gemini")
     assert "rapid independent signal checker" in provider_system_prompt("groq")
     assert "second independent market reviewer" in provider_system_prompt("cloudflare")
@@ -229,10 +231,10 @@ def test_routed_review_prefers_gemini_for_market_and_zai_for_supervision(monkeyp
 
     monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
     calls = []
-    configured = {name: {"configured": True} for name in ("gemini", "groq", "cloudflare", "zai")}
+    configured = {name: {"configured": True} for name in ("gemini", "groq", "cloudflare", "zai", "freellmapi")}
     monkeypatch.setattr(main, "ai_provider_status", lambda: configured)
     monkeypatch.setattr(main.ai_provider_router, "available_providers",
-                        lambda _configured: ["gemini", "groq", "cloudflare", "zai"])
+                        lambda _configured: ["gemini", "groq", "cloudflare", "zai", "freellmapi"])
     monkeypatch.setattr(main.ai_provider_router, "select_provider",
                         lambda providers: providers[0] if providers else None)
     monkeypatch.setattr(main.ai_provider_router, "reserve_request", lambda *_args: True)
@@ -256,7 +258,7 @@ def test_routed_review_prefers_gemini_for_market_and_zai_for_supervision(monkeyp
     assert "lead technical market analyst" in calls[0][1]
     assert calls[1][0] == "zai"
     assert "lead read-only production supervisor" in calls[1][1]
-    assert {provider for provider, _prompt in calls[1:]} == {"zai", "gemini", "groq", "cloudflare"}
+    assert {provider for provider, _prompt in calls[1:]} == {"zai", "gemini", "groq", "cloudflare", "freellmapi"}
 
 
 def test_auto_chat_falls_back_after_rate_limit(monkeypatch, tmp_path):
@@ -294,15 +296,15 @@ def test_auto_chat_falls_back_after_rate_limit(monkeypatch, tmp_path):
     assert routed["fallback_exhausted"] is False
 
 
-def test_auto_chat_uses_only_the_four_approved_providers(monkeypatch, tmp_path):
+def test_auto_chat_uses_only_the_explicitly_approved_providers(monkeypatch, tmp_path):
     import asyncio
     import main
 
     monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
-    configured = {name: {"configured": True} for name in ("gemini", "groq", "cloudflare", "zai")}
+    configured = {name: {"configured": True} for name in ("gemini", "groq", "cloudflare", "zai", "freellmapi")}
     monkeypatch.setattr(main, "ai_provider_status", lambda: configured)
     monkeypatch.setattr(main.ai_provider_router, "available_providers",
-                        lambda _configured: ["gemini", "groq", "cloudflare", "zai"])
+                        lambda _configured: ["gemini", "groq", "cloudflare", "zai", "freellmapi"])
     monkeypatch.setattr(main.ai_provider_router, "select_provider",
                         lambda providers: providers[0] if providers else None)
     monkeypatch.setattr(main.ai_provider_router, "reserve_request", lambda *_args: True)
@@ -325,7 +327,7 @@ def test_auto_chat_uses_only_the_four_approved_providers(monkeypatch, tmp_path):
 def test_primary_free_providers_have_no_app_imposed_default_caps(monkeypatch):
     import ai_provider_router as router
 
-    for provider in ("gemini", "groq", "cloudflare", "zai"):
+    for provider in ("gemini", "groq", "cloudflare", "zai", "freellmapi"):
         monkeypatch.delenv(f"TSL_AI_{provider.upper()}_DAILY_REQUEST_CAP", raising=False)
         monkeypatch.delenv(f"TSL_AI_{provider.upper()}_DAILY_TOKEN_CAP", raising=False)
         assert router._cap(provider, "request") == 0
@@ -371,3 +373,162 @@ def test_local_inference_smoke_test_reports_generation_only_after_chat(monkeypat
     assert data["status"] == "generation_succeeded"
     assert data["model"] == "test-local-model"
     assert "reply" not in data
+
+
+
+def test_freellmapi_requires_explicit_allowlist_and_server_key(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
+    monkeypatch.setenv("FREELLMAPI_API_KEY", "test-unified-key-not-real")
+    configured = {"freellmapi": {"configured": True}}
+    monkeypatch.delenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", raising=False)
+    assert router.available_providers(configured) == []
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "freellmapi")
+    assert router.available_providers(configured) == ["freellmapi"]
+
+
+
+def test_freellmapi_chat_uses_openai_compatible_gateway(monkeypatch):
+    import asyncio
+    import ai_advisors
+
+    monkeypatch.setenv("FREELLMAPI_API_KEY", "test-unified-key-not-real")
+    monkeypatch.setenv("FREELLMAPI_BASE_URL", "http://127.0.0.1:3001/v1")
+    monkeypatch.setenv("FREELLMAPI_MODEL", "auto")
+    captured = {}
+
+    class FakeResponse:
+        status_code = 200
+        headers = {}
+
+        @staticmethod
+        def json():
+            return {
+                "choices": [{"message": {"content": "gateway response"}}],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 7},
+            }
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def post(self, endpoint, headers, json):
+            captured.update(endpoint=endpoint, headers=headers, body=json)
+            return FakeResponse()
+
+    monkeypatch.setattr(ai_advisors.httpx, "AsyncClient", FakeClient)
+    result = asyncio.run(ai_advisors.chat_with_provider(
+        "freellmapi", [{"role": "user", "content": "اختبر الاتصال"}]
+    ))
+
+    assert captured["endpoint"] == "http://127.0.0.1:3001/v1/chat/completions"
+    assert captured["headers"]["Authorization"] == "Bearer test-unified-key-not-real"
+    assert captured["body"]["model"] == "auto"
+    assert result["status"] == "ok"
+    assert result["reply"] == "gateway response"
+    assert result["usage"] == {"input_tokens": 12, "output_tokens": 7}
+
+
+def test_freellmapi_provider_status_never_exposes_unified_key(monkeypatch):
+    import ai_advisors
+
+    monkeypatch.setenv("FREELLMAPI_API_KEY", "test-unified-key-not-real")
+    monkeypatch.setenv("FREELLMAPI_BASE_URL", "http://127.0.0.1:3001/v1")
+    status = ai_advisors.provider_status()["freellmapi"]
+
+    assert status["configured"] is True
+    assert status["endpoint_configured"] is True
+    assert status["base_url"] == "http://127.0.0.1:3001/v1"
+    assert "api_key" not in status
+    assert "test-unified-key-not-real" not in str(status)
+
+
+
+def test_freellmapi_is_accepted_by_chat_and_provider_test_requests():
+    import main
+
+    chat = main.AIChatRequest(
+        provider="freellmapi",
+        messages=[main.AIChatMessage(role="user", content="test")],
+    )
+    provider_test = main.AIProviderTestRequest(provider="freellmapi")
+
+    assert chat.provider == "freellmapi"
+    assert provider_test.provider == "freellmapi"
+
+
+
+def test_freellmapi_is_selectable_for_explicit_chat_and_auto_fallback(monkeypatch, tmp_path):
+    import asyncio
+    import main
+
+    monkeypatch.setenv("TSL_AI_ROUTER_DB_PATH", str(tmp_path / "router.sqlite3"))
+    monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "freellmapi")
+    configured = {"freellmapi": {"configured": True}}
+    monkeypatch.setattr(main, "ai_provider_status", lambda: configured)
+    monkeypatch.setattr(main.ai_provider_router, "available_providers",
+                        lambda _configured: ["freellmapi"])
+    monkeypatch.setattr(main.ai_provider_router, "select_provider",
+                        lambda providers: providers[0] if providers else None)
+    monkeypatch.setattr(main.ai_provider_router, "reserve_request", lambda *_args: True)
+    monkeypatch.setattr(main.ai_provider_router, "record_result", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(main.ai_provider_router, "status", lambda: {})
+    calls = []
+
+    async def fake_chat(provider, messages):
+        calls.append(provider)
+        return {"provider": provider, "status": "ok", "model": "auto",
+                "reply": "gateway reply", "usage": {"input_tokens": 2, "output_tokens": 3}}
+
+    monkeypatch.setattr(main, "chat_with_provider", fake_chat)
+    routed = asyncio.run(main._run_routed_ai_chat(
+        [{"role": "user", "content": "hello"}], requested_provider="freellmapi"
+    ))
+
+    assert calls == ["freellmapi"]
+    assert routed["selected_provider"] == "freellmapi"
+    assert routed["result"]["reply"] == "gateway reply"
+
+
+
+def test_freellmapi_provider_is_not_configured_without_explicit_base_url(monkeypatch):
+    import ai_advisors
+
+    monkeypatch.setenv("FREELLMAPI_API_KEY", "test-unified-key-not-real")
+    monkeypatch.delenv("FREELLMAPI_BASE_URL", raising=False)
+    status = ai_advisors.provider_status()["freellmapi"]
+
+    assert status["configured"] is False
+    assert status["endpoint_configured"] is False
+    assert status["base_url"] is None
+
+
+def test_freellmapi_rejects_urls_with_credentials_or_query(monkeypatch):
+    import pytest
+    import ai_advisors
+
+    for value in (
+        "https://user:password@gateway.example/v1",
+        "https://gateway.example/v1?token=secret",
+        "file:///tmp/gateway",
+    ):
+        monkeypatch.setenv("FREELLMAPI_BASE_URL", value)
+        with pytest.raises(ValueError, match="invalid_freellmapi_base_url"):
+            ai_advisors._freellmapi_base_url()
+
+
+
+def test_freellmapi_requires_https_for_remote_gateways(monkeypatch):
+    import pytest
+    import ai_advisors
+
+    monkeypatch.setenv("FREELLMAPI_BASE_URL", "http://gateway.example/v1")
+    with pytest.raises(ValueError, match="freellmapi_https_required_for_remote_gateway"):
+        ai_advisors._freellmapi_base_url()
+    monkeypatch.setenv("FREELLMAPI_BASE_URL", "http://127.0.0.1:3001/v1")
+    assert ai_advisors._freellmapi_base_url() == "http://127.0.0.1:3001/v1"

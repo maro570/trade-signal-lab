@@ -44,31 +44,39 @@ def build_proposals(report: dict[str, Any], minimum_validation_samples: int = 10
         if not isinstance(item, dict) or not isinstance(item.get("cohort"), dict):
             continue
         cohort = item["cohort"]
+        account_mode = cohort.get("account_mode")
         engine = canonical_engine(cohort.get("model"))
         validation = item.get("validation")
         holdout = item.get("holdout")
-        if engine not in APPROVED or not isinstance(validation, dict) or not isinstance(holdout, dict):
+        if (account_mode not in {"demo", "real"} or engine not in APPROVED
+                or not isinstance(validation, dict) or not isinstance(holdout, dict)):
             continue
         samples = validation.get("samples")
+        directional_samples = validation.get("directional_samples")
         mae = validation.get("mae")
         smape = validation.get("smape_pct")
         direction = validation.get("directional_accuracy_pct")
-        if (isinstance(samples, bool) or not isinstance(samples, int) or samples < minimum_validation_samples
+        if (isinstance(samples, bool) or not isinstance(samples, int) or samples < 0
+                or isinstance(directional_samples, bool) or not isinstance(directional_samples, int)
+                or directional_samples < minimum_validation_samples
                 or not all(isinstance(x, (int, float)) and math.isfinite(x) for x in (mae, smape, direction))
                 or mae < 0 or smape < 0 or not 0 <= direction <= 100):
             continue
-        key = tuple(str(cohort.get(field, "unknown")) for field in
-                    ("symbol", "timeframe", "horizon_candles", "market_regime"))
+        key = (account_mode, *tuple(str(cohort.get(field, "unknown")) for field in
+                    ("symbol", "timeframe", "horizon_candles", "market_regime")))
         score = (direction / 100.0) / (1.0 + smape / 100.0)
-        cohorts.setdefault(key, []).append({
+        proposals_for_engine = {
             "engine": engine,
             "validation_samples": samples,
+            "validation_directional_samples": directional_samples,
             "validation_mae": float(mae),
             "validation_smape_pct": float(smape),
             "validation_directional_accuracy_pct": float(direction),
             "validation_score": score,
             "holdout_samples_report_only": int(holdout.get("samples", 0) or 0),
-        })
+            "holdout_directional_samples_report_only": int(holdout.get("directional_samples", 0) or 0),
+        }
+        cohorts.setdefault(key, []).append(proposals_for_engine)
 
     proposals = []
     for key, candidates in sorted(cohorts.items()):
@@ -85,8 +93,8 @@ def build_proposals(report: dict[str, Any], minimum_validation_samples: int = 10
             entries.append({**row, "proposed_weight_multiplier": round(multiplier, 4)})
         proposals.append({
             "cohort": {
-                "symbol": key[0], "timeframe": key[1],
-                "horizon_candles": key[2], "market_regime": key[3],
+                "account_mode": key[0], "symbol": key[1], "timeframe": key[2],
+                "horizon_candles": key[3], "market_regime": key[4],
             },
             "basis": "validation_only_matched_cohort",
             "engines_compared": len(entries),

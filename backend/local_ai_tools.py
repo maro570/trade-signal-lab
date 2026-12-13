@@ -263,6 +263,7 @@ def _forward_engine_metrics() -> dict[str, Any]:
         """SELECT symbol,timeframe,model,horizon_candles,origin_close,forecast_close,actual_close
            FROM forecast_observations
            WHERE actual_close IS NOT NULL AND resolved_at IS NOT NULL
+             AND ensemble_complete=1
              AND timeframe IN ('1m','5m','15m','30m','1h','4h')
              AND model IN ('chronos_bolt_tiny','chronos_2','granite_ttm_r2','kronos_mini',
                            'toto_2_22m','toto_2_4m','tirex','sundial_base_128m')
@@ -291,22 +292,32 @@ def _forward_engine_metrics() -> dict[str, Any]:
             for error, (_, predicted, actual) in zip(errors, samples)
             if abs(predicted) + abs(actual) > 1e-15
         ]
-        correct = sum((predicted >= origin) == (actual >= origin)
-                      for origin, predicted, actual in samples)
+        directional = [
+            (origin, predicted, actual) for origin, predicted, actual in samples
+            if abs(actual - origin) > 1e-12
+        ]
+        correct = sum((predicted > origin) == (actual > origin)
+                      for origin, predicted, actual in directional)
         items.append({
             "engine": model, "instrument": symbol, "timeframe": timeframe,
             "horizon_candles": horizon, "resolved_samples": len(samples),
+            "directional_samples": len(directional),
+            "non_directional_samples": len(samples) - len(directional),
             "mae": round(sum(errors) / len(errors), 10),
             "smape_pct": round(sum(smape) / len(smape), 6) if smape else None,
-            "directional_accuracy_pct": round(100.0 * correct / len(samples), 4),
+            "directional_accuracy_pct": (
+                round(100.0 * correct / len(directional), 4) if directional else None
+            ),
         })
     items.sort(key=lambda item: (-item["resolved_samples"], item["engine"], item["instrument"], item["timeframe"]))
     return {
         "account_mode": "demo",
         "storage_status": storage_status,
-        "source": "demo_only_forward_resolved_forecast_observations",
+        "source": "demo_only_verified_complete_eight_engine_forecasts",
         "pending_or_unresolved_included": False,
         "records_scanned": len(rows),
+        "directional_samples": sum(item["directional_samples"] for item in items),
+        "non_directional_samples": sum(item["non_directional_samples"] for item in items),
         "groups": items[:100],
         "automatic_engine_changes": False,
         "note": "Metrics are descriptive evidence, not probabilities of profit or permission to change weights.",
@@ -594,7 +605,9 @@ def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[st
         if forward.get("storage_status") != "available":
             blockers.append("forward_forecast_store_unavailable")
         elif not forward.get("records_scanned"):
-            blockers.append("no_resolved_forward_engine_forecasts")
+            blockers.append("no_verified_complete_eight_engine_forecasts")
+        elif not forward.get("directional_samples"):
+            blockers.append("no_directional_forward_engine_evidence")
         return {
             "ok": True,
             "current_revisions": {
