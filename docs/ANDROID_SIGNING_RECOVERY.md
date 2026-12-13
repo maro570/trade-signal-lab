@@ -30,3 +30,12 @@ The release workflow must use that original key. A newly generated key is not a 
 If the original signing key is permanently lost, an in-place update under the same package cannot be signed with a replacement key. A fresh install under a different package/signing identity is a separate migration and can lose local app data; do not attempt it without an explicit migration and backup plan.
 
 The current Android application ID and version are defined in android/app/build.gradle.kts. Do not change the application ID merely to bypass a signature conflict.
+## In-app update service prerequisites
+
+The Android settings screen checks and downloads the latest GitHub Release through the backend endpoints /app-update/latest and /app-update/download. The Blitz backend therefore needs:
+
+- APP_CONFIG_TOKEN: a separate random server-side admin token of at least 32 characters; the Android app sends it only in the protected request header.
+- APP_UPDATE_GITHUB_TOKEN: a server-side GitHub token with read-only access to repository releases/assets (Contents: read for a fine-grained token).
+- APP_UPDATE_REPOSITORY: maro570/trade-signal-lab.
+
+Keep both tokens in the Blitz server environment only. Never put them in Android resources, the APK, Git, or a URL. The update endpoint also verifies the release SHA-256, and the Android app verifies the downloaded APK signature against the installed package before opening the installer.
