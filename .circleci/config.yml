@@ -160,6 +160,7 @@ jobs:
             extract_rc=99
             if [ "$install_rc" -eq 0 ]; then
               export PATH="$HOME/.local/bin:$PATH"
+              export GRAPHIFY_BACKEND=none
               graphify --version > reports/graphify/version.log 2>&1 && graphify extract . --code-only > reports/graphify/extract.log 2>&1
               extract_rc=$?
             fi
