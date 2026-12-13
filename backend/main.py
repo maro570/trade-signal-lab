@@ -2788,9 +2788,21 @@ def _auto_scan_pairs(universe: list[str]) -> list[tuple[str, str]]:
     return [(symbol, timeframe) for symbol in universe for timeframe in TIMEFRAMES]
 
 
+def _configured_live_volume_cap():
+    """Parse the optional volume cap without allowing malformed values to escape validation."""
+    from decimal import Decimal, InvalidOperation
+    try:
+        cap = Decimal(os.getenv("LIVE_TRADING_MAX_VOLUME", "0.01"))
+    except (InvalidOperation, TypeError, ValueError):
+        raise ValueError("configured_volume_cap_invalid") from None
+    if not cap.is_finite() or cap <= 0:
+        raise ValueError("configured_volume_cap_invalid")
+    return cap
+
+
 def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict) -> dict:
     """Build a bounded, broker-rule-compliant order proposal; never submits it."""
-    from decimal import Decimal, InvalidOperation
+    from decimal import Decimal
     from exness_live import validate_instrument_volume, validate_price_precision
 
     account = client.read_account()
@@ -2849,13 +2861,7 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
     levels = auto_live.compute_levels(candidate["direction"], candle_rows, digits)
     if abs(float(levels["entry"]) - float(candidate["reference_price"])) > max(float(candidate["strategy_atr"]) * 0.25, 10 ** (-digits)):
         raise ValueError("candidate_reference_price_mismatch")
-    raw_cap = os.getenv("LIVE_TRADING_MAX_VOLUME", "0.01")
-    try:
-        configured_cap = Decimal(raw_cap)
-    except (InvalidOperation, TypeError, ValueError):
-        raise ValueError("configured_volume_cap_invalid") from None
-    if not configured_cap.is_finite() or configured_cap <= 0:
-        raise ValueError("configured_volume_cap_invalid")
+    configured_cap = _configured_live_volume_cap()
     volume, notional = auto_live.volume_for_notional(
         state.get("position_value", ""), levels["entry"], conditions, currency,
         hard_cap=str(min(configured_cap, Decimal("0.01"))),
