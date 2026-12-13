@@ -3408,6 +3408,25 @@ def _auto_live_cycle_for_active_account() -> dict:
         logging.exception("Unified Exness research cycle failed closed")
         return done("WAIT", "research_pipeline_blocked:" + type(exc).__name__ + ":" + str(exc)[:140])
 
+def _select_auto_live_account_for_start(mode: str) -> bool:
+    """Select an account safely; a start request is the user's explicit re-arm."""
+    if mode not in {"demo", "real"}:
+        raise HTTPException(422, "Select Demo or Real")
+    with auto_live.active_account_cycle() as previous_mode:
+        switched = previous_mode != mode
+        if switched:
+            for account in (previous_mode, mode):
+                with auto_live.account_scope(account):
+                    auto_live.set_state(
+                        armed="0", research_only="0",
+                        halted_reason="account_switch_requires_manual_rearm",
+                        pending_candidate="", pending_expires_at="0",
+                        pending_candidate_id="",
+                    )
+            auto_live.select_account(mode)
+    return switched
+
+
 @app.post("/exness/live/auto/select")
 def exness_live_auto_select(req: AutoLiveAccountSelectRequest):
     """Switch accounts only after disarming both profiles; never resume trading implicitly."""
@@ -3416,22 +3435,9 @@ def exness_live_auto_select(req: AutoLiveAccountSelectRequest):
     if not exness_profile_status().get(req.account_mode, {}).get("configured"):
         raise HTTPException(422, f"{req.account_mode} Exness profile is not configured")
 
-    # The phone process does not own the server scheduler. Serialize against a
-    # broker cycle, then disarm both sides before changing the global selector.
-    # Keep each account's settings, cursors, risk history and configuration;
-    # clear only pending approvals that must not cross an account switch.
-    with auto_live.active_account_cycle() as previous_mode:
-        switched = previous_mode != req.account_mode
-        if switched:
-            for mode in (previous_mode, req.account_mode):
-                with auto_live.account_scope(mode):
-                    auto_live.set_state(
-                        armed="0", research_only="0",
-                        halted_reason="account_switch_requires_manual_rearm",
-                        pending_candidate="", pending_expires_at="0",
-                        pending_candidate_id="",
-                    )
-            auto_live.select_account(req.account_mode)
+    # The phone process does not own the server scheduler. The shared helper
+    # serializes against a broker cycle and disarms both sides before switching.
+    switched = _select_auto_live_account_for_start(req.account_mode)
 
     result = exness_live_auto_status()
     result["account_switched"] = switched
