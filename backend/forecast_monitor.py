@@ -362,6 +362,8 @@ def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
         raise ValueError("Invalid forecast origin candle")
     resolved = resolve_due_engine_forecasts(symbol=symbol, timeframe=timeframe, candles=candles)
     rows = ensemble.get("engines", []) if isinstance(ensemble, dict) else []
+    if not isinstance(rows, list):
+        rows = []
     if origin_timestamp + _TIMEFRAME_SECONDS[timeframe] > int(time.time()):
         return {"recorded": 0, "duplicates_or_existing": 0, "resolved": resolved,
                 "engines_seen": len(rows), "skipped_open_origin_candle": 1}
@@ -377,19 +379,24 @@ def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
         item.get("forecast_close") for item in rows if isinstance(item, dict)
     ]
     lengths = {len(values) for values in forecast_lists if isinstance(values, list)}
+    try:
+        engines_succeeded = int(ensemble.get("engines_succeeded", 0) or 0) if isinstance(ensemble, dict) else 0
+    except (TypeError, ValueError):
+        engines_succeeded = 0
     complete_batch = (
         isinstance(ensemble, dict)
         and ensemble.get("complete") is True
-        and int(ensemble.get("engines_succeeded", 0) or 0) == 8
+        and engines_succeeded == 8
         and len(rows) == 8
         and set(engine_ids) == expected_engines
         and len(engine_ids) == 8
         and len(forecast_lists) == 8
         and len(lengths) == 1
         and bool(lengths)
+        and 1 <= next(iter(lengths)) <= 12
         and all(isinstance(values, list) and values
-                and all(isinstance(value, (int, float)) and math.isfinite(float(value))
-                        and float(value) > 0 for value in values)
+                and all(not isinstance(value, bool) and isinstance(value, (int, float))
+                        and math.isfinite(float(value)) and float(value) > 0 for value in values)
                 for values in forecast_lists)
     )
     if not complete_batch:
