@@ -289,3 +289,53 @@ def test_flat_forward_outcomes_do_not_inflate_directional_accuracy_or_sample_gat
     assert report["non_directional_samples"] == 2
     assert report["pending_samples"] == 0
     assert all(not row["eligible_for_adjustment"] for row in report["results"])
+
+
+def test_api_account_switch_disarms_both_sessions_and_preserves_saved_progress(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    import auto_live
+    import main
+
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "switch-safety.sqlite3"))
+    monkeypatch.setattr(main, "exness_profile_status", lambda: {
+        "demo": {"configured": True}, "real": {"configured": True},
+    })
+
+    auto_live.select_account("demo")
+    auto_live.set_state(
+        armed="1", instrument="EURUSD", scan_cursor="17",
+        scan_candle_cursors='{"EURUSD|5m":123}',
+        pending_candidate='{"candidate_id":"demo-stale"}',
+        pending_candidate_id="demo-stale", pending_expires_at="9999999999",
+    )
+    with auto_live.account_scope("real"):
+        auto_live.set_state(
+            armed="1", instrument="XAUUSD", scan_cursor="9",
+            scan_candle_cursors='{"XAUUSD|15m":456}',
+            pending_candidate='{"candidate_id":"real-stale"}',
+            pending_candidate_id="real-stale", pending_expires_at="9999999999",
+        )
+
+    response = TestClient(main.app).post(
+        "/exness/live/auto/select", json={"account_mode": "real"}
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["account_mode"] == "real"
+    assert payload["armed"] is False
+    assert "manually re-arm" in payload["switch_notice"]
+
+    demo = auto_live.get_state("demo")
+    real = auto_live.get_state("real")
+    assert demo["armed"] == "0"
+    assert real["armed"] == "0"
+    assert demo["instrument"] == "EURUSD"
+    assert demo["scan_cursor"] == "17"
+    assert demo["scan_candle_cursors"] == '{"EURUSD|5m":123}'
+    assert real["instrument"] == "XAUUSD"
+    assert real["scan_cursor"] == "9"
+    assert real["scan_candle_cursors"] == '{"XAUUSD|15m":456}'
+    for state in (demo, real):
+        assert state["pending_candidate"] == ""
+        assert state["pending_candidate_id"] == ""
+        assert state["pending_expires_at"] == "0"
