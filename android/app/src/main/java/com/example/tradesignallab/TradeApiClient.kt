@@ -435,7 +435,7 @@ object TradeApiClient {
 
     fun autoLiveStatus(baseUrl: String): JSONObject = getJson(baseUrl, "/exness/live/auto/status")
 
-    /** Switch the active Demo/Real session without stopping or resetting either saved account state. */
+    /** Switch accounts through the server; both sessions are disarmed while saved progress is retained. */
     fun autoLiveSelectAccount(baseUrl: String, accountMode: String): JSONObject {
         require(accountMode in setOf("demo", "real")) { "اختر حساب Exness Demo أو Real." }
         return postJson(baseUrl, "/exness/live/auto/select", JSONObject().put("account_mode", accountMode))
