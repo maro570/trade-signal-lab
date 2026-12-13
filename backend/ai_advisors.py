@@ -2,8 +2,9 @@
 No credentials or candle history are logged or returned.
 """
 from __future__ import annotations
-import asyncio, json, os, re, time
+import asyncio, ipaddress, json, os, re, time
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 import httpx
 
 PROVIDERS = {
@@ -11,7 +12,33 @@ PROVIDERS = {
     "groq": {"env": "GROQ_API_KEY", "default_model": "openai/gpt-oss-20b", "endpoint": "https://api.groq.com/openai/v1/chat/completions"},
     "cloudflare": {"env": "CLOUDFLARE_API_TOKEN", "default_model": "@cf/zai-org/glm-4.7-flash", "endpoint": ""},
     "zai": {"env": "ZAI_API_KEY", "default_model": "glm-4.7-flash", "endpoint": "https://api.z.ai/api/paas/v4/chat/completions"},
+    "freellmapi": {"env": "FREELLMAPI_API_KEY", "default_model": "auto", "endpoint": ""},
 }
+
+
+def _freellmapi_base_url() -> str:
+    """Validate the server-side FreeLLMAPI OpenAI-compatible base URL."""
+    raw = os.getenv("FREELLMAPI_BASE_URL", "").strip()
+    if not raw or len(raw) > 500:
+        raise ValueError("invalid_freellmapi_base_url")
+    parsed = urlsplit(raw)
+    if (parsed.scheme not in {"http", "https"} or not parsed.hostname
+            or parsed.username or parsed.password or parsed.query or parsed.fragment):
+        raise ValueError("invalid_freellmapi_base_url")
+    try:
+        parsed.port  # Force validation of malformed/out-of-range ports.
+    except ValueError as exc:
+        raise ValueError("invalid_freellmapi_base_url") from exc
+    try:
+        loopback = parsed.hostname.lower() == "localhost" or ipaddress.ip_address(parsed.hostname).is_loopback
+    except ValueError:
+        loopback = parsed.hostname.lower() == "localhost"
+    if parsed.scheme != "https" and not loopback:
+        raise ValueError("freellmapi_https_required_for_remote_gateway")
+    path = parsed.path.rstrip("/")
+    if not path.endswith("/v1"):
+        path += "/v1"
+    return urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
 
 
 def _apply_cloudflare_gateway(headers: dict[str, str]) -> bool:
@@ -106,6 +133,7 @@ PROVIDER_ROLES = {
     "groq": "المراجع السريع: يفحص اتساق الإشارة بسرعة، ويلتقط التناقضات والمخاطر الواضحة عند الحاجة للاحتياط.",
     "cloudflare": "المراجع المستقل الثاني: يتحدى الافتراضات، ويبحث عن تفسير بديل أو بيانات ناقصة قبل قبول النتيجة.",
     "zai": "المراجع النقدي والمشرف: يراجع الاستنتاج النهائي ويكشف التعارضات؛ وهو المشرف التشغيلي الأساسي للنظام.",
+    "freellmapi": "بوابة نماذج احتياطية متوافقة مع OpenAI؛ تستخدم فقط بعد تفعيلها صراحةً وبمفتاح الخادم.",
 }
 
 
@@ -119,6 +147,7 @@ def provider_system_prompt(name: str, operational: bool = False) -> str:
             "gemini": "You are the first backup operations auditor. Independently verify readiness evidence and identify missing proof; do not discuss market direction.",
             "groq": "You are the rapid backup operations checker. Focus on urgent service, quota, and reconciliation failures; do not discuss market direction.",
             "cloudflare": "You are the second independent backup operations auditor. Challenge optimistic assumptions and identify durability, monitoring, or evidence gaps; do not discuss market direction.",
+            "freellmapi": "You are a pooled-model gateway fallback. Audit only the supplied operational snapshot and report uncertainty; do not discuss market direction.",
         }[name]
         return SUPERVISOR_SYSTEM + " Assigned role: " + role
     role = {
@@ -126,6 +155,7 @@ def provider_system_prompt(name: str, operational: bool = False) -> str:
         "groq": "You are the rapid independent signal checker. Check internal consistency, obvious contradictions, stale or missing inputs, and immediate risk flags.",
         "cloudflare": "You are the second independent market reviewer. Challenge the initial interpretation, consider a plausible alternative reading, and identify evidence that would invalidate the bias.",
         "zai": "You are the senior critical reviewer. Audit the prior technical conclusion for hidden assumptions, conflicting evidence, and reasons to abstain; be conservative and favor neutral when evidence is incomplete.",
+        "freellmapi": "You are a pooled-model backup reviewer. Independently check the supplied technical snapshot for missing evidence, contradictions, and reasons to abstain.",
     }[name]
     return SYSTEM + " Assigned role: " + role
 
@@ -134,13 +164,22 @@ def provider_status() -> dict[str, Any]:
     result={}
     for name,cfg in PROVIDERS.items():
         configured = bool(os.getenv(cfg["env"], "").strip())
+        model_env = "CLOUDFLARE_AI_MODEL" if name == "cloudflare" else name.upper()+"_MODEL"
         result[name]={"configured": configured,
-                      "model": os.getenv("CLOUDFLARE_AI_MODEL" if name == "cloudflare" else name.upper()+"_MODEL", cfg["default_model"]),
+                      "model": os.getenv(model_env, cfg["default_model"]),
                       "execution":"advisory_only",
                       "metrics": provider_metrics().get(name, {"requests": 0, "successes": 0, "failures": 0,
                           "input_tokens": 0, "output_tokens": 0, "total_tokens": 0,
                           "last_latency_ms": None, "last_status": "not_called"}),
                       "metrics_scope": "process_since_restart"}
+        if name == "freellmapi":
+            try:
+                result[name]["base_url"] = _freellmapi_base_url()
+                result[name]["endpoint_configured"] = True
+            except ValueError:
+                result[name]["base_url"] = None
+                result[name]["endpoint_configured"] = False
+            result[name]["configured"] = configured and result[name]["endpoint_configured"]
         if name=="cloudflare":
             result[name]["account_id_configured"]=bool(os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip())
             result[name]["gateway_id"] = os.getenv("CLOUDFLARE_AI_GATEWAY_ID", "").strip() or None
@@ -261,6 +300,13 @@ async def review_with_provider(name: str, snapshot: dict[str, Any],
             "required":["bias","risk_level","red_flags","missing_data","summary"]}
         body={"model":model,"system_instruction":instructions,"input":user,
               "response_format":{"type":"text","mime_type":"application/json","schema":schema}}
+    elif name == "freellmapi":
+        endpoint = _freellmapi_base_url() + "/chat/completions"
+        headers["Authorization"] = "Bearer " + key
+        body = {"model": model, "temperature": 0,
+                "messages": [{"role": "system", "content": instructions},
+                             {"role": "user", "content": user}],
+                "max_tokens": 500}
     else:
         endpoint=cfg["endpoint"]
         headers["Authorization"]="Bearer "+key
@@ -333,7 +379,7 @@ def compact_chat_messages(messages: list[dict[str, str]]) -> list[dict[str, str]
 
 async def chat_with_provider(name: str, messages: list[dict[str, str]]) -> dict[str, Any]:
     """Bounded conversational adapter. The model has no tools and cannot execute actions."""
-    if name not in {"gemini", "groq", "cloudflare", "zai"}:
+    if name not in PROVIDERS:
         raise ValueError("unsupported AI chat provider")
     cfg = PROVIDERS[name]
     key = os.getenv(cfg["env"], "").strip()
@@ -365,6 +411,11 @@ async def chat_with_provider(name: str, messages: list[dict[str, str]]) -> dict[
             # the Workers AI daily free allocation and avoids Unified Billing credits.
             endpoint = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model}"
             body = {"messages": chat_messages, "temperature": 0.4}
+    elif name == "freellmapi":
+        headers["Authorization"] = "Bearer " + key
+        chat_messages = [{"role": "system", "content": CHAT_SYSTEM}] + safe_messages
+        body = {"model": model, "messages": chat_messages, "temperature": 0.4, "max_tokens": 900}
+        endpoint = _freellmapi_base_url() + "/chat/completions"
     else:
         headers["Authorization"] = "Bearer " + key
         chat_messages = [{"role": "system", "content": CHAT_SYSTEM}] + safe_messages
