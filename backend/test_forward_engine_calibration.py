@@ -207,3 +207,42 @@ def test_legacy_unverified_forecasts_are_preserved_but_excluded_from_learning(mo
     assert report["records"][0]["source_key"] == "verified-complete-batch"
     assert legacy["ensemble_complete"] == 0
     assert verified["ensemble_complete"] == 1
+
+
+
+def test_verified_batch_does_not_collide_with_legacy_partial_source_keys(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_RESEARCH_DB", str(tmp_path / "legacy-key-collision.sqlite3"))
+    candles = _candles()
+    origin_timestamp = candles[-1]["timestamp"]
+    legacy = forecast_monitor.record_forecast(
+        symbol="EURUSD", timeframe="1m", model="chronos_2",
+        horizon_candles=1, origin_close=10.0, forecast_close=10.1,
+        target_timestamp=origin_timestamp + 60,
+        source_key=f"eight-engine:demo:EURUSD:1m:chronos_2:{origin_timestamp}:1",
+        account_mode="demo", ensemble_complete=False,
+    )
+    engine_ids = (
+        "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
+        "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m",
+    )
+    ensemble = {
+        "complete": True, "engines_expected": 8, "engines_succeeded": 8,
+        "engines": [{"engine_id": engine, "forecast_close": [10.2, 10.3, 10.4]}
+                    for engine in engine_ids],
+    }
+
+    result = record_engine_ensemble_forecasts(
+        symbol="EURUSD", timeframe="1m", candles=candles, ensemble=ensemble,
+        account_mode="demo",
+    )
+
+    assert result["recorded"] == 24
+    assert result["duplicates_or_existing"] == 0
+    with forecast_monitor._connect() as db:
+        rows = db.execute(
+            """SELECT ensemble_complete,source_key FROM forecast_observations
+               WHERE model='chronos_2' AND horizon_candles=1 ORDER BY id"""
+        ).fetchall()
+    assert [row["ensemble_complete"] for row in rows] == [0, 1]
+    assert rows[0]["source_key"] == legacy["source_key"]
+    assert rows[1]["source_key"].startswith("eight-engine-complete-v1:")
