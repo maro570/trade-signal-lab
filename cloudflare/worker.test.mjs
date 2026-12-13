@@ -1,0 +1,111 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const source = readFileSync(new URL("./worker.js", import.meta.url), "utf8");
+const { default: worker } = await import(
+  "data:text/javascript;base64," + Buffer.from(source).toString("base64")
+);
+const token = "worker-control-token-" + "z".repeat(40);
+const env = { TSL_CONTROL_TOKEN: token, TSL_API_TOKEN: "backend-api-token" };
+
+function mcpRequest(body, authorization = `Bearer ${token}`) {
+  return new Request("https://worker.test/mcp", {
+    method: "POST",
+    headers: {
+      authorization,
+      "content-type": "application/json",
+      "cf-ray": "test-request-id",
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+test("MCP rejects unauthenticated callers before contacting the backend", async () => {
+  let calls = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { calls += 1; return Response.json({}); };
+  try {
+    const response = await worker.fetch(mcpRequest({ jsonrpc: "2.0", id: 1, method: "tools/list" }, ""), env);
+    assert.equal(response.status, 401);
+    assert.equal(calls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("MCP initialize advertises read-only tools", async () => {
+  const response = await worker.fetch(
+    mcpRequest({ jsonrpc: "2.0", id: 1, method: "initialize" }),
+    env,
+  );
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.result.protocolVersion, "2025-03-26");
+  assert.equal(body.result.capabilities.tools !== undefined, true);
+});
+
+test("health tool calls only its fixed backend path and uses the dedicated control token", async () => {
+  const originalFetch = globalThis.fetch;
+  let captured;
+  globalThis.fetch = async request => {
+    captured = request;
+    return Response.json({ status: "ok", read_only: true });
+  };
+  try {
+    const response = await worker.fetch(
+      mcpRequest({
+        jsonrpc: "2.0",
+        id: 7,
+        method: "tools/call",
+        params: { name: "tsl_health", arguments: {} },
+      }),
+      env,
+    );
+    const body = await response.json();
+    assert.equal(body.result.isError, false);
+    assert.equal(body.result.structuredContent.status, "ok");
+    assert.equal(new URL(captured.url).pathname, "/__tsl/control/health");
+    assert.equal(captured.headers.get("x-tsl-control-token"), token);
+    assert.equal(captured.headers.get("authorization"), "Bearer backend-api-token");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("events tool refuses Real-account access without contacting the backend", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls += 1; return Response.json({}); };
+  try {
+    const response = await worker.fetch(
+      mcpRequest({
+        jsonrpc: "2.0",
+        id: 8,
+        method: "tools/call",
+        params: { name: "tsl_recent_events", arguments: { account_mode: "real" } },
+      }),
+      env,
+    );
+    const body = await response.json();
+    assert.equal(body.result.isError, true);
+    assert.match(body.result.content[0].text, /system_or_demo/);
+    assert.equal(calls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("unknown tools are refused", async () => {
+  const response = await worker.fetch(
+    mcpRequest({
+      jsonrpc: "2.0",
+      id: 9,
+      method: "tools/call",
+      params: { name: "shell_exec", arguments: { command: "whoami" } },
+    }),
+    env,
+  );
+  const body = await response.json();
+  assert.equal(body.error.code, -32602);
+});
