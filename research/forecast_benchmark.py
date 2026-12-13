@@ -140,7 +140,7 @@ def evaluate_rows(rows: Iterable[dict[str, Any]], minimum_samples: int = 30) -> 
             "holdout_policy": "untouched_report_only_no_parameter_tuning",
         })
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "created_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "source": "forecast_observations_read_only",
         "rows_seen": len(source_rows),
