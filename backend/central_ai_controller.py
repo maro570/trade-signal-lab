@@ -44,6 +44,8 @@ def _status_for_account(account_mode: str) -> dict[str, Any]:
     forward_evidence = {
         "account_mode": account_mode,
         "samples": int((forward_report.get("metrics") or {}).get("samples", 0) or 0),
+        "directional_samples": int((forward_report.get("metrics") or {}).get("directional_samples", 0) or 0),
+        "non_directional_samples": int((forward_report.get("metrics") or {}).get("non_directional_samples", 0) or 0),
         "pending_observations": int(forward_report.get("pending_observations", 0) or 0),
         "model_diagnostics": forward_report.get("model_diagnostics", {}),
         "source": "account_tagged_forward_forecasts",
@@ -81,7 +83,8 @@ def _status_for_account(account_mode: str) -> dict[str, Any]:
         "evidence_blockers": learning.get("evidence_blockers", []),
         "learning_policy": ("closed_cost_inclusive_demo_and_account_scoped_forward_forecasts" if account_mode == "demo" else "real_account_scoped_forward_engine_and_strategy_signal_evidence_only_until_trade_cost_and_attribution_verified"),
         "real_data_used_for_learning": account_mode == "real" and (
-            forward_evidence["samples"] > 0 or strategy_forward_evidence["resolved_samples"] > 0),
+            forward_evidence["directional_samples"] > 0
+            or strategy_forward_evidence["resolved_samples"] > 0),
         "real_trade_outcomes_used": False,
         "automatic_configuration_changes": False,
         "broker_execution": False,
