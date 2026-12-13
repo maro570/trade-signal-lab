@@ -18,7 +18,7 @@ PROVIDERS = {
 
 def _freellmapi_base_url() -> str:
     """Validate the server-side FreeLLMAPI OpenAI-compatible base URL."""
-    raw = os.getenv("FREELLMAPI_BASE_URL", "http://127.0.0.1:3001/v1").strip()
+    raw = os.getenv("FREELLMAPI_BASE_URL", "").strip()
     if not raw or len(raw) > 500:
         raise ValueError("invalid_freellmapi_base_url")
     parsed = urlsplit(raw)
