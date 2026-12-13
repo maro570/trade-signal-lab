@@ -664,7 +664,7 @@ private fun TradeDashboard() {
                         runCatching { TradeApiClient.realHistoryStatus(baseUrl, appConfigToken) }
                             .onSuccess { realHistory = it }
                             .onFailure { realHistoryStatusText = "تعذر تحميل سجل Real: ${it.message}" }
-                        runCatching { TradeApiClient.latestResearchEvidence(baseUrl, appConfigToken) }
+                        runCatching { TradeApiClient.latestResearchEvidence(baseUrl, appConfigToken, liveAccountMode) }
                             .onSuccess { researchBundle = it }
                     }
                     arrayOf(forecast, runtime, providers, strategies, events, controls, controlHistory, engines, engineHistory, optimization, realHistory, researchBundle, centralController)
