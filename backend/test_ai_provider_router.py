@@ -493,3 +493,30 @@ def test_freellmapi_is_selectable_for_explicit_chat_and_auto_fallback(monkeypatc
     assert calls == ["freellmapi"]
     assert routed["selected_provider"] == "freellmapi"
     assert routed["result"]["reply"] == "gateway reply"
+
+
+
+def test_freellmapi_provider_is_not_configured_without_explicit_base_url(monkeypatch):
+    import ai_advisors
+
+    monkeypatch.setenv("FREELLMAPI_API_KEY", "test-unified-key-not-real")
+    monkeypatch.delenv("FREELLMAPI_BASE_URL", raising=False)
+    status = ai_advisors.provider_status()["freellmapi"]
+
+    assert status["configured"] is False
+    assert status["endpoint_configured"] is False
+    assert status["base_url"] is None
+
+
+def test_freellmapi_rejects_urls_with_credentials_or_query(monkeypatch):
+    import pytest
+    import ai_advisors
+
+    for value in (
+        "https://user:password@gateway.example/v1",
+        "https://gateway.example/v1?token=secret",
+        "file:///tmp/gateway",
+    ):
+        monkeypatch.setenv("FREELLMAPI_BASE_URL", value)
+        with pytest.raises(ValueError, match="invalid_freellmapi_base_url"):
+            ai_advisors._freellmapi_base_url()
