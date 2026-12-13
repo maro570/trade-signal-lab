@@ -352,3 +352,29 @@ def test_api_account_switch_disarms_both_sessions_and_preserves_saved_progress(m
         assert state["pending_candidate"] == ""
         assert state["pending_candidate_id"] == ""
         assert state["pending_expires_at"] == "0"
+
+
+
+def test_selecting_already_active_account_does_not_claim_it_was_disarmed(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    import auto_live
+    import main
+
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "same-account-select.sqlite3"))
+    monkeypatch.setattr(main, "exness_profile_status", lambda: {
+        "demo": {"configured": True}, "real": {"configured": True},
+    })
+    auto_live.select_account("demo")
+    auto_live.set_state(armed="1", last_decision="WAIT")
+
+    response = TestClient(main.app).post(
+        "/exness/live/auto/select", json={"account_mode": "demo"}
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["account_mode"] == "demo"
+    assert payload["account_switched"] is False
+    assert payload["armed"] is True
+    assert "already selected" in payload["switch_notice"]
+    assert "disarmed" not in payload["switch_notice"]
