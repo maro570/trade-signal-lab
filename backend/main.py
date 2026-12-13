@@ -3418,7 +3418,8 @@ def exness_live_auto_select(req: AutoLiveAccountSelectRequest):
     # Keep each account's settings, cursors, risk history and configuration;
     # clear only pending approvals that must not cross an account switch.
     with auto_live.active_account_cycle() as previous_mode:
-        if previous_mode != req.account_mode:
+        switched = previous_mode != req.account_mode
+        if switched:
             for mode in (previous_mode, req.account_mode):
                 with auto_live.account_scope(mode):
                     auto_live.set_state(
@@ -3430,11 +3431,18 @@ def exness_live_auto_select(req: AutoLiveAccountSelectRequest):
             auto_live.select_account(req.account_mode)
 
     result = exness_live_auto_status()
-    result["switch_notice"] = (
-        "Account selected. Demo and Real auto sessions are disarmed; "
-        "saved settings and learning data are preserved. Manually re-arm only after review. "
-        "No order was sent and open broker positions were not closed."
-    )
+    result["account_switched"] = switched
+    if switched:
+        result["switch_notice"] = (
+            "Account selected. Demo and Real auto sessions are disarmed; "
+            "saved settings and learning data are preserved. Manually re-arm only after review. "
+            "No order was sent and open broker positions were not closed."
+        )
+    else:
+        result["switch_notice"] = (
+            "This account was already selected. No switch was performed, so its current "
+            "arming state is unchanged. No order was sent."
+        )
     return result
 
 
