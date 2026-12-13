@@ -5074,8 +5074,10 @@ def resolve_forecast_observation(forecast_id: int, req: ForecastActualRequest):
 def forecast_performance(symbol: Optional[str] = None, timeframe: Optional[str] = None,
                          model: Optional[str] = None, market_regime: Optional[str] = None,
                          horizon_candles: Optional[int] = None, limit: int = 500, minimum_samples: int = 30,
-                         recent_window: int = 20):
+                         recent_window: int = 20, account_mode: str = "demo"):
     """Return forecast accuracy, regime breakdowns, and UTC daily/weekly reports."""
+    if account_mode not in {"demo", "real"}:
+        raise HTTPException(422, "account_mode must be demo or real")
     if timeframe is not None and timeframe not in INTERVALS:
         raise HTTPException(422, "Unsupported timeframe")
     if market_regime is not None and market_regime.lower() not in {"trend", "range", "high_volatility", "unstable", "unknown"}:
@@ -5092,7 +5094,7 @@ def forecast_performance(symbol: Optional[str] = None, timeframe: Optional[str] 
         from forecast_monitor import performance_report
         return performance_report(symbol=symbol, timeframe=timeframe, model=model,
                                   market_regime=market_regime, horizon_candles=horizon_candles,
-                                  limit=limit,
+                                  limit=limit, account_mode=account_mode,
                                   minimum_samples=minimum_samples, recent_window=recent_window)
     except (ValueError, OSError) as exc:
         raise HTTPException(503, str(exc))
