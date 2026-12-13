@@ -5433,7 +5433,7 @@ def _research_optimizer_review_packet() -> dict[str, Any]:
         "data_provenance": str(summary.get("data_provenance", "unknown"))[:80],
         "cost_source": str(summary.get("cost_source", "unknown"))[:80],
         "round_trip_cost_bps": summary.get("round_trip_cost_bps"),
-        "candidates": candidates,
+        "candidates": strategy_candidates,
         "approval_eligible": False,
         "block_reason": ("research_worker_summary_is_not_server_verified_exness_demo_cost_evidence"
                          if optimizer_available else "research_optimizer_report_not_available"),
