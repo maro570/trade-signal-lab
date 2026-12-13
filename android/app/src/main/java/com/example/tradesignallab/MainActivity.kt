@@ -628,7 +628,7 @@ private fun TradeDashboard() {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     TradeApiClient.setApiToken(backendApiToken)
-                    val forecast = TradeApiClient.forecastPerformance(baseUrl)
+                    val forecast = TradeApiClient.forecastPerformance(baseUrl, liveAccountMode)
                     val runtime = TradeApiClient.modelRuntimeStatus(baseUrl)
                     val providers = TradeApiClient.aiProviderStatus(baseUrl)
                     var strategies: JSONArray? = null
