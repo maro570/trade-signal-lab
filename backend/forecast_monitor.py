@@ -150,7 +150,8 @@ def _metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
     smape = [200 * e / (abs(r["forecast_close"]) + abs(r["actual_close"]))
              for e, r in zip(errors, rows)
              if abs(r["forecast_close"]) + abs(r["actual_close"]) > 1e-15]
-    directional_rows = [r for r in rows if r["actual_close"] != r["origin_close"]]
+    directional_rows = [r for r in rows
+                        if abs(float(r["actual_close"]) - float(r["origin_close"])) > 1e-12]
     correct = [((r["forecast_close"] > r["origin_close"]) ==
                 (r["actual_close"] > r["origin_close"])) for r in directional_rows]
     return {"samples": len(rows), "directional_samples": len(directional_rows),
