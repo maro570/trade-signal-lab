@@ -3407,14 +3407,34 @@ def _auto_live_cycle_for_active_account() -> dict:
 
 @app.post("/exness/live/auto/select")
 def exness_live_auto_select(req: AutoLiveAccountSelectRequest):
-    """Switch the active account without arming, stopping, or resetting either account."""
+    """Switch accounts only after disarming both profiles; never resume trading implicitly."""
     if req.account_mode not in {"demo", "real"}:
         raise HTTPException(422, "Select Demo or Real")
     if not exness_profile_status().get(req.account_mode, {}).get("configured"):
         raise HTTPException(422, f"{req.account_mode} Exness profile is not configured")
-    auto_live.select_account(req.account_mode)
+
+    # The phone process does not own the server scheduler. Serialize against a
+    # broker cycle, then disarm both sides before changing the global selector.
+    # Keep each account's settings, cursors, risk history and configuration;
+    # clear only pending approvals that must not cross an account switch.
+    with auto_live.active_account_cycle() as previous_mode:
+        if previous_mode != req.account_mode:
+            for mode in (previous_mode, req.account_mode):
+                with auto_live.account_scope(mode):
+                    auto_live.set_state(
+                        armed="0", research_only="0",
+                        halted_reason="account_switch_requires_manual_rearm",
+                        pending_candidate="", pending_expires_at="0",
+                        pending_candidate_id="",
+                    )
+            auto_live.select_account(req.account_mode)
+
     result = exness_live_auto_status()
-    result["switch_notice"] = "Account selected; its saved state was resumed. No order was sent by switching."
+    result["switch_notice"] = (
+        "Account selected. Demo and Real auto sessions are disarmed; "
+        "saved settings and learning data are preserved. Manually re-arm only after review. "
+        "No order was sent and open broker positions were not closed."
+    )
     return result
 
 
