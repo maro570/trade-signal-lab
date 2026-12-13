@@ -1092,12 +1092,21 @@ private fun TradeDashboard() {
                         else "${payload.optString("account_name", "Exness Real")} • الرصيد ${payload.optString("balance")} ${payload.optString("currency")} • حقوق الملكية ${payload.optString("equity")} • الهامش المستخدم ${payload.optString("used_margin")}"
                     } ?: "تعذر تحديث حساب Real؛ تحقق من اتصال الخادم."
 
-                    accounts.second?.let {
-                    accounts.first?.optString("currency", "")?.takeIf { it.isNotBlank() }?.let { prefs.edit().putString("real_account_currency", it).apply() }
-                    accounts.second?.optString("currency", "")?.takeIf { it.isNotBlank() }?.let { prefs.edit().putString("demo_account_currency", it).apply() }
-                    liveAccountCurrency = if (liveAccountMode == "real") accounts.first?.optString("currency", prefs.getString("real_account_currency", liveAccountCurrency) ?: liveAccountCurrency) ?: liveAccountCurrency
-                    else accounts.second?.optString("currency", prefs.getString("demo_account_currency", liveAccountCurrency) ?: liveAccountCurrency) ?: liveAccountCurrency
+                    accounts.first?.optString("currency", "")?.takeIf { it.isNotBlank() }?.let {
+                        prefs.edit().putString("real_account_currency", it).apply()
+                    }
+                    accounts.second?.optString("currency", "")?.takeIf { it.isNotBlank() }?.let {
+                        prefs.edit().putString("demo_account_currency", it).apply()
+                    }
+                    liveAccountCurrency = if (liveAccountMode == "real") {
+                        accounts.first?.optString("currency", "")?.takeIf { it.isNotBlank() }
+                            ?: prefs.getString("real_account_currency", liveAccountCurrency) ?: liveAccountCurrency
+                    } else {
+                        accounts.second?.optString("currency", "")?.takeIf { it.isNotBlank() }
+                            ?: prefs.getString("demo_account_currency", liveAccountCurrency) ?: liveAccountCurrency
+                    }
                     prefs.edit().putString("live_account_currency", liveAccountCurrency).apply()
+                    accounts.second?.let {
                         demoAccountSummary = if (!it.optBoolean("configured", true)) "ملف Exness Demo غير مهيأ."
                         else "${it.optString("account_name", "Exness Demo")} • الرصيد ${it.optString("balance")} ${it.optString("currency")} • حقوق الملكية ${it.optString("equity")}"
                     } ?: run { demoAccountSummary = "تعذر تحديث حساب Demo؛ تحقق من اتصال الخادم." }
