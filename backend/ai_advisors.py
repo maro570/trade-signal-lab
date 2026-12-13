@@ -2,7 +2,7 @@
 No credentials or candle history are logged or returned.
 """
 from __future__ import annotations
-import asyncio, json, os, re, time
+import asyncio, ipaddress, json, os, re, time
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 import httpx
@@ -25,6 +25,13 @@ def _freellmapi_base_url() -> str:
     if (parsed.scheme not in {"http", "https"} or not parsed.hostname
             or parsed.username or parsed.password or parsed.query or parsed.fragment):
         raise ValueError("invalid_freellmapi_base_url")
+    try:
+        parsed.port  # Force validation of malformed/out-of-range ports.
+        loopback = parsed.hostname.lower() == "localhost" or ipaddress.ip_address(parsed.hostname).is_loopback
+    except ValueError:
+        loopback = parsed.hostname.lower() == "localhost"
+    if parsed.scheme != "https" and not loopback:
+        raise ValueError("freellmapi_https_required_for_remote_gateway")
     path = parsed.path.rstrip("/")
     if not path.endswith("/v1"):
         path += "/v1"
