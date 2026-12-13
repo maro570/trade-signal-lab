@@ -4379,6 +4379,13 @@ async def _ai_supervisor_stop_loop():
 async def _auto_live_start_loop():
     # Persisted armed state must never silently resume broker execution.
     _fail_closed_after_backend_restart()
+    # Apply additive forecast-journal migrations before any read-only learning
+    # status tool can inspect the store. Failure remains fail-closed for learning.
+    try:
+        import forecast_monitor
+        await asyncio.to_thread(forecast_monitor.initialize_store)
+    except Exception as exc:
+        logging.warning("Forward forecast journal initialization failed: %s", type(exc).__name__)
     global _auto_live_task
     poll = max(10, int(os.getenv("LIVE_AUTO_POLL_SECONDS", "30")))
     async def loop():
