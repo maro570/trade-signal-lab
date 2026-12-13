@@ -68,13 +68,30 @@ def _cloudflare_edge_health() -> dict[str, Any]:
             return {"ok": False, "status": "invalid_health_response",
                     "http_status": response.status_code, "latency_ms": latency_ms,
                     "read_only": True}
+        upstream_probed = payload.get("upstream_application_probed") is True
+        upstream_ok = payload.get("upstream_ok") is True
+        upstream_status = payload.get("upstream_status")
+        if not upstream_probed or not upstream_ok:
+            return {
+                "ok": False,
+                "status": "upstream_unhealthy" if upstream_probed else "upstream_not_probed",
+                "http_status": response.status_code,
+                "upstream_http_status": upstream_status if isinstance(upstream_status, int) else None,
+                "latency_ms": latency_ms,
+                "request_id": str(response.headers.get("x-tsl-request-id", ""))[:100],
+                "proxy_origin_configured": bool(payload.get("proxy_origin_configured")),
+                "upstream_application_probed": upstream_probed,
+                "read_only": True,
+            }
         return {
             "ok": True, "status": "healthy", "http_status": response.status_code,
             "latency_ms": latency_ms,
             "request_id": str(response.headers.get("x-tsl-request-id", ""))[:100],
             "observed_at": str(payload.get("observed_at", ""))[:40],
             "proxy_origin_configured": bool(payload.get("proxy_origin_configured")),
-            "upstream_application_probed": False,
+            "upstream_application_probed": True,
+            "upstream_ok": True,
+            "upstream_http_status": upstream_status if isinstance(upstream_status, int) else None,
             "read_only": True,
         }
     except (httpx.HTTPError, ValueError, TypeError):
