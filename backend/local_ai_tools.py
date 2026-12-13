@@ -274,14 +274,23 @@ def _forward_engine_metrics() -> dict[str, Any]:
             for error, (_, predicted, actual) in zip(errors, samples)
             if abs(predicted) + abs(actual) > 1e-15
         ]
-        correct = sum((predicted >= origin) == (actual >= origin)
-                      for origin, predicted, actual in samples)
+        directional_samples = [
+            (origin, predicted, actual) for origin, predicted, actual in samples
+            if abs(actual - origin) > 1e-12
+        ]
+        correct = sum((predicted > origin) == (actual > origin)
+                      for origin, predicted, actual in directional_samples)
         items.append({
             "engine": model, "instrument": symbol, "timeframe": timeframe,
             "horizon_candles": horizon, "resolved_samples": len(samples),
+            "directional_samples": len(directional_samples),
+            "non_directional_samples": len(samples) - len(directional_samples),
             "mae": round(sum(errors) / len(errors), 10),
             "smape_pct": round(sum(smape) / len(smape), 6) if smape else None,
-            "directional_accuracy_pct": round(100.0 * correct / len(samples), 4),
+            "directional_accuracy_pct": (
+                round(100.0 * correct / len(directional_samples), 4)
+                if directional_samples else None
+            ),
         })
     items.sort(key=lambda item: (-item["resolved_samples"], item["engine"], item["instrument"], item["timeframe"]))
     return {
@@ -290,6 +299,8 @@ def _forward_engine_metrics() -> dict[str, Any]:
         "source": "demo_only_forward_resolved_forecast_observations",
         "pending_or_unresolved_included": False,
         "records_scanned": len(rows),
+        "directional_samples": sum(item["directional_samples"] for item in items),
+        "non_directional_samples": sum(item["non_directional_samples"] for item in items),
         "groups": items[:100],
         "automatic_engine_changes": False,
         "note": "Metrics are descriptive evidence, not probabilities of profit or permission to change weights.",
@@ -578,6 +589,8 @@ def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[st
             blockers.append("forward_forecast_store_unavailable")
         elif not forward.get("records_scanned"):
             blockers.append("no_resolved_forward_engine_forecasts")
+        elif not forward.get("directional_samples"):
+            blockers.append("no_directional_forward_engine_evidence")
         return {
             "ok": True,
             "current_revisions": {
