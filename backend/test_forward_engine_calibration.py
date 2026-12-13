@@ -177,3 +177,33 @@ def test_all_flat_forward_outcomes_have_no_directional_accuracy_and_do_not_crash
     assert report["metrics"]["directional_accuracy_pct"] is None
     assert report["model_diagnostics"]["leaderboard"][0]["eligible"] is False
     assert report["model_diagnostics"]["model_health"][0]["status"] == "no_clear_deterioration"
+
+
+
+def test_legacy_unverified_forecasts_are_preserved_but_excluded_from_learning(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_RESEARCH_DB", str(tmp_path / "legacy-unverified.sqlite3"))
+    legacy = forecast_monitor.record_forecast(
+        symbol="EURUSD", timeframe="5m", model="chronos_2",
+        horizon_candles=1, origin_close=1.1, forecast_close=1.11,
+        target_timestamp=1000, source_key="legacy-unverified",
+        account_mode="demo", ensemble_complete=False,
+    )
+    verified = forecast_monitor.record_forecast(
+        symbol="EURUSD", timeframe="5m", model="chronos_2",
+        horizon_candles=1, origin_close=1.1, forecast_close=1.12,
+        target_timestamp=1300, source_key="verified-complete-batch",
+        account_mode="demo", ensemble_complete=True,
+    )
+    forecast_monitor.resolve_forecast(legacy["id"], 1.12)
+    forecast_monitor.resolve_forecast(verified["id"], 1.13)
+
+    report = performance_report(
+        symbol="EURUSD", timeframe="5m", model="chronos_2", account_mode="demo",
+        minimum_samples=1, recent_window=1,
+    )
+
+    assert report["metrics"]["samples"] == 1
+    assert report["unverified_legacy_observations"] == 1
+    assert report["records"][0]["source_key"] == "verified-complete-batch"
+    assert legacy["ensemble_complete"] == 0
+    assert verified["ensemble_complete"] == 1
