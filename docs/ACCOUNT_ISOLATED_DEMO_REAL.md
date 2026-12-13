@@ -31,3 +31,19 @@ Authenticated configuration APIs accept `account_mode=demo|real`. Android reads 
 ## Safety boundaries
 
 The existing Exness execution guards remain authoritative: explicit Real authorization, per-trade approval policy, lifecycle reconciliation, idempotency, volume limits, one-position limits, daily request/loss limits, and mandatory stop-loss/take-profit checks. This change does not enable unattended Real trading or bypass those checks.
+
+## Validation
+
+The current public-repository CI runs backend regression tests, research validation, Cloudflare Worker checks, and an unsigned Android debug validation workflow. The Android workflow runs unit tests, lint, and a debug APK build; it never signs or publishes a release.
+
+Local equivalents:
+
+```bash
+cd backend && python -m pytest -q
+cd ../android && ./gradlew testDebugUnitTest lintDebug assembleDebug
+cd ..
+node --check cloudflare/worker.js
+node --test cloudflare/worker.test.mjs
+```
+
+A passing debug build is not a signed in-place Android update. Production updates still require the original signing key and a separately approved release process.
