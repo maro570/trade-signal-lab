@@ -6,6 +6,7 @@ on:
     paths:
       - "cloudflare/**"
       - ".github/workflows/cloudflare-worker-check.yml"
+      - ".github/workflows/cloudflare-worker-deploy.yml"
   pull_request:
     paths:
       - "cloudflare/**"
@@ -36,5 +37,10 @@ jobs:
         run: node --input-type=module --check < cloudflare/worker.js
       - name: Test authenticated Blitz MCP proxy behavior
         run: node --test cloudflare/worker.test.mjs
+      - name: Verify production deploy is guarded
+        run: |
+          grep -Fq "confirm_deploy" .github/workflows/cloudflare-worker-deploy.yml
+          grep -Fq "if: inputs.confirm_deploy == 'DEPLOY'" .github/workflows/cloudflare-worker-deploy.yml
+          grep -Fq "CLOUDFLARE_API_TOKEN" .github/workflows/cloudflare-worker-deploy.yml
       - name: Validate Wrangler configuration and build
         run: npx --yes wrangler@4 deploy cloudflare/worker.js --name trade-signal-lab --compatibility-date 2026-12-06 --dry-run
