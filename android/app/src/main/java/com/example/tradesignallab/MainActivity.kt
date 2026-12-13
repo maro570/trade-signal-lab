@@ -2151,7 +2151,11 @@ private fun TradeDashboard() {
                                         .firstOrNull { it.optString("model").equals(engine, ignoreCase = true) }
                                     val modelMetrics = modelRow?.optJSONObject("metrics")
                                     val engineEvidence = if (modelMetrics != null) {
-                                        "دقة الاتجاه ${"%.1f".format(modelMetrics.optDouble("directional_accuracy_pct", 0.0))}% • ${modelMetrics.optInt("samples")} عينة"
+                                        val accuracy = modelMetrics.optDouble("directional_accuracy_pct", Double.NaN)
+                                        val accuracyText = if (accuracy.isFinite()) "${"%.1f".format(accuracy)}%" else "غير متاح"
+                                        val directionalSamples = modelMetrics.optInt("directional_samples", 0)
+                                        val resolvedSamples = modelMetrics.optInt("samples", 0)
+                                        "دقة الاتجاه $accuracyText • $directionalSamples عينة اتجاهية من $resolvedSamples"
                                     } else if (isActive) "بانتظار شموع لاحقة للتحقق" else "غير ظاهر ضمن المجموعة"
                                     val engineError = if (modelMetrics != null) {
                                         "MAE ${modelMetrics.optString("mae", "—")} • sMAPE ${modelMetrics.optString("smape_pct", "—")}%"
