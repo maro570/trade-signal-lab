@@ -35,9 +35,9 @@ npx wrangler deploy
 https://trade-signal-lab.maroahmed570.workers.dev/mcp
 ```
 
-في ChatGPT، أضف هذا العنوان كخادم MCP مخصص مع مصادقة Bearer Token، واستخدم قيمة `TSL_CONTROL_TOKEN` التي أنشأتها. بعد إضافة الاتصال مرة واحدة، استخدم أدوات Trade Signal Lab من ChatGPT على الهاتف إذا كان عميل ChatGPT يعرض هذا التطبيق/الاتصال.
+**قيد مهم لحساب ChatGPT الحالي:** توضح وثائق OpenAI أن إنشاء اتصالات MCP مخصصة متاح حاليًا لخطط Business وEnterprise/Edu على الويب، ولا يمكن إنشاء اتصال MCP مخصص من تطبيق الهاتف. لذلك لن يظهر هذا الخادم تلقائيًا في حساب Free الحالي. عند توفر مساحة عمل مؤهلة، أضف العنوان كخادم MCP مخصص مع مصادقة Bearer Token واستخدم قيمة `TSL_CONTROL_TOKEN`. راجع [وثائق OpenAI الرسمية](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) للتحقق من التوفر وإعداد الاتصال.
 
-إذا كانت واجهة إضافة التطبيقات في حساب ChatGPT لا تدعم Bearer Token لخادم MCP مخصص، فلا تعطل المصادقة لتجاوز ذلك؛ اترك الخادم محميًا واستخدم واجهة REST المحمية إلى أن يتوفر نوع مصادقة مدعوم.
+لا تعطل المصادقة لتجاوز هذا القيد. يظل endpoint محميًا ويمكن استخدامه من أي عميل MCP يدعم Bearer Token، إلى أن يصبح ربطه بحساب ChatGPT متاحًا.
 
 ## الحماية
 
