@@ -1,0 +1,138 @@
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+import control_bridge
+
+
+TOKEN = "control-bridge-test-token-" + "x" * 40
+
+
+def make_client(monkeypatch):
+    app = FastAPI()
+    app.include_router(control_bridge.router)
+    monkeypatch.setenv("TSL_CONTROL_TOKEN", TOKEN)
+    return TestClient(app)
+
+
+def test_control_bridge_requires_dedicated_token(monkeypatch):
+    app = FastAPI()
+    app.include_router(control_bridge.router)
+    monkeypatch.setenv("TSL_CONTROL_TOKEN", TOKEN)
+    client = TestClient(app)
+
+    assert client.get("/__tsl/control/health").status_code == 401
+    assert client.get(
+        "/__tsl/control/health",
+        headers={"X-TSL-Control-Token": "wrong-token"},
+    ).status_code == 401
+
+
+def test_control_bridge_fails_closed_when_secret_missing(monkeypatch):
+    app = FastAPI()
+    app.include_router(control_bridge.router)
+    monkeypatch.delenv("TSL_CONTROL_TOKEN", raising=False)
+    client = TestClient(app)
+
+    response = client.get(
+        "/__tsl/control/health",
+        headers={"X-TSL-Control-Token": TOKEN},
+    )
+    assert response.status_code == 503
+
+
+def test_health_is_read_only_and_does_not_expose_configuration(monkeypatch):
+    client = make_client(monkeypatch)
+    response = client.get(
+        "/__tsl/control/health",
+        headers={"X-TSL-Control-Token": TOKEN},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ok",
+        "service": "trade-signal-lab-api",
+        "execution": "analysis_only",
+        "read_only": True,
+    }
+
+
+def test_supervisor_response_whitelists_provider_fields(monkeypatch):
+    client = make_client(monkeypatch)
+
+    monkeypatch.setattr(control_bridge.ai_supervisor, "status", lambda: {"events": 7})
+    monkeypatch.setattr(
+        control_bridge,
+        "ai_provider_status",
+        lambda: {
+            "gemini": {
+                "configured": True,
+                "ready": True,
+                "model": "test-model",
+                "api_key": "must-not-leak",
+                "secret": "must-not-leak",
+            }
+        },
+    )
+
+    async def fake_readiness():
+        return {
+            "enabled": True,
+            "ready": False,
+            "reason": "not_ready",
+            "endpoint": "http://127.0.0.1:8088",
+            "memory": {"available": 123},
+            "model_path": "/private/model.gguf",
+        }
+
+    monkeypatch.setattr(control_bridge.local_ai_runtime, "readiness", fake_readiness)
+    response = client.get(
+        "/__tsl/control/supervisor",
+        headers={"X-TSL-Control-Token": TOKEN},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["providers"]["gemini"] == {
+        "configured": True,
+        "ready": True,
+        "model": "test-model",
+    }
+    assert data["local_ai"] == {
+        "enabled": True,
+        "ready": False,
+        "reason": "not_ready",
+    }
+    assert "api_key" not in response.text
+    assert "must-not-leak" not in response.text
+    assert "model_path" not in response.text
+    assert data["permissions"]["can_execute_orders"] is False
+    assert data["permissions"]["can_enable_real_trading"] is False
+
+
+def test_events_allow_only_system_or_demo_and_bound_limit(monkeypatch):
+    client = make_client(monkeypatch)
+    calls = []
+    monkeypatch.setattr(
+        control_bridge.ai_supervisor,
+        "recent_events",
+        lambda mode, limit: calls.append((mode, limit)) or [{"event_id": "safe-event"}],
+    )
+    headers = {"X-TSL-Control-Token": TOKEN}
+
+    assert client.get(
+        "/__tsl/control/events?account_mode=real",
+        headers=headers,
+    ).status_code == 422
+    assert client.get(
+        "/__tsl/control/events?limit=51",
+        headers=headers,
+    ).status_code == 422
+
+    response = client.get(
+        "/__tsl/control/events?account_mode=demo&limit=10",
+        headers=headers,
+    )
+    assert response.status_code == 200
+    assert calls == [("demo", 10)]
+    assert response.json()["real_account_details_included"] is False
