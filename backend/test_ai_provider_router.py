@@ -384,3 +384,65 @@ def test_freellmapi_requires_explicit_allowlist_and_server_key(monkeypatch, tmp_
     assert router.available_providers(configured) == []
     monkeypatch.setenv("TSL_AI_FREE_TIER_CONFIRMED_PROVIDERS", "freellmapi")
     assert router.available_providers(configured) == ["freellmapi"]
+
+
+
+def test_freellmapi_chat_uses_openai_compatible_gateway(monkeypatch):
+    import asyncio
+    import ai_advisors
+
+    monkeypatch.setenv("FREELLMAPI_API_KEY", "test-unified-key-not-real")
+    monkeypatch.setenv("FREELLMAPI_BASE_URL", "http://127.0.0.1:3001/v1")
+    monkeypatch.setenv("FREELLMAPI_MODEL", "auto")
+    captured = {}
+
+    class FakeResponse:
+        status_code = 200
+        headers = {}
+
+        @staticmethod
+        def json():
+            return {
+                "choices": [{"message": {"content": "gateway response"}}],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 7},
+            }
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def post(self, endpoint, headers, json):
+            captured.update(endpoint=endpoint, headers=headers, body=json)
+            return FakeResponse()
+
+    monkeypatch.setattr(ai_advisors.httpx, "AsyncClient", FakeClient)
+    result = asyncio.run(ai_advisors.chat_with_provider(
+        "freellmapi", [{"role": "user", "content": "اختبر الاتصال"}]
+    ))
+
+    assert captured["endpoint"] == "http://127.0.0.1:3001/v1/chat/completions"
+    assert captured["headers"]["Authorization"] == "Bearer test-unified-key-not-real"
+    assert captured["body"]["model"] == "auto"
+    assert result["status"] == "ok"
+    assert result["reply"] == "gateway response"
+    assert result["usage"] == {"input_tokens": 12, "output_tokens": 7}
+
+
+def test_freellmapi_provider_status_never_exposes_unified_key(monkeypatch):
+    import ai_advisors
+
+    monkeypatch.setenv("FREELLMAPI_API_KEY", "test-unified-key-not-real")
+    monkeypatch.setenv("FREELLMAPI_BASE_URL", "http://127.0.0.1:3001/v1")
+    status = ai_advisors.provider_status()["freellmapi"]
+
+    assert status["configured"] is True
+    assert status["endpoint_configured"] is True
+    assert status["base_url"] == "http://127.0.0.1:3001/v1"
+    assert "api_key" not in status
+    assert "test-unified-key-not-real" not in str(status)
