@@ -607,3 +607,61 @@ def test_auto_live_candles_blocks_stale_or_recently_gapped_series():
         def read_candles(self, *args): return {"candles": rows}
     with pytest.raises(ValueError, match="recent_candle_gap"):
         main._auto_live_candles(FakeClient(), "EURUSD", "5m", 512)
+
+
+
+def test_rearming_clears_stale_pending_candidate_but_preserves_learning_progress(tmp_path, monkeypatch):
+    import main
+
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "rearm-candidate.db"))
+    al.select_account("demo")
+    al.set_state(
+        account_mode="demo",
+        instrument="EURUSD",
+        timeframe="5m",
+        scan_all="1",
+        scan_cursor="23",
+        scan_candle_cursors='{"EURUSD|5m":12345}',
+        pending_candidate='{"candidate_id":"old-EURUSD-5m"}',
+        pending_candidate_id="old-EURUSD-5m",
+        pending_expires_at="9999999999",
+    )
+
+    resume = main._auto_live_resume_fields("demo", "GBPUSD", "15m", False)
+
+    assert resume["pending_candidate"] == ""
+    assert resume["pending_candidate_id"] == ""
+    assert resume["pending_expires_at"] == "0"
+    assert resume["scan_cursor"] == "0"
+    # Durable progress/evidence counters are not reset by starting a new session.
+    assert resume["orders_sent"] == "0"
+
+
+def test_incomplete_eight_engine_batch_is_not_written_to_calibration_journal(tmp_path, monkeypatch):
+    import main
+    import eight_engine_runtime
+    import forecast_monitor
+
+    _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
+    incomplete = {
+        "complete": False,
+        "engines_expected": 8,
+        "engines_succeeded": 7,
+        "minimum_active_engines": 8,
+        "active_engine_ids": ["chronos_2"],
+        "engines": [{"engine_id": "chronos_2"}],
+        "failures": [{"engine_id": "tirex", "error": "memory_guard"}],
+        "research_direction": "BUY",
+    }
+    monkeypatch.setattr(eight_engine_runtime, "run_eight_engine_ensemble",
+                        lambda *args, **kwargs: incomplete)
+    journal_calls = []
+    monkeypatch.setattr(forecast_monitor, "record_engine_ensemble_forecasts",
+                        lambda **kwargs: journal_calls.append(kwargs) or {"recorded": 1})
+    al.set_state(armed="1", account_mode="demo", instrument="EURUSD", timeframe="5m")
+
+    result = main._auto_live_cycle()
+
+    assert result["decision"] == "WAIT"
+    assert "eight_engine_ensemble_incomplete" in result["reason"]
+    assert journal_calls == []
