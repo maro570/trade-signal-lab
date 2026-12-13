@@ -185,7 +185,8 @@ def test_cloudflare_edge_health_probe_is_read_only_and_validates_worker_identity
         def json(self):
             return {"status": "ok", "component": "cloudflare_worker",
                     "worker": "trade-signal-lab", "observed_at": "2026-12-10T12:00:00Z",
-                    "proxy_origin_configured": True}
+                    "proxy_origin_configured": True, "upstream_application_probed": True,
+                    "upstream_ok": True, "upstream_status": 200}
 
     calls = []
     monkeypatch.setattr(local_ai_tools.httpx, "get", lambda *args, **kwargs: (calls.append((args, kwargs)) or FakeResponse()))
@@ -193,7 +194,9 @@ def test_cloudflare_edge_health_probe_is_read_only_and_validates_worker_identity
     assert result["ok"] is True
     assert result["status"] == "healthy"
     assert result["request_id"] == "edge-test-123"
-    assert result["upstream_application_probed"] is False
+    assert result["upstream_application_probed"] is True
+    assert result["upstream_ok"] is True
+    assert result["upstream_http_status"] == 200
     assert calls[0][1]["follow_redirects"] is False
     assert calls[0][1]["trust_env"] is False
 
@@ -246,3 +249,19 @@ def test_central_controller_tool_is_read_only(monkeypatch):
     assert result["engine_count"] == 8
     assert result["strategy_count"] == 6
     assert result["read_only"] is True
+
+
+def test_cloudflare_edge_health_does_not_claim_healthy_when_backend_probe_fails(monkeypatch):
+    class FakeResponse:
+        status_code = 200
+        headers = {"x-tsl-request-id": "edge-upstream-fail"}
+        def json(self):
+            return {"status": "ok", "component": "cloudflare_worker",
+                    "worker": "trade-signal-lab", "upstream_application_probed": True,
+                    "upstream_ok": False, "upstream_status": 503}
+    monkeypatch.setattr(local_ai_tools.httpx, "get", lambda *args, **kwargs: FakeResponse())
+    result = local_ai_tools.dispatch_tool("get_cloudflare_edge_health", {})
+    assert result["ok"] is False
+    assert result["status"] == "upstream_unhealthy"
+    assert result["upstream_application_probed"] is True
+    assert result["upstream_http_status"] == 503
