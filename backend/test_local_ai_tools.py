@@ -80,13 +80,14 @@ def test_forward_engine_accuracy_uses_only_resolved_rows(monkeypatch, tmp_path):
         db.execute("""CREATE TABLE forecast_observations (
             symbol TEXT, timeframe TEXT, model TEXT, horizon_candles INTEGER,
             origin_close REAL, forecast_close REAL, actual_close REAL, resolved_at INTEGER,
-            account_mode TEXT NOT NULL DEFAULT 'unknown'
+            account_mode TEXT NOT NULL DEFAULT 'unknown',
+            ensemble_complete INTEGER NOT NULL DEFAULT 0
         )""")
-        db.executemany("INSERT INTO forecast_observations VALUES(?,?,?,?,?,?,?,?,?)", [
-            ("EURUSD", "5m", "chronos_2", 3, 1.0, 1.1, 1.08, 10, "demo"),
-            ("EURUSD", "5m", "chronos_2", 3, 1.0, 1.1, None, None, "demo"),
-            ("EURUSD", "1d", "chronos_2", 3, 1.0, 1.1, 1.08, 11, "demo"),
-            ("EURUSD", "5m", "unapproved_engine", 3, 1.0, 1.1, 1.08, 12, "demo"),
+        db.executemany("INSERT INTO forecast_observations VALUES(?,?,?,?,?,?,?,?,?,?)", [
+            ("EURUSD", "5m", "chronos_2", 3, 1.0, 1.1, 1.08, 10, "demo", 1),
+            ("EURUSD", "5m", "chronos_2", 3, 1.0, 1.1, None, None, "demo", 1),
+            ("EURUSD", "1d", "chronos_2", 3, 1.0, 1.1, 1.08, 11, "demo", 1),
+            ("EURUSD", "5m", "unapproved_engine", 3, 1.0, 1.1, 1.08, 12, "demo", 1),
         ])
     monkeypatch.setattr(local_ai_tools.forecast_monitor, "_db_path", lambda: path)
     result = local_ai_tools.dispatch_tool("get_forward_engine_accuracy", {})
