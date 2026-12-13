@@ -133,8 +133,11 @@ def _filter_bundle_for_account(bundle: dict[str, Any], account_mode: str) -> dic
         summary["groups"] = account_groups
         summary["account_mode"] = account_mode
         summary["account_verified_samples"] = sum(
-            int((group.get("total") or {}).get("samples", 0) or 0)
-            if isinstance(group.get("total"), dict) else 0
+            (group.get("total") or {}).get("samples", 0)
+            if isinstance(group.get("total"), dict)
+            and isinstance((group.get("total") or {}).get("samples", 0), int)
+            and not isinstance((group.get("total") or {}).get("samples", 0), bool)
+            and (group.get("total") or {}).get("samples", 0) >= 0 else 0
             for group in account_groups
         )
         # These counters were computed across both accounts and cannot be safely
