@@ -28,19 +28,29 @@ def _db() -> sqlite3.Connection:
     con = sqlite3.connect(path, timeout=10, isolation_level=None)
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("CREATE TABLE IF NOT EXISTS auto_live_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-    # One-time, lossless migration of the former single-account state into its
-    # matching account namespace. The legacy rows are retained for recovery.
+    # Idempotent, lossless migration of the former single-account state.
+    # A marker is committed in the same SQLite transaction as every copied row:
+    # an interrupted/legacy partial migration is safely completed on next open.
     rows = dict(con.execute("SELECT key,value FROM auto_live_state"))
-    if rows and not any(k.startswith(("demo:", "real:")) for k in rows):
-        legacy_mode = rows.get("account_mode", "demo")
+    if rows and rows.get("__legacy_migration_complete__") != "1":
+        legacy_mode = rows.get("account_mode", rows.get("__active_account__", "demo"))
+        if legacy_mode not in {"demo", "real"}:
+            legacy_mode = rows.get("__active_account__", "demo")
         if legacy_mode not in {"demo", "real"}:
             legacy_mode = "demo"
-        for key, value in rows.items():
-            if key != "__active_account__":
-                con.execute("INSERT OR IGNORE INTO auto_live_state(key,value) VALUES(?,?)",
-                            (f"{legacy_mode}:{key}", value))
-        con.execute("INSERT OR IGNORE INTO auto_live_state(key,value) VALUES('__active_account__',?)",
-                    (legacy_mode,))
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            for key in DEFAULTS:
+                if key in rows:
+                    con.execute("INSERT OR IGNORE INTO auto_live_state(key,value) VALUES(?,?)",
+                                (f"{legacy_mode}:{key}", rows[key]))
+            con.execute("INSERT OR IGNORE INTO auto_live_state(key,value) VALUES('__active_account__',?)",
+                        (legacy_mode,))
+            con.execute("INSERT OR REPLACE INTO auto_live_state(key,value) VALUES('__legacy_migration_complete__','1')")
+            con.execute("COMMIT")
+        except Exception:
+            con.execute("ROLLBACK")
+            raise
     con.execute("INSERT OR IGNORE INTO auto_live_state(key,value) VALUES('__active_account__','demo')")
     return con
 
