@@ -1360,7 +1360,7 @@ private fun TradeDashboard() {
                                                     prefs.edit().putString("live_account_mode", "demo")
                                                         .putString("live_account_currency", liveAccountCurrency)
                                                         .putBoolean("real_auto_execute_without_approval", realAutoExecuteWithoutApproval).apply()
-                                                    startStopMessage = "تم التبديل إلى Demo واستعادة حالته المحفوظة. التبديل لا يرسل أوامر تداول."
+                                                    startStopMessage = "تم التبديل إلى Demo بأمان. تم إيقاف جلسة التداول للحسابين وحفظ التقدم؛ أعد التشغيل يدويًا بعد المراجعة."
                                                 }.onFailure { startStopMessage = "فشل تبديل الحساب؛ ظل الحساب السابق محددًا: ${it.message ?: "خطأ اتصال"}" }
                                                 liveBusy = false
                                             }
@@ -1386,7 +1386,7 @@ private fun TradeDashboard() {
                                                     prefs.edit().putString("live_account_mode", "real")
                                                         .putString("live_account_currency", liveAccountCurrency)
                                                         .putBoolean("real_auto_execute_without_approval", realAutoExecuteWithoutApproval).apply()
-                                                    startStopMessage = "تم التبديل إلى Real واستعادة حالته المحفوظة. التبديل لا يرسل أوامر تداول."
+                                                    startStopMessage = "تم التبديل إلى Real بأمان. تم إيقاف جلسة التداول للحسابين وحفظ التقدم؛ أعد التشغيل يدويًا بعد المراجعة."
                                                 }.onFailure { startStopMessage = "فشل تبديل الحساب؛ ظل الحساب السابق محددًا: ${it.message ?: "خطأ اتصال"}" }
                                                 liveBusy = false
                                             }
