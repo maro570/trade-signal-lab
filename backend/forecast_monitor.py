@@ -299,7 +299,7 @@ def performance_report(*, symbol: str | None = None, timeframe: str | None = Non
         "unverified_legacy_observations": int(unverified_legacy),
         "records": completed,
         "execution": "forward_calibration_only",
-        "warning": "Metrics describe only recorded observations and are not proof of future performance or profitability. Daily/weekly buckets use UTC and may be statistically weak when sample counts are small."
+        "warning": "Metrics describe only verified complete eight-engine observations and are not proof of future performance or profitability. Legacy observations without complete-ensemble provenance are preserved but excluded from learning. Daily/weekly buckets use UTC and may be statistically weak when sample counts are small."
     }
 
 
