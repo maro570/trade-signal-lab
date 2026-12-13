@@ -113,7 +113,65 @@ def save_bundle(bundle: dict[str, Any]) -> dict[str, Any]:
     return {"status": "stored", "generated_at_utc": created, "reports": sorted(clean["reports"])}
 
 
-def latest_bundle() -> dict[str, Any]:
+def _filter_bundle_for_account(bundle: dict[str, Any], account_mode: str) -> dict[str, Any]:
+    """Return a copy containing only account-tagged forecast/engine evidence."""
+    if account_mode not in {"demo", "real"}:
+        raise ValueError("account_mode must be demo or real")
+    filtered = json.loads(json.dumps(bundle))
+    reports = filtered.get("reports", {})
+    forecast = reports.get("forecast_benchmark")
+    if isinstance(forecast, dict) and isinstance(forecast.get("summary"), dict):
+        summary = forecast["summary"]
+        groups = summary.get("groups", [])
+        account_groups = [
+            group for group in groups if isinstance(group, dict)
+            and isinstance(group.get("cohort"), dict)
+            and group["cohort"].get("account_mode") == account_mode
+        ]
+        summary["groups"] = account_groups
+        summary["account_mode"] = account_mode
+        summary["account_verified_samples"] = sum(
+            int((group.get("total") or {}).get("samples", 0) or 0)
+            for group in account_groups
+        )
+        # These counters were computed across both accounts and cannot be safely
+        # attributed after filtering. Remove rather than leak or mislabel them.
+        for key in ("rows_seen", "verified_rows", "unverified_rows", "valid_rows", "invalid_rows"):
+            summary.pop(key, None)
+        if not account_groups:
+            forecast["status"] = "no_account_scoped_evidence"
+    engine_report = reports.get("engine_weight_proposals")
+    if isinstance(engine_report, dict) and isinstance(engine_report.get("summary"), dict):
+        summary = engine_report["summary"]
+        proposals = summary.get("proposals", [])
+        account_proposals = [
+            proposal for proposal in proposals if isinstance(proposal, dict)
+            and isinstance(proposal.get("cohort"), dict)
+            and proposal["cohort"].get("account_mode") == account_mode
+        ]
+        summary["proposals"] = account_proposals
+        summary["cohort_count"] = len(account_proposals)
+        summary["account_mode"] = account_mode
+        if not account_proposals:
+            summary["status"] = "insufficient_matched_validation_evidence"
+    if account_mode == "real":
+        # This optimizer consumes caller-supplied, unverified research candles and
+        # is explicitly a Demo-only advisory tool, never Real-account evidence.
+        reports.pop("strategy_parameter_optimizer", None)
+    else:
+        optimizer = reports.get("strategy_parameter_optimizer")
+        summary = optimizer.get("summary") if isinstance(optimizer, dict) else None
+        if isinstance(summary, dict) and summary.get("account_mode") not in {
+            "demo", "research_dataset_unverified"
+        }:
+            reports.pop("strategy_parameter_optimizer", None)
+    filtered["account_mode"] = account_mode
+    return filtered
+
+
+def latest_bundle(account_mode: str | None = None) -> dict[str, Any]:
+    if account_mode is not None and account_mode not in {"demo", "real"}:
+        raise ValueError("account_mode must be demo or real")
     path = _db_path()
     if not path.is_file():
         return {"status": "not_provided", "reports": {}}
@@ -124,6 +182,8 @@ def latest_bundle() -> dict[str, Any]:
         if not row:
             return {"status": "not_provided", "reports": {}}
         bundle = json.loads(row["payload_json"])
+        if account_mode is not None:
+            bundle = _filter_bundle_for_account(bundle, account_mode)
         return {"status": "available", **bundle}
     finally:
         db.close()
