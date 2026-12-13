@@ -180,10 +180,31 @@ def test_real_forward_engine_learning_never_consumes_demo_or_unknown_rows():
         real_records.append({"account_mode": "real", "symbol": "EURUSD", "timeframe": "5m",
             "horizon_candles": 1, "model": "granite_ttm_r2", "origin_close": origin,
             "forecast_close": actual + 0.01, "actual_close": actual})
-    proposed, real_suggestions = suggest_engine_weights(real_records, config, 30, "real")
-    assert any(item["action"].startswith("suggest_") for item in real_suggestions)
-    assert proposed["engines"]["chronos_2"]["weight"] >= 1.0
-    demo_proposed, demo_suggestions = suggest_engine_weights(real_records, config, 30, "demo")
+    real_only_proposed, real_only_suggestions = suggest_engine_weights(real_records, config, 30, "real")
+    assert any(item["action"].startswith("suggest_") for item in real_only_suggestions)
+    assert real_only_proposed["engines"]["chronos_2"]["weight"] > 1.0
+
+    contaminants = []
+    for mode in ("demo", "unknown"):
+        for index in range(30):
+            actual = 1.101 + index * 0.000001
+            for model, forecast in (
+                ("chronos_2", actual - 0.01),
+                ("granite_ttm_r2", actual + 0.000001),
+            ):
+                contaminants.append({
+                    "account_mode": mode, "symbol": "EURUSD", "timeframe": "5m",
+                    "horizon_candles": 1, "model": model, "origin_close": 1.1,
+                    "forecast_close": forecast, "actual_close": actual,
+                })
+
+    proposed, real_suggestions = suggest_engine_weights(
+        real_records + contaminants, config, 30, "real")
+    assert proposed == real_only_proposed
+    assert real_suggestions == real_only_suggestions
+
+    demo_proposed, demo_suggestions = suggest_engine_weights(
+        real_records + contaminants, config, 30, "demo")
     assert all(item["action"].startswith("hold_") for item in demo_suggestions)
     assert demo_proposed == config
 
