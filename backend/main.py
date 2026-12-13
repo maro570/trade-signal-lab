@@ -2790,7 +2790,7 @@ def _auto_scan_pairs(universe: list[str]) -> list[tuple[str, str]]:
 
 def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict) -> dict:
     """Build a bounded, broker-rule-compliant order proposal; never submits it."""
-    from decimal import Decimal
+    from decimal import Decimal, InvalidOperation
     from exness_live import validate_instrument_volume, validate_price_precision
 
     account = client.read_account()
@@ -2849,7 +2849,11 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
     levels = auto_live.compute_levels(candidate["direction"], candle_rows, digits)
     if abs(float(levels["entry"]) - float(candidate["reference_price"])) > max(float(candidate["strategy_atr"]) * 0.25, 10 ** (-digits)):
         raise ValueError("candidate_reference_price_mismatch")
-    configured_cap = Decimal(os.getenv("LIVE_TRADING_MAX_VOLUME", "0.01"))
+    raw_cap = os.getenv("LIVE_TRADING_MAX_VOLUME", "0.01")
+    try:
+        configured_cap = Decimal(raw_cap)
+    except (InvalidOperation, TypeError, ValueError):
+        raise ValueError("configured_volume_cap_invalid") from None
     if not configured_cap.is_finite() or configured_cap <= 0:
         raise ValueError("configured_volume_cap_invalid")
     volume, notional = auto_live.volume_for_notional(
@@ -3214,9 +3218,18 @@ def _auto_live_cycle_for_active_account() -> dict:
             symbol=instrument, timeframe=timeframe, candles=candles[-512:], ensemble=engine_report,
             account_mode=mode)
         consensus = fuse_research_decisions(engine_report, strategy_report)
-        exit_result = _auto_live_close_opposite_position(
-            client, mode, instrument, timeframe, candle_ts, consensus, research_only
-        )
+        try:
+            exit_result = _auto_live_close_opposite_position(
+                client, mode, instrument, timeframe, candle_ts, consensus, research_only
+            )
+        except ValueError as exc:
+            if str(exc) != "exit_refused_multiple_positions_for_instrument":
+                raise
+            # Refuse the ambiguous close, but do not let one instrument with
+            # multiple positions pin the all-assets scanner forever.
+            if scan_context:
+                advance_scan(candle_ts)
+            return done("WAIT", "opposite_signal_exit_refused_multiple_positions", candle_ts)
         if exit_result is not None:
             if scan_context:
                 advance_scan(candle_ts)
