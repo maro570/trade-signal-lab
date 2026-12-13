@@ -144,17 +144,20 @@ def resolve_forecast(forecast_id: int, actual_close: float) -> dict[str, Any]:
 
 def _metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
     if not rows:
-        return {"samples": 0, "mae": None, "smape_pct": None,
-                "directional_accuracy_pct": None}
+        return {"samples": 0, "directional_samples": 0, "non_directional_samples": 0,
+                "mae": None, "smape_pct": None, "directional_accuracy_pct": None}
     errors = [abs(r["forecast_close"] - r["actual_close"]) for r in rows]
     smape = [200 * e / (abs(r["forecast_close"]) + abs(r["actual_close"]))
              for e, r in zip(errors, rows)
              if abs(r["forecast_close"]) + abs(r["actual_close"]) > 1e-15]
-    correct = [((r["forecast_close"] >= r["origin_close"]) ==
-                (r["actual_close"] >= r["origin_close"])) for r in rows]
-    return {"samples": len(rows), "mae": round(sum(errors) / len(errors), 10),
+    directional_rows = [r for r in rows if r["actual_close"] != r["origin_close"]]
+    correct = [((r["forecast_close"] > r["origin_close"]) ==
+                (r["actual_close"] > r["origin_close"])) for r in directional_rows]
+    return {"samples": len(rows), "directional_samples": len(directional_rows),
+            "non_directional_samples": len(rows) - len(directional_rows),
+            "mae": round(sum(errors) / len(errors), 10),
             "smape_pct": round(sum(smape) / len(smape), 6) if smape else 0.0,
-            "directional_accuracy_pct": round(100 * sum(correct) / len(correct), 4)}
+            "directional_accuracy_pct": round(100 * sum(correct) / len(correct), 4) if correct else None}
 
 
 def _model_diagnostics(rows: list[dict[str, Any]], *, minimum_samples: int,
@@ -168,7 +171,7 @@ def _model_diagnostics(rows: list[dict[str, Any]], *, minimum_samples: int,
     health = []
     for model_name, model_rows in by_model.items():
         metrics = _metrics(model_rows)
-        eligible = metrics["samples"] >= minimum_samples
+        eligible = metrics["directional_samples"] >= minimum_samples
         leaderboard.append({"model": model_name, "eligible": eligible,
                             "metrics": metrics,
                             "reason": None if eligible else "insufficient_samples"})
@@ -184,11 +187,19 @@ def _model_diagnostics(rows: list[dict[str, Any]], *, minimum_samples: int,
         direction_prev = previous["directional_accuracy_pct"]
         direction_now = recent["directional_accuracy_pct"]
         mae_ratio = (mae_now / mae_prev) if mae_prev and mae_prev > 1e-12 else None
-        direction_delta = direction_now - direction_prev
-        degraded = ((mae_ratio is not None and mae_ratio >= 1.25 and direction_delta <= -5.0)
-                    or (direction_delta <= -10.0))
-        watch = not degraded and ((mae_ratio is not None and mae_ratio >= 1.25)
-                                  or direction_delta <= -5.0)
+        direction_delta = (
+            direction_now - direction_prev
+            if direction_now is not None and direction_prev is not None else None
+        )
+        degraded = (
+            (mae_ratio is not None and mae_ratio >= 1.25
+             and direction_delta is not None and direction_delta <= -5.0)
+            or (direction_delta is not None and direction_delta <= -10.0)
+        )
+        watch = not degraded and (
+            (mae_ratio is not None and mae_ratio >= 1.25)
+            or (direction_delta is not None and direction_delta <= -5.0)
+        )
         health.append({"model": model_name,
                        "status": "degraded" if degraded else "watch" if watch else "no_clear_deterioration",
                        "window_samples": recent_window, "recent": recent,
@@ -198,9 +209,12 @@ def _model_diagnostics(rows: list[dict[str, Any]], *, minimum_samples: int,
                        "note": "Research alert only; does not disable, promote, or switch models."})
 
     eligible = [item for item in leaderboard if item["eligible"]]
-    eligible.sort(key=lambda item: (item["metrics"]["smape_pct"],
-                                    -item["metrics"]["directional_accuracy_pct"],
-                                    item["model"]))
+    eligible.sort(key=lambda item: (
+        item["metrics"]["smape_pct"],
+        -(item["metrics"]["directional_accuracy_pct"]
+          if item["metrics"]["directional_accuracy_pct"] is not None else -1.0),
+        item["model"],
+    ))
     for rank, item in enumerate(eligible, 1):
         item["rank"] = rank
     for item in leaderboard:
