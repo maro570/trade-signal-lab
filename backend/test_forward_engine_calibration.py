@@ -137,11 +137,13 @@ def test_forward_directional_accuracy_excludes_flat_actual_outcomes(monkeypatch,
         symbol="EURUSD", timeframe="5m", model="chronos_2",
         horizon_candles=1, origin_close=1.1, forecast_close=1.11,
         target_timestamp=1000, source_key="flat-outcome", account_mode="demo",
+        ensemble_complete=True,
     )
     wrong = forecast_monitor.record_forecast(
         symbol="EURUSD", timeframe="5m", model="chronos_2",
         horizon_candles=1, origin_close=1.1, forecast_close=1.11,
         target_timestamp=1300, source_key="wrong-direction", account_mode="demo",
+        ensemble_complete=True,
     )
     forecast_monitor.resolve_forecast(flat["id"], 1.1)
     forecast_monitor.resolve_forecast(wrong["id"], 1.09)
