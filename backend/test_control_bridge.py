@@ -116,7 +116,19 @@ def test_events_allow_only_system_or_demo_and_bound_limit(monkeypatch):
     monkeypatch.setattr(
         control_bridge.ai_supervisor,
         "recent_events",
-        lambda mode, limit: calls.append((mode, limit)) or [{"event_id": "safe-event"}],
+        lambda mode, limit: calls.append((mode, limit)) or [
+            {
+                "event_id": "safe-event",
+                "account_mode": mode,
+                "event_type": "analysis_completed",
+                "occurred_at": "2026-12-13T00:00:00Z",
+                "payload": {
+                    "api_key": "must-not-leak",
+                    "account_id": "sensitive-account-id",
+                    "details": "private payload",
+                },
+            }
+        ],
     )
     headers = {"X-TSL-Control-Token": TOKEN}
 
@@ -135,4 +147,14 @@ def test_events_allow_only_system_or_demo_and_bound_limit(monkeypatch):
     )
     assert response.status_code == 200
     assert calls == [("demo", 10)]
-    assert response.json()["real_account_details_included"] is False
+    data = response.json()
+    assert data["real_account_details_included"] is False
+    assert data["items"] == [{
+        "event_id": "safe-event",
+        "account_mode": "demo",
+        "event_type": "analysis_completed",
+        "occurred_at": "2026-12-13T00:00:00Z",
+    }]
+    assert "must-not-leak" not in response.text
+    assert "sensitive-account-id" not in response.text
+    assert "private payload" not in response.text
