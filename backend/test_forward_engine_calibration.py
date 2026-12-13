@@ -37,7 +37,7 @@ def test_engine_forecasts_are_journaled_once_and_resolved_on_future_closed_candl
     first = record_engine_ensemble_forecasts(
         symbol="EURUSD", timeframe="1m", candles=candles, ensemble=report, account_mode="demo")
     second = record_engine_ensemble_forecasts(
-        symbol="EURUSD", timeframe="1m", candles=candles, ensemble=report)
+        symbol="EURUSD", timeframe="1m", candles=candles, ensemble=report, account_mode="demo")
 
     assert first["recorded"] == 24
     assert second["recorded"] == 0
