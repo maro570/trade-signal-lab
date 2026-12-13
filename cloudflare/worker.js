@@ -1,11 +1,203 @@
 const ORIGIN = "https://bakar.prod.page";
 
+const MCP_PROTOCOL_VERSION = "2025-03-26";
+const MAX_MCP_BODY_BYTES = 12 * 1024;
+const CONTROL_TOOLS = [
+  {
+    name: "tsl_health",
+    description: "Read the public backend health status. No trading or account data.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "tsl_supervisor_status",
+    description: "Read sanitized AI provider, supervisor and local runtime status. Never returns API keys.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "tsl_local_ai_status",
+    description: "Read sanitized server-local AI readiness. Does not expose model paths or raw memory details.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "tsl_recent_events",
+    description: "Read a bounded list of sanitized system or Demo operational events. Real-account event details are not available through this tool.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        account_mode: { type: "string", enum: ["system", "demo"], default: "system" },
+        limit: { type: "integer", minimum: 1, maximum: 50, default: 20 },
+      },
+      additionalProperties: false,
+    },
+  },
+];
+
+function constantTimeEqual(left, right) {
+  const a = new TextEncoder().encode(String(left || ""));
+  const b = new TextEncoder().encode(String(right || ""));
+  if (a.length !== b.length || a.length === 0) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+function jsonRpcResponse(id, result, status = 200) {
+  return Response.json(
+    { jsonrpc: "2.0", id: id ?? null, result },
+    { status, headers: { "cache-control": "no-store", "mcp-protocol-version": MCP_PROTOCOL_VERSION } },
+  );
+}
+
+function jsonRpcError(id, code, message, status = 200) {
+  return Response.json(
+    { jsonrpc: "2.0", id: id ?? null, error: { code, message } },
+    { status, headers: { "cache-control": "no-store", "mcp-protocol-version": MCP_PROTOCOL_VERSION } },
+  );
+}
+
+async function fetchControlOrigin(path, env, requestId) {
+  if (!env?.APP_CONFIG_TOKEN || String(env.APP_CONFIG_TOKEN).length < 32) {
+    throw new Error("control_backend_admin_secret_not_configured");
+  }
+  const headers = new Headers({
+    "accept": "application/json",
+    "x-admin-token": env.APP_CONFIG_TOKEN,
+    "x-tsl-request-id": requestId,
+  });
+  if (env.TSL_API_TOKEN) headers.set("authorization", `Bearer ${env.TSL_API_TOKEN}`);
+  const response = await fetch(new Request(new URL(path, ORIGIN).toString(), {
+    method: "GET",
+    headers,
+    redirect: "manual",
+  }));
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error(`backend_read_failed_${response.status}`);
+  }
+  const text = await response.text();
+  if (text.length > 64 * 1024) throw new Error("backend_response_too_large");
+  try { return JSON.parse(text); } catch { throw new Error("backend_returned_invalid_json"); }
+}
+
+async function callControlTool(name, args, env, requestId) {
+  if (!args || typeof args !== "object" || Array.isArray(args)) {
+    throw new Error("tool_arguments_must_be_an_object");
+  }
+  if (name === "tsl_health") {
+    if (Object.keys(args).length) throw new Error("tool_does_not_accept_arguments");
+    return fetchControlOrigin("/health", env, requestId);
+  }
+  if (name === "tsl_supervisor_status") {
+    if (Object.keys(args).length) throw new Error("tool_does_not_accept_arguments");
+    return fetchControlOrigin("/ai/supervisor/status", env, requestId);
+  }
+  if (name === "tsl_local_ai_status") {
+    if (Object.keys(args).length) throw new Error("tool_does_not_accept_arguments");
+    return fetchControlOrigin("/ai/local/status", env, requestId);
+  }
+  if (name === "tsl_recent_events") {
+    const allowed = new Set(["account_mode", "limit"]);
+    if (Object.keys(args).some(key => !allowed.has(key))) throw new Error("unsupported_tool_argument");
+    const mode = args.account_mode ?? "system";
+    const limit = args.limit ?? 20;
+    if (!["system", "demo"].includes(mode)) throw new Error("account_mode_must_be_system_or_demo");
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new Error("limit_must_be_between_1_and_50");
+    const query = new URLSearchParams({ account_mode: mode, limit: String(limit) });
+    return fetchControlOrigin(`/ai/supervisor/events?${query.toString()}`, env, requestId);
+  }
+  throw new Error("tool_not_allowed");
+}
+
+async function handleMcpRequest(request, env, requestId) {
+  if (request.method !== "POST") {
+    return new Response("Method not allowed", { status: 405, headers: { "allow": "POST", "cache-control": "no-store" } });
+  }
+  const expected = env?.TSL_CONTROL_TOKEN || "";
+  if (String(expected).length < 32) {
+    return Response.json({ error: "control_gateway_not_configured" }, { status: 503, headers: { "cache-control": "no-store" } });
+  }
+  const authorization = request.headers.get("authorization") || "";
+  const supplied = authorization.toLowerCase().startsWith("bearer ") ? authorization.slice(7).trim() : "";
+  if (!constantTimeEqual(supplied, expected)) {
+    return Response.json({ error: "authentication_required" }, {
+      status: 401, headers: { "www-authenticate": "Bearer", "cache-control": "no-store" },
+    });
+  }
+  const contentType = request.headers.get("content-type") || "";
+  if (!contentType.toLowerCase().includes("application/json")) {
+    return new Response("Content-Type must be application/json", { status: 415, headers: { "cache-control": "no-store" } });
+  }
+  const declaredLength = Number(request.headers.get("content-length") || 0);
+  if (declaredLength > MAX_MCP_BODY_BYTES) {
+    return new Response("Request body too large", { status: 413, headers: { "cache-control": "no-store" } });
+  }
+  const raw = await request.text();
+  if (new TextEncoder().encode(raw).length > MAX_MCP_BODY_BYTES) {
+    return new Response("Request body too large", { status: 413, headers: { "cache-control": "no-store" } });
+  }
+  let message;
+  try { message = JSON.parse(raw); } catch {
+    return jsonRpcError(null, -32700, "Parse error");
+  }
+  if (!message || Array.isArray(message) || typeof message !== "object" || message.jsonrpc !== "2.0" ||
+      typeof message.method !== "string") {
+    return jsonRpcError(message?.id, -32600, "Invalid Request");
+  }
+  const id = message.id;
+  const hasId = Object.prototype.hasOwnProperty.call(message, "id");
+  if (!hasId && message.method.startsWith("notifications/")) {
+    return new Response(null, { status: 202, headers: { "cache-control": "no-store" } });
+  }
+  if (!hasId) return jsonRpcError(null, -32600, "Request id is required");
+  if (message.method === "initialize") {
+    return jsonRpcResponse(id, {
+      protocolVersion: MCP_PROTOCOL_VERSION,
+      capabilities: { tools: {} },
+      serverInfo: { name: "trade-signal-lab-control", version: "1.0.0" },
+      instructions: "Read-only operations only. No shell, source edits, trading, account mutations, or secret access.",
+    });
+  }
+  if (message.method === "ping") return jsonRpcResponse(id, {});
+  if (message.method === "tools/list") {
+    return jsonRpcResponse(id, { tools: CONTROL_TOOLS });
+  }
+  if (message.method === "tools/call") {
+    const params = message.params || {};
+    const name = params.name;
+    const args = params.arguments ?? {};
+    if (typeof name !== "string" || !CONTROL_TOOLS.some(tool => tool.name === name)) {
+      return jsonRpcError(id, -32602, "Tool is not allowed");
+    }
+    try {
+      const data = await callControlTool(name, args, env, requestId);
+      console.log(JSON.stringify({ event: "mcp_read_tool", tool: name, request_id: requestId }));
+      return jsonRpcResponse(id, {
+        content: [{ type: "text", text: JSON.stringify(data) }],
+        structuredContent: data,
+        isError: false,
+      });
+    } catch (error) {
+      const safeMessage = error instanceof Error ? error.message : "control_tool_failed";
+      console.warn(JSON.stringify({ event: "mcp_read_tool_failed", tool: name, request_id: requestId, reason: safeMessage.slice(0, 80) }));
+      return jsonRpcResponse(id, {
+        content: [{ type: "text", text: safeMessage }],
+        isError: true,
+      });
+    }
+  }
+  return jsonRpcError(id, -32601, "Method not found");
+}
+
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
     const startedAt = Date.now();
     const edgeRequestId = request.headers.get("cf-ray") || crypto.randomUUID();
     const incoming = new URL(request.url);
     const target = new URL(incoming.pathname + incoming.search, ORIGIN);
+
+    // Authenticated read-only MCP endpoint for ChatGPT mobile/desktop connectors.
+    if (incoming.pathname === "/mcp") {
+      return handleMcpRequest(request, env, edgeRequestId);
+    }
     const isWebSocket = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
 
     // Public, read-only edge probe for the local AI supervisor. This route does not
