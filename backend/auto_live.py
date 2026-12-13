@@ -1,7 +1,7 @@
 """Auto-live Exness trading state + pure risk logic. Orders are sent by main.py through the
 existing guarded open-position path; this module never talks to the broker."""
 from __future__ import annotations
-import math, os, sqlite3
+import math, os, sqlite3, threading
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
@@ -17,6 +17,10 @@ DEFAULTS = {"armed": "0", "account_mode": "demo", "instrument": "EURUSD", "timef
             "require_trade_approval": "1", "scan_all": "0", "scan_cursor": "0", "scan_total": "0", "last_scan_key": "", "scan_processed": "0", "scan_skipped": "0", "scan_last_instrument": "", "scan_last_timeframe": "", "scan_candle_cursors": "{}", "scan_recent_candidates": "[]", "research_only": "0", "lifecycle_last_check_at": "", "lifecycle_status": "not_checked", "lifecycle_positions_count": "0", "lifecycle_last_error": "", "lifecycle_demo_last_check_at": "", "lifecycle_demo_status": "not_checked", "lifecycle_demo_positions_count": "0", "lifecycle_demo_last_error": "", "lifecycle_real_last_check_at": "", "lifecycle_real_status": "not_checked", "lifecycle_real_positions_count": "0", "lifecycle_real_last_error": ""}
 
 
+_ACCOUNT_SCOPE = __import__("contextvars").ContextVar("tsl_auto_live_account", default=None)
+_ACTIVE_ACCOUNT_LOCK = threading.RLock()
+
+
 def _db() -> sqlite3.Connection:
     base = Path(os.getenv("TSL_DATA_DIR", str(Path(__file__).resolve().parent / "data")))
     path = Path(os.getenv("TSL_AUTO_LIVE_DB_PATH", str(base / "auto_live.sqlite3")))
@@ -24,34 +28,123 @@ def _db() -> sqlite3.Connection:
     con = sqlite3.connect(path, timeout=10, isolation_level=None)
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("CREATE TABLE IF NOT EXISTS auto_live_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    # Idempotent, lossless migration of the former single-account state.
+    # A marker is committed in the same SQLite transaction as every copied row:
+    # an interrupted/legacy partial migration is safely completed on next open.
+    rows = dict(con.execute("SELECT key,value FROM auto_live_state"))
+    if rows and rows.get("__legacy_migration_complete__") != "1":
+        legacy_mode = rows.get("account_mode", rows.get("__active_account__", "demo"))
+        if legacy_mode not in {"demo", "real"}:
+            legacy_mode = rows.get("__active_account__", "demo")
+        if legacy_mode not in {"demo", "real"}:
+            legacy_mode = "demo"
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            for key in DEFAULTS:
+                if key in rows:
+                    con.execute("INSERT OR IGNORE INTO auto_live_state(key,value) VALUES(?,?)",
+                                (f"{legacy_mode}:{key}", rows[key]))
+            con.execute("INSERT OR IGNORE INTO auto_live_state(key,value) VALUES('__active_account__',?)",
+                        (legacy_mode,))
+            con.execute("INSERT OR REPLACE INTO auto_live_state(key,value) VALUES('__legacy_migration_complete__','1')")
+            con.execute("COMMIT")
+        except Exception:
+            con.execute("ROLLBACK")
+            raise
+    con.execute("INSERT OR IGNORE INTO auto_live_state(key,value) VALUES('__active_account__','demo')")
     return con
 
 
-def get_state() -> dict[str, str]:
+def active_account() -> str:
+    con = _db()
+    try:
+        value = con.execute("SELECT value FROM auto_live_state WHERE key='__active_account__'").fetchone()
+        mode = value[0] if value else "demo"
+        return mode if mode in {"demo", "real"} else "demo"
+    finally:
+        con.close()
+
+
+def select_account(mode: str) -> None:
+    if mode not in {"demo", "real"}:
+        raise ValueError("account_mode must be demo or real")
+    # Wait for an in-flight selected-account cycle to finish before changing
+    # the active profile. A successful switch therefore cannot be followed by
+    # an order from the account that was just left.
+    with _ACTIVE_ACCOUNT_LOCK:
+        con = _db()
+        try:
+            con.execute("INSERT INTO auto_live_state(key,value) VALUES('__active_account__',?) "
+                        "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (mode,))
+        finally:
+            con.close()
+
+
+def active_account_cycle():
+    """Serialize a full broker cycle against account switches and yield its mode."""
+    from contextlib import contextmanager
+    @contextmanager
+    def _cycle():
+        with _ACTIVE_ACCOUNT_LOCK:
+            mode = active_account()
+            with account_scope(mode):
+                yield mode
+    return _cycle()
+
+
+def account_scope(mode: str):
+    """Context manager isolating all state reads/writes for one account."""
+    from contextlib import contextmanager
+    @contextmanager
+    def _scope():
+        if mode not in {"demo", "real"}:
+            raise ValueError("account_mode must be demo or real")
+        token = _ACCOUNT_SCOPE.set(mode)
+        try:
+            yield
+        finally:
+            _ACCOUNT_SCOPE.reset(token)
+    return _scope()
+
+
+def get_state(mode: str | None = None) -> dict[str, str]:
+    selected = mode or _ACCOUNT_SCOPE.get() or active_account()
+    if selected not in {"demo", "real"}:
+        selected = "demo"
     con = _db()
     try:
         state = dict(DEFAULTS)
-        state.update({k: v for k, v in con.execute("SELECT key,value FROM auto_live_state")})
+        state.update({k.split(":", 1)[1]: v for k, v in con.execute(
+            "SELECT key,value FROM auto_live_state WHERE key LIKE ?", (selected + ":%",))})
+        state["account_mode"] = selected
         return state
     finally:
         con.close()
 
 
 def set_state(**values: Any) -> None:
+    explicit_mode = values.pop("account_mode", None)
+    selected = explicit_mode or _ACCOUNT_SCOPE.get() or active_account()
+    if selected not in {"demo", "real"}:
+        raise ValueError("account_mode must be demo or real")
+    # account_mode selects the namespace for this write only. Changing the
+    # globally active broker account is exclusively select_account()'s job.
     con = _db()
     try:
         for key, value in values.items():
             if key not in DEFAULTS:
                 raise KeyError(key)
-            con.execute("INSERT INTO auto_live_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                        (key, str(value)))
+            con.execute("INSERT INTO auto_live_state(key,value) VALUES(?,?) "
+                        "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                        (f"{selected}:{key}", str(value)))
     finally:
         con.close()
 
 
-def halt(reason: str) -> None:
-    set_state(armed="0", research_only="0", halted_reason=reason[:200])
-
+def halt(reason: str, mode: str | None = None) -> None:
+    selected = mode or _ACCOUNT_SCOPE.get() or active_account()
+    with account_scope(selected):
+        set_state(armed="0", research_only="0", halted_reason=reason[:200])
 
 def atr(candles: list[dict[str, float]], period: int = 14) -> float:
     rows = candles[-(period + 1):]
