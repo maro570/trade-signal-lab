@@ -1533,7 +1533,8 @@ private fun TradeDashboard() {
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                 listOf("local" to "العقل المحلي", "gemini" to "Gemini", "groq" to "Groq",
-                                    "cloudflare" to "Cloudflare", "zai" to "Z.AI").forEach { (id, label) ->
+                                    "cloudflare" to "Cloudflare", "zai" to "Z.AI",
+                                    "freellmapi" to "FreeLLMAPI").forEach { (id, label) ->
                                     val state = providerStatus.optJSONObject(id)
                                     val configured = state?.optBoolean("configured", false) == true
                                     val metrics = state?.optJSONObject("metrics")
@@ -1576,7 +1577,8 @@ private fun TradeDashboard() {
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf("local" to "محلي", "auto" to "تلقائي", "gemini" to "Gemini",
-                                    "groq" to "Groq", "cloudflare" to "Cloudflare", "zai" to "Z.AI").forEach { (id, label) ->
+                                    "groq" to "Groq", "cloudflare" to "Cloudflare", "zai" to "Z.AI",
+                                    "freellmapi" to "FreeLLMAPI").forEach { (id, label) ->
                                     FilterChip(selected = aiChatProvider == id, onClick = { aiChatProvider = id },
                                         enabled = !aiChatBusy, label = { Text(label) })
                                 }
@@ -1972,7 +1974,7 @@ private fun TradeDashboard() {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                         val headline = statsForecast?.optJSONObject("metrics")
                         val engines = statsRuntime?.optJSONArray("active_eight_engines")
-                        val providerNames = listOf("gemini", "groq", "cloudflare", "zai")
+                        val providerNames = listOf("gemini", "groq", "cloudflare", "zai", "freellmapi")
                         val statsProviderRows = statsProviders?.optJSONObject("providers") ?: JSONObject()
                         val configuredProviders = providerNames.count { statsProviderRows.optJSONObject(it)?.optBoolean("configured", false) == true }
                         UiSectionHeading("الأداء والتعلّم", "متابعة تلقائية مختصرة للمحركات والاستراتيجيات ومزودي AI")
