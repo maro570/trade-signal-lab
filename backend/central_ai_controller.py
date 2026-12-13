@@ -55,6 +55,15 @@ def _status_for_account(account_mode: str) -> dict[str, Any]:
 
     engine_rows = engines.get("engines", {}) if isinstance(engines, dict) else {}
     strategy_rows = strategies.get("strategies", {}) if isinstance(strategies, dict) else {}
+    if account_mode == "demo":
+        account_evidence_blockers = learning.get("evidence_blockers", [])
+    else:
+        account_evidence_blockers = []
+        if forward_evidence["directional_samples"] == 0:
+            account_evidence_blockers.append("no_verified_complete_eight_engine_forecasts")
+        if int(strategy_forward_evidence.get("resolved_samples", 0) or 0) == 0:
+            account_evidence_blockers.append("no_directional_strategy_forward_evidence")
+
     return {
         "controller": "central_ai_supervisor",
         "account_mode": account_mode,
@@ -81,7 +90,7 @@ def _status_for_account(account_mode: str) -> dict[str, Any]:
         "account_scoped_configuration": True,
         "pending_proposals": pending_proposals,
         "pending_approval_count": len(pending_proposals),
-        "evidence_blockers": learning.get("evidence_blockers", []),
+        "evidence_blockers": account_evidence_blockers,
         "learning_policy": ("closed_cost_inclusive_demo_and_account_scoped_forward_forecasts" if account_mode == "demo" else "real_account_scoped_forward_engine_and_strategy_signal_evidence_only_until_trade_cost_and_attribution_verified"),
         "real_data_used_for_learning": account_mode == "real" and (
             forward_evidence["directional_samples"] > 0
