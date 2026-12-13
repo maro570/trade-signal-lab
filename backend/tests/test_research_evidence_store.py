@@ -79,6 +79,20 @@ def test_research_optimizer_packet_is_visible_but_never_approval_authority(monke
         "status": "available",
         "generated_at_utc": "2026-12-09T00:00:00Z",
         "reports": {
+            "engine_weight_proposals": {
+                "status": "available",
+                "summary": {
+                    "status": "available", "cohort_count": 2,
+                    "proposals": [
+                        {"cohort": {"account_mode": "demo", "symbol": "EURUSD",
+                                    "timeframe": "5m", "horizon_candles": 1},
+                         "candidates": [{"engine": "chronos_2"}]},
+                        {"cohort": {"account_mode": "real", "symbol": "EURUSD",
+                                    "timeframe": "5m", "horizon_candles": 1},
+                         "candidates": [{"engine": "tirex"}]},
+                    ],
+                },
+            },
             "strategy_parameter_optimizer": {
                 "status": "available",
                 "summary": {
@@ -102,6 +116,9 @@ def test_research_optimizer_packet_is_visible_but_never_approval_authority(monke
     assert packet["holdout_passed_research_candidates"] == 1
     assert packet["candidates"][0]["candidate_minimum_strength"] == 2
     assert packet["approval_eligible"] is False
+    assert packet["engine_weight_research"]["cohort_count"] == 1
+    assert len(packet["engine_weight_research"]["groups"]) == 1
+    assert packet["engine_weight_research"]["groups"][0]["account_mode"] == "demo"
     assert packet["block_reason"] == "research_worker_summary_is_not_server_verified_exness_demo_cost_evidence"
 
 
