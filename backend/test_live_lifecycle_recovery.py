@@ -14,7 +14,8 @@ def configured_profiles_for_lifecycle_tests(monkeypatch):
 
 def test_lifecycle_skips_unconfigured_profile_without_broker_request(tmp_path, monkeypatch):
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto.db"))
-    auto_live.set_state(armed="0", account_mode="real")
+    auto_live.select_account("real")
+    auto_live.set_state(armed="0")
     monkeypatch.setattr(main, "unresolved_requests", lambda limit=100: [])
     monkeypatch.setattr(main, "exness_profile_status", lambda: {
         "demo": {"configured": True}, "real": {"configured": False}
@@ -34,7 +35,8 @@ def test_lifecycle_skips_unconfigured_profile_without_broker_request(tmp_path, m
 
 def test_lifecycle_halts_armed_unconfigured_profile_without_broker_request(tmp_path, monkeypatch):
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto.db"))
-    auto_live.set_state(armed="1", account_mode="real")
+    auto_live.select_account("real")
+    auto_live.set_state(armed="1")
     monkeypatch.setattr(main, "unresolved_requests", lambda limit=100: [])
     monkeypatch.setattr(main, "exness_profile_status", lambda: {
         "demo": {"configured": True}, "real": {"configured": False}
@@ -307,7 +309,8 @@ def test_lifecycle_reports_pending_operation_without_calling_it_reconciled(tmp_p
 
 def test_demo_lifecycle_reconciles_demo_operations_and_positions(tmp_path, monkeypatch):
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "demo-auto.db"))
-    auto_live.set_state(armed="1", account_mode="demo")
+    auto_live.select_account("demo")
+    auto_live.set_state(armed="1")
     monkeypatch.setattr(main, "unresolved_requests", lambda limit=100: [{
         "idempotency_key": "demo:demo-open-001", "operation_id": "22345",
         "status": "accepted", "action": "open",
