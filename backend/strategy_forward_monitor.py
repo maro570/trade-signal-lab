@@ -65,21 +65,37 @@ def record_and_resolve(*, account_mode: str, symbol: str, timeframe: str,
     interval = TIMEFRAME_SECONDS[timeframe]
     now = int(time.time())
     actuals: dict[int, float] = {}
+    valid_candles: list[tuple[int, float]] = []
+    skipped_missing_timestamps = 0
     for candle in candles:
-        stamp = int(_value(candle, "timestamp"))
-        if stamp > 10**12:
-            stamp //= 1000
-        close = float(_value(candle, "close"))
-        if stamp > 0 and stamp + interval <= now and math.isfinite(close) and close > 0:
+        try:
+            raw_stamp = _value(candle, "timestamp")
+            if raw_stamp is None:
+                skipped_missing_timestamps += 1
+                continue
+            stamp = int(raw_stamp)
+            if stamp > 10**12:
+                stamp //= 1000
+            close = float(_value(candle, "close"))
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            skipped_missing_timestamps += 1
+            continue
+        if stamp <= 0 or not math.isfinite(close) or close <= 0:
+            skipped_missing_timestamps += 1
+            continue
+        valid_candles.append((stamp, close))
+        if stamp + interval <= now:
             actuals[stamp] = close
+    if not valid_candles:
+        return {
+            "account_mode": account_mode, "recorded": 0, "resolved": 0,
+            "horizon_candles": horizon_candles,
+            "skipped_missing_timestamps": skipped_missing_timestamps,
+            "reason": "candle_timestamps_unavailable",
+            "execution": "forward_research_only_no_orders",
+        }
     symbol_key = symbol.strip().upper()
-    origin = candles[-1]
-    origin_ts = int(_value(origin, "timestamp"))
-    if origin_ts > 10**12:
-        origin_ts //= 1000
-    origin_close = float(_value(origin, "close"))
-    if origin_ts <= 0 or not math.isfinite(origin_close) or origin_close <= 0:
-        raise ValueError("strategy_forward_origin_invalid")
+    origin_ts, origin_close = valid_candles[-1]
 
     db = _connect()
     try:
@@ -114,7 +130,9 @@ def record_and_resolve(*, account_mode: str, symbol: str, timeframe: str,
                 recorded += max(0, cur.rowcount)
         db.commit()
         return {"account_mode": account_mode, "recorded": recorded, "resolved": resolved,
-                "horizon_candles": horizon_candles, "execution": "forward_research_only_no_orders"}
+                "horizon_candles": horizon_candles,
+                "skipped_missing_timestamps": skipped_missing_timestamps,
+                "execution": "forward_research_only_no_orders"}
     finally:
         db.close()
 
