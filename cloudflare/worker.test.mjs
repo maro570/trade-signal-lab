@@ -38,6 +38,39 @@ test("read-only MCP rejects unauthenticated callers before contacting the backen
   }
 });
 
+test("MCP fails closed on missing control token and rejects non-JSON requests", async () => {
+  const unavailable = await worker.fetch(
+    mcpRequest({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+    { TSL_API_TOKEN: env.TSL_API_TOKEN, BLITZ_API_TOKEN: env.BLITZ_API_TOKEN },
+  );
+  assert.equal(unavailable.status, 503);
+  const wrongType = await worker.fetch(
+    request("/blitz-mcp", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "text/plain" },
+      body: "{}",
+    }),
+    env,
+  );
+  assert.equal(wrongType.status, 415);
+});
+
+test("MCP accepts the canonical /mcp alias with the same allowlist", async () => {
+  const response = await worker.fetch(
+    request("/mcp", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/list" }),
+    }),
+    env,
+  );
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.result.tools.map(tool => tool.name), [
+    "tsl_health", "tsl_supervisor_status", "tsl_local_ai_status", "tsl_recent_events"
+  ]);
+});
+
 test("MCP initialize advertises read-only tools", async () => {
   const response = await worker.fetch(
     mcpRequest({ jsonrpc: "2.0", id: 1, method: "initialize" }),
