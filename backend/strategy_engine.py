@@ -180,6 +180,9 @@ def evaluate_strategies(candles, timeframe: str, min_history: int = 60,
     strategy_settings = settings.get("strategies", {})
     family_votes: dict[str, dict[str, Any]] = {}
     for item in signals:
+        family = item["family"]
+        if family in family_votes:
+            raise ValueError("strategy_family_duplicate_vote")
         rule = strategy_settings.get(item["strategy"], {})
         enabled = bool(rule.get("enabled", True))
         applicable = (market in rule.get("markets", [market])
@@ -208,9 +211,6 @@ def evaluate_strategies(candles, timeframe: str, min_history: int = 60,
         item["applicable"] = True
         item["weight"] = weight
         item["weighted_strength"] = round(weighted, 6)
-        family = item["family"]
-        if family in family_votes:
-            raise ValueError("strategy_family_duplicate_vote")
         family_votes[family] = {"direction": item["direction"],
                                 "weighted_strength": round(weighted, 6)}
     if set(family_votes) != set(STRATEGY_FAMILY_BY_KEY.values()):
