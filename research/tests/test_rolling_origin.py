@@ -64,3 +64,24 @@ def test_duplicate_target_timestamps_never_cross_train_validation_boundary():
         validation_times = [row["target_timestamp"] for row in fold["validation"]]
         assert max(train_times) < min(validation_times)
         assert len(fold["validation"]) == 10
+
+
+def test_benchmark_report_includes_expanding_folds_per_matched_cohort():
+    from research.forecast_benchmark import evaluate_rows
+
+    rows = []
+    for index in range(60):
+        origin = 1.1 + index / 100000
+        rows.append({
+            "account_mode": "demo", "ensemble_complete": 1,
+            "symbol": "EURUSD", "timeframe": "5m", "horizon_candles": 1,
+            "market_regime": "trend", "model": "chronos_2",
+            "origin_close": origin, "forecast_close": origin + 0.0001,
+            "actual_close": origin + 0.0002, "created_at": index + 1,
+            "resolved_at": index + 2, "target_timestamp": index + 3,
+        })
+    report = evaluate_rows(rows, minimum_samples=30)
+    folds = report["groups"][0]["rolling_origin"]
+    assert len(folds) == 5
+    assert all(fold["holdout_used_for_tuning"] is False for fold in folds)
+    assert all(fold["train_through"] < fold["validation_from"] for fold in folds)
