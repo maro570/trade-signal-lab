@@ -4310,6 +4310,8 @@ async def _ai_supervisor_start_loop():
                     # approval item automatically. The AI review remains advisory;
                     # only the deterministic evidence gates build the exact snapshot.
                     try:
+                        import learning_approval_store
+
                         admin_token = os.getenv("APP_CONFIG_TOKEN", "").strip()
                         if len(admin_token) >= 32 and not await asyncio.to_thread(
                                 learning_approval_store.has_recent_proposal,
