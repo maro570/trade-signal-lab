@@ -8,14 +8,14 @@ import importlib.util
 from typing import Any
 
 ACTIVE_EIGHT_ENGINES = [
-{"id":"chronos_bolt_tiny","name":"Chronos Bolt Tiny","environment":"chronos","checkpoint":"/app/data/models/chronos-bolt-tiny","license":"Apache-2.0","license_source":"https://huggingface.co/amazon/chronos-bolt-tiny"}
-{"id":"chronos_2","name":"Chronos-2","environment":"chronos","checkpoint":"/app/data/models/chronos-2","license":"Apache-2.0","license_source":"https://huggingface.co/amazon/chronos-2"}
-{"id":"granite_ttm_r2","name":"Granite TTM R2","environment":"granite","checkpoint":"/app/data/models/granite-ttm-r2","license":"Apache-2.0","license_source":"https://huggingface.co/ibm-granite/granite-timeseries-ttm-r2"}
-{"id":"kronos_mini","name":"Kronos Mini","environment":"kronos","checkpoint":"/app/data/models/kronos-mini","license":"MIT","license_source":"https://huggingface.co/NeoQuasar/Kronos-mini"}
-{"id":"toto_2_22m","name":"Toto 2.0 22M","environment":"toto","checkpoint":"/app/data/models/toto-2.0-22m","license":"Apache-2.0","license_source":"https://huggingface.co/Datadog/Toto-2.0-22m"}
-{"id":"toto_2_4m","name":"Toto 2.0 4M","environment":"toto","checkpoint":"/app/data/models/toto-2.0-4m","license":"Apache-2.0","license_source":"https://huggingface.co/Datadog/Toto-2.0-4m"}
-{"id":"tirex","name":"TiRex","environment":"tirex","checkpoint":"/app/data/models/tirex","license":"NXAI Community License","license_source":"https://huggingface.co/NX-AI/TiRex","license_notice":"Commercial use by large enterprises has additional terms; review the license before redistribution or deployment."}
-{"id":"sundial_base_128m","name":"Sundial Base 128M","environment":"sundial","checkpoint":"/app/data/models/sundial-base-128m","license":"Apache-2.0","license_source":"https://huggingface.co/thuml/sundial-base-128m"}
+{"id":"chronos_bolt_tiny","name":"Chronos Bolt Tiny","environment":"chronos","checkpoint":"/app/data/models/chronos-bolt-tiny","license":"Apache-2.0","license_source":"https://huggingface.co/amazon/chronos-bolt-tiny"},
+{"id":"chronos_2","name":"Chronos-2","environment":"chronos","checkpoint":"/app/data/models/chronos-2","license":"Apache-2.0","license_source":"https://huggingface.co/amazon/chronos-2"},
+{"id":"granite_ttm_r2","name":"Granite TTM R2","environment":"granite","checkpoint":"/app/data/models/granite-ttm-r2","license":"Apache-2.0","license_source":"https://huggingface.co/ibm-granite/granite-timeseries-ttm-r2"},
+{"id":"kronos_mini","name":"Kronos Mini","environment":"kronos","checkpoint":"/app/data/models/kronos-mini","license":"MIT","license_source":"https://huggingface.co/NeoQuasar/Kronos-mini"},
+{"id":"toto_2_22m","name":"Toto 2.0 22M","environment":"toto","checkpoint":"/app/data/models/toto-2.0-22m","license":"Apache-2.0","license_source":"https://huggingface.co/Datadog/Toto-2.0-22m"},
+{"id":"toto_2_4m","name":"Toto 2.0 4M","environment":"toto","checkpoint":"/app/data/models/toto-2.0-4m","license":"Apache-2.0","license_source":"https://huggingface.co/Datadog/Toto-2.0-4m"},
+{"id":"tirex","name":"TiRex","environment":"tirex","checkpoint":"/app/data/models/tirex","license":"NXAI Community License","license_source":"https://huggingface.co/NX-AI/TiRex","license_notice":"Commercial use by large enterprises has additional terms; review the license before redistribution or deployment."},
+{"id":"sundial_base_128m","name":"Sundial Base 128M","environment":"sundial","checkpoint":"/app/data/models/sundial-base-128m","license":"Apache-2.0","license_source":"https://huggingface.co/thuml/sundial-base-128m"},
 ]
 
 OPTIONAL_COMPONENTS = [
