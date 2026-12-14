@@ -323,6 +323,7 @@ def test_auto_cycle_preserves_real_account_mode_in_pending_candidate(tmp_path, m
 
 def test_auto_cycle_submits_candidate_only_when_automatic_mode_is_armed_and_gates_pass(tmp_path, monkeypatch):
     import main
+    monkeypatch.setenv("LIVE_AUTO_UNATTENDED_ORDERS_ENABLED", "true")
     main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
     submitted = []
     monkeypatch.setattr(main, "_auto_live_prepare_order", lambda *a, **k: {
@@ -346,6 +347,7 @@ def test_auto_cycle_submits_candidate_only_when_automatic_mode_is_armed_and_gate
 
 def test_automatic_mode_can_be_enabled_after_fresh_healthy_demo_lifecycle(tmp_path, monkeypatch):
     from datetime import datetime, timezone
+    monkeypatch.setenv("LIVE_AUTO_UNATTENDED_ORDERS_ENABLED", "true")
     from fastapi.testclient import TestClient
     import main
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto-demo-mode.db"))
