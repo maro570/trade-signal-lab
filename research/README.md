@@ -255,3 +255,6 @@ The Evidently report now also writes a `.page-hinkley.json` sidecar for sustaine
 ### NautilusTrader lifecycle patterns
 
 The production Exness path remains the existing broker client and execution journal. We reuse the useful architectural ideas—explicit order lifecycle transitions, account-scoped idempotency, immutable request/fill records, and event-driven reconciliation—without embedding NautilusTrader's larger C++/Python trading runtime or giving it broker credentials. The current live execution store remains the single source of truth for order recovery.
+
+
+**Drift input safety:** the Page-Hinkley/Evidently report requires each CSV to identify exactly one account, symbol, timeframe, horizon, regime and model. Reference and current windows must match that full cohort, and the current target-candle range must begin strictly after the reference range. The Page-Hinkley sidecar is included in the evidence bundle and filtered by Demo/Real account when the backend reads it.
