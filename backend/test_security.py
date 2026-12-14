@@ -61,6 +61,7 @@ def test_exness_websocket_requires_bearer_token_when_auth_enabled(monkeypatch):
 
     token = "s" * 48
     monkeypatch.setenv("TSL_REQUIRE_AUTH", "true")
+    monkeypatch.delenv("TSL_ALLOW_INSECURE_LOCAL_DEV", raising=False)
     monkeypatch.setenv("TSL_API_TOKEN", token)
     client = TestClient(main.app)
 
@@ -96,3 +97,21 @@ def test_docs_and_openapi_are_not_public_by_default(monkeypatch):
     client = TestClient(app)
     assert client.get("/docs").status_code == 401
     assert client.get("/openapi.json").status_code == 401
+
+
+def test_forwarded_https_requires_shared_edge_secret(monkeypatch):
+    import main
+    from starlette.requests import Request
+
+    def request(headers):
+        scope = {"type": "http", "http_version": "1.1", "method": "POST",
+                 "scheme": "http", "path": "/", "raw_path": b"/",
+                 "query_string": b"", "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()],
+                 "server": ("test", 80), "client": ("127.0.0.1", 1)}
+        return Request(scope)
+
+    monkeypatch.setenv("TSL_TRUST_PROXY_HEADERS", "true")
+    monkeypatch.setenv("TSL_EDGE_ORIGIN_SECRET", "e" * 40)
+    assert main._request_uses_https(request({"x-forwarded-proto": "https"})) is False
+    assert main._request_uses_https(request({"x-forwarded-proto": "https", "x-tsl-edge-secret": "wrong"})) is False
+    assert main._request_uses_https(request({"x-forwarded-proto": "https", "x-tsl-edge-secret": "e" * 40})) is True
