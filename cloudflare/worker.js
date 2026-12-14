@@ -141,7 +141,8 @@ async function handleMcpRequest(request, env, requestId) {
     return new Response("Method not allowed", { status: 405, headers: { "allow": "POST", "cache-control": "no-store" } });
   }
   const expected = env?.TSL_CONTROL_TOKEN || "";
-  if ((String(expected).length < 32 || String(expected).length > 128)) {
+  if (String(expected).length < 32 || String(expected).length > 128 ||
+      String(expected) === String(env?.TSL_API_TOKEN || "")) {
     return Response.json({ error: "control_gateway_not_configured" }, { status: 503, headers: { "cache-control": "no-store" } });
   }
   const authorization = request.headers.get("authorization") || "";
