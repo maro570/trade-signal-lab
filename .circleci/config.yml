@@ -1,0 +1,129 @@
+version: 2.1
+
+jobs:
+  backend-regression:
+    docker:
+      - image: cimg/python:3.12
+    working_directory: ~/project
+    steps:
+      - checkout
+      - restore_cache:
+          keys:
+            - tsl-pip-v1-{{ checksum "backend/requirements.txt" }}-{{ checksum "backend/requirements-ml.txt" }}-{{ checksum "backend/requirements-vision.txt" }}
+            - tsl-pip-v1-
+      - run:
+          name: Install backend and regression dependencies
+          command: |
+            python -m pip install --upgrade pip
+            python -m pip install -r backend/requirements.txt
+            python -m pip install -r backend/requirements-ml.txt -r backend/requirements-vision.txt pandas pytest
+            python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - save_cache:
+          key: tsl-pip-v1-{{ checksum "backend/requirements.txt" }}-{{ checksum "backend/requirements-ml.txt" }}-{{ checksum "backend/requirements-vision.txt" }}
+          paths:
+            - ~/.cache/pip
+      - run:
+          name: Compile backend and validate installers
+          command: |
+            python -m compileall -q backend
+            bash -n scripts/install_server_local_ai.sh
+            bash -n backend/FINALIZE_TSL_ONCE.sh
+      - run:
+          name: Run complete backend regression suite
+          working_directory: ~/project/backend
+          command: |
+            mkdir -p test-results
+            python -m pytest -q --junitxml=test-results/backend.xml
+      - store_test_results:
+          path: backend/test-results
+      - store_artifacts:
+          path: backend/test-results
+          destination: backend-test-results
+
+  python-quality:
+    docker:
+      - image: cimg/python:3.12
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Install Python quality tools
+          command: python -m pip install --disable-pip-version-check ruff mypy
+      - run:
+          name: Ruff critical-error gate
+          working_directory: ~/project/backend
+          command: ruff check . --select E9,F63,F7,F82 --output-format=concise
+      - run:
+          name: Report legacy Mypy debt (advisory)
+          working_directory: ~/project/backend
+          command: mypy . --ignore-missing-imports --follow-imports=silent --no-error-summary || echo "Advisory baseline: legacy typing debt remains."
+      - run:
+          name: Type-check isolated security and routing modules
+          working_directory: ~/project/backend
+          command: mypy auth_tokens.py app_version.py health_routes.py model_routes.py timeframe_confluence.py --ignore-missing-imports --follow-imports=silent
+
+  cloudflare-worker-security:
+    docker:
+      - image: cimg/node:22.15
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Test read-only gateway, origin allowlist and edge-secret handling
+          command: node --test cloudflare/worker.test.mjs
+
+  android-validation:
+    machine:
+      image: android:default
+    resource_class: medium
+    working_directory: ~/project
+    steps:
+      - checkout
+      - restore_cache:
+          keys:
+            - tsl-gradle-v1-{{ checksum "android/gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "android/build.gradle.kts" }}-{{ checksum "android/app/build.gradle.kts" }}-{{ checksum "android/settings.gradle.kts" }}
+            - tsl-gradle-v1-
+      - run:
+          name: Verify Android toolchain and install API 35
+          command: |
+            java -version
+            command -v sdkmanager
+            yes | sdkmanager --licenses >/dev/null || true
+            sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - run:
+          name: Run Android unit tests, lint and debug build
+          working_directory: ~/project/android
+          command: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
+      - save_cache:
+          key: tsl-gradle-v1-{{ checksum "android/gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "android/build.gradle.kts" }}-{{ checksum "android/app/build.gradle.kts" }}-{{ checksum "android/settings.gradle.kts" }}
+          paths:
+            - ~/.gradle/caches
+            - ~/.gradle/wrapper
+      - store_test_results:
+          path: android/app/build/test-results/testDebugUnitTest
+      - store_artifacts:
+          path: android/app/build/outputs/apk/debug
+          destination: android-debug-apk
+      - store_artifacts:
+          path: android/app/build/reports
+          destination: android-build-reports
+
+workflows:
+  validate-main:
+    jobs:
+      - backend-regression:
+          filters:
+            branches:
+              only: main
+      - python-quality:
+          filters:
+            branches:
+              only: main
+      - cloudflare-worker-security:
+          filters:
+            branches:
+              only: main
+      - android-validation:
+          filters:
+            branches:
+              only: main
