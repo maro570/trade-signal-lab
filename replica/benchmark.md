@@ -68,9 +68,9 @@ These are listing-level observations, not hands-on app tests. Store descriptions
 
 ## Additional source decisions from the user's project links
 
-- [Hindsight / Vectorize](https://github.com/hindsightai/hindsight) (MIT): use the retain/recall/reflect design for durable operational memory, but keep it inside the existing account-scoped SQLite stores. A separate Hindsight/Postgres service is not appropriate for the current low-memory Blitz host.
+- [Hindsight / Vectorize](https://github.com/vectorize-io/hindsight) (MIT): use the retain/recall/reflect design for durable operational memory, but keep it inside the existing account-scoped SQLite stores. A separate Hindsight/Postgres service is not appropriate for the current low-memory Blitz host.
 - [Orca](https://github.com/stablyai/orca) (MIT): evaluated as an agent IDE and remote work orchestrator, but excluded after the user explicitly dismissed it. Do not install it in the trading app.
 - [TradeLens](https://play.google.com/store/apps/details?id=com.forex.chart.analysis.ai): use concise structured analysis and explainable zones as UI inspiration only. No screenshot, OCR, camera or image-upload flow; the Android app remains a control/monitoring UI.
 - [Replica skills](https://github.com/Jakeschincariol/replica-skill) (MIT): use its recon → architecture → design → build → test → diff sequence. The skill pack itself is a Claude workflow, not a trading engine or a connected MCP tool.
 
-Hindsight's current project is at https://github.com/hindsightai/hindsight; the project remains MIT licensed after the Vectorize name change. Its three operations are retain, recall and reflect. TSL adopts these as conceptual operations over structured, account-scoped SQLite records, not as a new external runtime.
+Hindsight's current project is at https://github.com/hindsightai/hindsight; the project remains MIT licensed under the Vectorize maintainer. Its three operations are retain, recall and reflect. TSL adopts these as conceptual operations over structured, account-scoped SQLite records, not as a new external runtime.
