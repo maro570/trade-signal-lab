@@ -39,7 +39,6 @@ jobs:
   mypy-baseline:
     name: Mypy advisory baseline
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -48,5 +47,6 @@ jobs:
       - name: Install type checker
         run: python -m pip install --disable-pip-version-check mypy
       - name: Report existing typing debt without blocking delivery
+        continue-on-error: true
         working-directory: backend
         run: mypy . --ignore-missing-imports --follow-imports=silent --no-error-summary
