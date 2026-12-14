@@ -46,6 +46,7 @@ test("MCP rejects reuse of the application API token as the control token", asyn
     sameTokenEnv,
   );
   assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: "control_gateway_not_configured" });
 });
 
 test("MCP fails closed on missing control token and rejects non-JSON requests", async () => {
