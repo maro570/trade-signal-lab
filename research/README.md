@@ -258,3 +258,8 @@ The production Exness path remains the existing broker client and execution jour
 
 
 **Drift input safety:** the Page-Hinkley/Evidently report requires each CSV to identify exactly one account, symbol, timeframe, horizon, regime and model. Reference and current windows must match that full cohort, and the current target-candle range must begin strictly after the reference range. The Page-Hinkley sidecar is included in the evidence bundle and filtered by Demo/Real account when the backend reads it.
+
+
+### Exporting drift samples without mixing Demo and Real
+
+Use `research/export_drift_samples.py` twice for the same exact cohort: one older reference interval and one later current interval. The command requires account mode, symbol, timeframe, horizon, market regime, model and half-open UTC target timestamp bounds. It exports only complete matured eight-engine observations, requires at least 30 samples, and computes sMAPE/directional correctness from the recorded origin, forecast and actual closes. The report refuses mismatched cohorts or overlapping/reversed time windows.
