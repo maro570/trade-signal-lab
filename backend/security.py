@@ -70,6 +70,7 @@ def install_security(app: FastAPI) -> None:
     """
     app.add_exception_handler(HTTPException, _handle_http_exception)
     app.add_exception_handler(RequestValidationError, _handle_validation_error)
+    app.add_exception_handler(Exception, _handle_unexpected_exception)
 
     @app.middleware("http")
     async def perimeter(request: Request, call_next):
@@ -139,4 +140,14 @@ async def _handle_validation_error(request: Request, exc: RequestValidationError
         _error_payload(422, "validation_error", "Request validation failed",
                        details=fields, request_id=_safe_request_id(request)),
         status_code=422,
+    )
+
+
+
+async def _handle_unexpected_exception(request: Request, exc: Exception) -> JSONResponse:
+    # Do not serialize exception text: upstream clients may embed credentials in errors.
+    return JSONResponse(
+        _error_payload(500, "internal_error", "Internal server error",
+                       request_id=_safe_request_id(request)),
+        status_code=500,
     )
