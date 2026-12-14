@@ -48,12 +48,14 @@ from live_execution_store import (reserve_request, update_request, recent_reques
     execution_fill_for_position)
 from exness_profiles import save_profile as save_exness_profile, get_profile as get_exness_profile, profile_status as exness_profile_status
 import auto_live
+import control_bridge
 
 app = FastAPI(title="Trade Signal Lab API", version="1.34.30")
 # Compress larger JSON responses (candles, research reports) to cut mobile data use and latency.
 from starlette.middleware.gzip import GZipMiddleware
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 install_security(app)
+app.include_router(control_bridge.router)
 
 
 def _exception_stack_signature(exc: BaseException | None) -> str:
