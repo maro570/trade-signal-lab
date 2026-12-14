@@ -29,11 +29,26 @@ _LOCAL_FIELDS = (
 _PROVIDER_FIELDS = ("configured", "enabled", "ready", "model", "status", "reason")
 
 
-def _authorize(token: str) -> None:
+def _authorize(token: str, request: Request, action: str) -> None:
     expected = os.getenv("TSL_CONTROL_TOKEN", "").strip()
-    if len(expected) < 32:
+    request_id = request.headers.get("x-tsl-request-id", "")[:100]
+    if len(expected) < 32 or len(expected) > 128:
+        _LOG.warning("control_bridge_auth_rejected", extra={
+            "event": "control_bridge_auth_rejected", "action": action,
+            "request_id": request_id, "reason": "control_secret_missing_or_invalid",
+        })
         raise HTTPException(status_code=503, detail="Read-only control bridge is not configured")
-    if not token or not hmac.compare_digest(token, expected):
+    try:
+        supplied_bytes = token.encode("ascii")
+        expected_bytes = expected.encode("ascii")
+    except (AttributeError, UnicodeEncodeError):
+        supplied_bytes = b""
+        expected_bytes = expected.encode("ascii")
+    if not supplied_bytes or not hmac.compare_digest(supplied_bytes, expected_bytes):
+        _LOG.warning("control_bridge_auth_rejected", extra={
+            "event": "control_bridge_auth_rejected", "action": action,
+            "request_id": request_id, "reason": "invalid_control_token",
+        })
         raise HTTPException(status_code=401, detail="Control bridge authentication required")
 
 
@@ -71,7 +86,7 @@ def control_health(
     request: Request,
     x_control_token: str = Header(default="", alias="X-TSL-Control-Token"),
 ):
-    _authorize(x_control_token)
+    _authorize(x_control_token, request, "health")
     _audit(request, "health")
     return {
         "status": "ok",
@@ -86,7 +101,7 @@ async def control_supervisor_status(
     request: Request,
     x_control_token: str = Header(default="", alias="X-TSL-Control-Token"),
 ):
-    _authorize(x_control_token)
+    _authorize(x_control_token, request, "supervisor_status")
     local = await local_ai_runtime.readiness()
     _audit(request, "supervisor_status")
     return {
@@ -107,7 +122,7 @@ async def control_local_ai_status(
     request: Request,
     x_control_token: str = Header(default="", alias="X-TSL-Control-Token"),
 ):
-    _authorize(x_control_token)
+    _authorize(x_control_token, request, "local_ai_status")
     state = await local_ai_runtime.readiness()
     _audit(request, "local_ai_status")
     return _local_summary(state)
@@ -120,7 +135,7 @@ def control_recent_events(
     limit: int = Query(default=20, ge=1, le=50),
     x_control_token: str = Header(default="", alias="X-TSL-Control-Token"),
 ):
-    _authorize(x_control_token)
+    _authorize(x_control_token, request, "recent_events")
     raw_items = ai_supervisor.recent_events(account_mode, limit)
     # Event payloads are intentionally omitted: their schemas vary and may contain
     # account or provider details that are not suitable for remote diagnostics.
