@@ -12,6 +12,14 @@ def test_strategy_engine_returns_all_six_strategy_families():
     result = evaluate_strategies(candles(values), "5m")
     names = {x["strategy"] for x in result["strategy_signals"]}
     assert len(names) == 6
+    assert result["family_vote_count"] == 6
+    assert len(result["family_votes"]) == 6
+    assert len({item["family"] for item in result["strategy_signals"]}) == 6
+    assert result["votes"] == {
+        side: round(sum(vote["weighted_strength"] for vote in result["family_votes"].values()
+                        if vote["direction"] == side), 6)
+        for side in ("BUY", "SELL")
+    }
     assert result["execution"] == "research_only"
     assert result["live_eligible"] is False
     assert result["requires_eight_engine_validation"] is True
@@ -55,3 +63,37 @@ def test_strategy_engine_rejects_non_positive_prices():
     broken[10]["low"] = -0.1
     with pytest.raises(ValueError, match="non_positive"):
         evaluate_strategies(broken, "5m")
+
+
+def test_each_strategy_family_contributes_at_most_one_vote():
+    values = [1.1 + i * 0.0001 for i in range(80)]
+    result = evaluate_strategies(candles(values), "5m")
+    family_names = [item["family"] for item in result["strategy_signals"]]
+    assert len(family_names) == len(set(family_names)) == 6
+    assert set(result["family_votes"]) == set(family_names)
+
+
+def test_disabled_strategy_keeps_its_family_visible_without_voting():
+    values = [1.1 + i * 0.0001 for i in range(80)]
+    config = {
+        "global": {"minimum_agreement": 0.0, "minimum_weighted_score": 0.0},
+        "strategies": {
+            name: {"enabled": name != "macd_roc_momentum", "weight": 1.0,
+                   "markets": ["forex"], "regimes": ["trend", "range", "transition"],
+                   "timeframes": ["1m", "5m", "15m", "30m", "1h", "4h"],
+                   "minimum_strength": 1}
+            for name in (
+                "ema_directional_efficiency_trend", "donchian_atr_breakout",
+                "bollinger_rsi_mean_reversion", "macd_roc_momentum",
+                "volatility_expansion", "liquidity_sweep_reversal",
+            )
+        },
+    }
+    result = evaluate_strategies(candles(values), "5m", config=config)
+    disabled = next(item for item in result["strategy_signals"]
+                    if item["strategy"] == "macd_roc_momentum")
+    assert disabled["enabled"] is False
+    assert result["family_votes"][disabled["family"]] == {
+        "direction": "WAIT", "weighted_strength": 0.0
+    }
+    assert result["family_vote_count"] == 6
