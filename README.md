@@ -25,7 +25,7 @@
 - ملفات متطلبات Moirai وTimesFM محفوظة داخل `backend/legacy/optional-model-requirements/` لأغراض البحث/التوافق فقط؛ المحركان غير نشطين ضمن قائمة المحركات الثمانية المعتمدة، ولا يدخلان في تشغيل الإنتاج.
 - `githup/workflows/` و`mt5/` وملفات Render القديمة أزيلت؛ مسار Android المعتمد داخل `.github/workflows/` والاستضافة المعتمدة Blitz.
 
-## الحالة المثبتة حتى 2026-11-29
+## سجل تاريخي — حالة مثبتة حتى 2026-11-29
 - **عملية 12 اكتملت** (\`TSL_SERVER_READINESS_AUDIT\`): 8/8 محركات و6/6 استراتيجيات على بيانات اصطناعية محلية، والدمج أعاد WAIT. الزمن 182.294 ثانية والذاكرة قرابة 1462MB. لم تتصل العملية بـ Exness ولم ترسل أوامر.
 - اجتازت اختبارات Backend regression وCI بعد إصلاح حالات الاختبار؛ نجاح CI لا يساوي اعتماد التداول الحي.
 - أضيف قفل خسارة يومية يعتمد على سجل Exness للصفقات النهائية (مع العمولات والرسوم) ويضيف الربح/الخسارة العائمة من Snapshot. أي نقص في صفحات السجل أو اختلاف عملة أو حركة رصيد/إيداع/سحب يجعل الفحص fail-closed ويمنع فتح مراكز جديدة. لم يُختبر هذا المسار على حساب Exness فعلي بعد.
@@ -48,7 +48,6 @@
 - Backend: \`backend/\`
 - Android: \`android/\`
 - Blitz deployment: \`.github/workflows/blitz-cloud.yml\`
-- CircleCI: `.circleci/config.yml` يحتوي وظائف Backend وAndroid وCloudflare وResearch، لكن `run_circleci` افتراضيًا `false`؛ لذلك لا تفترض أن كل Push يشغّل CircleCI.
 - GitHub Actions: اختبارات Backend وResearch وAndroid تعمل تلقائيًا وفق مسارات الملفات المحددة في ملفات workflow داخل `.github/workflows/`. إصدار Android الموقّع يدوي فقط ويتطلب مفتاح التوقيع الأصلي؛ وAPK Debug مخصص للاختبار ولا يصلح كتحديث للتثبيت الحالي.
 - تفاصيل بوابات المحركات والتنفيذ: [docs/EXNESS_EIGHT_ENGINE_LIVE_READINESS_AR.md](docs/EXNESS_EIGHT_ENGINE_LIVE_READINESS_AR.md)
 - الأمن وترحيل المفاتيح وصيغة أخطاء API وحدود Rate Limit: [docs/SECURITY_AND_OPERATIONS_AR.md](docs/SECURITY_AND_OPERATIONS_AR.md)
@@ -64,7 +63,7 @@
 - الإغلاق الآلي المعاكس مغلق افتراضيًا؛ لا تفعّل `LIVE_AUTO_EXIT_ON_OPPOSITE_SIGNAL` قبل اجتياز معايرة السوق واختبار دورة Demo.
 - لا توجد إعدادات تضمن الربح، ولا يجوز تجاوز أقفال الجاهزية.
 
-## حالة التحقق والنشر — 2026-12-14
+## حالة التحقق والنشر — 2026-12-15 (تحديثات main قيد التحقق)
 - آخر دمج أساسي: `4feeabebdd0358a1b07375daf768df13e497c802`.
 - اختبارات Backend وResearch وAndroid على هذا الدمج اكتملت بنجاح في GitHub Actions.
 - فهرس Graphify كان على نفس commit عند آخر فحص، لكنه أداة تحليل ساكن وليست بديلًا عن الاختبارات التشغيلية.
@@ -72,5 +71,3 @@
 - Cloudflare Worker الإنتاجي لم يُنشر من آخر كود بعد؛ قائمة الأسرار المعروفة حاليًا لا تتضمن `TSL_CONTROL_TOKEN`.
 - FreeLLMAPI يظل غير نشط حتى ضبط المفتاح وعنوان الخدمة وقائمة السماح على الخادم.
 - APK إصدار قابل للتحديث يتطلب شهادة التوقيع الأصلية؛ لا تستخدم APK Debug ولا تولّد مفتاحًا جديدًا.
-
-CircleCI اختياري حاليًا: `run_circleci` افتراضيًا `false`، لذلك لا يُفترض أن كل Push إلى `main` يشغّل وظائفه.
