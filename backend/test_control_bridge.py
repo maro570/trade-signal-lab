@@ -195,3 +195,27 @@ def test_control_router_is_mounted_on_the_real_fastapi_app(monkeypatch):
     )
     assert response.status_code == 200
     assert response.json()["read_only"] is True
+
+
+def test_non_ascii_control_token_is_a_401_not_a_server_error(monkeypatch):
+    from starlette.requests import Request
+    from fastapi import HTTPException
+
+    monkeypatch.setenv("TSL_CONTROL_TOKEN", TOKEN)
+    request = Request({"type": "http", "method": "GET", "path": "/__tsl/control/health",
+                       "headers": [], "query_string": b"", "server": ("test", 80),
+                       "client": ("test", 1234), "scheme": "http"})
+    with pytest.raises(HTTPException) as error:
+        control_bridge._authorize("\u00e9", request, "test")
+    assert error.value.status_code == 401
+
+
+def test_rejected_control_token_attempt_is_audited_without_token_value(monkeypatch, caplog):
+    import logging
+    client = make_client(monkeypatch)
+    with caplog.at_level(logging.WARNING, logger="tsl.control_bridge"):
+        response = client.get("/__tsl/control/health",
+                              headers={"X-TSL-Control-Token": "wrong-token"})
+    assert response.status_code == 401
+    assert "control_bridge_auth_rejected" in caplog.text
+    assert "wrong-token" not in caplog.text
