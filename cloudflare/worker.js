@@ -306,6 +306,8 @@ export default {
         headers.delete("host");
         headers.delete("cf-connecting-ip");
         headers.delete("cf-ray");
+        headers.delete("x-tsl-edge-secret");
+        if (env?.TSL_EDGE_ORIGIN_SECRET) headers.set("x-tsl-edge-secret", env.TSL_EDGE_ORIGIN_SECRET);
         headers.set("x-tsl-request-id", edgeRequestId);
         const upstreamRequest = new Request(target.toString(), {
           method: "GET",
@@ -363,6 +365,8 @@ export default {
     headers.delete("host");
     headers.delete("cf-connecting-ip");
     headers.delete("cf-ray");
+    headers.delete("x-tsl-edge-secret");
+    if (env?.TSL_EDGE_ORIGIN_SECRET) headers.set("x-tsl-edge-secret", env.TSL_EDGE_ORIGIN_SECRET);
     headers.set("x-tsl-request-id", edgeRequestId);
     for (const name of [
       "connection", "keep-alive", "proxy-authenticate",
