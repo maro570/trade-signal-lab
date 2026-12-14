@@ -1,7 +1,11 @@
+import pytest
+
 from decision_fusion import fuse_research_decisions
 
 
 def _engine(direction="BUY", complete=True, count=8, failures=None):
+    source = {"instrument": "EURUSD", "timeframe": "5m", "candle_timestamp": 1700000000,
+              "candle_count": 512, "config_revision": 3, "finished_at": "2026-12-14T18:00:00+00:00"}
     engine_ids = (
         "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
         "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m"
@@ -12,7 +16,10 @@ def _engine(direction="BUY", complete=True, count=8, failures=None):
         "engines_succeeded": count,
         "minimum_active_engines": 8,
         "active_engine_ids": list(engine_ids),
-        "engines": [{"engine_id": engine_id} for engine_id in engine_ids[:count]],
+        "engines": [{"engine_id": engine_id, "source": dict(source)} for engine_id in engine_ids[:count]],
+        "source": source,
+        "live_eligible": False,
+        "execution": "research_only_no_orders_sent",
         "failures": failures or [],
         "research_direction": direction,
     }
@@ -87,7 +94,9 @@ def test_fusion_rejects_five_engine_subset_even_if_report_claims_complete():
     report = {
         "complete": True, "engines_expected": 5, "engines_succeeded": 5,
         "minimum_active_engines": 5, "active_engine_ids": selected,
-        "engines": [{"engine_id": engine_id} for engine_id in selected],
+        "engines": [{"engine_id": engine_id, "source": dict(_engine()["source"])} for engine_id in selected],
+        "source": _engine()["source"], "live_eligible": False,
+        "execution": "research_only_no_orders_sent",
         "failures": [], "research_direction": "BUY",
     }
     result = fuse_research_decisions(report, _strategy())
@@ -103,8 +112,32 @@ def test_fusion_rejects_engine_subset_below_configured_minimum():
     report = {
         "complete": False, "engines_expected": 4, "engines_succeeded": 0,
         "minimum_active_engines": 5, "active_engine_ids": selected,
-        "engines": [], "failures": [], "research_direction": "WAIT",
+        "engines": [], "source": _engine()["source"], "live_eligible": False,
+        "execution": "research_only_no_orders_sent",
+        "failures": [], "research_direction": "WAIT",
     }
     result = fuse_research_decisions(report, _strategy())
     assert result["direction"] == "WAIT"
     assert result["engine_inventory_valid"] is False
+
+
+def test_fusion_rejects_missing_source_metadata_loudly():
+    report = _engine()
+    report.pop("source")
+    with pytest.raises(ValueError, match="source_metadata_required"):
+        fuse_research_decisions(report, _strategy())
+
+
+def test_fusion_waits_when_one_engine_used_a_different_candle_window():
+    report = _engine()
+    report["engines"][3]["source"]["candle_timestamp"] += 300
+    result = fuse_research_decisions(report, _strategy())
+    assert result["direction"] == "WAIT"
+    assert result["engine_inventory_valid"] is False
+
+
+def test_fusion_rejects_non_research_only_engine_report():
+    report = _engine()
+    report["live_eligible"] = True
+    with pytest.raises(ValueError, match="research_only"):
+        fuse_research_decisions(report, _strategy())

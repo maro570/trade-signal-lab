@@ -24,13 +24,17 @@ def _engines(direction="BUY"):
         "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
         "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m",
     )
+    source = {"instrument": "EURUSD", "timeframe": "1m", "candle_timestamp": 1700000000,
+              "candle_count": 512, "config_revision": 0, "finished_at": "2026-12-14T18:00:00+00:00"}
     return {
+        "source": source,
+        "execution": "research_only_no_orders_sent",
         "engines_expected": 8,
         "engines_succeeded": 8,
         "minimum_active_engines": 8,
         "active_engine_ids": list(ids),
         "complete": True,
-        "engines": [{"engine_id": name} for name in ids],
+        "engines": [{"engine_id": name, "source": dict(source)} for name in ids],
         "failures": [],
         "research_direction": direction,
         "live_eligible": False,

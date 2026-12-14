@@ -139,7 +139,8 @@ def _run_research_analysis_for_account(symbol: str, timeframe: str,
     from exness_universe import infer_category
 
     engine_report = run_eight_engine_ensemble(
-        candles, timeframe, prediction_length=3, engine_config=engine_config
+        candles, timeframe, prediction_length=3, engine_config=engine_config,
+        instrument=symbol,
     )
     ensemble_complete = (
         engine_report.get("complete") is True

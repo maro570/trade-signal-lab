@@ -5,6 +5,7 @@ module returns research forecasts only; it cannot authorize or send an order.
 """
 from __future__ import annotations
 import json, math, os, subprocess, time, threading
+from datetime import datetime, timezone
 import engine_config_store
 import local_ai_runtime
 from pathlib import Path
@@ -168,7 +169,8 @@ def _weighted_median(values: list[tuple[float, float]]) -> float | None:
 
 def _run_eight_engine_ensemble_locked(candles: list[Any], timeframe: str,
                                       prediction_length: int = 3,
-                                      engine_config: dict[str, Any] | None = None) -> dict[str, Any]:
+                                      engine_config: dict[str, Any] | None = None,
+                                      instrument: str | None = None) -> dict[str, Any]:
     """Run enabled models in fresh processes; incomplete/undersized ensembles are WAIT-only."""
     rows = _validated_candles(candles)
     config = engine_config or engine_config_store.get_config()
@@ -182,10 +184,18 @@ def _run_eight_engine_ensemble_locked(candles: list[Any], timeframe: str,
     minimum_active = len(ENGINE_IDS)
     outputs, failures = [], []
     started = time.monotonic()
+    source_base = {
+        "instrument": str(instrument or "").strip().upper(),
+        "timeframe": timeframe,
+        "candle_timestamp": int(rows[-1]["timestamp"]),
+        "candle_count": len(rows),
+        "config_revision": int(config.get("revision", 0)),
+    }
     if len(active) < minimum_active:
         return {
             "engines_expected": len(active), "engines_succeeded": 0,
             "engine_config_revision": int(config.get("revision", 0)),
+            "source": {**source_base, "finished_at": datetime.now(timezone.utc).isoformat()},
             "minimum_active_engines": minimum_active,
             "active_engine_ids": [engine_id for engine_id, _ in active],
             "complete": False, "engines": [], "failures": [],
@@ -208,6 +218,9 @@ def _run_eight_engine_ensemble_locked(candles: list[Any], timeframe: str,
             # completed in this cycle. Stop immediately and let the scheduler retry.
             if "memory_budget_blocked" in message or "memory_headroom_unavailable" in message:
                 break
+    source = {**source_base, "finished_at": datetime.now(timezone.utc).isoformat()}
+    for row in outputs:
+        row["source"] = dict(source)
     returns = [float(row["return_pct"]) for row in outputs]
     complete = len(outputs) == len(active) and not failures
     up = sum(value > 0 for value in returns)
@@ -223,6 +236,7 @@ def _run_eight_engine_ensemble_locked(candles: list[Any], timeframe: str,
     return {
         "engines_expected": len(active), "engines_succeeded": len(outputs),
         "engine_config_revision": int(config.get("revision", 0)),
+        "source": source,
         "minimum_active_engines": minimum_active,
         "active_engine_ids": [engine_id for engine_id, _ in active],
         "complete": complete, "engines": outputs, "failures": failures,
@@ -319,7 +333,8 @@ def _resume_local_ai_server(was_running: bool) -> dict[str, Any]:
 
 def run_eight_engine_ensemble(candles: list[Any], timeframe: str,
                               prediction_length: int = 3,
-                              engine_config: dict[str, Any] | None = None) -> dict[str, Any]:
+                              engine_config: dict[str, Any] | None = None,
+                              instrument: str | None = None) -> dict[str, Any]:
     """Run the eight engines in a memory-exclusive window and safely restore local AI."""
     if not _ENSEMBLE_LOCK.acquire(blocking=False):
         raise RuntimeError("eight_engine_inference_already_running")
@@ -343,7 +358,7 @@ def run_eight_engine_ensemble(candles: list[Any], timeframe: str,
             raise RuntimeError(
                 f"eight_engine_low_memory_headroom:{available}MB_below_{minimum}MB"
             )
-        result = _run_eight_engine_ensemble_locked(candles, timeframe, prediction_length, engine_config)
+        result = _run_eight_engine_ensemble_locked(candles, timeframe, prediction_length, engine_config, instrument)
     finally:
         execution_lock.release()
         if was_running:
