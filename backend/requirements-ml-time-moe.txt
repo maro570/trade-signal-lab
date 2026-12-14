@@ -2,4 +2,4 @@
 # Official project specifies transformers==4.40.1; no flash-attn or CUDA build.
 transformers==4.40.1
 huggingface_hub>=0.23,<1.0
-safetensors>=0.4.3
+safetensors>=0.8.0
