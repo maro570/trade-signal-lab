@@ -68,3 +68,16 @@ def test_bundle_accepts_bounded_rolling_origin_report_depth(tmp_path):
     fold = report["summary"]["groups"][0]["rolling_origin"][0]
     assert fold["validation"]["samples"] == 5
     assert fold["train_through"] < fold["validation_from"]
+
+
+def test_bundle_includes_page_hinkley_sidecar(tmp_path):
+    (tmp_path / "forecast-drift.page-hinkley.json").write_text(json.dumps({
+        "algorithm": "one_sided_page_hinkley",
+        "cohort": {"account_mode": "demo", "symbol": "EURUSD"},
+        "drift_detected": False,
+        "advisory_only": True,
+    }), encoding="utf-8")
+    bundle = build_bundle(tmp_path)
+    report = bundle["reports"]["page_hinkley_drift"]
+    assert report["status"] == "available"
+    assert report["summary"]["cohort"]["account_mode"] == "demo"
