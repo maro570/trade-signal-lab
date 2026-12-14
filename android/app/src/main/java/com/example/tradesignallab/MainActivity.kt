@@ -305,34 +305,6 @@ private fun TradeDashboard() {
     var liveTimeframe by remember { mutableStateOf("5m") }
     var statsConfigScope by remember { mutableStateOf("") }
 
-    LaunchedEffect(activeScreen, serverConnected, baseUrl, appConfigToken) {
-        if (activeScreen == "stats" && serverConnected && appConfigToken.isNotBlank()) {
-            val demoStatus = withContext(Dispatchers.IO) {
-                runCatching { TradeApiClient.demoHistoryStatus(baseUrl, appConfigToken) }
-            }
-            demoStatus.onSuccess { snapshot ->
-                demoHistorySnapshot = snapshot
-                demoHistoryStatusText = when (snapshot.optString("status")) {
-                    "skipped_no_demo_profile" -> "حساب Demo غير مربوط بعد."
-                    "blocked_gateway_update_required" -> "سجل Demo متوقف: يلزم تحديث Exness Gateway."
-                    else -> "سجل Demo محفوظ منفصلًا • ${snapshot.optInt("deals_stored", 0)} حدث • حالة المزامنة: ${snapshot.optJSONObject("sync_state")?.optString("status") ?: "غير مبدوء"}"
-                }
-            }.onFailure { demoHistoryStatusText = "تعذر تحميل سجل Demo: ${it.message}" }
-
-            val realStatus = withContext(Dispatchers.IO) {
-                runCatching { TradeApiClient.realHistoryStatus(baseUrl, appConfigToken) }
-            }
-            realStatus.onSuccess { snapshot ->
-                realHistorySnapshot = snapshot
-                realHistoryStatusText = when (snapshot.optString("status")) {
-                    "skipped_no_real_profile" -> "حساب Real غير مربوط بعد."
-                    "blocked_gateway_update_required" -> "سجل Real متوقف: يلزم تحديث Exness Gateway."
-                    else -> "سجل Real محفوظ في مساحة منفصلة • ${snapshot.optInt("deals_stored", 0)} حدث • قراءة فقط."
-                }
-            }.onFailure { realHistoryStatusText = "تعذر تحميل سجل Real: ${it.message}" }
-        }
-    }
-
     // Keep the read-only Exness live feeds tied to the visible dashboard lifecycle.
     DisposableEffect(serverConnected, baseUrl, backendApiToken, liveInstrument, liveAccountMode, activeScreen, exnessStreamReconnectTrigger) {
         if (!serverConnected || backendApiToken.isBlank() || activeScreen != "home") {
@@ -472,6 +444,34 @@ private fun TradeDashboard() {
     var realHistorySnapshot by remember { mutableStateOf<JSONObject?>(null) }
     var realHistoryStatusText by remember { mutableStateOf("سجل Real لم يُفحص بعد.") }
     var realHistoryBusy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(activeScreen, serverConnected, baseUrl, appConfigToken) {
+        if (activeScreen == "stats" && serverConnected && appConfigToken.isNotBlank()) {
+            val demoStatus = withContext(Dispatchers.IO) {
+                runCatching { TradeApiClient.demoHistoryStatus(baseUrl, appConfigToken) }
+            }
+            demoStatus.onSuccess { snapshot ->
+                demoHistorySnapshot = snapshot
+                demoHistoryStatusText = when (snapshot.optString("status")) {
+                    "skipped_no_demo_profile" -> "حساب Demo غير مربوط بعد."
+                    "blocked_gateway_update_required" -> "سجل Demo متوقف: يلزم تحديث Exness Gateway."
+                    else -> "سجل Demo محفوظ منفصلًا • ${snapshot.optInt("deals_stored", 0)} حدث • حالة المزامنة: ${snapshot.optJSONObject("sync_state")?.optString("status") ?: "غير مبدوء"}"
+                }
+            }.onFailure { demoHistoryStatusText = "تعذر تحميل سجل Demo: ${it.message}" }
+
+            val realStatus = withContext(Dispatchers.IO) {
+                runCatching { TradeApiClient.realHistoryStatus(baseUrl, appConfigToken) }
+            }
+            realStatus.onSuccess { snapshot ->
+                realHistorySnapshot = snapshot
+                realHistoryStatusText = when (snapshot.optString("status")) {
+                    "skipped_no_real_profile" -> "حساب Real غير مربوط بعد."
+                    "blocked_gateway_update_required" -> "سجل Real متوقف: يلزم تحديث Exness Gateway."
+                    else -> "سجل Real محفوظ في مساحة منفصلة • ${snapshot.optInt("deals_stored", 0)} حدث • قراءة فقط."
+                }
+            }.onFailure { realHistoryStatusText = "تعذر تحميل سجل Real: ${it.message}" }
+        }
+    }
     var localRealReviewText by remember { mutableStateOf("لم تُشغّل مراجعة Real بالعقل المحلي بعد.") }
     var localRealReviewBusy by remember { mutableStateOf(false) }
     var localProjectReviewText by remember { mutableStateOf("لم تُشغّل مراجعة المشروع الشاملة بعد.") }
