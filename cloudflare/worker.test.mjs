@@ -39,9 +39,10 @@ test("read-only MCP rejects unauthenticated callers before contacting the backen
 });
 
 test("MCP rejects reuse of the application API token as the control token", async () => {
-  const sameTokenEnv = { ...env, TSL_CONTROL_TOKEN: env.TSL_API_TOKEN };
+  const sameToken = "a".repeat(64);
+  const sameTokenEnv = { ...env, TSL_API_TOKEN: sameToken, TSL_CONTROL_TOKEN: sameToken };
   const response = await worker.fetch(
-    mcpRequest({ jsonrpc: "2.0", id: 7, method: "tools/list" }, "Bearer " + env.TSL_API_TOKEN),
+    mcpRequest({ jsonrpc: "2.0", id: 7, method: "tools/list" }, "Bearer " + sameToken),
     sameTokenEnv,
   );
   assert.equal(response.status, 503);
