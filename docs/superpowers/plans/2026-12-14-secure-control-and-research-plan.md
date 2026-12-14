@@ -42,7 +42,7 @@
 - [x] Add dedicated-token FastAPI router and mount it.
 - [x] Replace general MCP forwarding with the fixed allowlist.
 - [ ] Run backend and Worker CI; repair failures.
-- [ ] Review sanitized output and verify no proxy path remains.
+- [x] Review sanitized output and verify no proxy path remains.
 
 ### Task 2: Observability and deployment readiness
 
@@ -73,10 +73,10 @@
 - Modify: `research/README.md`
 - Create: `docs/RESEARCH_PROJECT_INTEGRATION.md`
 
-- [ ] Map NautilusTrader lifecycle/idempotency patterns to existing Exness stores.
-- [ ] Map VectorBT vectorized research patterns to offline-only candidate evaluation.
-- [ ] Document sktime rolling-origin and River drift additions.
-- [ ] Explicitly prohibit heavyweight research dependencies in the Blitz runtime.
+- [x] Map NautilusTrader lifecycle/idempotency patterns to existing Exness stores.
+- [x] Map VectorBT vectorized research patterns to offline-only candidate evaluation.
+- [x] Document sktime rolling-origin and River drift additions.
+- [x] Explicitly prohibit heavyweight research dependencies in the Blitz runtime.
 
 ### Task 5: Final review
 
