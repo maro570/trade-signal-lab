@@ -98,7 +98,7 @@ def status(mode: str, history, account_id: str) -> dict[str, Any]:
             "pages_total": int(state.get("pages_total", 0)) if state else 0,
             "items_total": int(state.get("items_total", 0)) if state else 0,
             "coverage_scope": "current_exness_published_order_history_window_only",
-            "execution": f"read_only_{mode}_order_history_no_orders_sent",
+            "execution": "read_only_order_history_no_orders_sent",
         }
     finally:
         db.close()
