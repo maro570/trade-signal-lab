@@ -33,7 +33,7 @@ jobs:
           node --input-type=module --check < cloudflare/worker.js
           node --test cloudflare/worker.test.mjs
       - name: Validate production bundle
-        run: npx --yes wrangler@4 deploy cloudflare/worker.js --name trade-signal-lab --compatibility-date 2026-12-06 --dry-run
+        run: npx --yes wrangler@4 deploy --dry-run
 
   deploy:
     needs: validate
@@ -61,4 +61,4 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx --yes wrangler@4 deploy cloudflare/worker.js --name trade-signal-lab --compatibility-date 2026-12-06
+        run: npx --yes wrangler@4 deploy
