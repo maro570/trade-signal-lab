@@ -58,8 +58,11 @@ def _run_drift(reference: Path | None, current: Path | None, output_dir: Path) -
         "artifact_name": html.name,
         "reference_samples": int(len(reference_frame)),
         "current_samples": int(len(current_frame)),
-        "columns": ["absolute_error", "smape_pct", "direction_correct"],
-        "interpretation": "Inspect the Evidently HTML report; this metadata is not itself a drift score.",
+        "columns": ["account_mode", "symbol", "timeframe", "horizon_candles", "market_regime", "model", "target_timestamp", "absolute_error", "smape_pct", "direction_correct"],
+        "cohort": reference_frame.attrs["cohort"],
+        "reference_target_end": reference_frame.attrs["target_end"],
+        "current_target_start": current_frame.attrs["target_start"],
+        "interpretation": "Page-Hinkley is advisory only; the same account/model cohort and a later current window are required.",
     }
     _write_json(output_dir / "evidently-drift-summary.json", summary)
     return summary

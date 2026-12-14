@@ -178,3 +178,24 @@ def test_latest_bundle_rejects_invalid_account_mode(tmp_path, monkeypatch):
     store.save_bundle(bundle())
     with pytest.raises(ValueError, match="account_mode must be demo or real"):
         store.latest_bundle(account_mode="all")
+
+
+def test_drift_reports_are_filtered_to_the_requested_account(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_RESEARCH_EVIDENCE_DB_PATH", str(tmp_path / "drift-evidence.sqlite3"))
+    value = bundle()
+    value["reports"]["evidently_drift"] = {
+        "status": "available", "summary": {"cohort": {"account_mode": "demo", "symbol": "EURUSD"}}
+    }
+    value["reports"]["page_hinkley_drift"] = {
+        "status": "available", "summary": {
+            "cohort": {"account_mode": "demo", "symbol": "EURUSD"},
+            "drift_detected": True, "advisory_only": True,
+        }
+    }
+    store.save_bundle(value)
+    demo = store.latest_bundle(account_mode="demo")
+    real = store.latest_bundle(account_mode="real")
+    assert "page_hinkley_drift" in demo["reports"]
+    assert "evidently_drift" in demo["reports"]
+    assert "page_hinkley_drift" not in real["reports"]
+    assert "evidently_drift" not in real["reports"]

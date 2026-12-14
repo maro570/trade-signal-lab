@@ -1,91 +1,238 @@
 const ORIGIN = "https://bakar.prod.page";
 
 
-function blitzTokenEqual(left, right) {
+const MCP_PROTOCOL_VERSION = "2025-03-26";
+const MAX_MCP_BODY_BYTES = 12 * 1024;
+const CONTROL_TOOLS = [
+  {
+    name: "tsl_health",
+    description: "Read the public backend health status. No trading or account data.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "tsl_supervisor_status",
+    description: "Read sanitized AI provider, supervisor and local runtime status. Never returns API keys.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "tsl_local_ai_status",
+    description: "Read sanitized server-local AI readiness. Does not expose model paths or raw memory details.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "tsl_recent_events",
+    description: "Read a bounded list of sanitized system or Demo operational events. Real-account event details are not available through this tool.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        account_mode: { type: "string", enum: ["system", "demo"], default: "system" },
+        limit: { type: "integer", minimum: 1, maximum: 50, default: 20 },
+      },
+      additionalProperties: false,
+    },
+  },
+];
+
+function constantTimeEqual(left, right) {
   const a = new TextEncoder().encode(String(left || ""));
   const b = new TextEncoder().encode(String(right || ""));
-  const sameLength = a.byteLength === b.byteLength;
-  const subtle = globalThis.crypto?.subtle;
-  if (typeof subtle?.timingSafeEqual === "function") {
-    // Compare equal-sized buffers on both paths so the expected token length
-    // is not exposed by an early return.
-    const probe = a.byteLength > 0 ? a : new Uint8Array(1);
-    const equal = sameLength && a.byteLength > 0
-      ? subtle.timingSafeEqual(a, b)
-      : (subtle.timingSafeEqual(probe, probe), false);
-    return sameLength && a.byteLength > 0 && equal;
-  }
-  // Node's test runtime may not expose Workers' timingSafeEqual extension.
-  // Keep the same-length fallback constant-time for local unit tests.
-  if (!sameLength || a.byteLength === 0) return false;
-  let diff = 0;
-  for (let i = 0; i < a.byteLength; i++) diff |= a[i] ^ b[i];
+  // Fixed work independent of either token length; tokens longer than 128 bytes fail.
+  let diff = a.length ^ b.length;
+  diff |= a.length > 128 ? 1 : 0;
+  diff |= b.length > 128 ? 1 : 0;
+  for (let i = 0; i < 128; i++) diff |= (a[i] || 0) ^ (b[i] || 0);
   return diff === 0;
 }
 
-async function proxyBlitzMcp(request, env, requestId) {
+async function readBoundedBody(request, maxBytes) {
+  const reader = request.body?.getReader();
+  if (!reader) return "";
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      try { await reader.cancel("request_body_too_large"); } catch {}
+      throw new RangeError("request_body_too_large");
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+function jsonRpcResponse(id, result, status = 200) {
+  return Response.json(
+    { jsonrpc: "2.0", id: id ?? null, result },
+    { status, headers: { "cache-control": "no-store", "mcp-protocol-version": MCP_PROTOCOL_VERSION } },
+  );
+}
+
+function jsonRpcError(id, code, message, status = 200) {
+  return Response.json(
+    { jsonrpc: "2.0", id: id ?? null, error: { code, message } },
+    { status, headers: { "cache-control": "no-store", "mcp-protocol-version": MCP_PROTOCOL_VERSION } },
+  );
+}
+
+async function fetchControlOrigin(path, env, requestId) {
+  if (!env?.TSL_CONTROL_TOKEN || String(env.TSL_CONTROL_TOKEN).length < 32 || String(env.TSL_CONTROL_TOKEN).length > 128) {
+    throw new Error("control_backend_secret_not_configured");
+  }
+  const headers = new Headers({
+    "accept": "application/json",
+    "x-tsl-control-token": env.TSL_CONTROL_TOKEN,
+    "x-tsl-request-id": requestId,
+  });
+  if (env.TSL_API_TOKEN) headers.set("authorization", `Bearer ${env.TSL_API_TOKEN}`);
+  const response = await fetch(new Request(new URL(path, ORIGIN).toString(), {
+    method: "GET",
+    headers,
+    redirect: "manual",
+  }));
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error(`backend_read_failed_${response.status}`);
+  }
+  const text = await response.text();
+  if (text.length > 64 * 1024) throw new Error("backend_response_too_large");
+  try { return JSON.parse(text); } catch { throw new Error("backend_returned_invalid_json"); }
+}
+
+async function callControlTool(name, args, env, requestId) {
+  if (!args || typeof args !== "object" || Array.isArray(args)) {
+    throw new Error("tool_arguments_must_be_an_object");
+  }
+  if (name === "tsl_health") {
+    if (Object.keys(args).length) throw new Error("tool_does_not_accept_arguments");
+    return fetchControlOrigin("/__tsl/control/health", env, requestId);
+  }
+  if (name === "tsl_supervisor_status") {
+    if (Object.keys(args).length) throw new Error("tool_does_not_accept_arguments");
+    return fetchControlOrigin("/__tsl/control/supervisor", env, requestId);
+  }
+  if (name === "tsl_local_ai_status") {
+    if (Object.keys(args).length) throw new Error("tool_does_not_accept_arguments");
+    return fetchControlOrigin("/__tsl/control/local-ai", env, requestId);
+  }
+  if (name === "tsl_recent_events") {
+    const allowed = new Set(["account_mode", "limit"]);
+    if (Object.keys(args).some(key => !allowed.has(key))) throw new Error("unsupported_tool_argument");
+    const mode = args.account_mode ?? "system";
+    const limit = args.limit ?? 20;
+    if (!["system", "demo"].includes(mode)) throw new Error("account_mode_must_be_system_or_demo");
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new Error("limit_must_be_between_1_and_50");
+    const query = new URLSearchParams({ account_mode: mode, limit: String(limit) });
+    return fetchControlOrigin(`/__tsl/control/events?${query.toString()}`, env, requestId);
+  }
+  throw new Error("tool_not_allowed");
+}
+
+async function handleMcpRequest(request, env, requestId) {
   if (request.method !== "POST") {
-    return new Response("Method not allowed", { status: 405, headers: { allow: "POST", "cache-control": "no-store" } });
+    return new Response("Method not allowed", { status: 405, headers: { "allow": "POST", "cache-control": "no-store" } });
   }
-  const callerToken = env?.TSL_CONTROL_TOKEN || env?.TSL_API_TOKEN || "";
-  const blitzToken = env?.BLITZ_API_TOKEN || "";
-  const auth = request.headers.get("authorization") || "";
-  const supplied = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : "";
-  if (String(callerToken).length < 32 || !blitzToken) {
-    return Response.json({ error: "blitz_gateway_not_configured" }, { status: 503, headers: { "cache-control": "no-store" } });
+  const expected = env?.TSL_CONTROL_TOKEN || "";
+  if ((String(expected).length < 32 || String(expected).length > 128)) {
+    return Response.json({ error: "control_gateway_not_configured" }, { status: 503, headers: { "cache-control": "no-store" } });
   }
-  if (!blitzTokenEqual(supplied, callerToken)) {
-    return Response.json({ error: "authentication_required" }, { status: 401, headers: { "www-authenticate": "Bearer", "cache-control": "no-store" } });
+  const authorization = request.headers.get("authorization") || "";
+  const supplied = authorization.toLowerCase().startsWith("bearer ") ? authorization.slice(7).trim() : "";
+  if (!constantTimeEqual(supplied, expected)) {
+    return Response.json({ error: "authentication_required" }, {
+      status: 401, headers: { "www-authenticate": "Bearer", "cache-control": "no-store" },
+    });
   }
   const contentType = request.headers.get("content-type") || "";
-  if (!contentType.toLowerCase().includes("application/json")) {
+  const mediaType = contentType.split(";")[0].trim().toLowerCase();
+  if (mediaType !== "application/json") {
     return new Response("Content-Type must be application/json", { status: 415, headers: { "cache-control": "no-store" } });
   }
   const declaredLength = Number(request.headers.get("content-length") || 0);
-  if (declaredLength > 256 * 1024) {
+  if (declaredLength > MAX_MCP_BODY_BYTES) {
     return new Response("Request body too large", { status: 413, headers: { "cache-control": "no-store" } });
   }
-  const raw = await request.arrayBuffer();
-  if (raw.byteLength > 256 * 1024) {
-    return new Response("Request body too large", { status: 413, headers: { "cache-control": "no-store" } });
-  }
-  const headers = new Headers({
-    authorization: `Bearer ${blitzToken}`,
-    "content-type": "application/json",
-    accept: request.headers.get("accept") || "application/json, text/event-stream",
-  });
-  for (const name of ["mcp-protocol-version", "mcp-session-id", "last-event-id"]) {
-    const value = request.headers.get(name);
-    if (value) headers.set(name, value);
-  }
-  headers.set("x-tsl-request-id", requestId);
-  let upstream;
+  let raw;
   try {
-    upstream = await fetch(new Request("https://mcp.blitz.cloud/mcp", {
-      method: "POST", headers, body: raw, redirect: "manual",
-    }));
-  } catch {
-    return Response.json({ error: "blitz_upstream_unreachable", request_id: requestId }, { status: 502, headers: { "cache-control": "no-store" } });
+    raw = await readBoundedBody(request, MAX_MCP_BODY_BYTES);
+  } catch (error) {
+    if (error instanceof RangeError && error.message === "request_body_too_large") {
+      return new Response("Request body too large", { status: 413, headers: { "cache-control": "no-store" } });
+    }
+    return new Response("Unable to read request body", { status: 400, headers: { "cache-control": "no-store" } });
   }
-  const responseHeaders = new Headers();
-  for (const name of ["content-type", "mcp-session-id", "mcp-protocol-version", "retry-after"]) {
-    const value = upstream.headers.get(name);
-    if (value) responseHeaders.set(name, value);
+  let message;
+  try { message = JSON.parse(raw); } catch {
+    return jsonRpcError(null, -32700, "Parse error");
   }
-  responseHeaders.set("cache-control", "no-store");
-  responseHeaders.set("x-tsl-request-id", requestId);
-  console.log(JSON.stringify({ event: "blitz_mcp_proxy", request_id: requestId, upstream_status: upstream.status }));
-  return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
+  if (!message || Array.isArray(message) || typeof message !== "object" || message.jsonrpc !== "2.0" ||
+      typeof message.method !== "string") {
+    return jsonRpcError(message?.id, -32600, "Invalid Request");
+  }
+  const id = message.id;
+  const hasId = Object.prototype.hasOwnProperty.call(message, "id");
+  if (hasId && !(typeof id === "string" || (typeof id === "number" && Number.isFinite(id)))) {
+    return jsonRpcError(null, -32600, "Invalid Request id");
+  }
+  if (!hasId && message.method === "notifications/initialized") {
+    return new Response(null, { status: 202, headers: { "cache-control": "no-store" } });
+  }
+  if (!hasId) return jsonRpcError(null, -32600, "Request id is required");
+  if (message.method === "initialize") {
+    return jsonRpcResponse(id, {
+      protocolVersion: MCP_PROTOCOL_VERSION,
+      capabilities: { tools: {} },
+      serverInfo: { name: "trade-signal-lab-control", version: "1.0.0" },
+      instructions: "Read-only operations only. No shell, source edits, trading, account mutations, or secret access.",
+    });
+  }
+  if (message.method === "ping") return jsonRpcResponse(id, {});
+  if (message.method === "tools/list") {
+    return jsonRpcResponse(id, { tools: CONTROL_TOOLS });
+  }
+  if (message.method === "tools/call") {
+    const params = message.params || {};
+    const name = params.name;
+    const args = params.arguments ?? {};
+    if (typeof name !== "string" || !CONTROL_TOOLS.some(tool => tool.name === name)) {
+      return jsonRpcError(id, -32602, "Tool is not allowed");
+    }
+    try {
+      const data = await callControlTool(name, args, env, requestId);
+      console.log(JSON.stringify({ event: "mcp_read_tool", tool: name, request_id: requestId }));
+      return jsonRpcResponse(id, {
+        content: [{ type: "text", text: JSON.stringify(data) }],
+        structuredContent: data,
+        isError: false,
+      });
+    } catch (error) {
+      const safeMessage = error instanceof Error ? error.message : "control_tool_failed";
+      console.warn(JSON.stringify({ event: "mcp_read_tool_failed", tool: name, request_id: requestId, reason: safeMessage.slice(0, 80) }));
+      return jsonRpcResponse(id, {
+        content: [{ type: "text", text: safeMessage }],
+        isError: true,
+      });
+    }
+  }
+  return jsonRpcError(id, -32601, "Method not found");
 }
+
 
 export default {
   async fetch(request, env) {
     const startedAt = Date.now();
     const edgeRequestId = request.headers.get("cf-ray") || crypto.randomUUID();
     const incoming = new URL(request.url);
-    // BLITZ_MCP_PROXY: authenticated server-side bridge; the Blitz API key never leaves Worker secrets.
-    if (incoming.pathname === "/blitz-mcp") {
-      return proxyBlitzMcp(request, env, edgeRequestId);
+    // Both legacy and canonical paths expose only the dedicated-token read-only MCP allowlist.
+    // No arbitrary upstream MCP forwarding is permitted.
+    if (incoming.pathname === "/blitz-mcp" || incoming.pathname === "/mcp") {
+      return handleMcpRequest(request, env, edgeRequestId);
     }
     const target = new URL(incoming.pathname + incoming.search, ORIGIN);
     const isWebSocket = request.headers.get("Upgrade")?.toLowerCase() === "websocket";

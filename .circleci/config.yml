@@ -156,7 +156,7 @@ jobs:
           name: Validate Cloudflare Worker JavaScript
           command: node --input-type=module --check < cloudflare/worker.js
       - run:
-          name: Test authenticated Blitz MCP proxy behavior
+          name: Test dedicated-token read-only MCP allowlist
           command: node --test cloudflare/worker.test.mjs
       - run:
           name: Validate Wrangler configuration without deploying
@@ -171,7 +171,7 @@ jobs:
       - checkout
       - run:
           name: Install lightweight isolated research test dependencies
-          command: python -m pip install --upgrade pip pytest hypothesis
+          command: python -m pip install --upgrade pip pytest hypothesis numpy
       - run:
           name: Compile research package
           command: python -m compileall -q research

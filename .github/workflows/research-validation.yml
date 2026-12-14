@@ -33,7 +33,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install lightweight research test dependencies
-        run: python -m pip install --upgrade pip pytest hypothesis
+        run: python -m pip install --upgrade pip pytest hypothesis numpy
       - name: Compile research code
         run: python -m compileall -q research
       - name: Run research tests

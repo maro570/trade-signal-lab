@@ -110,6 +110,42 @@ def chronological_split(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, 
     }
 
 
+
+
+def rolling_origin_splits(
+    rows: list[dict[str, Any]], *, initial_train_size: int = 30,
+    horizon: int = 5, step: int | None = None, max_windows: int = 5,
+) -> list[dict[str, list[dict[str, Any]]]]:
+    """Build expanding, time-ordered folds with disjoint future validation windows."""
+    values = (initial_train_size, horizon, max_windows)
+    if any(isinstance(value, bool) or not isinstance(value, int) or value < 1 for value in values):
+        raise ValueError("rolling_origin_sizes_must_be_positive_integers")
+    step_size = horizon if step is None else step
+    if isinstance(step_size, bool) or not isinstance(step_size, int) or step_size < horizon:
+        raise ValueError("step_must_be_at_least_horizon")
+    ordered = sorted(rows, key=lambda r: (
+        int(r.get("target_timestamp") or r.get("resolved_at") or r.get("created_at") or 0),
+        int(r.get("created_at") or 0),
+    ))
+    timestamps = [
+        int(row.get("target_timestamp") or row.get("resolved_at") or row.get("created_at") or 0)
+        for row in ordered
+    ]
+    unique_times = sorted(set(timestamps))
+    starts = list(range(initial_train_size, len(unique_times) - horizon + 1, step_size))
+    if max_windows and len(starts) > max_windows:
+        starts = starts[-max_windows:]
+    folds = []
+    for start in starts:
+        train_cutoff = unique_times[start]
+        validation_end = unique_times[start + horizon - 1]
+        train = [row for row, stamp in zip(ordered, timestamps) if stamp < train_cutoff]
+        validation = [row for row, stamp in zip(ordered, timestamps)
+                      if train_cutoff <= stamp <= validation_end]
+        if train and validation:
+            folds.append({"train": train, "validation": validation})
+    return folds
+
 def evaluate_rows(rows: Iterable[dict[str, Any]], minimum_samples: int = 30) -> dict[str, Any]:
     source_rows = [dict(row) for row in rows]
     verified = [
@@ -138,6 +174,17 @@ def evaluate_rows(rows: Iterable[dict[str, Any]], minimum_samples: int = 30) -> 
             "train": metrics(splits["train"]),
             "validation": metrics(splits["validation"]),
             "holdout": metrics(splits["holdout"]),
+            "rolling_origin": [
+                {
+                    "fold": index + 1,
+                    "train_samples": len(fold["train"]),
+                    "validation": metrics(fold["validation"]),
+                    "train_through": max(int(row.get("target_timestamp") or row.get("resolved_at") or row.get("created_at") or 0) for row in fold["train"]),
+                    "validation_from": min(int(row.get("target_timestamp") or row.get("resolved_at") or row.get("created_at") or 0) for row in fold["validation"]),
+                    "holdout_used_for_tuning": False,
+                }
+                for index, fold in enumerate(rolling_origin_splits(cohort))
+            ],
             "holdout_policy": "untouched_report_only_no_parameter_tuning",
         })
     return {
