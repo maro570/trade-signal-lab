@@ -33,7 +33,7 @@ FORBIDDEN = ("key", "token", "password", "secret", "account", "deal", "order",
 
 
 def _safe(value: Any, depth: int = 0) -> Any:
-    if depth > 5:
+    if depth > 8:
         raise ValueError("report nesting too deep")
     if isinstance(value, dict):
         if len(value) > 100:
