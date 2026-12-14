@@ -20,10 +20,28 @@ APPROVED_REGIMES = {"trend", "range"}
 def fuse_research_decisions(engine_report: dict[str, Any],
                             strategy_report: dict[str, Any]) -> dict[str, Any]:
     """Require all eight distinct approved engines and matching strategy direction."""
+    source = engine_report.get("source")
+    if not isinstance(source, dict):
+        raise ValueError("eight_engine_source_metadata_required")
+    required_source = ("instrument", "timeframe", "candle_timestamp", "candle_count", "config_revision", "finished_at")
+    if any(key not in source for key in required_source):
+        raise ValueError("eight_engine_source_metadata_incomplete")
+    if (not isinstance(source.get("instrument"), str) or not source["instrument"]
+            or source.get("timeframe") not in TIMEFRAMES
+            or not isinstance(source.get("candle_timestamp"), int) or source["candle_timestamp"] <= 0
+            or source.get("candle_count") != 512
+            or not isinstance(source.get("config_revision"), int)
+            or not isinstance(source.get("finished_at"), str) or not source["finished_at"]):
+        raise ValueError("eight_engine_source_metadata_invalid")
+    if engine_report.get("live_eligible") is not False or engine_report.get("execution") != "research_only_no_orders_sent":
+        raise ValueError("eight_engine_report_must_be_research_only")
     engine_rows = engine_report.get("engines")
     reported_ids = (
         [row.get("engine_id") for row in engine_rows if isinstance(row, dict)]
         if isinstance(engine_rows, list) else []
+    )
+    row_sources_valid = isinstance(engine_rows, list) and all(
+        isinstance(row, dict) and row.get("source") == source for row in engine_rows
     )
     expected_count = engine_report.get("engines_expected")
     active_ids = engine_report.get("active_engine_ids", reported_ids)
@@ -41,6 +59,7 @@ def fuse_research_decisions(engine_report: dict[str, Any],
         and all(isinstance(engine_id, str) for engine_id in reported_ids)
         and set(reported_ids) == APPROVED_ENGINE_IDS
         and set(active_ids) == APPROVED_ENGINE_IDS
+        and row_sources_valid
     )
     engine_complete = (
         engine_report.get("complete") is True
@@ -73,6 +92,7 @@ def fuse_research_decisions(engine_report: dict[str, Any],
         "direction": consensus,
         "consensus_status": "aligned_research_signal" if consensus in DIRECTIONS else "blocked_wait",
         "engine_direction": engine_direction,
+        "source": dict(source),
         "strategy_direction": strategy_direction,
         "engine_batch_complete": engine_complete,
         "engine_count": engine_report.get("engines_succeeded", 0),
