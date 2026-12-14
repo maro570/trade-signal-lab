@@ -36,10 +36,36 @@ const CONTROL_TOOLS = [
 function constantTimeEqual(left, right) {
   const a = new TextEncoder().encode(String(left || ""));
   const b = new TextEncoder().encode(String(right || ""));
-  if (a.length !== b.length || a.length === 0) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  // Fixed work independent of either token length; tokens longer than 128 bytes fail.
+  let diff = a.length ^ b.length;
+  diff |= a.length > 128 ? 1 : 0;
+  diff |= b.length > 128 ? 1 : 0;
+  for (let i = 0; i < 128; i++) diff |= (a[i] || 0) ^ (b[i] || 0);
   return diff === 0;
+}
+
+async function readBoundedBody(request, maxBytes) {
+  const reader = request.body?.getReader();
+  if (!reader) return "";
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      try { await reader.cancel("request_body_too_large"); } catch {}
+      throw new RangeError("request_body_too_large");
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
 }
 
 function jsonRpcResponse(id, result, status = 200) {
@@ -113,7 +139,7 @@ async function handleMcpRequest(request, env, requestId) {
     return new Response("Method not allowed", { status: 405, headers: { "allow": "POST", "cache-control": "no-store" } });
   }
   const expected = env?.TSL_CONTROL_TOKEN || "";
-  if (String(expected).length < 32) {
+  if ((String(expected).length < 32 || String(expected).length > 128)) {
     return Response.json({ error: "control_gateway_not_configured" }, { status: 503, headers: { "cache-control": "no-store" } });
   }
   const authorization = request.headers.get("authorization") || "";
@@ -132,9 +158,14 @@ async function handleMcpRequest(request, env, requestId) {
   if (declaredLength > MAX_MCP_BODY_BYTES) {
     return new Response("Request body too large", { status: 413, headers: { "cache-control": "no-store" } });
   }
-  const raw = await request.text();
-  if (new TextEncoder().encode(raw).length > MAX_MCP_BODY_BYTES) {
-    return new Response("Request body too large", { status: 413, headers: { "cache-control": "no-store" } });
+  let raw;
+  try {
+    raw = await readBoundedBody(request, MAX_MCP_BODY_BYTES);
+  } catch (error) {
+    if (error instanceof RangeError && error.message === "request_body_too_large") {
+      return new Response("Request body too large", { status: 413, headers: { "cache-control": "no-store" } });
+    }
+    return new Response("Unable to read request body", { status: 400, headers: { "cache-control": "no-store" } });
   }
   let message;
   try { message = JSON.parse(raw); } catch {
@@ -199,7 +230,7 @@ export default {
     const edgeRequestId = request.headers.get("cf-ray") || crypto.randomUUID();
     const incoming = new URL(request.url);
     // Both legacy and canonical paths expose only the dedicated-token read-only MCP allowlist.
-    // No arbitrary MCP proxying to mcp.blitz.cloud is permitted.
+    // No arbitrary upstream MCP forwarding is permitted.
     if (incoming.pathname === "/blitz-mcp" || incoming.pathname === "/mcp") {
       return handleMcpRequest(request, env, edgeRequestId);
     }
