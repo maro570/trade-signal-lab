@@ -9,6 +9,10 @@ on:
       - ".github/workflows/cloudflare-worker-deploy.yml"
       - ".github/workflows/secure-blitz-circleci-bridge.yml"
       - "wrangler.jsonc"
+      - ".circleci/config.yml"
+      - "scripts/secure_blitz_circleci_bridge.mjs"
+      - "scripts/verify_cloudflare_workflows.mjs"
+      - "docs/SECURE_CIRCLECI_BLITZ_BRIDGE.md"
   pull_request:
     paths:
       - "cloudflare/**"
