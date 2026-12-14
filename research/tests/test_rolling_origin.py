@@ -42,3 +42,25 @@ def test_rolling_origin_requires_non_overlapping_validation_windows():
 
 def test_rolling_origin_returns_no_folds_when_history_is_too_short():
     assert rolling_origin_splits(_rows(34), initial_train_size=30, horizon=5) == []
+
+
+def test_duplicate_target_timestamps_never_cross_train_validation_boundary():
+    rows = []
+    for stamp in range(40):
+        for model_index in range(2):
+            rows.append({
+                "target_timestamp": stamp + 1,
+                "created_at": stamp * 2 + model_index,
+                "origin_close": 1.0,
+                "forecast_close": 1.001,
+                "actual_close": 1.002,
+            })
+    folds = rolling_origin_splits(
+        rows, initial_train_size=30, horizon=5, step=5, max_windows=2
+    )
+    assert len(folds) == 2
+    for fold in folds:
+        train_times = [row["target_timestamp"] for row in fold["train"]]
+        validation_times = [row["target_timestamp"] for row in fold["validation"]]
+        assert max(train_times) < min(validation_times)
+        assert len(fold["validation"]) == 10
