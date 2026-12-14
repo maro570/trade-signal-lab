@@ -2,10 +2,12 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from security import install_security
+from security import install_security, _BUCKETS, _LOCK
 
 
 def make_client(monkeypatch):
+    with _LOCK:
+        _BUCKETS.clear()
     app = FastAPI()
     install_security(app)
 
