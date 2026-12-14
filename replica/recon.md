@@ -107,7 +107,7 @@ All records that influence learning or trading must be scoped to the account mod
 2. Add dry-run and reproducible parameter evaluation patterns from Freqtrade, but do not import its crypto exchange assumptions or GPL code into this project.
 3. Use regime-aware confluence and a visible WAIT/no-edge state rather than forcing BUY/SELL when evidence disagrees.
 4. Count agreement by strategy family, not by the number of similar indicators; avoid double-counting correlated evidence.
-5. Use higher-timeframe context as a constraint: a lower timeframe may refine an entry but must not silently reverse the higher-timeframe plan.
+5. Use higher-timeframe context as a constraint: a lower timeframe may refine an entry but must not silently reverse the higher-timeframe plan. The API resolver now ranks all six supported frames (1m/5m/15m/30m/1h/4h), records lower-frame evidence separately, and fails closed when higher frames disagree or oppose the primary.
 6. Use walk-forward, out-of-sample and no-lookahead validation; include confidence intervals and sample-size warnings.
 7. Keep provider health, broker connectivity, model readiness and internet access as separate probes.
 8. Preserve Exness-only scope and the existing eight engines/six strategy families/timeframes. Do not add unverified brokers or unsupported daily/weekly/monthly frames.
