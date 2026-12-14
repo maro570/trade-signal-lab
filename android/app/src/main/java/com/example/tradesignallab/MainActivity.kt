@@ -315,7 +315,7 @@ private fun TradeDashboard() {
                 demoHistoryStatusText = when (snapshot.optString("status")) {
                     "skipped_no_demo_profile" -> "حساب Demo غير مربوط بعد."
                     "blocked_gateway_update_required" -> "سجل Demo متوقف: يلزم تحديث Exness Gateway."
-                    else -> "سجل Demo محفوظ منفصلًا • ${snapshot.optInt("deals_stored", 0)} حدث • مزامنة ${snapshot.optString("sync_state", "غير مبدوء")}"
+                    else -> "سجل Demo محفوظ منفصلًا • ${snapshot.optInt("deals_stored", 0)} حدث • حالة المزامنة: ${snapshot.optJSONObject("sync_state")?.optString("status") ?: "غير مبدوء"}"
                 }
             }.onFailure { demoHistoryStatusText = "تعذر تحميل سجل Demo: ${it.message}" }
 
@@ -2141,7 +2141,7 @@ private fun TradeDashboard() {
                                                 demoHistoryBusy = false
                                             }
                                         },
-                                        enabled = serverConnected && appConfigToken.isNotBlank() && !demoHistoryBusy,
+                                        enabled = serverConnected && appConfigToken.isNotBlank() && !demoHistoryBusy && !realHistoryBusy,
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         if (demoHistoryBusy) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
@@ -2163,7 +2163,7 @@ private fun TradeDashboard() {
                                                 realHistoryBusy = false
                                             }
                                         },
-                                        enabled = serverConnected && appConfigToken.isNotBlank() && !realHistoryBusy,
+                                        enabled = serverConnected && appConfigToken.isNotBlank() && !realHistoryBusy && !demoHistoryBusy,
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         if (realHistoryBusy) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
