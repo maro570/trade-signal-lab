@@ -303,6 +303,7 @@ private fun TradeDashboard() {
     }
     var liveInstrument by remember { mutableStateOf("EURUSD") }
     var liveTimeframe by remember { mutableStateOf("5m") }
+    var statsAccountMode by remember { mutableStateOf(liveAccountMode) }
 
     // Keep the read-only Exness live feeds tied to the visible dashboard lifecycle.
     DisposableEffect(serverConnected, baseUrl, backendApiToken, liveInstrument, liveAccountMode, activeScreen, exnessStreamReconnectTrigger) {
@@ -624,7 +625,26 @@ private fun TradeDashboard() {
     LaunchedEffect(activeScreen, baseUrl, backendApiToken, appConfigToken, statsRefreshTrigger, liveAccountMode) {
         if (activeScreen == "stats") {
             statsLoading = true
-            statsLoadText = "جارٍ تحميل تقارير الأداء من الخادم..."
+            statsLoadText = "جارٍ تحميل تقارير الأداء للحساب المحدد..."
+            // Clear account-scoped values only when Demo/Real changes, not on the
+            // periodic refresh. This prevents stale cross-account data without UI flicker.
+            if (statsAccountMode != liveAccountMode) {
+                statsAccountMode = liveAccountMode
+                statsForecast = null
+                statsStrategies = null
+                statsAiEvents = null
+                strategyConfig = null
+                strategyConfigHistory = JSONArray()
+                engineConfig = null
+                engineConfigHistory = JSONArray()
+                demoOptimization = null
+                researchEvidence = null
+                centralControllerStatus = null
+                learningProposalItems = JSONArray()
+                strategyConfigStatus = "جارٍ تحميل إعدادات الحساب المحدد..."
+                engineConfigStatus = "جارٍ تحميل إعدادات المحركات للحساب المحدد..."
+                demoOptimizationStatus = "جارٍ تحميل مقترحات الحساب المحدد..."
+            }
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     TradeApiClient.setApiToken(backendApiToken)
@@ -702,6 +722,9 @@ private fun TradeDashboard() {
                 }
             }.onFailure { error ->
                 statsLoadText = "تعذر تحميل بعض تقارير الأداء: ${error.message ?: "خطأ اتصال"}"
+                strategyConfigStatus = "تعذر تحديث إعدادات الحساب المحدد؛ البيانات السابقة لم تُستبدل."
+                engineConfigStatus = "تعذر تحديث إعدادات المحركات؛ أعد المحاولة عند عودة الاتصال."
+                demoOptimizationStatus = "تعذر تحديث مقترحات الحساب؛ أعد المحاولة عند عودة الاتصال."
             }
             statsLoading = false
         }
@@ -709,6 +732,12 @@ private fun TradeDashboard() {
 
     LaunchedEffect(activeScreen, serverConnected, baseUrl, backendApiToken, appConfigToken, liveAccountMode) {
         if (activeScreen in setOf("home", "ai") && serverConnected && backendApiToken.isNotBlank()) {
+            // Clear account-scoped UI state before loading the selected account. If the
+            // request fails, never leave the previous account's strategy config visible.
+            strategyConfig = null
+            if (appConfigToken.isNotBlank()) {
+                strategyConfigStatus = "جارٍ تحميل إعدادات الحساب المحدد..."
+            }
             if (activeScreen == "ai" && appConfigToken.isNotBlank()) localAiStatusLoading = true
             val dashboardData = withContext(Dispatchers.IO) {
                 TradeApiClient.setApiToken(backendApiToken)
@@ -722,7 +751,14 @@ private fun TradeDashboard() {
             }
             dashboardData.first?.let { statsRuntime = it }
             dashboardData.second?.let { statsProviders = it }
-            dashboardData.third?.let { strategyConfig = it }
+            if (appConfigToken.isNotBlank()) {
+                dashboardData.third?.let {
+                    strategyConfig = it
+                    strategyConfigStatus = "تم تحميل إعدادات الحساب المحدد • الإصدار ${it.optInt("revision", 0)}"
+                } ?: run {
+                    strategyConfigStatus = "تعذر تحميل إعدادات الحساب المحدد؛ لم يتم عرض إعدادات الحساب السابق."
+                }
+            }
             if (activeScreen == "ai" && appConfigToken.isNotBlank()) {
                 try {
                     localAiRuntimeStatus = withContext(Dispatchers.IO) {
@@ -732,9 +768,17 @@ private fun TradeDashboard() {
                     localAiStatusLoading = false
                 }
             }
-        } else if (activeScreen == "ai") {
-            localAiStatusLoading = false
-            if (appConfigToken.isBlank()) localAiRuntimeStatus = null
+        } else if (activeScreen in setOf("home", "ai")) {
+            // If the selected account cannot be queried (offline or missing auth),
+            // hide any previously loaded account-scoped configuration.
+            strategyConfig = null
+            if (appConfigToken.isNotBlank()) {
+                strategyConfigStatus = if (backendApiToken.isBlank()) "أدخل مفتاح اتصال التطبيق أولاً." else "تعذر تحميل إعدادات الحساب المحدد؛ تحقق من الاتصال بالخادم."
+            }
+            if (activeScreen == "ai") {
+                localAiStatusLoading = false
+                localAiRuntimeStatus = null
+            }
         }
     }
 
