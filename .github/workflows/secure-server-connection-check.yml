@@ -41,6 +41,7 @@ jobs:
               summary.push(`- Direct proxied /health HTTP status: ${originResponse.status}`);
               summary.push(`- /health response (truncated): ${originBody.slice(0,2000)}`);
               require('fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary.join('\\n')+'\\n');
+              console.log(summary.join('\\n'));
               throw new Error(`Application origin health failed (HTTP ${edge.upstream_status || 'n/a'}); inspect /health response in job summary`);
             }
             const token = process.env.TSL_CONTROL_TOKEN;
