@@ -11,12 +11,42 @@ from collections import defaultdict, deque
 from threading import Lock
 from typing import Deque
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 _EXEMPT = {"/health", "/openapi.json", "/docs", "/redoc"}
 _BUCKETS: dict[str, Deque[float]] = defaultdict(deque)
 _LOCK = Lock()
+
+
+def _error_payload(status: int, code: str, message: str, *, details=None, request_id=None) -> dict:
+    payload = {
+        "detail": message,
+        "error": {"code": code, "message": message, "status": status},
+    }
+    if details:
+        payload["error"]["details"] = details
+    if request_id:
+        payload["error"]["request_id"] = request_id
+    return payload
+
+
+def _safe_request_id(request: Request) -> str | None:
+    value = request.headers.get("x-tsl-request-id", "").strip()
+    if 8 <= len(value) <= 100 and all(ch.isalnum() or ch in "-_." for ch in value):
+        return value
+    return None
+
+
+def _http_error_code(status: int) -> str:
+    return {
+        400: "bad_request", 401: "unauthorized", 403: "forbidden",
+        404: "not_found", 409: "conflict", 413: "payload_too_large",
+        422: "validation_error", 429: "rate_limited",
+        500: "internal_error", 502: "upstream_error",
+        503: "service_unavailable", 504: "upstream_timeout",
+    }.get(status, f"http_{status}")
 
 
 def _truthy(value: str | None) -> bool:
@@ -38,6 +68,9 @@ def install_security(app: FastAPI) -> None:
     Authentication is required by default. Only /health remains public.
     Set TSL_ALLOW_INSECURE_LOCAL_DEV=true only for isolated local development.
     """
+    @app.add_exception_handler(HTTPException, _handle_http_exception)
+    @app.add_exception_handler(RequestValidationError, _handle_validation_error)
+
     @app.middleware("http")
     async def perimeter(request: Request, call_next):
         path = request.url.path
@@ -48,9 +81,11 @@ def install_security(app: FastAPI) -> None:
             if auth.lower().startswith("bearer "):
                 supplied = auth[7:].strip()
             if len(expected) < 32:
-                return JSONResponse({"detail": "API authentication is misconfigured"}, status_code=503)
+                return JSONResponse(_error_payload(503, "api_auth_misconfigured", "API authentication is misconfigured",
+                                                    request_id=_safe_request_id(request)), status_code=503)
             if not supplied or not hmac.compare_digest(supplied, expected):
-                return JSONResponse({"detail": "Authentication required"}, status_code=401,
+                return JSONResponse(_error_payload(401, "unauthorized", "Authentication required",
+                                                    request_id=_safe_request_id(request)), status_code=401,
                                     headers={"WWW-Authenticate": "Bearer"})
 
         max_bytes = _bounded_int("TSL_MAX_REQUEST_BYTES", 16777216, 1, 104857600)
@@ -58,9 +93,11 @@ def install_security(app: FastAPI) -> None:
         if content_length:
             try:
                 if int(content_length) > max_bytes:
-                    return JSONResponse({"detail": "Request body too large"}, status_code=413)
+                    return JSONResponse(_error_payload(413, "payload_too_large", "Request body too large",
+                                                    request_id=_safe_request_id(request)), status_code=413)
             except ValueError:
-                return JSONResponse({"detail": "Invalid Content-Length"}, status_code=400)
+                return JSONResponse(_error_payload(400, "invalid_content_length", "Invalid Content-Length",
+                                                    request_id=_safe_request_id(request)), status_code=400)
 
         limit = _bounded_int("TSL_RATE_LIMIT_PER_MINUTE", 120, 1, 100000)
         now = time.monotonic()
@@ -71,7 +108,35 @@ def install_security(app: FastAPI) -> None:
             while bucket and now - bucket[0] >= 60:
                 bucket.popleft()
             if len(bucket) >= limit:
-                return JSONResponse({"detail": "Rate limit exceeded"}, status_code=429,
+                return JSONResponse(_error_payload(429, "rate_limited", "Rate limit exceeded",
+                                                    request_id=_safe_request_id(request)), status_code=429,
                                     headers={"Retry-After": "60"})
             bucket.append(now)
         return await call_next(request)
+
+
+
+async def _handle_http_exception(request: Request, exc: HTTPException) -> JSONResponse:
+    detail = exc.detail
+    message = detail if isinstance(detail, str) else "Request could not be completed"
+    return JSONResponse(
+        _error_payload(exc.status_code, _http_error_code(exc.status_code), message,
+                       request_id=_safe_request_id(request)),
+        status_code=exc.status_code,
+        headers=exc.headers,
+    )
+
+
+async def _handle_validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+    fields = []
+    for item in exc.errors():
+        fields.append({
+            "location": [str(part) for part in item.get("loc", ())],
+            "message": str(item.get("msg", "Invalid value"))[:200],
+            "type": str(item.get("type", "value_error"))[:80],
+        })
+    return JSONResponse(
+        _error_payload(422, "validation_error", "Request validation failed",
+                       details=fields, request_id=_safe_request_id(request)),
+        status_code=422,
+    )
