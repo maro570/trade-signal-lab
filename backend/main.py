@@ -39,6 +39,7 @@ import research_evidence_store
 from model_registry import model_registry
 from ai_integration_audit import ai_integration_audit
 from security import install_security
+from auth_tokens import admin_token_matches as _admin_token_matches, live_confirmation_matches as _live_confirmation_matches, admin_token_configured as _admin_token_configured, live_confirmation_configured as _live_confirmation_configured
 from exness_api import ExnessReadOnlyClient, ExnessConfigError, ExnessAPIError, configuration_status
 from exness_universe import classify_instrument
 from timeframe_catalog import TIMEFRAMES, TIMEFRAME_SECONDS, EXNESS_CANDLE_TIMEFRAMES
@@ -712,8 +713,7 @@ def _get_latest_android_release():
 
 @app.get("/app-update/latest")
 def app_update_latest(x_admin_token: str = Header(default="")):
-    expected = os.getenv("APP_CONFIG_TOKEN", "").strip()
-    if len(expected) < 32 or not hmac.compare_digest(x_admin_token, expected):
+    if not _admin_token_matches(x_admin_token):
         raise HTTPException(403, detail="رمز إدارة الخادم غير صحيح.")
     latest = _get_latest_android_release()
     return {"version_code": latest["version_code"], "version_name": latest["version_name"],
@@ -723,8 +723,7 @@ def app_update_latest(x_admin_token: str = Header(default="")):
 
 @app.get("/app-update/download")
 def app_update_download(x_admin_token: str = Header(default="")):
-    expected = os.getenv("APP_CONFIG_TOKEN", "").strip()
-    if len(expected) < 32 or not hmac.compare_digest(x_admin_token, expected):
+    if not _admin_token_matches(x_admin_token):
         raise HTTPException(403, detail="رمز إدارة الخادم غير صحيح.")
     latest = _get_latest_android_release()
     if int(latest["asset"].get("size") or 0) > 180 * 1024 * 1024:
@@ -815,10 +814,9 @@ def _persist_exness_credentials(api_key: str, private_key: str, account_id: str,
 @app.post("/exness/api/configure")
 async def exness_api_configure(request: Request, x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     """Save/change Exness API credentials; never echo secrets. Requires HTTPS and APP_CONFIG_TOKEN."""
-    expected = os.getenv("APP_CONFIG_TOKEN", "").strip()
-    if len(expected) < 32:
+    if not _admin_token_configured():
         raise HTTPException(503, "In-app Exness setup is disabled. Configure APP_CONFIG_TOKEN on the backend.")
-    if not hmac.compare_digest(x_admin_token, expected):
+    if not _admin_token_matches(x_admin_token):
         raise HTTPException(403, "Invalid app configuration token")
     if not _request_uses_https(request) and (request.client.host if request.client else "") not in {"127.0.0.1", "::1", "testclient"}:
         raise HTTPException(400, "Exness credentials may only be submitted over HTTPS")
@@ -1076,8 +1074,7 @@ def exness_execution_cost_diagnostics(
     x_admin_token: str = Header(default="", alias="X-Admin-Token"),
 ):
     """Read-only observed spread/commission audit; never estimates missing slippage."""
-    expected = os.getenv("APP_CONFIG_TOKEN", "").strip()
-    if len(expected) < 32 or not hmac.compare_digest(x_admin_token, expected):
+    if not _admin_token_matches(x_admin_token):
         raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required for execution-cost diagnostics")
     if account_mode not in {"demo", "real"}:
         raise HTTPException(status_code=422, detail="account_mode must be demo or real")
@@ -1911,8 +1908,7 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
         raise HTTPException(423, detail=f"Live trading for {account_mode or 'legacy'} profile is disabled on the backend. No order was sent.")
     if not _live_execution_journal_persistent():
         raise HTTPException(423, detail="Durable live execution journal storage is not confirmed; no new position was sent.")
-    confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
-    if len(confirmation) < 32 or not hmac.compare_digest(x_live_trade_confirm, confirmation):
+    if not _live_confirmation_matches(x_live_trade_confirm):
         raise HTTPException(403, detail="Explicit live-trade confirmation is required")
     # Conservative deployment cap; this supplements instrument conditions,
     # the finalized-deal daily-loss gate, and asynchronous operation reconciliation.
@@ -2101,8 +2097,7 @@ def exness_live_close_position(position_id: str, account_mode: Optional[str] = N
     live_flag = "LIVE_TRADING_DEMO_ENABLED" if account_mode == "demo" else "LIVE_TRADING_REAL_ENABLED"
     if os.getenv(live_flag, "false").strip().lower() != "true":
         raise HTTPException(423, detail=f"Live trading for {account_mode or 'legacy'} profile is disabled on the backend")
-    confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
-    if len(confirmation) < 32 or not hmac.compare_digest(x_live_trade_confirm, confirmation):
+    if not _live_confirmation_matches(x_live_trade_confirm):
         raise HTTPException(403, detail="Explicit live-trade confirmation is required")
     if not re.fullmatch(r"[0-9]{1,20}", position_id):
         raise HTTPException(422, detail="Invalid position_id")
@@ -3556,8 +3551,7 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
     if req.account_mode not in {"demo", "real"}:
         raise HTTPException(422, "Select the saved Exness Demo or Real account profile")
     if req.timeframe not in auto_live.INTERVALS: raise HTTPException(422, "Supported timeframes: 1m, 5m, 15m, 30m, 1h, 4h")
-    confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
-    if len(confirmation) < 32 or not hmac.compare_digest(x_live_trade_confirm, confirmation):
+    if not _live_confirmation_matches(x_live_trade_confirm):
         raise HTTPException(403, "Explicit live-trade confirmation is required")
     if not exness_profile_status().get(req.account_mode, {}).get("configured"):
         raise HTTPException(422, f"{req.account_mode} Exness profile is not configured")
@@ -3651,8 +3645,7 @@ def exness_live_auto_research_start(
     x_admin_token: str = Header(default="", alias="X-Admin-Token"),
 ):
     """Arm a read-only research cycle; this mode can never create or approve orders."""
-    expected = os.getenv("APP_CONFIG_TOKEN", "").strip()
-    if len(expected) < 32 or not hmac.compare_digest(x_admin_token, expected):
+    if not _admin_token_matches(x_admin_token):
         raise HTTPException(403, "Valid X-Admin-Token is required")
     if req.account_mode not in {"demo", "real"}:
         raise HTTPException(422, "Select the saved Exness Demo or Real profile")
@@ -3693,8 +3686,7 @@ def exness_live_auto_approval_mode(req: AutoLiveApprovalModeRequest,
 def _exness_live_auto_approval_mode_locked(req: AutoLiveApprovalModeRequest,
                                            x_live_trade_confirm: str) -> dict[str, Any]:
     """Change per-trade confirmation policy without starting or placing an order."""
-    confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
-    if len(confirmation) < 32 or not hmac.compare_digest(x_live_trade_confirm, confirmation):
+    if not _live_confirmation_matches(x_live_trade_confirm):
         raise HTTPException(403, "Explicit settings confirmation is required")
     st = auto_live.get_state()
     if st.get("armed") != "1":
@@ -3759,8 +3751,7 @@ def _exness_live_auto_approve_locked(req: AutoLiveCandidateDecision,
                                      x_live_trade_confirm: str) -> dict[str, Any]:
     """Execute only the exact, unexpired candidate explicitly approved by the user."""
     st = auto_live.get_state()
-    confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
-    if len(confirmation) < 32 or not hmac.compare_digest(x_live_trade_confirm, confirmation):
+    if not _live_confirmation_matches(x_live_trade_confirm):
         raise HTTPException(403, "Explicit trade approval is required")
     if st.get("armed") != "1":
         raise HTTPException(423, "Auto-trading is stopped; no order was sent")
@@ -6407,10 +6398,9 @@ async def ai_configure_endpoint(request: Request, x_admin_token: str = Header(de
     """Configure a provider from the mobile app; requires a server-side admin token.
     Parse the secret manually so validation errors never echo an API key back to the client.
     """
-    expected = os.getenv("APP_CONFIG_TOKEN", "").strip()
-    if len(expected) < 32:
+    if not _admin_token_configured():
         raise HTTPException(503, "In-app key setup is disabled. Set a random APP_CONFIG_TOKEN of at least 32 characters in backend/.env.")
-    if not hmac.compare_digest(x_admin_token, expected):
+    if not _admin_token_matches(x_admin_token):
         raise HTTPException(403, "Invalid app configuration token")
     try:
         payload = await request.json()
@@ -6604,8 +6594,7 @@ def eight_engine_ensemble_endpoint(
     x_admin_token: str = Header(default="", alias="X-Admin-Token"),
 ):
     """Run the configured subset of local engines in isolated processes; research only."""
-    expected = os.getenv("APP_CONFIG_TOKEN", "").strip()
-    if len(expected) < 32 or not hmac.compare_digest(x_admin_token, expected):
+    if not _admin_token_matches(x_admin_token):
         raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required for eight-engine inference")
     if len(req.candles) < 512:
         raise HTTPException(status_code=422, detail="Eight-engine inference requires at least 512 chronological candles")
@@ -6635,8 +6624,7 @@ def eight_engine_strategy_consensus_endpoint(
     x_admin_token: str = Header(default="", alias="X-Admin-Token"),
 ):
     """Run the eight local models and six OHLC strategies as one research-only decision."""
-    expected = os.getenv("APP_CONFIG_TOKEN", "").strip()
-    if len(expected) < 32 or not hmac.compare_digest(x_admin_token, expected):
+    if not _admin_token_matches(x_admin_token):
         raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required for ensemble inference")
     if len(req.candles) < 512:
         raise HTTPException(status_code=422, detail="Consensus requires at least 512 chronological candles")
