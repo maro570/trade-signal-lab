@@ -4,8 +4,12 @@ import hmac
 import os
 
 def _tokens(primary_name: str) -> tuple[str, ...]:
-    values = (os.getenv(primary_name, "").strip(), os.getenv("APP_CONFIG_TOKEN", "").strip())
-    return tuple(dict.fromkeys(v for v in values if len(v) >= 32))
+    primary = os.getenv(primary_name, "").strip()
+    if len(primary) >= 32:
+        # Once the dedicated secret is configured, do not accept the shared legacy token.
+        return (primary,)
+    legacy = os.getenv("APP_CONFIG_TOKEN", "").strip()
+    return (legacy,) if len(legacy) >= 32 else ()
 
 def _matches(supplied: str, primary_name: str) -> bool:
     candidate = (supplied or "").strip()
