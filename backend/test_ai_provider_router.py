@@ -498,7 +498,11 @@ def test_unknown_provider_is_rejected_by_all_provider_request_models():
         main.AIProviderTestRequest(provider="unknown")
     with pytest.raises(ValidationError):
         main.AIReviewRequest(
-            analysis=main.AnalyzeRequest(symbol="EURUSD", timeframe="1m", candles=make_candles(60)),
+            analysis=main.AnalyzeRequest(
+                symbol="EURUSD", timeframe="1m",
+                candles=[{"open": 1.0, "high": 1.01, "low": 0.99, "close": 1.005}
+                         for _ in range(50)],
+            ),
             providers=["unknown"],
         )
 
