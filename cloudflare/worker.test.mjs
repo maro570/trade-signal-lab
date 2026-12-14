@@ -274,3 +274,22 @@ test("backend origin is required and must be HTTPS and explicitly allowlisted", 
     assert.equal(calls, 0);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+
+test("proxy overwrites client supplied edge secret with configured secret", async () => {
+  const originalFetch = globalThis.fetch;
+  let observed = "";
+  globalThis.fetch = async request => {
+    observed = new Request(request).headers.get("x-tsl-edge-secret") || "";
+    return new Response("ok", { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(
+      request("/health", { headers: { "x-tsl-edge-secret": "attacker-value" } }),
+      { TSL_BACKEND_ORIGIN: "https://api.example.test", TSL_BACKEND_ALLOWED_HOSTS: "api.example.test",
+        TSL_EDGE_ORIGIN_SECRET: "s".repeat(40) },
+    );
+    assert.equal(response.status, 200);
+    assert.equal(observed, "s".repeat(40));
+  } finally { globalThis.fetch = originalFetch; }
+});
