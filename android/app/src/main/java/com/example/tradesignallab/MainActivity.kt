@@ -762,10 +762,10 @@ private fun TradeDashboard() {
                 statsAiEvents = values[4] as? JSONArray
                 strategyConfig = values[5] as? JSONObject
                 strategyConfigHistory = values[6] as? JSONArray ?: JSONArray()
-                strategyConfigStatus = if (strategyConfig != null) "تم تحميل الإعدادات المحفوظة • الإصدار ${strategyConfig?.optInt("revision", 0)}" else "تعذر تحميل إعدادات الاستراتيجيات؛ تحقق من APP_CONFIG_TOKEN."
+                strategyConfigStatus = if (strategyConfig != null) "تم تحميل الإعدادات المحفوظة • الإصدار ${strategyConfig?.optInt("revision", 0)}" else "تعذر تحميل إعدادات الاستراتيجيات؛ تحقق من TSL_ADMIN_TOKEN."
                 engineConfig = values[7] as? JSONObject
                 engineConfigHistory = values[8] as? JSONArray ?: JSONArray()
-                engineConfigStatus = if (engineConfig != null) "تم تحميل إعدادات المحركات • الإصدار ${engineConfig?.optInt("revision", 0)}" else "تعذر تحميل إعدادات المحركات؛ تحقق من APP_CONFIG_TOKEN."
+                engineConfigStatus = if (engineConfig != null) "تم تحميل إعدادات المحركات • الإصدار ${engineConfig?.optInt("revision", 0)}" else "تعذر تحميل إعدادات المحركات؛ تحقق من TSL_ADMIN_TOKEN."
                 demoOptimization = values[9] as? JSONObject
                 realHistorySnapshot = values[10] as? JSONObject
                 researchEvidence = values[11] as? JSONObject
@@ -780,7 +780,7 @@ private fun TradeDashboard() {
                 }
                 demoOptimizationStatus = if (demoOptimization != null) "مقترحات تحسين منفصلة للحساب المحدد • لا تغييرات تلقائية" else "لا توجد بيانات كافية أو تعذر تحميل الاقتراحات."
                 statsLoadText = if (adminToken.isBlank()) {
-                    "تم تحميل أداء المحركات ومزودي AI. أدخل APP_CONFIG_TOKEN لعرض نتائج الاستراتيجيات وسجل مراجعات AI."
+                    "تم تحميل أداء المحركات ومزودي AI. أدخل TSL_ADMIN_TOKEN لعرض نتائج الاستراتيجيات وسجل مراجعات AI."
                 } else {
                     "تم تحديث تقارير الأداء • ${java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())}"
                 }
@@ -849,7 +849,7 @@ private fun TradeDashboard() {
     LaunchedEffect(activeScreen, baseUrl, adminToken, analysisHistoryRefreshTrigger) {
         if (activeScreen == "analysis") {
             if (adminToken.isBlank()) {
-                analysisHistoryStatus = "أدخل APP_CONFIG_TOKEN لقراءة سجل التحليل المحفوظ على الخادم."
+                analysisHistoryStatus = "أدخل TSL_ADMIN_TOKEN لقراءة سجل التحليل المحفوظ على الخادم."
             } else {
                 analysisHistoryLoading = true
                 analysisHistoryStatus = "جارٍ تحميل آخر 200 حدث محفوظ..."
