@@ -6377,7 +6377,7 @@ async def ai_configure_endpoint(request: Request, x_admin_token: str = Header(de
     Parse the secret manually so validation errors never echo an API key back to the client.
     """
     if not _admin_token_configured():
-        raise HTTPException(503, "In-app key setup is disabled. Set a random APP_CONFIG_TOKEN of at least 32 characters in backend/.env.")
+        raise HTTPException(503, "In-app key setup is disabled. Set TSL_ADMIN_TOKEN (or keep APP_CONFIG_TOKEN during client migration) in backend secrets.")
     if not _admin_token_matches(x_admin_token):
         raise HTTPException(403, "Invalid app configuration token")
     try:
