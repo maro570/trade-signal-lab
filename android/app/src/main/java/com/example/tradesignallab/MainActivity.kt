@@ -305,6 +305,34 @@ private fun TradeDashboard() {
     var liveTimeframe by remember { mutableStateOf("5m") }
     var statsConfigScope by remember { mutableStateOf("") }
 
+    LaunchedEffect(activeScreen, serverConnected, baseUrl, appConfigToken) {
+        if (activeScreen == "stats" && serverConnected && appConfigToken.isNotBlank()) {
+            val demoStatus = withContext(Dispatchers.IO) {
+                runCatching { TradeApiClient.demoHistoryStatus(baseUrl, appConfigToken) }
+            }
+            demoStatus.onSuccess { snapshot ->
+                demoHistorySnapshot = snapshot
+                demoHistoryStatusText = when (snapshot.optString("status")) {
+                    "skipped_no_demo_profile" -> "حساب Demo غير مربوط بعد."
+                    "blocked_gateway_update_required" -> "سجل Demo متوقف: يلزم تحديث Exness Gateway."
+                    else -> "سجل Demo محفوظ منفصلًا • ${snapshot.optInt("deals_stored", 0)} حدث • مزامنة ${snapshot.optString("sync_state", "غير مبدوء")}"
+                }
+            }.onFailure { demoHistoryStatusText = "تعذر تحميل سجل Demo: ${it.message}" }
+
+            val realStatus = withContext(Dispatchers.IO) {
+                runCatching { TradeApiClient.realHistoryStatus(baseUrl, appConfigToken) }
+            }
+            realStatus.onSuccess { snapshot ->
+                realHistorySnapshot = snapshot
+                realHistoryStatusText = when (snapshot.optString("status")) {
+                    "skipped_no_real_profile" -> "حساب Real غير مربوط بعد."
+                    "blocked_gateway_update_required" -> "سجل Real متوقف: يلزم تحديث Exness Gateway."
+                    else -> "سجل Real محفوظ في مساحة منفصلة • ${snapshot.optInt("deals_stored", 0)} حدث • قراءة فقط."
+                }
+            }.onFailure { realHistoryStatusText = "تعذر تحميل سجل Real: ${it.message}" }
+        }
+    }
+
     // Keep the read-only Exness live feeds tied to the visible dashboard lifecycle.
     DisposableEffect(serverConnected, baseUrl, backendApiToken, liveInstrument, liveAccountMode, activeScreen, exnessStreamReconnectTrigger) {
         if (!serverConnected || backendApiToken.isBlank() || activeScreen != "home") {
@@ -438,6 +466,9 @@ private fun TradeDashboard() {
     var aiChatInput by remember { mutableStateOf("") }
     var aiChatBusy by remember { mutableStateOf(false) }
     var aiChatStatus by remember { mutableStateOf("العقل المحلي على الخادم هو الاختيار الافتراضي. المحادثة استشارية فقط.") }
+    var demoHistorySnapshot by remember { mutableStateOf<JSONObject?>(null) }
+    var demoHistoryStatusText by remember { mutableStateOf("سجل Demo لم يُفحص بعد.") }
+    var demoHistoryBusy by remember { mutableStateOf(false) }
     var realHistorySnapshot by remember { mutableStateOf<JSONObject?>(null) }
     var realHistoryStatusText by remember { mutableStateOf("سجل Real لم يُفحص بعد.") }
     var realHistoryBusy by remember { mutableStateOf(false) }
@@ -2089,8 +2120,56 @@ private fun TradeDashboard() {
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("يلزم التحقق من العمولة والرسوم والسواب وعملة الحساب ومطابقة كل إغلاق بصفقته. يظل Demo وReal منفصلين، ولا تُستخدم أرقام تقديرية.",
                                     style = MaterialTheme.typography.labelSmall, color = Color(0xFFB8C9D8))
+                                Text("حالة Demo: " + demoHistoryStatusText,
+                                    style = MaterialTheme.typography.labelSmall, color = Color(0xFF9CB5C4))
                                 Text("حالة Real: " + realHistoryStatusText,
                                     style = MaterialTheme.typography.labelSmall, color = Color(0xFF9CB5C4))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            demoHistoryBusy = true
+                                            scope.launch {
+                                                val synced = withContext(Dispatchers.IO) {
+                                                    runCatching { TradeApiClient.syncDemoHistory(baseUrl, appConfigToken) }
+                                                }
+                                                synced.onSuccess { snapshot ->
+                                                    demoHistorySnapshot = snapshot
+                                                    demoHistoryStatusText = "مزامنة Demo: ${snapshot.optString("status")} • ${snapshot.optInt("pages_read", 0)} صفحات • ${snapshot.optInt("items_scanned", 0)} أحداث • مستورد للتعلم: ${snapshot.optInt("outcomes_imported", 0)}"
+                                                }.onFailure {
+                                                    demoHistoryStatusText = "تعذر مزامنة Demo: ${it.message}"
+                                                }
+                                                demoHistoryBusy = false
+                                            }
+                                        },
+                                        enabled = serverConnected && appConfigToken.isNotBlank() && !demoHistoryBusy,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        if (demoHistoryBusy) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
+                                        else Text("مزامنة Demo")
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            realHistoryBusy = true
+                                            scope.launch {
+                                                val synced = withContext(Dispatchers.IO) {
+                                                    runCatching { TradeApiClient.syncRealHistory(baseUrl, appConfigToken) }
+                                                }
+                                                synced.onSuccess { snapshot ->
+                                                    realHistorySnapshot = snapshot
+                                                    realHistoryStatusText = "مزامنة Real للقراءة فقط: ${snapshot.optString("status")} • ${snapshot.optInt("pages_read", 0)} صفحات • ${snapshot.optInt("items_scanned", 0)} أحداث • لا تنفيذ أوامر."
+                                                }.onFailure {
+                                                    realHistoryStatusText = "تعذر مزامنة Real: ${it.message}"
+                                                }
+                                                realHistoryBusy = false
+                                            }
+                                        },
+                                        enabled = serverConnected && appConfigToken.isNotBlank() && !realHistoryBusy,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        if (realHistoryBusy) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
+                                        else Text("مزامنة Real • قراءة فقط")
+                                    }
+                                }
                             }
                         }
                         Surface(
