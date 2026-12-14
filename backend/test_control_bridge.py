@@ -158,3 +158,40 @@ def test_events_allow_only_system_or_demo_and_bound_limit(monkeypatch):
     assert "must-not-leak" not in response.text
     assert "sensitive-account-id" not in response.text
     assert "private payload" not in response.text
+
+
+def test_app_api_token_is_not_a_control_token_fallback(monkeypatch):
+    app = FastAPI()
+    app.include_router(control_bridge.router)
+    monkeypatch.delenv("TSL_CONTROL_TOKEN", raising=False)
+    monkeypatch.setenv("TSL_API_TOKEN", TOKEN)
+    client = TestClient(app)
+    response = client.get(
+        "/__tsl/control/health",
+        headers={"X-TSL-Control-Token": TOKEN},
+    )
+    assert response.status_code == 503
+
+
+def test_short_control_secret_fails_closed(monkeypatch):
+    app = FastAPI()
+    app.include_router(control_bridge.router)
+    monkeypatch.setenv("TSL_CONTROL_TOKEN", "too-short")
+    client = TestClient(app)
+    response = client.get(
+        "/__tsl/control/health",
+        headers={"X-TSL-Control-Token": "too-short"},
+    )
+    assert response.status_code == 503
+
+
+def test_control_router_is_mounted_on_the_real_fastapi_app(monkeypatch):
+    import main
+
+    monkeypatch.setenv("TSL_CONTROL_TOKEN", TOKEN)
+    response = TestClient(main.app).get(
+        "/__tsl/control/health",
+        headers={"X-TSL-Control-Token": TOKEN},
+    )
+    assert response.status_code == 200
+    assert response.json()["read_only"] is True
