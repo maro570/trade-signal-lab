@@ -1,0 +1,78 @@
+name: Secure server connection check
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify the read-only Cloudflare gateway and backend
+        env:
+          TSL_CONTROL_TOKEN: ${{ secrets.TSL_CONTROL_TOKEN }}
+        run: |
+          node <<'NODE'
+          async function json(response, label) {
+            const body = await response.text();
+            if (!response.ok) throw new Error(`${label} HTTP ${response.status}`);
+            try { return JSON.parse(body); }
+            catch { throw new Error(`${label} returned invalid JSON`); }
+          }
+          async function main() {
+            const token = process.env.TSL_CONTROL_TOKEN;
+            if (!token || token.length < 32 || token.length > 128) {
+              throw new Error('Missing or invalid GitHub Actions secret: TSL_CONTROL_TOKEN');
+            }
+            const endpoint = 'https://trade-signal-lab.maroahmed570.workers.dev/blitz-mcp';
+            const headers = {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json',
+              Accept: 'application/json'
+            };
+            async function rpc(id, method, params = {}) {
+              const response = await fetch(endpoint, {
+                method: 'POST', headers,
+                body: JSON.stringify({ jsonrpc: '2.0', id, method, params })
+              });
+              return json(response, `MCP ${method}`);
+            }
+            const init = await rpc(1, 'initialize', {
+              protocolVersion: '2025-03-26', capabilities: {},
+              clientInfo: { name: 'tsl-server-connection-check', version: '1.0.0' }
+            });
+            if (!init?.result?.serverInfo?.name) throw new Error('MCP initialization failed');
+            const listed = await rpc(2, 'tools/list');
+            const expected = ['tsl_health','tsl_supervisor_status','tsl_local_ai_status','tsl_recent_events'];
+            const actual = (listed?.result?.tools || []).map(x => x.name).sort();
+            if (actual.length !== expected.length || expected.slice().sort().some((x,i)=>x!==actual[i])) {
+              throw new Error('Read-only tool allowlist mismatch');
+            }
+            const summary = ['# Trade Signal Lab — server connection check', '',
+              '- Cloudflare Worker authentication: successful',
+              '- MCP initialization: successful',
+              '- Read-only allowlist: exactly four tools'];
+            const calls = [
+              ['tsl_health', {}],
+              ['tsl_supervisor_status', {}],
+              ['tsl_local_ai_status', {}],
+              ['tsl_recent_events', { account_mode: 'system', limit: 10 }]
+            ];
+            for (let i=0;i<calls.length;i++) {
+              const [name,args]=calls[i];
+              const result=await rpc(i+3,'tools/call',{name,arguments:args});
+              if (result?.error || result?.result?.isError) {
+                throw new Error(`${name} failed: ${result?.error?.message || result?.result?.content?.[0]?.text || 'read failed'}`);
+              }
+              const data=result?.result?.structuredContent;
+              if (!data || typeof data !== 'object') throw new Error(`${name} returned no structured data`);
+              summary.push(`- ${name}: ${data.status || data.state || data.readiness || 'response received'}`);
+              if (name === 'tsl_health') summary.push(`- Backend health payload: ${JSON.stringify(data).slice(0,1200)}`);
+              if (name === 'tsl_supervisor_status') summary.push(`- Supervisor payload: ${JSON.stringify(data).slice(0,1600)}`);
+              if (name === 'tsl_local_ai_status') summary.push(`- Local AI payload: ${JSON.stringify(data).slice(0,1200)}`);
+              if (name === 'tsl_recent_events') summary.push(`- Recent system events returned: ${Array.isArray(data.events) ? data.events.length : 'response received'}`);
+            }
+            require('fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary.join('\n')+'\n');
+          }
+          main().catch(e=>{console.error(e.message);process.exit(1);});
+          NODE
