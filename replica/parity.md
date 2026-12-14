@@ -43,8 +43,7 @@ Updated 15 December 2026 after the latest backend regression run. This score mea
 - Six-timeframe confluence: all six supported frames are ranked; higher frames can veto; lower frames cannot reverse the primary plan. Dedicated endpoint and resolver regression tests passed.
 - Exness key rotation: legacy per-account encrypted files remain readable during key cutover; new saves use the dedicated key and rewrite both Demo/Real profiles. Rotation and no-overwrite regression tests passed.
 - Backend regression suite: **passed** on commit `5e4a4e1` (run 1068).
-- Ruff critical gate, targeted Mypy gate and Cloudflare Worker security tests: **passed** on the preceding checked run.
-- Gitleaks secret scan: **passed** on commit `5e4a4e1`.
+- Ruff critical gate, targeted Mypy gate, Cloudflare Worker security tests and Gitleaks secret scan: **all passed** on commit `5e4a4e1`.
 - Android: unit tests passed on an earlier commit; lint was cancelled. The latest token-label UI edits still need a successful Android lint/build run.
 
 ## Top five next tasks
