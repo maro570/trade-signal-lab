@@ -32,7 +32,7 @@ def evaluate_position_series(
 
     previous = np.concatenate((np.array([0.0]), weights[:-1]))
     turnover = np.abs(weights - previous)
-    costs = turnover * (float(round_trip_cost_bps) / 10000.0)
+    costs = turnover * (float(round_trip_cost_bps) / 2.0 / 10000.0)
     net_returns = weights * returns - costs
     if (net_returns <= -1.0).any():
         raise ValueError("net_bar_return_would_erase_equity")
@@ -43,7 +43,7 @@ def evaluate_position_series(
         "bars": int(len(returns)),
         "turnover": round(float(turnover.sum()), 8),
         "position_changes": int(np.count_nonzero(turnover > 1e-12)),
-        "total_cost_bps": round(float(turnover.sum() * float(round_trip_cost_bps)), 6),
+        "total_cost_bps": round(float(turnover.sum() * float(round_trip_cost_bps) / 2.0), 6),
         "total_return_pct": round(float((equity[-1] - 1.0) * 100.0), 8),
         "max_drawdown_pct": round(float(drawdowns.min() * 100.0), 8),
         "orders_sent": False,
