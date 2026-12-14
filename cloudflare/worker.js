@@ -124,7 +124,8 @@ async function handleMcpRequest(request, env, requestId) {
     });
   }
   const contentType = request.headers.get("content-type") || "";
-  if (!/^application\\/json(?:\\s*;|$)/i.test(contentType)) {
+  const mediaType = contentType.split(";")[0].trim().toLowerCase();
+  if (mediaType !== "application/json") {
     return new Response("Content-Type must be application/json", { status: 415, headers: { "cache-control": "no-store" } });
   }
   const declaredLength = Number(request.headers.get("content-length") || 0);
