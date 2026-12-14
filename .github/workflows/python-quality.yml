@@ -50,3 +50,6 @@ jobs:
         continue-on-error: true
         working-directory: backend
         run: mypy . --ignore-missing-imports --follow-imports=silent --no-error-summary
+      - name: Type-check newly isolated security and routing modules
+        working-directory: backend
+        run: mypy auth_tokens.py app_version.py health_routes.py model_routes.py --ignore-missing-imports --follow-imports=silent
