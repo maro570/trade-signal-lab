@@ -117,17 +117,15 @@ async def capture_server_errors(request: Request, call_next):
 
 
 def _request_uses_https(request: Request) -> bool:
-    """Honor forwarded HTTPS only when explicitly enabled for the proxy."""
+    """Trust forwarded HTTPS only when the request carries the shared edge secret."""
     if request.url.scheme.lower() == "https":
         return True
-    trusted = os.getenv(
-        "TSL_TRUST_PROXY_HEADERS", "false"
-    ).strip().lower() in {"1", "true", "yes", "on"}
-    if not trusted:
+    trusted = os.getenv("TSL_TRUST_PROXY_HEADERS", "false").strip().lower() in {"1", "true", "yes", "on"}
+    expected = os.getenv("TSL_EDGE_ORIGIN_SECRET", "").strip()
+    supplied = request.headers.get("x-tsl-edge-secret", "").strip()
+    if not trusted or len(expected) < 32 or not supplied or not hmac.compare_digest(supplied, expected):
         return False
-    forwarded = request.headers.get(
-        "x-forwarded-proto", ""
-    ).split(",", 1)[0].strip().lower()
+    forwarded = request.headers.get("x-forwarded-proto", "").split(",", 1)[0].strip().lower()
     return forwarded == "https"
 
 
@@ -3347,7 +3345,8 @@ def _auto_live_cycle_for_active_account() -> dict:
                     "broker_execution": "awaiting_explicit_trade_approval",
                     "expires_at": int(time.time()) + interval * 2,
                 })
-                if st.get("require_trade_approval", "1") == "1":
+                unattended_enabled = os.getenv("LIVE_AUTO_UNATTENDED_ORDERS_ENABLED", "false").strip().lower() == "true"
+                if st.get("require_trade_approval", "1") == "1" or not unattended_enabled:
                     auto_live.set_state(
                         pending_candidate=json.dumps(candidate, separators=(",", ":"), ensure_ascii=False),
                         pending_expires_at=candidate["expires_at"],
@@ -3369,7 +3368,8 @@ def _auto_live_cycle_for_active_account() -> dict:
                 scan_recent_candidates=json.dumps(recent[:100], separators=(",", ":"), ensure_ascii=False),
                 last_decision="SIGNAL_CANDIDATE", last_reason=reason, last_run_at=now,
             )
-            if not research_only and st.get("require_trade_approval", "1") == "0":
+            unattended_enabled = os.getenv("LIVE_AUTO_UNATTENDED_ORDERS_ENABLED", "false").strip().lower() == "true"
+            if not research_only and st.get("require_trade_approval", "1") == "0" and unattended_enabled:
                 try:
                     broker_result = _auto_live_execute_candidate(candidate)
                 except Exception as exc:
@@ -3700,6 +3700,8 @@ def _exness_live_auto_approval_mode_locked(req: AutoLiveApprovalModeRequest,
     if st.get("armed") != "1":
         raise HTTPException(423, "Start the selected account auto-trading engine before changing its trade confirmation policy")
     if not req.require_trade_approval:
+        if os.getenv("LIVE_AUTO_UNATTENDED_ORDERS_ENABLED", "false").strip().lower() != "true":
+            raise HTTPException(423, "Unattended automatic orders are disabled by the backend; explicit per-trade approval remains required")
         mode = st.get("account_mode")
         if mode not in {"demo", "real"}:
             raise HTTPException(423, "Select a saved Exness Demo or Real profile before enabling automatic execution")
