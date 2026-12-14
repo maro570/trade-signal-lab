@@ -4538,7 +4538,7 @@ async def exness_api_transaction_events(websocket: WebSocket, account_mode: str 
 
 @app.get("/engine/info")
 def engine_info():
-    return {"version":"1.34.30","timeframes":list(TIMEFRAMES),
+    return {"version":API_VERSION,"timeframes":list(TIMEFRAMES),
       "modes":["forex"],"risk_profile":"low",
             "strategies":["EMA trend","MACD momentum","RSI filter","Bollinger mean context","Stochastic filter","Pin Bar","Engulfing","Breakout/Retest context","Liquidity sweep heuristic","ADX regime filter","Supertrend","Ichimoku context","CCI momentum","Williams %R filter","Aroon trend","Donchian breakout","Keltner breakout","DeMarker pressure","Bulls/Bears Power","ROC momentum","Awesome Oscillator"],
       "indicator_calculation_endpoint":"indicator_values is included in POST /analyze responses",
