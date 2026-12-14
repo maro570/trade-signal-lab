@@ -219,3 +219,22 @@ def test_rejected_control_token_attempt_is_audited_without_token_value(monkeypat
     assert response.status_code == 401
     assert "control_bridge_auth_rejected" in caplog.text
     assert "wrong-token" not in caplog.text
+
+
+def test_backend_token_comparison_uses_fixed_length_padded_bytes(monkeypatch):
+    from starlette.requests import Request
+    monkeypatch.setenv("TSL_CONTROL_TOKEN", TOKEN)
+    observed = {}
+    original = control_bridge.hmac.compare_digest
+
+    def spy(left, right):
+        observed["lengths"] = (len(left), len(right))
+        return original(left, right)
+
+    monkeypatch.setattr(control_bridge.hmac, "compare_digest", spy)
+    request = Request({"type": "http", "method": "GET", "path": "/__tsl/control/health",
+                       "headers": [], "query_string": b"", "server": ("test", 80),
+                       "client": ("test", 1234), "scheme": "http"})
+    with pytest.raises(Exception):
+        control_bridge._authorize("x", request, "test")
+    assert observed["lengths"] == (128, 128)
