@@ -16,6 +16,9 @@
 | Current Android client source | navigation, account selector, top bar, operational pipeline | https://github.com/maro570/trade-signal-lab/blob/main/android/app/src/main/java/com/example/tradesignallab/MainActivity.kt |
 | Current backend source | Exness, research, supervisor, AI, risk and history routes | https://github.com/maro570/trade-signal-lab/blob/main/backend/main.py |
 | Exness API public overview | broker capability and account eligibility | https://get.exness.help/hc/en-us/articles/27866287512476-Exness-API |
+| TradeLens: AI Chart Analysis | app store feature inventory for the exact previously referenced package | https://play.google.com/store/apps/details?id=com.forex.chart.analysis.ai |
+| Forex AI - Trading Signals | public listing for live alerts and structured analysis UX | https://play.google.com/store/apps/details?id=com.aination.forexai |
+| Chart AI - Trading Analysis | public listing for separate analysis and signal modes | https://play.google.com/store/apps/details?id=com.dlchartai.analyze |
 | NautilusTrader | event-driven backtest/live parity pattern | https://github.com/nautechsystems/nautilus_trader |
 | Freqtrade | dry-run, backtesting, hyperopt and ML research patterns | https://github.com/freqtrade/freqtrade |
 | Trading-Signal-Server | multi-model signal, dashboard and backtest patterns | https://github.com/haidarali0/Trading-Signal-Server |
