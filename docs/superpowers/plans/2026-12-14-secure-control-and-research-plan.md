@@ -62,9 +62,9 @@
 - Modify: `research/forecast_benchmark.py`, `research/drift_report.py`
 - Create: `research/tests/test_rolling_origin.py`, `research/tests/test_drift_report.py`
 
-- [ ] Add expanding rolling-origin folds with strict chronological boundaries.
-- [ ] Add one-sided Page-Hinkley monitoring over matured forecast sMAPE.
-- [ ] Keep the output advisory-only and separate by account/cohort.
+- [x] Add expanding rolling-origin folds with strict chronological boundaries.
+- [x] Add one-sided Page-Hinkley monitoring over matured forecast sMAPE.
+- [x] Keep the output advisory-only and separate by account/cohort.
 - [ ] Run the isolated research test suite.
 
 ### Task 4: Architecture documentation and integration boundaries
