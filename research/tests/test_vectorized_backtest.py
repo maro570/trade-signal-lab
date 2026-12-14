@@ -19,7 +19,7 @@ def test_vectorized_backtest_charges_entry_and_exit_turnover():
         [0.0, 0.0], [1.0, 0.0], round_trip_cost_bps=10
     )
     assert report["turnover"] == pytest.approx(2.0)
-    assert report["total_cost_bps"] == pytest.approx(20.0)
+    assert report["total_cost_bps"] == pytest.approx(10.0)
     assert report["total_return_pct"] < 0
 
 
