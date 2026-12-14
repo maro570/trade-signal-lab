@@ -235,6 +235,7 @@ def test_backend_token_comparison_uses_fixed_length_padded_bytes(monkeypatch):
     request = Request({"type": "http", "method": "GET", "path": "/__tsl/control/health",
                        "headers": [], "query_string": b"", "server": ("test", 80),
                        "client": ("test", 1234), "scheme": "http"})
-    with pytest.raises(Exception):
+    with pytest.raises(control_bridge.HTTPException) as error:
         control_bridge._authorize("x", request, "test")
+    assert error.value.status_code == 401
     assert observed["lengths"] == (128, 128)
