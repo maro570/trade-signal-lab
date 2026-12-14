@@ -241,7 +241,7 @@ private fun TradeDashboard() {
     var serverProbeTrigger by remember { mutableIntStateOf(0) }
     var manualRefreshTrigger by remember { mutableIntStateOf(0) }
     var aiReviewText by remember { mutableStateOf("يختار الخادم مزود AI واحدًا للمراجعة، مع تدوير الاستخدام والانتقال إلى بديل عند نفاد الحصة أو فشل الاتصال.") }
-    var appConfigToken by remember { mutableStateOf(SecureTokenStore.readAppConfigToken(context)) }
+    var adminToken by remember { mutableStateOf(SecureTokenStore.readAdminToken(context)) }
     var appUpdateStatus by remember { mutableStateOf("تحقق من وجود إصدار أحدث للتطبيق.") }
     var appUpdateInfo by remember { mutableStateOf<JSONObject?>(null) }
     var appUpdateBusy by remember { mutableStateOf(false) }
@@ -276,7 +276,7 @@ private fun TradeDashboard() {
     var showLiveTradingSettings by remember { mutableStateOf(false) }
     var showLiveActivationConfirm by remember { mutableStateOf(false) }
     var liveAccountMode by remember { mutableStateOf(prefs.getString("live_account_mode", "demo") ?: "demo") }
-    var liveConfirmToken by remember { mutableStateOf(SecureTokenStore.readAppConfigToken(context).ifBlank { SecureTokenStore.readTradeConfirmation(context) }) }
+    var liveConfirmToken by remember { mutableStateOf(SecureTokenStore.readAdminToken(context).ifBlank { SecureTokenStore.readTradeConfirmation(context) }) }
     var activeScreen by remember {
         mutableStateOf(activity?.intent?.getStringExtra("open_screen")
             ?.takeIf { it in setOf("home", "trades", "stats", "analysis", "ai", "notifications", "settings") } ?: "home")
@@ -446,12 +446,12 @@ private fun TradeDashboard() {
     var realHistoryBusy by remember { mutableStateOf(false) }
     var historyStatusGeneration by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(activeScreen, serverConnected, baseUrl, appConfigToken) {
+    LaunchedEffect(activeScreen, serverConnected, baseUrl, adminToken) {
         val requestGeneration = historyStatusGeneration + 1
         historyStatusGeneration = requestGeneration
-        if (activeScreen == "stats" && serverConnected && appConfigToken.isNotBlank()) {
+        if (activeScreen == "stats" && serverConnected && adminToken.isNotBlank()) {
             val demoStatus = withContext(Dispatchers.IO) {
-                runCatching { TradeApiClient.demoHistoryStatus(baseUrl, appConfigToken) }
+                runCatching { TradeApiClient.demoHistoryStatus(baseUrl, adminToken) }
             }
             if (requestGeneration != historyStatusGeneration) return@LaunchedEffect
             demoStatus.onSuccess { snapshot ->
@@ -478,7 +478,7 @@ private fun TradeDashboard() {
 
             if (requestGeneration != historyStatusGeneration) return@LaunchedEffect
             val realStatus = withContext(Dispatchers.IO) {
-                runCatching { TradeApiClient.realHistoryStatus(baseUrl, appConfigToken) }
+                runCatching { TradeApiClient.realHistoryStatus(baseUrl, adminToken) }
             }
             if (requestGeneration != historyStatusGeneration) return@LaunchedEffect
             realStatus.onSuccess { snapshot ->
@@ -520,12 +520,12 @@ private fun TradeDashboard() {
     var statsLoadText by remember { mutableStateOf("لم يتم تحميل تقارير الأداء بعد.") }
     var statsLoading by remember { mutableStateOf(false) }
     var statsRefreshTrigger by remember { mutableIntStateOf(0) }
-    LaunchedEffect(activeScreen, baseUrl, appConfigToken, manualRefreshTrigger) {
-        if (activeScreen in setOf("notifications", "stats") && appConfigToken.isNotBlank()) {
+    LaunchedEffect(activeScreen, baseUrl, adminToken, manualRefreshTrigger) {
+        if (activeScreen in setOf("notifications", "stats") && adminToken.isNotBlank()) {
             while (true) {
                 val pending = withContext(Dispatchers.IO) {
                     runCatching {
-                        TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken, liveAccountMode)
+                        TradeApiClient.pendingLearningProposals(baseUrl, adminToken, liveAccountMode)
                     }
                 }
                 pending.onSuccess {
@@ -550,16 +550,16 @@ private fun TradeDashboard() {
         TradeDashboardWidget.updateAll(context)
     }
 
-    LaunchedEffect(baseUrl, backendApiToken, appConfigToken, manualRefreshTrigger) {
+    LaunchedEffect(baseUrl, backendApiToken, adminToken, manualRefreshTrigger) {
         while (true) {
             var supervisorStatusLoaded = false
-            if (appConfigToken.isBlank()) {
+            if (adminToken.isBlank()) {
                 supervisorStatusText = "أدخل رمز إدارة الخادم في الإعدادات لتفعيل المراقبة."
             } else {
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
                         TradeApiClient.setApiToken(backendApiToken)
-                        TradeApiClient.aiSupervisorStatus(baseUrl, appConfigToken)
+                        TradeApiClient.aiSupervisorStatus(baseUrl, adminToken)
                     }
                 }
                 supervisorStatusLoaded = result.isSuccess
@@ -597,7 +597,7 @@ private fun TradeDashboard() {
                     withContext(Dispatchers.IO) {
                         runCatching {
                             TradeApiClient.recordAISupervisorEvent(
-                                baseUrl, appConfigToken, "server-health:${System.currentTimeMillis()}",
+                                baseUrl, adminToken, "server-health:${System.currentTimeMillis()}",
                                 "system", "server_health", JSONObject().put("status", "ok")
                             )
                         }
@@ -606,9 +606,9 @@ private fun TradeDashboard() {
                     supervisorStatusText = "تعذر تحميل حالة وكيل AI: ${result.exceptionOrNull()?.message ?: "خطأ اتصال"}"
                 }
             }
-            if (appConfigToken.isNotBlank() && supervisorStatusLoaded) {
+            if (adminToken.isNotBlank() && supervisorStatusLoaded) {
                 val notificationBatch = withContext(Dispatchers.IO) {
-                    runCatching { TradeApiClient.aiSupervisorEvents(baseUrl, appConfigToken, "all", 200) }
+                    runCatching { TradeApiClient.aiSupervisorEvents(baseUrl, adminToken, "all", 200) }
                 }
                 notificationBatch.onSuccess { payload ->
                     val rows = payload.optJSONArray("items") ?: JSONArray()
@@ -626,9 +626,9 @@ private fun TradeDashboard() {
                             if (item.optString("event_id") == previousId) { reachedPrevious = true; break }
                             fresh.add(item)
                         }
-                        if (fresh.any { it.optString("event_type") == "exception" } && appConfigToken.length >= 32) {
+                        if (fresh.any { it.optString("event_type") == "exception" } && adminToken.length >= 32) {
                             val diagnosis = withContext(Dispatchers.IO) {
-                                runCatching { TradeApiClient.runLocalErrorDiagnosis(baseUrl, appConfigToken) }
+                                runCatching { TradeApiClient.runLocalErrorDiagnosis(baseUrl, adminToken) }
                             }
                             diagnosis.onSuccess { result ->
                                 newestId = result.optString("event_id").ifBlank { newestId }
@@ -685,13 +685,13 @@ private fun TradeDashboard() {
         }
     }
 
-    LaunchedEffect(activeScreen, baseUrl, backendApiToken, appConfigToken, statsRefreshTrigger, liveAccountMode) {
+    LaunchedEffect(activeScreen, baseUrl, backendApiToken, adminToken, statsRefreshTrigger, liveAccountMode) {
         if (activeScreen == "stats") {
             statsLoading = true
             statsLoadText = "جارٍ تحميل تقارير الأداء للحساب المحدد..."
             // Clear account-scoped values only when Demo/Real changes, not on the
             // periodic refresh. This prevents stale cross-account data without UI flicker.
-            val currentStatsConfigScope = "$baseUrl|${backendApiToken.hashCode()}|${appConfigToken.hashCode()}|$liveAccountMode"
+            val currentStatsConfigScope = "$baseUrl|${backendApiToken.hashCode()}|${adminToken.hashCode()}|$liveAccountMode"
             if (statsConfigScope != currentStatsConfigScope) {
                 statsConfigScope = currentStatsConfigScope
                 statsForecast = null
@@ -725,30 +725,30 @@ private fun TradeDashboard() {
                     var realHistory: JSONObject? = null
                     var researchBundle: JSONObject? = null
                     var centralController: JSONObject? = null
-                    if (appConfigToken.isNotBlank()) {
-                        runCatching { TradeApiClient.aiSupervisorStrategyFamilyPerformance(baseUrl, appConfigToken) }
+                    if (adminToken.isNotBlank()) {
+                        runCatching { TradeApiClient.aiSupervisorStrategyFamilyPerformance(baseUrl, adminToken) }
                             .onSuccess { strategies = it.optJSONArray("results") ?: JSONArray() }
-                        runCatching { TradeApiClient.aiSupervisorEvents(baseUrl, appConfigToken, "system", 100) }
+                        runCatching { TradeApiClient.aiSupervisorEvents(baseUrl, adminToken, "system", 100) }
                             .onSuccess { events = it.optJSONArray("items") ?: JSONArray() }
-                        runCatching { TradeApiClient.getStrategyConfig(baseUrl, appConfigToken, liveAccountMode) }
+                        runCatching { TradeApiClient.getStrategyConfig(baseUrl, adminToken, liveAccountMode) }
                             .onSuccess { controls = it }
-                        runCatching { TradeApiClient.getStrategyConfigHistory(baseUrl, appConfigToken, liveAccountMode) }
+                        runCatching { TradeApiClient.getStrategyConfigHistory(baseUrl, adminToken, liveAccountMode) }
                             .onSuccess { controlHistory = it.optJSONArray("items") ?: JSONArray() }
-                        runCatching { TradeApiClient.getEngineConfig(baseUrl, appConfigToken, liveAccountMode) }
+                        runCatching { TradeApiClient.getEngineConfig(baseUrl, adminToken, liveAccountMode) }
                             .onSuccess { engines = it }
-                        runCatching { TradeApiClient.getEngineConfigHistory(baseUrl, appConfigToken, liveAccountMode) }
+                        runCatching { TradeApiClient.getEngineConfigHistory(baseUrl, adminToken, liveAccountMode) }
                             .onSuccess { engineHistory = it.optJSONArray("items") ?: JSONArray() }
-                        runCatching { TradeApiClient.getDemoOptimizationProposals(baseUrl, appConfigToken, liveAccountMode) }
+                        runCatching { TradeApiClient.getDemoOptimizationProposals(baseUrl, adminToken, liveAccountMode) }
                             .onSuccess { optimization = it }
-                        runCatching { TradeApiClient.centralAiControllerStatus(baseUrl, appConfigToken, liveAccountMode) }
+                        runCatching { TradeApiClient.centralAiControllerStatus(baseUrl, adminToken, liveAccountMode) }
                             .onSuccess { centralController = it }
-                        runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken, liveAccountMode) }
+                        runCatching { TradeApiClient.pendingLearningProposals(baseUrl, adminToken, liveAccountMode) }
                             .onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
                             .onFailure { learningProposalStatus = "تعذر تحميل مقترحات الحساب: ${it.message}" }
-                        runCatching { TradeApiClient.realHistoryStatus(baseUrl, appConfigToken) }
+                        runCatching { TradeApiClient.realHistoryStatus(baseUrl, adminToken) }
                             .onSuccess { realHistory = it }
                             .onFailure { realHistoryStatusText = "تعذر تحميل سجل Real: ${it.message}" }
-                        runCatching { TradeApiClient.latestResearchEvidence(baseUrl, appConfigToken, liveAccountMode) }
+                        runCatching { TradeApiClient.latestResearchEvidence(baseUrl, adminToken, liveAccountMode) }
                             .onSuccess { researchBundle = it }
                     }
                     arrayOf(forecast, runtime, providers, strategies, events, controls, controlHistory, engines, engineHistory, optimization, realHistory, researchBundle, centralController)
@@ -779,7 +779,7 @@ private fun TradeDashboard() {
                     }
                 }
                 demoOptimizationStatus = if (demoOptimization != null) "مقترحات تحسين منفصلة للحساب المحدد • لا تغييرات تلقائية" else "لا توجد بيانات كافية أو تعذر تحميل الاقتراحات."
-                statsLoadText = if (appConfigToken.isBlank()) {
+                statsLoadText = if (adminToken.isBlank()) {
                     "تم تحميل أداء المحركات ومزودي AI. أدخل APP_CONFIG_TOKEN لعرض نتائج الاستراتيجيات وسجل مراجعات AI."
                 } else {
                     "تم تحديث تقارير الأداء • ${java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())}"
@@ -794,28 +794,28 @@ private fun TradeDashboard() {
         }
     }
 
-    LaunchedEffect(activeScreen, serverConnected, baseUrl, backendApiToken, appConfigToken, liveAccountMode) {
+    LaunchedEffect(activeScreen, serverConnected, baseUrl, backendApiToken, adminToken, liveAccountMode) {
         if (activeScreen in setOf("home", "ai") && serverConnected && backendApiToken.isNotBlank()) {
             // Clear account-scoped UI state before loading the selected account. If the
             // request fails, never leave the previous account's strategy config visible.
             strategyConfig = null
-            if (appConfigToken.isNotBlank()) {
+            if (adminToken.isNotBlank()) {
                 strategyConfigStatus = "جارٍ تحميل إعدادات الحساب المحدد..."
             }
-            if (activeScreen == "ai" && appConfigToken.isNotBlank()) localAiStatusLoading = true
+            if (activeScreen == "ai" && adminToken.isNotBlank()) localAiStatusLoading = true
             val dashboardData = withContext(Dispatchers.IO) {
                 TradeApiClient.setApiToken(backendApiToken)
                 Triple(
                     runCatching { TradeApiClient.modelRuntimeStatus(baseUrl) }.getOrNull(),
                     runCatching { TradeApiClient.aiProviderStatus(baseUrl) }.getOrNull(),
-                    if (appConfigToken.isNotBlank()) runCatching {
-                        TradeApiClient.getStrategyConfig(baseUrl, appConfigToken, liveAccountMode)
+                    if (adminToken.isNotBlank()) runCatching {
+                        TradeApiClient.getStrategyConfig(baseUrl, adminToken, liveAccountMode)
                     }.getOrNull() else null
                 )
             }
             dashboardData.first?.let { statsRuntime = it }
             dashboardData.second?.let { statsProviders = it }
-            if (appConfigToken.isNotBlank()) {
+            if (adminToken.isNotBlank()) {
                 dashboardData.third?.let {
                     strategyConfig = it
                     strategyConfigStatus = "تم تحميل إعدادات الحساب المحدد • الإصدار ${it.optInt("revision", 0)}"
@@ -823,10 +823,10 @@ private fun TradeDashboard() {
                     strategyConfigStatus = "تعذر تحميل إعدادات الحساب المحدد؛ لم يتم عرض إعدادات الحساب السابق."
                 }
             }
-            if (activeScreen == "ai" && appConfigToken.isNotBlank()) {
+            if (activeScreen == "ai" && adminToken.isNotBlank()) {
                 try {
                     localAiRuntimeStatus = withContext(Dispatchers.IO) {
-                        runCatching { TradeApiClient.localAIStatus(baseUrl, appConfigToken) }.getOrNull()
+                        runCatching { TradeApiClient.localAIStatus(baseUrl, adminToken) }.getOrNull()
                     }
                 } finally {
                     localAiStatusLoading = false
@@ -836,7 +836,7 @@ private fun TradeDashboard() {
             // If the selected account cannot be queried (offline or missing auth),
             // hide any previously loaded account-scoped configuration.
             strategyConfig = null
-            if (appConfigToken.isNotBlank()) {
+            if (adminToken.isNotBlank()) {
                 strategyConfigStatus = if (backendApiToken.isBlank()) "أدخل مفتاح اتصال التطبيق أولاً." else "تعذر تحميل إعدادات الحساب المحدد؛ تحقق من الاتصال بالخادم."
             }
             if (activeScreen == "ai") {
@@ -846,15 +846,15 @@ private fun TradeDashboard() {
         }
     }
 
-    LaunchedEffect(activeScreen, baseUrl, appConfigToken, analysisHistoryRefreshTrigger) {
+    LaunchedEffect(activeScreen, baseUrl, adminToken, analysisHistoryRefreshTrigger) {
         if (activeScreen == "analysis") {
-            if (appConfigToken.isBlank()) {
+            if (adminToken.isBlank()) {
                 analysisHistoryStatus = "أدخل APP_CONFIG_TOKEN لقراءة سجل التحليل المحفوظ على الخادم."
             } else {
                 analysisHistoryLoading = true
                 analysisHistoryStatus = "جارٍ تحميل آخر 200 حدث محفوظ..."
                 val result = withContext(Dispatchers.IO) { runCatching {
-                    TradeApiClient.aiSupervisorEvents(baseUrl, appConfigToken, "all", 200)
+                    TradeApiClient.aiSupervisorEvents(baseUrl, adminToken, "all", 200)
                 } }
                 result.onSuccess { response ->
                     analysisHistoryItems = response.optJSONArray("items") ?: JSONArray()
@@ -876,11 +876,11 @@ private fun TradeDashboard() {
         }
     }
 
-    LaunchedEffect(serverConnected, baseUrl, appConfigToken, exnessAccountMode) {
-        if (!serverConnected || appConfigToken.isBlank()) return@LaunchedEffect
+    LaunchedEffect(serverConnected, baseUrl, adminToken, exnessAccountMode) {
+        if (!serverConnected || adminToken.isBlank()) return@LaunchedEffect
         if (exnessGatewayInput.isNotBlank()) return@LaunchedEffect
         val savedGateway = withContext(Dispatchers.IO) {
-            runCatching { TradeApiClient.exnessAccountGateway(baseUrl, appConfigToken, exnessAccountMode) }
+            runCatching { TradeApiClient.exnessAccountGateway(baseUrl, adminToken, exnessAccountMode) }
         }.getOrNull()
         val gateway = savedGateway?.takeIf { it.optBoolean("gateway_valid") }
             ?.optString("gateway").orEmpty().trim()
@@ -1714,7 +1714,7 @@ private fun TradeDashboard() {
                             val localHealthLabel = when {
                                 !serverConnected -> "الخادم غير متصل"
                                 localAiStatusLoading -> "جارٍ الفحص"
-                                localStatus == null && appConfigToken.isBlank() -> "يتطلب رمز الإدارة"
+                                localStatus == null && adminToken.isBlank() -> "يتطلب رمز الإدارة"
                                 localStatus == null -> "لم يصل تقرير الفحص"
                                 localStatus.optBoolean("ready", false) -> "فحص الصحة ناجح"
                                 else -> "غير جاهز"
@@ -1722,7 +1722,7 @@ private fun TradeDashboard() {
                             val internetSearchLabel = when {
                                 !serverConnected -> "الخادم غير متصل"
                                 localAiStatusLoading -> "جارٍ الفحص"
-                                localStatus == null && appConfigToken.isBlank() -> "يتطلب رمز الإدارة"
+                                localStatus == null && adminToken.isBlank() -> "يتطلب رمز الإدارة"
                                 localStatus == null -> "لم يصل تقرير الفحص"
                                 localStatus.optString("internet_search_status") == "available" -> "متاح"
                                 localStatus.optString("internet_search_status") == "unavailable" -> "غير متاح"
@@ -1784,7 +1784,7 @@ private fun TradeDashboard() {
                             )
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
-                                    enabled = !aiChatBusy && aiChatInput.isNotBlank() && appConfigToken.isNotBlank() && serverConnected,
+                                    enabled = !aiChatBusy && aiChatInput.isNotBlank() && adminToken.isNotBlank() && serverConnected,
                                     onClick = {
                                         val prompt = aiChatInput.trim()
                                         val nextMessages = aiChatMessages + ("user" to prompt)
@@ -1799,7 +1799,7 @@ private fun TradeDashboard() {
                                                 }
                                             }
                                             val result = withContext(Dispatchers.IO) {
-                                                runCatching { TradeApiClient.chatWithAI(baseUrl, appConfigToken, aiChatProvider, payload) }
+                                                runCatching { TradeApiClient.chatWithAI(baseUrl, adminToken, aiChatProvider, payload) }
                                             }
                                             result.onSuccess { response ->
                                                 val reply = response.optString("reply").ifBlank { "لم يصل نص رد من المزود." }
@@ -2142,7 +2142,7 @@ private fun TradeDashboard() {
                             realStatus = realHistoryStatusText,
                             demoBusy = demoHistoryBusy,
                             realBusy = realHistoryBusy,
-                            enabled = serverConnected && appConfigToken.isNotBlank(),
+                            enabled = serverConnected && adminToken.isNotBlank(),
                             onSyncDemo = {
                                 val syncGeneration = historyStatusGeneration + 1
                                 historyStatusGeneration = syncGeneration
@@ -2150,7 +2150,7 @@ private fun TradeDashboard() {
                                 scope.launch {
                                     try {
                                         val synced = withContext(Dispatchers.IO) {
-                                            runCatching { TradeApiClient.syncDemoHistory(baseUrl, appConfigToken) }
+                                            runCatching { TradeApiClient.syncDemoHistory(baseUrl, adminToken) }
                                         }
                                         if (syncGeneration == historyStatusGeneration) synced.onSuccess { snapshot ->
                                             demoHistorySnapshot = snapshot
@@ -2179,7 +2179,7 @@ private fun TradeDashboard() {
                                 scope.launch {
                                     try {
                                         val synced = withContext(Dispatchers.IO) {
-                                            runCatching { TradeApiClient.syncRealHistory(baseUrl, appConfigToken) }
+                                            runCatching { TradeApiClient.syncRealHistory(baseUrl, adminToken) }
                                         }
                                         if (syncGeneration == historyStatusGeneration) synced.onSuccess { snapshot ->
                                             realHistorySnapshot = snapshot
@@ -2579,13 +2579,13 @@ private fun TradeDashboard() {
                                 Text("المحركات والاستراتيجيات ومؤشرات الحسابات ومراجعة AI كلها ضمن لوحة الأداء. التعلم يقترح فقط، والتطبيق بعد موافقتك.",
                                     style = MaterialTheme.typography.bodySmall, color = Color(0xFF70E8C0))
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(enabled = !supervisorReviewBusy && appConfigToken.isNotBlank() && serverConnected,
+                                    OutlinedButton(enabled = !supervisorReviewBusy && adminToken.isNotBlank() && serverConnected,
                                         onClick = {
                                             supervisorReviewBusy = true
                                             supervisorReviewStage = "تم إرسال طلب التحليل إلى الخادم؛ جارٍ انتظار النتيجة."
                                             supervisorReviewText = "التحليل قيد التنفيذ؛ ستظهر النتيجة فور استجابة الخادم."
                                             scope.launch {
-                                                val result = withContext(Dispatchers.IO) { runCatching { TradeApiClient.runAISupervisorReview(baseUrl, appConfigToken) } }
+                                                val result = withContext(Dispatchers.IO) { runCatching { TradeApiClient.runAISupervisorReview(baseUrl, adminToken) } }
                                                 result.onSuccess {
                                                     supervisorReviewStage = "اكتمل التحليل واستُلمت النتيجة."
                                                     supervisorReviewText = "اكتمل التحليل؛ راجع التفاصيل في سجل الأحداث."
@@ -2621,13 +2621,13 @@ private fun TradeDashboard() {
                                 }
                                 Text(learningProposalStatus, style = MaterialTheme.typography.bodySmall)
                                 OutlinedButton(
-                                    enabled = !learningProposalBusy && serverConnected && appConfigToken.isNotBlank(),
+                                    enabled = !learningProposalBusy && serverConnected && adminToken.isNotBlank(),
                                     onClick = {
                                         learningProposalBusy = true
                                         learningProposalStatus = "جارٍ تقييم أدلة Demo المغلقة والتوقعات المحققة؛ لن تتغير الإعدادات تلقائيًا."
                                         scope.launch {
                                             val created = withContext(Dispatchers.IO) {
-                                                runCatching { TradeApiClient.createLearningProposal(baseUrl, appConfigToken, liveAccountMode) }
+                                                runCatching { TradeApiClient.createLearningProposal(baseUrl, adminToken, liveAccountMode) }
                                             }
                                             created.onSuccess { response ->
                                                 learningProposalStatus = when (response.optString("status")) {
@@ -2641,7 +2641,7 @@ private fun TradeDashboard() {
                                                 learningProposalStatus = "تعذر إنشاء الاقتراح: " + (it.message ?: "خطأ اتصال")
                                             }
                                             val latest = withContext(Dispatchers.IO) {
-                                                runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken, liveAccountMode) }
+                                                runCatching { TradeApiClient.pendingLearningProposals(baseUrl, adminToken, liveAccountMode) }
                                             }
                                             latest.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
                                                 .onFailure { learningProposalStatus += " • تعذر تحديث قائمة الموافقات." }
@@ -2702,11 +2702,11 @@ private fun TradeDashboard() {
                                                 learningProposalBusy = true
                                                 scope.launch {
                                                     val decision = withContext(Dispatchers.IO) { runCatching {
-                                                        TradeApiClient.decideLearningProposal(baseUrl, appConfigToken, proposal.optString("proposal_id"), true)
+                                                        TradeApiClient.decideLearningProposal(baseUrl, adminToken, proposal.optString("proposal_id"), true)
                                                     } }
                                                     decision.onSuccess { learningProposalStatus = "تمت الموافقة على التغيير المقترح." }
                                                         .onFailure { learningProposalStatus = "تعذرت الموافقة: " + it.message }
-                                                    val latest = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken, liveAccountMode) } }
+                                                    val latest = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, adminToken, liveAccountMode) } }
                                                     latest.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
                                                     learningProposalBusy = false
                                                     statsRefreshTrigger++
@@ -2716,11 +2716,11 @@ private fun TradeDashboard() {
                                                 learningProposalBusy = true
                                                 scope.launch {
                                                     val decision = withContext(Dispatchers.IO) { runCatching {
-                                                        TradeApiClient.decideLearningProposal(baseUrl, appConfigToken, proposal.optString("proposal_id"), false)
+                                                        TradeApiClient.decideLearningProposal(baseUrl, adminToken, proposal.optString("proposal_id"), false)
                                                     } }
                                                     decision.onSuccess { learningProposalStatus = "تم رفض الاقتراح؛ لم تتغير الإعدادات." }
                                                         .onFailure { learningProposalStatus = "تعذر الرفض: " + it.message }
-                                                    val latest = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken, liveAccountMode) } }
+                                                    val latest = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, adminToken, liveAccountMode) } }
                                                     latest.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
                                                     learningProposalBusy = false
                                                 }
@@ -2795,7 +2795,7 @@ private fun TradeDashboard() {
                     AnalysisWorkbench(
                         baseUrl = baseUrl,
                         backendApiToken = backendApiToken,
-                        adminToken = appConfigToken,
+                        adminToken = adminToken,
                         serverConnected = serverConnected,
                         onAnalysisSaved = { analysisHistoryRefreshTrigger++ }
                     )
@@ -3130,11 +3130,11 @@ private fun TradeDashboard() {
                                             learningProposalBusy = true
                                             scope.launch {
                                                 val result = withContext(Dispatchers.IO) { runCatching {
-                                                    TradeApiClient.decideLearningProposal(baseUrl, appConfigToken, proposal.optString("proposal_id"), true)
+                                                    TradeApiClient.decideLearningProposal(baseUrl, adminToken, proposal.optString("proposal_id"), true)
                                                 } }
                                                 result.onSuccess { learningProposalStatus = "تم اعتماد التعديل بعد موافقتك." }
                                                     .onFailure { learningProposalStatus = "تعذرت الموافقة: " + it.message }
-                                                val pending = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken, liveAccountMode) } }
+                                                val pending = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, adminToken, liveAccountMode) } }
                                                 pending.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
                                                 learningProposalBusy = false
                                             }
@@ -3143,11 +3143,11 @@ private fun TradeDashboard() {
                                             learningProposalBusy = true
                                             scope.launch {
                                                 val result = withContext(Dispatchers.IO) { runCatching {
-                                                    TradeApiClient.decideLearningProposal(baseUrl, appConfigToken, proposal.optString("proposal_id"), false)
+                                                    TradeApiClient.decideLearningProposal(baseUrl, adminToken, proposal.optString("proposal_id"), false)
                                                 } }
                                                 result.onSuccess { learningProposalStatus = "تم رفض التعديل دون تغيير الإعدادات." }
                                                     .onFailure { learningProposalStatus = "تعذر الرفض: " + it.message }
-                                                val pending = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, appConfigToken, liveAccountMode) } }
+                                                val pending = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, adminToken, liveAccountMode) } }
                                                 pending.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
                                                 learningProposalBusy = false
                                             }
@@ -3246,7 +3246,7 @@ private fun TradeDashboard() {
                                         scope.launch {
                                             val result = withContext(Dispatchers.IO) { runCatching {
                                                 TradeApiClient.setApiToken(backendApiToken)
-                                                TradeApiClient.getAppUpdateInfo(baseUrl, appConfigToken)
+                                                TradeApiClient.getAppUpdateInfo(baseUrl, adminToken)
                                             } }
                                             result.onSuccess { info ->
                                                 appUpdateInfo = info
@@ -3267,7 +3267,7 @@ private fun TradeDashboard() {
                                             val result = withContext(Dispatchers.IO) { runCatching {
                                                 TradeApiClient.setApiToken(backendApiToken)
                                                 val info = appUpdateInfo ?: error("افحص التحديث أولاً.")
-                                                val bytes = TradeApiClient.downloadAppUpdate(baseUrl, appConfigToken)
+                                                val bytes = TradeApiClient.downloadAppUpdate(baseUrl, adminToken)
                                                 require(bytes.size > 1024 * 1024) { "ملف التحديث غير مكتمل." }
                                                 val expectedHash = info.optString("sha256").lowercase()
                                                 val actualHash = MessageDigest.getInstance("SHA-256").digest(bytes)
@@ -3355,9 +3355,9 @@ private fun TradeDashboard() {
                     Text("يُسترجع Gateway المحفوظ لهذا الحساب تلقائيًا. عند الإعداد لأول مرة فقط، انسخ عنوان Gateway الظاهر حرفيًا لمفتاحك من Exness Key Management → DNS widget، سواء كان api.exness.com أو api.exness-api.com أو عنوانًا آخر يعرضه Exness. لا تخمّن عنوانًا من أمثلة التوثيق.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(exnessUniverseAuditText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedTextField(value = appConfigToken, onValueChange = { appConfigToken = it; SecureTokenStore.saveAppConfigToken(context, it) }, label = { Text("APP_CONFIG_TOKEN (مختلف عن TSL_API_TOKEN)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = adminToken, onValueChange = { adminToken = it; SecureTokenStore.saveAdminToken(context, it) }, label = { Text("TSL_ADMIN_TOKEN (مختلف عن TSL_API_TOKEN)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     Button(
-                        enabled = !accountSaveBusy && appConfigToken.isNotBlank() && exnessApiKeyInput.isNotBlank() &&
+                        enabled = !accountSaveBusy && adminToken.isNotBlank() && exnessApiKeyInput.isNotBlank() &&
                             exnessPrivateKeyInput.isNotBlank() && exnessAccountIdInput.isNotBlank() && exnessGatewayInput.isNotBlank(),
                         onClick = {
                             accountSaveBusy = true
@@ -3366,7 +3366,7 @@ private fun TradeDashboard() {
                                 val result = withContext(Dispatchers.IO) {
                                     runCatching {
                                         TradeApiClient.configureExnessAccountProfile(
-                                            baseUrl, appConfigToken, exnessAccountMode,
+                                            baseUrl, adminToken, exnessAccountMode,
                                             exnessApiKeyInput, exnessPrivateKeyInput, exnessAccountIdInput, exnessGatewayInput
                                         )
                                     }
@@ -3424,7 +3424,7 @@ private fun TradeDashboard() {
                             .putString("exness_account_mode", exnessAccountMode)
                             .apply()
                         SecureTokenStore.saveApiToken(context, backendApiToken)
-                        SecureTokenStore.saveAppConfigToken(context, appConfigToken)
+                        SecureTokenStore.saveAdminToken(context, adminToken)
                         TradeApiClient.setApiToken(backendApiToken)
                         accountSaveStatus = "تم حفظ عنوان الخادم ورموز الوصول محليًا بشكل آمن. ملف Exness محفوظ مشفرًا على الخادم."
                     }
