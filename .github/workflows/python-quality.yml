@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "backend/**/*.py"
+      - "cloudflare/**"
       - ".github/workflows/python-quality.yml"
   push:
     branches: [main]
@@ -35,6 +36,18 @@ jobs:
       - name: Block critical Python errors
         working-directory: backend
         run: ruff check . --select E9,F63,F7,F82 --output-format=github
+
+
+  cloudflare-worker-security:
+    name: Cloudflare Worker security tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test read-only gateway, origin allowlist and edge-secret handling
+        run: node --test cloudflare/worker.test.mjs
 
   mypy-baseline:
     name: Mypy advisory baseline
