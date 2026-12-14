@@ -1,0 +1,22 @@
+feature,area,priority,observed_or_benchmark,project_status,acceptance_criteria
+Exness Demo and Real account isolation,accounts,must,Current project + Exness API,partial,Separate encrypted persistence and independent learning evidence with safe switching
+Eight-engine provenance and 512-candle input,analysis,must,Current project,implemented_with_gates,Every result has matching instrument timeframe candle range source timestamp and model revision
+Fail-closed fusion to WAIT,analysis,must,Current project,implemented_with_gates,Any missing or inconsistent required engine output yields WAIT and records reason
+Six strategy families,strategies,must,Current project,existing,All six evaluate and produce explainable family-level evidence
+Family-level confluence without double counting,analysis,must,FX Signal Desk and Infinity Signal,not_verified,Similar indicators within one family count as one family vote
+Higher-timeframe authority,analysis,must,FX Signal Desk,not_verified,Lower timeframe refines but cannot reverse higher timeframe plan
+Regime-aware scoring and no-edge state,analysis,must,Trading AI and Infinity Signal,partial,Regime is visible and disagreement or low evidence returns WAIT
+Walk-forward and out-of-sample evaluation,research,must,Forex Research and Freqtrade,partial,No-lookahead tests and out-of-sample metrics with sample-size warnings
+Net PnL including costs,learning,must,Forex Trading Bot,partial,Commissions swaps and fees are included whenever supplied by Exness
+Separate Demo and Real learning,learning,must,Current project,partial,No cross-account evidence mixing; each report shows mode and fingerprint scope
+Approval audit trail,safety,must,Current project,partial,Every protected change and Real order requires server-side approval and immutable event record
+Independent health probes,operations,must,Trading Signal Server,partial,Backend Exness local AI providers and internet have independent truthful status
+Empty Demo history normal state,operations,must,Current project,not_verified,Zero deals is informational and never escalates to critical by itself
+Provider consensus and failure transparency,ai,should,Trading Signal Server,partial,Show which provider answered failed or timed out and preserve model/source attribution
+Signal self-scoring,learning,should,Trading AI,partial,Forecasts are scored against later actual observations with calibration and confidence intervals
+Session/news filters,analysis,should,Forex Trading Bot,not_verified,Only add with trusted sources and transparent fail-open/fail-closed policy
+Risk metrics and stress simulation,research,should,AlphaFX and Freqtrade,partial,Report drawdown expectancy profit factor and Monte Carlo uncertainty separately by account
+Mobile loading/error/empty states,ux,must,Replica design/test workflow,not_verified,Every core screen has explicit loading empty stale error and offline states
+Accessible contrast and focus,ux,should,Replica design workflow,not_verified,WCAG AA text contrast and keyboard/screen-reader labels where applicable
+Android install/update signing continuity,release,must,Current project,known_risk,Release update uses the same signing identity and passes install/upgrade tests
+Reproducible dependency lock,delivery,must,Current project audit,not_done,Locked backend and Android dependencies install reproducibly in CI
