@@ -438,9 +438,72 @@ private fun TradeDashboard() {
     var aiChatInput by remember { mutableStateOf("") }
     var aiChatBusy by remember { mutableStateOf(false) }
     var aiChatStatus by remember { mutableStateOf("العقل المحلي على الخادم هو الاختيار الافتراضي. المحادثة استشارية فقط.") }
+    var demoHistorySnapshot by remember { mutableStateOf<JSONObject?>(null) }
+    var demoHistoryStatusText by remember { mutableStateOf("سجل Demo لم يُفحص بعد.") }
+    var demoHistoryBusy by remember { mutableStateOf(false) }
     var realHistorySnapshot by remember { mutableStateOf<JSONObject?>(null) }
     var realHistoryStatusText by remember { mutableStateOf("سجل Real لم يُفحص بعد.") }
     var realHistoryBusy by remember { mutableStateOf(false) }
+    var historyStatusGeneration by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(activeScreen, serverConnected, baseUrl, appConfigToken) {
+        val requestGeneration = historyStatusGeneration + 1
+        historyStatusGeneration = requestGeneration
+        if (activeScreen == "stats" && serverConnected && appConfigToken.isNotBlank()) {
+            val demoStatus = withContext(Dispatchers.IO) {
+                runCatching { TradeApiClient.demoHistoryStatus(baseUrl, appConfigToken) }
+            }
+            if (requestGeneration != historyStatusGeneration) return@LaunchedEffect
+            demoStatus.onSuccess { snapshot ->
+                demoHistorySnapshot = snapshot
+                val topStatus = snapshot.optString("status")
+                val status = if (topStatus in setOf("skipped_no_demo_profile", "blocked_gateway_update_required")) {
+                    topStatus
+                } else {
+                    snapshot.optJSONObject("sync_state")?.optString("status").orEmpty().ifBlank { "not_started" }
+                }
+                demoHistoryStatusText = localizedHistoryStatus(
+                    "demo", status,
+                    pages = snapshot.optInt("pages_total", snapshot.optInt("pages_read", 0)),
+                    items = snapshot.optInt("items_total", snapshot.optInt("items_scanned", 0)),
+                    outcomesImported = snapshot.optInt("outcomes_imported", 0),
+                    outcomesSkipped = snapshot.optInt("outcomes_skipped", 0),
+                    dealsStored = snapshot.optInt("deals_stored", 0),
+                )
+            }.onFailure {
+                if (requestGeneration == historyStatusGeneration) {
+                    demoHistoryStatusText = localizedHistoryFailure("demo")
+                }
+            }
+
+            if (requestGeneration != historyStatusGeneration) return@LaunchedEffect
+            val realStatus = withContext(Dispatchers.IO) {
+                runCatching { TradeApiClient.realHistoryStatus(baseUrl, appConfigToken) }
+            }
+            if (requestGeneration != historyStatusGeneration) return@LaunchedEffect
+            realStatus.onSuccess { snapshot ->
+                realHistorySnapshot = snapshot
+                val topStatus = snapshot.optString("status")
+                val status = if (topStatus in setOf("skipped_no_real_profile", "blocked_gateway_update_required")) {
+                    topStatus
+                } else {
+                    snapshot.optJSONObject("sync_state")?.optString("status").orEmpty().ifBlank { "not_started" }
+                }
+                realHistoryStatusText = localizedHistoryStatus(
+                    "real", status,
+                    pages = snapshot.optInt("pages_total", snapshot.optInt("pages_read", 0)),
+                    items = snapshot.optInt("items_total", snapshot.optInt("items_scanned", 0)),
+                    outcomesImported = snapshot.optInt("outcomes_imported", 0),
+                    outcomesSkipped = snapshot.optInt("outcomes_skipped", 0),
+                    dealsStored = snapshot.optInt("deals_stored", 0),
+                )
+            }.onFailure {
+                if (requestGeneration == historyStatusGeneration) {
+                    realHistoryStatusText = localizedHistoryFailure("real")
+                }
+            }
+        }
+    }
     var localRealReviewText by remember { mutableStateOf("لم تُشغّل مراجعة Real بالعقل المحلي بعد.") }
     var localRealReviewBusy by remember { mutableStateOf(false) }
     var localProjectReviewText by remember { mutableStateOf("لم تُشغّل مراجعة المشروع الشاملة بعد.") }
@@ -2074,25 +2137,71 @@ private fun TradeDashboard() {
                                 Text("الموافقات • ${learningProposalItems.length()}")
                             }
                         }
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(18.dp),
-                            color = Color(0xFF0B1B2B),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF6A5830))
-                        ) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                    Text("الأداء المالي للحسابات", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                                    Text("قيد التحقق", color = Color(0xFFFFC36B), style = MaterialTheme.typography.labelMedium)
+                        HistorySyncControlsCard(
+                            demoStatus = demoHistoryStatusText,
+                            realStatus = realHistoryStatusText,
+                            demoBusy = demoHistoryBusy,
+                            realBusy = realHistoryBusy,
+                            enabled = serverConnected && appConfigToken.isNotBlank(),
+                            onSyncDemo = {
+                                val syncGeneration = historyStatusGeneration + 1
+                                historyStatusGeneration = syncGeneration
+                                demoHistoryBusy = true
+                                scope.launch {
+                                    try {
+                                        val synced = withContext(Dispatchers.IO) {
+                                            runCatching { TradeApiClient.syncDemoHistory(baseUrl, appConfigToken) }
+                                        }
+                                        if (syncGeneration == historyStatusGeneration) synced.onSuccess { snapshot ->
+                                            demoHistorySnapshot = snapshot
+                                            demoHistoryStatusText = localizedHistoryStatus(
+                                                "demo", snapshot.optString("status"),
+                                                pages = snapshot.optInt("pages_read", 0),
+                                                items = snapshot.optInt("items_scanned", 0),
+                                                outcomesImported = snapshot.optInt("outcomes_imported", 0),
+                                                outcomesSkipped = snapshot.optInt("outcomes_skipped", 0),
+                                                dealsStored = snapshot.optInt("items_total", 0),
+                                            )
+                                        }.onFailure {
+                                            if (syncGeneration == historyStatusGeneration) {
+                                                demoHistoryStatusText = localizedHistoryFailure("demo")
+                                            }
+                                        }
+                                    } finally {
+                                        demoHistoryBusy = false
+                                    }
                                 }
-                                Text("صافي الربح ونسبة الفوز ومنحنى الرصيد غير معروضة حاليًا؛ سجل الإغلاق وحده لا يكفي لإثبات صافي النتيجة.",
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("يلزم التحقق من العمولة والرسوم والسواب وعملة الحساب ومطابقة كل إغلاق بصفقته. يظل Demo وReal منفصلين، ولا تُستخدم أرقام تقديرية.",
-                                    style = MaterialTheme.typography.labelSmall, color = Color(0xFFB8C9D8))
-                                Text("حالة Real: " + realHistoryStatusText,
-                                    style = MaterialTheme.typography.labelSmall, color = Color(0xFF9CB5C4))
-                            }
-                        }
+                            },
+                            onSyncReal = {
+                                val syncGeneration = historyStatusGeneration + 1
+                                historyStatusGeneration = syncGeneration
+                                realHistoryBusy = true
+                                scope.launch {
+                                    try {
+                                        val synced = withContext(Dispatchers.IO) {
+                                            runCatching { TradeApiClient.syncRealHistory(baseUrl, appConfigToken) }
+                                        }
+                                        if (syncGeneration == historyStatusGeneration) synced.onSuccess { snapshot ->
+                                            realHistorySnapshot = snapshot
+                                            realHistoryStatusText = localizedHistoryStatus(
+                                                "real", snapshot.optString("status"),
+                                                pages = snapshot.optInt("pages_read", 0),
+                                                items = snapshot.optInt("items_scanned", 0),
+                                                outcomesImported = snapshot.optInt("outcomes_imported", 0),
+                                                outcomesSkipped = snapshot.optInt("outcomes_skipped", 0),
+                                                dealsStored = snapshot.optInt("items_total", 0),
+                                            )
+                                        }.onFailure {
+                                            if (syncGeneration == historyStatusGeneration) {
+                                                realHistoryStatusText = localizedHistoryFailure("real")
+                                            }
+                                        }
+                                    } finally {
+                                        realHistoryBusy = false
+                                    }
+                                }
+                            },
+                        )
                         Surface(
                             shape = RoundedCornerShape(20.dp),
                             color = Color(0xFF0B1B2B),
