@@ -1,5 +1,9 @@
 name: Secure server connection check
 on:
+  pull_request:
+    paths:
+      - ".github/workflows/secure-server-connection-check.yml"
+      - "cloudflare/worker.js"
   workflow_dispatch:
 permissions:
   contents: read
