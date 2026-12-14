@@ -118,8 +118,12 @@ def create_report(reference_path: Path, current_path: Path, output_path: Path) -
     drift["cohort"] = cohort
     drift["reference_target_end"] = reference.attrs["target_end"]
     drift["current_target_start"] = current.attrs["target_start"]
+    metric_columns = ["absolute_error", "smape_pct", "direction_correct"]
     report = Report(metrics=[DataDriftPreset()])
-    result = report.run(reference_data=reference, current_data=current)
+    result = report.run(
+        reference_data=reference.loc[:, metric_columns],
+        current_data=current.loc[:, metric_columns],
+    )
     output_path.parent.mkdir(parents=True, exist_ok=True)
     result.save_html(str(output_path))
     sidecar = output_path.with_suffix(".page-hinkley.json")
