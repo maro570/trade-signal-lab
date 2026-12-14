@@ -13,7 +13,7 @@ def test_admin_and_live_tokens_are_independent_with_legacy_compatibility(monkeyp
     assert live_confirmation_configured()
     assert admin_token_matches(admin)
     assert live_confirmation_matches(live)
-    # Old Android builds continue to work during the migration window.
+    # The shared legacy token is accepted only until a dedicated token is configured.
     assert not admin_token_matches(legacy)
     assert not live_confirmation_matches(legacy)
     assert not admin_token_matches(live)
