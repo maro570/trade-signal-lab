@@ -12,14 +12,13 @@ WORKDIR /app
 RUN mkdir -p /app/data
 
 # The Blitz build context is the repository root. The application source is in backend/.
-COPY backend/requirements.txt ./requirements.txt
-COPY backend/requirements-ml.txt ./requirements-ml.txt
-COPY backend/requirements-vision.txt ./requirements-vision.txt
+COPY backend/requirements.lock ./requirements.lock
+COPY backend/requirements-ml.lock ./requirements-ml.lock
+COPY backend/requirements-vision.lock ./requirements-vision.lock
 
-RUN pip install --no-cache-dir -r requirements.txt
-RUN pip install --no-cache-dir "numpy>=1.26,<3"
-RUN pip install --no-cache-dir -r requirements-ml.txt
-RUN pip install --no-cache-dir --no-deps "opencv-python-headless>=4.10,<5"
+RUN pip install --no-cache-dir --require-hashes -r requirements.lock
+RUN pip install --no-cache-dir --require-hashes -r requirements-ml.lock
+RUN pip install --no-cache-dir --require-hashes -r requirements-vision.lock
 
 COPY backend/ ./
 
