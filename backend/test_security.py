@@ -1,5 +1,5 @@
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from security import install_security
@@ -16,6 +16,14 @@ def make_client(monkeypatch):
     @app.post('/protected')
     def protected():
         return {'ok': True}
+
+    @app.get('/validated')
+    def validated(count: int):
+        return {'count': count}
+
+    @app.get('/conflict')
+    def conflict():
+        raise HTTPException(status_code=409, detail="conflict")
 
     return TestClient(app)
 
@@ -115,3 +123,39 @@ def test_forwarded_https_requires_shared_edge_secret(monkeypatch):
     assert main._request_uses_https(request({"x-forwarded-proto": "https"})) is False
     assert main._request_uses_https(request({"x-forwarded-proto": "https", "x-tsl-edge-secret": "wrong"})) is False
     assert main._request_uses_https(request({"x-forwarded-proto": "https", "x-tsl-edge-secret": "e" * 40})) is True
+
+
+
+def test_perimeter_errors_keep_legacy_detail_and_add_stable_error_object(monkeypatch):
+    monkeypatch.delenv("TSL_ALLOW_INSECURE_LOCAL_DEV", raising=False)
+    monkeypatch.setenv("TSL_API_TOKEN", "d" * 40)
+    client = make_client(monkeypatch)
+
+    denied = client.post("/protected", headers={"x-tsl-request-id": "req-12345678"})
+    assert denied.status_code == 401
+    assert denied.json()["detail"] == "Authentication required"
+    assert denied.json()["error"]["code"] == "unauthorized"
+    assert denied.json()["error"]["request_id"] == "req-12345678"
+
+    invalid = client.get("/validated?count=not-a-number",
+                         headers={"Authorization": "Bearer " + "d" * 40})
+    assert invalid.status_code == 422
+    assert invalid.json()["detail"] == "Request validation failed"
+    assert invalid.json()["error"]["code"] == "validation_error"
+    assert invalid.json()["error"]["details"][0]["location"] == ["query", "count"]
+
+    conflict = client.get("/conflict", headers={"Authorization": "Bearer " + "d" * 40})
+    assert conflict.status_code == 409
+    assert conflict.json()["detail"] == "conflict"
+    assert conflict.json()["error"]["code"] == "conflict"
+
+
+def test_rate_limit_error_uses_standard_error_shape(monkeypatch):
+    monkeypatch.setenv("TSL_ALLOW_INSECURE_LOCAL_DEV", "true")
+    monkeypatch.setenv("TSL_RATE_LIMIT_PER_MINUTE", "1")
+    client = make_client(monkeypatch)
+    assert client.post("/protected").status_code == 200
+    response = client.post("/protected")
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "60"
+    assert response.json()["error"]["code"] == "rate_limited"
