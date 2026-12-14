@@ -4641,16 +4641,10 @@ def multi_timeframe_endpoint(req: MultiTimeframeRequest):
     results={}
     for tf, candles in req.candles_by_timeframe.items():
         results[tf]=analyze(AnalyzeRequest(symbol=req.symbol,timeframe=tf,mode=req.mode,candles=candles),source="user_supplied_multi_timeframe",live=False).model_dump()
-    primary=results[req.primary_timeframe]
-    def up(d): return d in {"CALL","BUY"}
-    ranks={"1m":1,"5m":2,"15m":3,"1h":4}
-    primary_dir=primary["direction"]
-    higher=[(tf,r["direction"]) for tf,r in results.items() if ranks[tf]>ranks[req.primary_timeframe] and r["direction"]!="WAIT"]
-    higher_signs={up(d) for _,d in higher}
-    conflicts=len(higher_signs)>1
-    higher_conflict=bool(higher and primary_dir!="WAIT" and any(up(d)!=up(primary_dir) for _,d in higher))
-    blocked=conflicts or higher_conflict or primary_dir=="WAIT"
-    return {"symbol":req.symbol,"primary_timeframe":req.primary_timeframe,"direction":"WAIT" if blocked else primary_dir,"quality":"rejected" if blocked else primary["quality"],"decision":"NO_TRADE" if blocked else "RESEARCH_SIGNAL","conflict":conflicts or higher_conflict,"timeframe_results":results,"reasons":["تضارب بين الفريمات؛ لا تداول" if conflicts or higher_conflict else "الفريم الأساسي لم ينتج إشارة" if primary_dir=="WAIT" else "توافق الفريمات؛ هذه نتيجة بحثية وليست أمر تداول"],"execution":"analysis_only"}
+    from timeframe_confluence import resolve_multi_timeframe
+    decision = resolve_multi_timeframe(req.primary_timeframe, results)
+    return {"symbol": req.symbol, "primary_timeframe": req.primary_timeframe,
+            **decision, "timeframe_results": results}
 
 @app.post("/risk/check")
 def risk_check_endpoint(req: RiskCheckRequest):
