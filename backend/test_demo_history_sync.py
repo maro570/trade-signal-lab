@@ -305,3 +305,44 @@ def test_missing_deal_history_completion_flag_does_not_advance_checkpoint(tmp_pa
             lambda **kwargs: {"items": []},
             lambda items: {"outcomes_imported": 0}, max_pages=1)
     assert demo_history_sync.status("654322")["sync_state"]["completed"] is False
+
+def test_empty_demo_history_is_a_normal_completed_state(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_DEMO_HISTORY_DB_PATH", str(tmp_path / "empty-history.sqlite3"))
+
+    result = demo_history_sync.sync(
+        "456789", _limits(age=1, span=1),
+        lambda **kwargs: {"items": [], "has_more": False},
+        lambda items: {"outcomes_imported": 0, "outcomes_skipped": 0,
+                       "closed_deals_observed": 0},
+        max_pages=1,
+    )
+
+    assert result["completed"] is True
+    assert result["status"] == "completed"
+    assert result["history_state"] == "no_history_yet"
+    assert result["no_deals_found"] is True
+    assert result["no_closed_trades"] is True
+    assert result["items_scanned"] == 0
+    assert result["pagination_resumable"] is True
+
+    state = demo_history_sync.status("456789")
+    assert state["history_state"] == "no_history_yet"
+    assert state["no_deals_found"] is True
+    assert state["deals_stored"] == 0
+
+
+def test_demo_history_with_only_non_close_deals_is_not_an_empty_history(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_DEMO_HISTORY_DB_PATH", str(tmp_path / "non-close-history.sqlite3"))
+    result = demo_history_sync.sync(
+        "456790", _limits(age=1, span=1),
+        lambda **kwargs: {"items": [{
+            "event_time": "2026-01-01T00:00:00Z",
+            "deal": {"deal_id": "301", "type": "balance"},
+        }], "has_more": False},
+        lambda items: {"outcomes_imported": 0, "outcomes_skipped": 0,
+                       "closed_deals_observed": 0},
+        max_pages=1,
+    )
+    assert result["history_state"] == "history_without_closed_trades"
+    assert result["no_deals_found"] is False
+    assert result["no_closed_trades"] is True
