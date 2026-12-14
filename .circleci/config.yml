@@ -29,7 +29,6 @@ jobs:
             python -m pip install --upgrade pip
             python -m pip install -r backend/requirements.txt
             python -m pip install -r backend/requirements-ml.txt -r backend/requirements-vision.txt pandas pytest
-            python -m pip install numpy pytest hypothesis
             python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - save_cache:
           key: v1-pip-{{ checksum "backend/requirements.txt" }}-{{ checksum "backend/requirements-ml.txt" }}-{{ checksum "backend/requirements-vision.txt" }}
@@ -172,7 +171,7 @@ jobs:
       - checkout
       - run:
           name: Install lightweight isolated research test dependencies
-          command: python -m pip install --upgrade pip pytest hypothesis
+          command: python -m pip install --upgrade pip pytest hypothesis numpy
       - run:
           name: Compile research package
           command: python -m compileall -q research
