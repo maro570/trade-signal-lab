@@ -4,3 +4,12 @@
 !Dockerfile
 !backend/
 !backend/**
+
+# Regression tests and local development artifacts stay in GitHub CI, not the runtime image.
+backend/test_*.py
+backend/**/test_*.py
+backend/tests/
+backend/**/__pycache__/
+backend/.pytest_cache/
+backend/.mypy_cache/
+backend/.ruff_cache/
