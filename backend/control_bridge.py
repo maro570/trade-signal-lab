@@ -44,7 +44,14 @@ def _authorize(token: str, request: Request, action: str) -> None:
     except (AttributeError, UnicodeEncodeError):
         supplied_bytes = b""
         expected_bytes = b""
-    if not supplied_bytes or not expected_bytes or not hmac.compare_digest(supplied_bytes, expected_bytes):
+    if not supplied_bytes or not expected_bytes:
+        matches = False
+    else:
+        supplied_fixed = supplied_bytes[:128].ljust(128, b"\\0")
+        expected_fixed = expected_bytes.ljust(128, b"\\0")
+        bytes_match = hmac.compare_digest(supplied_fixed, expected_fixed)
+        matches = bytes_match and len(supplied_bytes) == len(expected_bytes)
+    if not matches:
         _LOG.warning("control_bridge_auth_rejected", extra={
             "event": "control_bridge_auth_rejected", "action": action,
             "request_id": request_id, "reason": "invalid_control_token",
