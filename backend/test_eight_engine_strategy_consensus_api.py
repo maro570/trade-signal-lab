@@ -32,16 +32,21 @@ def test_combined_consensus_runs_both_layers_and_never_sends_orders(monkeypatch)
     calls = {}
     monkeypatch.setenv("APP_CONFIG_TOKEN", "e" * 40)
 
-    def fake_engines(candles, timeframe, prediction_length, engine_config=None):
+    def fake_engines(candles, timeframe, prediction_length, engine_config=None, instrument=None):
         calls["engines"] = (len(candles), timeframe, prediction_length)
         calls["engine_config_received"] = isinstance(engine_config, dict)
         engine_ids = (
             "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
             "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m",
         )
+        source = {"instrument": instrument, "timeframe": timeframe,
+                  "candle_timestamp": candles[-1]["timestamp"], "candle_count": 512,
+                  "config_revision": int(engine_config.get("revision", 0)),
+                  "finished_at": "2026-12-14T18:00:00+00:00"}
         return {"complete": True, "engines_expected": 8, "engines_succeeded": 8,
                 "minimum_active_engines": 8, "active_engine_ids": list(engine_ids),
-                "engines": [{"engine_id": item} for item in engine_ids],
+                "engines": [{"engine_id": item, "source": dict(source)} for item in engine_ids],
+                "source": source, "execution": "research_only_no_orders_sent",
                 "failures": [], "research_direction": "BUY", "live_eligible": False}
 
     def fake_strategies(candles, timeframe, **kwargs):
