@@ -38,6 +38,7 @@ import real_order_history_sync
 import research_evidence_store
 from model_registry import model_registry
 from ai_integration_audit import ai_integration_audit
+from app_version import API_VERSION
 from security import install_security
 from auth_tokens import admin_token_matches as _admin_token_matches, live_confirmation_matches as _live_confirmation_matches, admin_token_configured as _admin_token_configured, live_confirmation_configured as _live_confirmation_configured, admin_token_value as _admin_token_value, live_confirmation_value as _live_confirmation_value
 from exness_api import ExnessReadOnlyClient, ExnessConfigError, ExnessAPIError, configuration_status
@@ -51,7 +52,7 @@ from exness_profiles import save_profile as save_exness_profile, get_profile as 
 import auto_live
 import control_bridge
 
-app = FastAPI(title="Trade Signal Lab API", version="1.34.30")
+app = FastAPI(title="Trade Signal Lab API", version=API_VERSION)
 # Compress larger JSON responses (candles, research reports) to cut mobile data use and latency.
 from starlette.middleware.gzip import GZipMiddleware
 app.add_middleware(GZipMiddleware, minimum_size=1024)
