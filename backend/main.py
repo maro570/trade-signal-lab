@@ -4468,7 +4468,7 @@ async def exness_api_ticks(websocket: WebSocket, instrument: str, account_mode: 
         return
     # Starlette HTTP middleware does not protect WebSocket handshakes. Enforce
     # the same bearer-token perimeter explicitly before opening the upstream feed.
-    require_auth = os.getenv("TSL_REQUIRE_AUTH", "").strip().lower() in {"1", "true", "yes", "on"}
+    require_auth = os.getenv("TSL_ALLOW_INSECURE_LOCAL_DEV", "false").strip().lower() not in {"1", "true", "yes", "on"}
     if require_auth:
         expected = os.getenv("TSL_API_TOKEN", "").strip()
         authorization = websocket.headers.get("authorization", "")
@@ -4511,7 +4511,7 @@ async def exness_api_transaction_events(websocket: WebSocket, account_mode: str 
     if account_mode not in {"demo", "real"}:
         await websocket.close(code=1008, reason="account_mode must be demo or real")
         return
-    require_auth = os.getenv("TSL_REQUIRE_AUTH", "").strip().lower() in {"1", "true", "yes", "on"}
+    require_auth = os.getenv("TSL_ALLOW_INSECURE_LOCAL_DEV", "false").strip().lower() not in {"1", "true", "yes", "on"}
     await websocket.accept()
     if require_auth:
         expected = os.getenv("TSL_API_TOKEN", "").strip()
