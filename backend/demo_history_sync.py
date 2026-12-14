@@ -156,6 +156,18 @@ def _new_plan(now: datetime, age_days: int, range_days: int, previous: dict[str,
     }
 
 
+def _history_state(state: dict[str, Any] | None, deals_total: int, close_deals: int) -> str:
+    if not state or state.get("status") == "not_started":
+        return "sync_not_started"
+    if not state.get("completed"):
+        return "sync_in_progress"
+    if deals_total == 0:
+        return "no_history_yet"
+    if close_deals == 0:
+        return "history_without_closed_trades"
+    return "history_available"
+
+
 def status(account_id: str) -> dict[str, Any]:
     account_key = account_fingerprint(account_id)
     db = _connect()
@@ -170,9 +182,15 @@ def status(account_id: str) -> dict[str, Any]:
         pending = db.execute("""SELECT COUNT(*) FROM demo_history_deals
             WHERE account_fingerprint=? AND deal_type='close' AND learning_processed=0""",
             (account_key,)).fetchone()[0]
+        deals_total = int(totals["total"])
+        close_deals = int(by_type.get("close", 0))
+        history_state = _history_state(state, deals_total, close_deals)
         return {"account_mode": "demo", "account_fingerprint": account_key[:12],
                 "sync_state": state or {"status": "not_started", "completed": False},
-                "deals_stored": int(totals["total"]), "deal_types": by_type,
+                "history_state": history_state,
+                "no_deals_found": history_state == "no_history_yet",
+                "no_closed_trades": close_deals == 0,
+                "deals_stored": deals_total, "deal_types": by_type,
                 "oldest_event_time": totals["oldest"], "newest_event_time": totals["newest"],
                 "close_deals_pending_learning": int(pending),
                 "api_allowed_window_complete": bool(state and state.get("completed")),
@@ -527,7 +545,16 @@ def sync(
         total_skipped += skipped
         total_observed += observed
         current = _read_state(db, account_key) or state
+        current_total = int(current.get("items_total", 0))
+        close_total = int(db.execute(
+            "SELECT COUNT(*) FROM demo_history_deals WHERE account_fingerprint=? AND deal_type=?",
+            (account_key, "close"),
+        ).fetchone()[0])
+        history_state = _history_state(current, current_total, close_total)
         return {"status": current.get("status", "in_progress"),
+                "history_state": history_state,
+                "no_deals_found": history_state == "no_history_yet",
+                "no_closed_trades": close_total == 0,
                 "completed": bool(current.get("completed")), "pages_read": pages_read,
                 "items_scanned": items_scanned, "pages_total": int(current.get("pages_total", 0)),
                 "items_total": int(current.get("items_total", 0)),
