@@ -13,9 +13,9 @@ internal fun localizedHistoryStatus(
     val readOnlyNote = if (accountMode == "real") " • قراءة فقط؛ لا أوامر." else ""
     return when (status) {
         "completed" ->
-            "اكتملت قراءة نافذة Exness المنشورة لـ $account • $pages صفحات • $items أحداث • $dealsStored محفوظة • $outcomesImported نتائج مؤهلة للتعلم • $outcomesSkipped مؤجلة."
+            "اكتملت قراءة نافذة Exness المنشورة لـ $account • $pages صفحات • $items أحداث • $dealsStored محفوظة • $outcomesImported نتائج مؤهلة للتعلم • $outcomesSkipped مؤجلة.$readOnlyNote"
         "in_progress" ->
-            "مزامنة سجل $account مستمرة • $pages صفحات في هذه الدفعة • $items أحداث مقروءة."
+            "مزامنة سجل $account مستمرة • $pages صفحات في هذه الدفعة • $items أحداث مقروءة.$readOnlyNote"
         "not_started" ->
             "لم تبدأ مزامنة سجل $account بعد • $dealsStored حدث محفوظ."
         "disabled" ->
