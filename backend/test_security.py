@@ -171,6 +171,7 @@ def test_rate_limit_error_uses_standard_error_shape(monkeypatch):
 def test_unexpected_errors_use_safe_generic_envelope(monkeypatch):
     monkeypatch.setenv("TSL_ALLOW_INSECURE_LOCAL_DEV", "true")
     client = make_client(monkeypatch)
+    client = TestClient(client.app, raise_server_exceptions=False)
     response = client.get("/unexpected")
     assert response.status_code == 500
     assert response.json()["detail"] == "Internal server error"
