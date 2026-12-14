@@ -1,43 +1,57 @@
-"""Encrypted Demo/Real Exness credential profiles. Secrets never leave the backend."""
+"""Encrypted, account-isolated Exness credential profiles with legacy migration."""
 from __future__ import annotations
-import base64, hashlib, json, os, tempfile
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
+
 from cryptography.fernet import Fernet, InvalidToken
 
 VALID_MODES = {"demo", "real"}
 ENV_NAME = "EXN_PROFILES_ENCRYPTED"
 
-def _fernet_for(token_name: str) -> Fernet:
-    token = os.getenv(token_name, "").strip()
-    if len(token) < 32:
-        raise ValueError(f"{token_name} is not configured")
-    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(token.encode()).digest()))
 
-
-def _fernet() -> Fernet:
-    """Encrypt with the dedicated key when configured; otherwise retain legacy behavior."""
-    if len(os.getenv("TSL_EXNESS_CREDENTIALS_KEY", "").strip()) >= 32:
-        return _fernet_for("TSL_EXNESS_CREDENTIALS_KEY")
-    return _fernet_for("APP_CONFIG_TOKEN")
-
-
-def _decrypt_profiles(encrypted: str) -> dict:
-    """Read dedicated-key ciphertext first, then legacy APP_CONFIG_TOKEN ciphertext."""
-    last_error = None
-    for key_name in ("TSL_EXNESS_CREDENTIALS_KEY", "APP_CONFIG_TOKEN"):
-        if len(os.getenv(key_name, "").strip()) < 32:
-            continue
-        try:
-            value = json.loads(_fernet_for(key_name).decrypt(encrypted.encode("ascii")))
-            if not isinstance(value, dict):
-                raise ValueError("Saved Exness profiles have an invalid format")
-            return value
-        except (InvalidToken, ValueError, json.JSONDecodeError) as exc:
-            last_error = exc
-    if last_error is not None:
-        raise ValueError("Saved Exness account profiles cannot be decrypted") from None
+def _master_secret() -> str:
+    dedicated = os.getenv("TSL_EXNESS_CREDENTIALS_KEY", "").strip()
+    if len(dedicated) >= 32:
+        return dedicated
+    legacy = os.getenv("APP_CONFIG_TOKEN", "").strip()
+    if len(legacy) >= 32:
+        return legacy
     raise ValueError("No Exness credentials encryption key is configured")
+
+
+def _fernet_for_secret(secret: str) -> Fernet:
+    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(secret.encode()).digest()))
+
+
+def _profile_fernet(mode: str) -> Fernet:
+    """Derive independent Demo/Real encryption keys from the configured master secret."""
+    if mode not in VALID_MODES:
+        raise ValueError("account_mode must be demo or real")
+    derived = hmac.new(
+        _master_secret().encode("utf-8"),
+        f"trade-signal-lab:exness-profile:{mode}".encode("ascii"),
+        hashlib.sha256,
+    ).digest()
+    return Fernet(base64.urlsafe_b64encode(derived))
+
+
+def _legacy_fernet_candidates() -> list[Fernet]:
+    candidates = []
+    for name in ("TSL_EXNESS_CREDENTIALS_KEY", "APP_CONFIG_TOKEN"):
+        secret = os.getenv(name, "").strip()
+        if len(secret) >= 32:
+            candidate = _fernet_for_secret(secret)
+            if all(candidate._signing_key != existing._signing_key for existing in candidates):
+                candidates.append(candidate)
+    return candidates
+
 
 def _env_path() -> Path:
     configured = os.getenv("TSL_EXNESS_PROFILES_ENV_PATH", "").strip()
@@ -48,9 +62,24 @@ def _env_path() -> Path:
         return Path(data_dir) / "exness_profiles.env"
     return Path(__file__).with_name(".env")
 
-def _read_profiles() -> dict:
-    # Read the atomic env file first so multiple backend workers observe profile rotations.
-    # When using the durable data directory, read legacy backend/.env once for migration.
+
+def _profile_dir() -> Path:
+    configured = os.getenv("TSL_EXNESS_PROFILE_DIR", "").strip()
+    if configured:
+        return Path(configured)
+    data_dir = os.getenv("TSL_DATA_DIR", "").strip()
+    if data_dir:
+        return Path(data_dir) / "exness_profiles"
+    return Path(__file__).with_name(".exness_profiles")
+
+
+def _profile_path(mode: str) -> Path:
+    if mode not in VALID_MODES:
+        raise ValueError("account_mode must be demo or real")
+    return _profile_dir() / f"{mode}.enc"
+
+
+def _read_legacy_profiles() -> dict:
     encrypted = ""
     paths = [_env_path()]
     legacy_path = Path(__file__).with_name(".env")
@@ -69,54 +98,100 @@ def _read_profiles() -> dict:
     encrypted = encrypted or os.getenv(ENV_NAME, "").strip()
     if not encrypted:
         return {}
-    return _decrypt_profiles(encrypted)
+
+    last_error = None
+    for fernet in _legacy_fernet_candidates():
+        try:
+            value = json.loads(fernet.decrypt(encrypted.encode("ascii")))
+            if not isinstance(value, dict):
+                raise ValueError("Saved Exness profiles have an invalid format")
+            return value
+        except (InvalidToken, ValueError, json.JSONDecodeError):
+            last_error = True
+    if last_error:
+        raise ValueError("Saved Exness account profiles cannot be decrypted") from None
+    raise ValueError("No Exness credentials encryption key is configured")
+
+
+def _read_profile(mode: str, legacy_profiles: dict | None = None) -> dict | None:
+    path = _profile_path(mode)
+    if path.is_file():
+        try:
+            value = json.loads(_profile_fernet(mode).decrypt(path.read_bytes()))
+        except (OSError, InvalidToken, ValueError, json.JSONDecodeError):
+            raise ValueError(f"Saved Exness {mode} profile cannot be decrypted") from None
+        if not isinstance(value, dict):
+            raise ValueError(f"Saved Exness {mode} profile has an invalid format")
+        return value
+    legacy = legacy_profiles if legacy_profiles is not None else _read_legacy_profiles()
+    value = legacy.get(mode)
+    return value if isinstance(value, dict) else None
+
+
+def _read_profiles() -> dict:
+    legacy = None
+    profiles = {}
+    for mode in ("demo", "real"):
+        if not _profile_path(mode).is_file() and legacy is None:
+            legacy = _read_legacy_profiles()
+        profile = _read_profile(mode, legacy or {})
+        if profile is not None:
+            profiles[mode] = profile
+    return profiles
+
+
+def _write_profile(mode: str, profile: dict) -> None:
+    path = _profile_path(mode)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    encrypted = _profile_fernet(mode).encrypt(
+        json.dumps(profile, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    )
+    fd, temporary = tempfile.mkstemp(prefix=f".{mode}.", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(encrypted)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, path)
+        os.chmod(path, 0o600)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
 
 def save_profile(mode: str, api_key: str, private_key: str, account_id: str, gateway: str) -> None:
     if mode not in VALID_MODES:
         raise ValueError("account_mode must be demo or real")
-    _fernet()  # Fail clearly before attempting to decrypt any existing profile.
     profiles = _read_profiles()
-    profiles[mode] = {"api_key": api_key, "private_key": private_key,
-                      "account_id": account_id, "gateway": gateway}
-    encrypted = _fernet().encrypt(json.dumps(profiles, separators=(",", ":")).encode()).decode("ascii")
-    env_path = _env_path()
-    env_path.parent.mkdir(parents=True, exist_ok=True)
-    lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
-    output, replaced = [], False
-    for line in lines:
-        name = line.split("=", 1)[0] if "=" in line else ""
-        if name == ENV_NAME:
-            if not replaced:
-                output.append(f"{ENV_NAME}={encrypted}"); replaced = True
-        else:
-            output.append(line)
-    if not replaced:
-        output.append(f"{ENV_NAME}={encrypted}")
-    fd, temp = tempfile.mkstemp(prefix=".env.profiles.", dir=str(env_path.parent), text=True)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            stream.write("\n".join(output).rstrip() + "\n"); stream.flush(); os.fsync(stream.fileno())
-        os.chmod(temp, 0o600); os.replace(temp, env_path); os.chmod(env_path, 0o600)
-    finally:
-        if os.path.exists(temp): os.unlink(temp)
-    os.environ[ENV_NAME] = encrypted
+    profiles[mode] = {
+        "api_key": api_key,
+        "private_key": private_key,
+        "account_id": account_id,
+        "gateway": gateway,
+    }
+    # Each account is atomic and has its own derived key. Legacy ciphertext is retained as backup.
+    for profile_mode, profile in profiles.items():
+        _write_profile(profile_mode, profile)
+
 
 def get_profile(mode: str) -> dict:
     if mode not in VALID_MODES:
         raise ValueError("account_mode must be demo or real")
-    profile = _read_profiles().get(mode)
-    if not isinstance(profile, dict):
+    profile = _read_profile(mode)
+    if profile is None:
         raise ValueError(f"Exness {mode} profile is not configured")
     return profile
 
+
 def profile_status() -> dict:
-    try:
-        profiles = _read_profiles()
-    except ValueError:
-        return {mode: {"configured": False, "error": "decrypt_failed"} for mode in sorted(VALID_MODES)}
     result = {}
     for mode in ("demo", "real"):
-        profile = profiles.get(mode)
+        try:
+            profile = _read_profile(mode)
+        except ValueError:
+            result[mode] = {"configured": False, "error": "decrypt_failed"}
+            continue
         configured = isinstance(profile, dict)
         gateway = str(profile.get("gateway", "")).strip() if configured else ""
         host = (urlsplit(gateway).hostname or "").lower() if gateway else ""
@@ -129,5 +204,6 @@ def profile_status() -> dict:
             "account_id_suffix": str(profile.get("account_id", ""))[-4:] if configured else None,
             "gateway_valid": bool(configured and official_host),
             "gateway_requires_update": bool(configured and not official_host),
+            "storage": "isolated_encrypted_file" if _profile_path(mode).is_file() else "legacy_encrypted_bundle",
         }
     return result
