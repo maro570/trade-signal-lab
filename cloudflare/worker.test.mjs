@@ -262,7 +262,7 @@ test("backend origin is required and must be HTTPS and explicitly allowlisted", 
   try {
     const missing = await worker.fetch(
       mcpRequest({ jsonrpc: "2.0", id: 31, method: "tools/call", params: { name: "tsl_health", arguments: {} } }),
-      env,
+      { TSL_CONTROL_TOKEN: token, TSL_API_TOKEN: "backend-api-token" },
     );
     assert.equal((await missing.json()).result.isError, true);
     const invalidEnv = { ...env, TSL_BACKEND_ORIGIN: "http://api.example.test" };
