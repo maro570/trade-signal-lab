@@ -35,3 +35,22 @@ class HistorySyncStatusTest {
         )
     }
 }
+
+
+    @Test
+    fun emptyDemoHistoryIsShownAsNormalNotAnError() {
+        val snapshot = org.json.JSONObject("""{"history_state":"no_history_yet","status":"completed"}""")
+        assertEquals("no_history_yet", historyStatusCode(snapshot, "demo"))
+        val label = localizedHistoryStatus("demo", historyStatusCode(snapshot, "demo"))
+        assertTrue(label.contains("حالة طبيعية وليست خطأ"))
+    }
+
+    @Test
+    fun nonClosedHistoryIsDistinctAndUpstreamFailuresStayFailures() {
+        val noClosed = org.json.JSONObject("""{"history_state":"history_without_closed_trades","deals_stored":4}""")
+        assertEquals("history_without_closed_trades", historyStatusCode(noClosed, "demo"))
+        val rateLimited = org.json.JSONObject("""{"status":"rate_limited","sync_state":{"status":"in_progress"}}""")
+        assertEquals("rate_limited", historyStatusCode(rateLimited, "demo"))
+        val unavailable = org.json.JSONObject("""{"status":"unavailable_or_limits_not_published"}""")
+        assertEquals("unavailable_or_limits_not_published", historyStatusCode(unavailable, "demo"))
+    }
