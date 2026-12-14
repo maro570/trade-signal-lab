@@ -1,3 +1,5 @@
+import pytest
+
 from decision_fusion import fuse_research_decisions
 
 
