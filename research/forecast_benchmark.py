@@ -127,13 +127,24 @@ def rolling_origin_splits(
         int(r.get("target_timestamp") or r.get("resolved_at") or r.get("created_at") or 0),
         int(r.get("created_at") or 0),
     ))
-    starts = list(range(initial_train_size, len(ordered) - horizon + 1, step_size))
+    timestamps = [
+        int(row.get("target_timestamp") or row.get("resolved_at") or row.get("created_at") or 0)
+        for row in ordered
+    ]
+    unique_times = sorted(set(timestamps))
+    starts = list(range(initial_train_size, len(unique_times) - horizon + 1, step_size))
     if max_windows and len(starts) > max_windows:
         starts = starts[-max_windows:]
-    return [
-        {"train": ordered[:start], "validation": ordered[start:start + horizon]}
-        for start in starts
-    ]
+    folds = []
+    for start in starts:
+        train_cutoff = unique_times[start]
+        validation_end = unique_times[start + horizon - 1]
+        train = [row for row, stamp in zip(ordered, timestamps) if stamp < train_cutoff]
+        validation = [row for row, stamp in zip(ordered, timestamps)
+                      if train_cutoff <= stamp <= validation_end]
+        if train and validation:
+            folds.append({"train": train, "validation": validation})
+    return folds
 
 def evaluate_rows(rows: Iterable[dict[str, Any]], minimum_samples: int = 30) -> dict[str, Any]:
     source_rows = [dict(row) for row in rows]
