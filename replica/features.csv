@@ -4,7 +4,7 @@ Eight-engine provenance and 512-candle input,analysis,must,Current project,imple
 Fail-closed fusion to WAIT,analysis,must,Current project,implemented_with_gates,Any missing or inconsistent required engine output yields WAIT and records reason
 Six strategy families,strategies,must,Current project,existing,All six evaluate and produce explainable family-level evidence
 Family-level confluence without double counting,analysis,must,FX Signal Desk and Infinity Signal,not_verified,Similar indicators within one family count as one family vote
-Higher-timeframe authority,analysis,must,FX Signal Desk,not_verified,Lower timeframe refines but cannot reverse higher timeframe plan
+Higher-timeframe authority,analysis,must,FX Signal Desk,implemented_pending_regression_ci,Lower timeframe refines but cannot reverse higher timeframe plan
 Regime-aware scoring and no-edge state,analysis,must,Trading AI and Infinity Signal,partial,Regime is visible and disagreement or low evidence returns WAIT
 Walk-forward and out-of-sample evaluation,research,must,Forex Research and Freqtrade,partial,No-lookahead tests and out-of-sample metrics with sample-size warnings
 Net PnL including costs,learning,must,Forex Trading Bot,partial,Commissions swaps and fees are included whenever supplied by Exness
@@ -20,3 +20,4 @@ Mobile loading/error/empty states,ux,must,Replica design/test workflow,not_verif
 Accessible contrast and focus,ux,should,Replica design workflow,not_verified,WCAG AA text contrast and keyboard/screen-reader labels where applicable
 Android install/update signing continuity,release,must,Current project,known_risk,Release update uses the same signing identity and passes install/upgrade tests
 Reproducible dependency lock,delivery,must,Current project audit,not_done,Locked backend and Android dependencies install reproducibly in CI
+Per-account encryption key rotation,security,must,Current PDF security requirements,implemented_pending_regression_ci,Read legacy per-account ciphertext with old key then re-encrypt both profiles on next legitimate save
