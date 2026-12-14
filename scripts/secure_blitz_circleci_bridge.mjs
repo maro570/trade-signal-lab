@@ -1,9 +1,15 @@
 import fs from "node:fs";
 
-const BLITZ_URL = "https://mcp.blitz.cloud/mcp";
+const MCP_URL = "https://trade-signal-lab.maroahmed570.workers.dev/blitz-mcp";
 const CIRCLECI_API = "https://circleci.com/api/v2";
 const PROJECT_SLUG = "gh/maro570/trade-signal-lab";
 const TIMEOUT_MS = 20_000;
+const ALLOWED_TOOLS = [
+  "tsl_health",
+  "tsl_supervisor_status",
+  "tsl_local_ai_status",
+  "tsl_recent_events",
+];
 
 function requiredEnv(name) {
   const value = process.env[name];
@@ -14,142 +20,91 @@ function requiredEnv(name) {
 }
 
 async function fetchWithTimeout(url, options = {}) {
-  return fetch(url, {
-    ...options,
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+  return fetch(url, { ...options, signal: AbortSignal.timeout(TIMEOUT_MS) });
 }
 
-function parseMcpBody(body, expectedId) {
+async function readJson(response, label) {
+  const body = await response.text();
+  if (!response.ok) throw new Error(`${label} HTTP ${response.status}`);
   if (!body.trim()) return null;
+  try { return JSON.parse(body); }
+  catch { throw new Error(`${label} returned invalid JSON`); }
+}
 
-  const candidates = [];
-  try {
-    candidates.push(JSON.parse(body));
-  } catch {
-    let data = [];
-    for (const line of body.split(/\r?\n/)) {
-      if (line.startsWith("data:")) {
-        data.push(line.slice(5).trim());
-      } else if (!line.trim() && data.length) {
-        const joined = data.join("\n");
-        data = [];
-        try { candidates.push(JSON.parse(joined)); } catch { /* ignore non-JSON event */ }
-      }
-    }
-    if (data.length) {
-      try { candidates.push(JSON.parse(data.join("\n"))); } catch { /* ignore */ }
-    }
-  }
-
-  const message = candidates.find(item =>
-    item && (expectedId === undefined || item.id === expectedId)
-  ) || candidates.at(-1);
-
-  if (!message) throw new Error("Blitz MCP returned no readable JSON-RPC response.");
-  if (message.error) {
-    throw new Error(`Blitz MCP JSON-RPC error: ${message.error.message || "request failed"}`);
-  }
-  return message.result ?? null;
+async function mcpRequest(headers, payload, label) {
+  const response = await fetchWithTimeout(MCP_URL, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(payload),
+  });
+  return readJson(response, label);
 }
 
 async function main() {
-  const blitzKey = requiredEnv("BLITZ_MCP_API_KEY");
+  const controlToken = requiredEnv("TSL_CONTROL_TOKEN");
   const circleToken = requiredEnv("CIRCLECI_TOKEN");
+  const headers = {
+    Authorization: `Bearer ${controlToken}`,
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
   const report = [
-    "# Trade Signal Lab — secure bridge audit",
+    "# Trade Signal Lab — read-only control bridge audit",
     "",
     `- Timestamp (UTC): ${new Date().toISOString()}`,
-    "- Mode: read-only discovery; no deploy, config mutation, or trading action.",
+    "- Mode: read-only discovery; no deployment, configuration mutation, or trading action.",
     "",
   ];
 
-  const commonHeaders = {
-    Authorization: `Bearer ${blitzKey}`,
-    "Content-Type": "application/json",
-    Accept: "application/json, text/event-stream",
-  };
-  let sessionId;
-  let requestId = 1;
-
-  async function mcpCall(payload, expectedId) {
-    const headers = { ...commonHeaders };
-    if (sessionId) headers["mcp-session-id"] = sessionId;
-    if (payload.method !== "initialize") headers["MCP-Protocol-Version"] = "2025-03-26";
-    const response = await fetchWithTimeout(BLITZ_URL, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(payload),
-    });
-    if (!response.ok) {
-      throw new Error(`Blitz MCP HTTP ${response.status} for ${payload.method}`);
-    }
-    sessionId = response.headers.get("mcp-session-id") || sessionId;
-    return parseMcpBody(await response.text(), expectedId);
-  }
-
-  const initialized = await mcpCall({
+  const initialized = await mcpRequest(headers, {
     jsonrpc: "2.0",
-    id: requestId++,
+    id: 1,
     method: "initialize",
     params: {
       protocolVersion: "2025-03-26",
       capabilities: {},
-      clientInfo: { name: "trade-signal-lab-circleci-bridge", version: "1.0.0" },
+      clientInfo: { name: "trade-signal-lab-circleci-readonly", version: "1.0.0" },
     },
-  }, requestId - 1);
+  }, "Cloudflare MCP initialize");
+  if (!initialized?.result?.serverInfo?.name) {
+    throw new Error("Read-only MCP initialization was incomplete");
+  }
 
-  await mcpCall({
-    jsonrpc: "2.0",
-    method: "notifications/initialized",
+  const notification = await fetchWithTimeout(MCP_URL, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
   });
+  if (notification.status !== 202) {
+    throw new Error(`MCP initialized notification HTTP ${notification.status}`);
+  }
 
-  let cursor;
-  const toolNames = [];
-  do {
-    const params = cursor ? { cursor } : {};
-    const page = await mcpCall({
-      jsonrpc: "2.0",
-      id: requestId++,
-      method: "tools/list",
-      params,
-    }, requestId - 1);
-    for (const tool of page?.tools || []) {
-      if (typeof tool.name === "string") toolNames.push(tool.name);
-    }
-    cursor = page?.nextCursor;
-  } while (cursor && toolNames.length < 500);
+  const listed = await mcpRequest(headers, {
+    jsonrpc: "2.0", id: 2, method: "tools/list", params: {},
+  }, "Cloudflare MCP tools/list");
+  const toolNames = (listed?.result?.tools || []).map(tool => tool.name).sort();
+  if (toolNames.length !== ALLOWED_TOOLS.length ||
+      ALLOWED_TOOLS.slice().sort().some((name, index) => name !== toolNames[index])) {
+    throw new Error("Cloudflare MCP tool allowlist did not match the four approved read-only tools");
+  }
 
-  report.push("## Blitz MCP");
+  report.push("## Cloudflare read-only MCP");
   report.push("- Authentication: successful.");
-  report.push(`- Protocol: ${initialized?.protocolVersion || "negotiated"}.`);
-  report.push(`- Discovered tools: ${toolNames.length}.`);
-  report.push("- Tool names:");
-  for (const name of toolNames.sort()) report.push(`  - ${name}`);
+  report.push(`- Protocol: ${initialized.result.protocolVersion || "negotiated"}.`);
+  report.push("- Approved tools only:");
+  for (const name of toolNames) report.push(`  - ${name}`);
   report.push("");
 
   const meResponse = await fetchWithTimeout(`${CIRCLECI_API}/me`, {
-    headers: {
-      Authorization: `Bearer ${circleToken}`,
-      Accept: "application/json",
-    },
+    headers: { Authorization: `Bearer ${circleToken}`, Accept: "application/json" },
   });
-  if (!meResponse.ok) throw new Error(`CircleCI API /me HTTP ${meResponse.status}`);
-  const me = await meResponse.json();
+  const me = await readJson(meResponse, "CircleCI identity");
 
-  const pipelinesResponse = await fetchWithTimeout(
+  const pipelineResponse = await fetchWithTimeout(
     `${CIRCLECI_API}/project/${PROJECT_SLUG}/pipeline?branch=main`,
-    {
-      headers: {
-        Authorization: `Bearer ${circleToken}`,
-        Accept: "application/json",
-      },
-    },
+    { headers: { Authorization: `Bearer ${circleToken}`, Accept: "application/json" } },
   );
-  if (!pipelinesResponse.ok) {
-    throw new Error(`CircleCI pipeline API HTTP ${pipelinesResponse.status}`);
-  }
-  const pipelineData = await pipelinesResponse.json();
+  const pipelineData = await readJson(pipelineResponse, "CircleCI main pipeline");
   const pipelines = pipelineData.items || [];
 
   report.push("## CircleCI");
