@@ -452,10 +452,14 @@ def test_freellmapi_provider_status_never_exposes_unified_key(monkeypatch):
 def test_all_router_providers_are_accepted_by_chat_review_and_provider_test_requests():
     import main
 
+    candles = [
+        {"open": 1.0, "high": 1.01, "low": 0.99, "close": 1.005}
+        for _ in range(50)
+    ]
     analysis = main.AnalyzeRequest(
         symbol="EURUSD",
         timeframe="1m",
-        candles=make_candles(60),
+        candles=candles,
     )
     for provider in router.PROVIDER_ORDER:
         chat = main.AIChatRequest(
