@@ -769,10 +769,12 @@ def deployment_status():
 
 
 def _persist_exness_credentials(api_key: str, private_key: str, account_id: str, gateway: str) -> None:
-    """Encrypt Exness credentials at rest using the backend-only APP_CONFIG_TOKEN."""
-    master = os.getenv("APP_CONFIG_TOKEN", "").strip()
+    """Encrypt legacy single-profile credentials with the dedicated key when available."""
+    master = os.getenv("TSL_EXNESS_CREDENTIALS_KEY", "").strip()
     if len(master) < 32:
-        raise ValueError("APP_CONFIG_TOKEN is not configured")
+        master = os.getenv("APP_CONFIG_TOKEN", "").strip()
+    if len(master) < 32:
+        raise ValueError("TSL_EXNESS_CREDENTIALS_KEY or legacy APP_CONFIG_TOKEN is not configured")
     material = hashlib.sha256(master.encode("utf-8")).digest()
     fernet_key = base64.urlsafe_b64encode(material)
     clear = json.dumps({"api_key": api_key, "private_key": private_key,
@@ -805,9 +807,9 @@ def _persist_exness_credentials(api_key: str, private_key: str, account_id: str,
 
 @app.post("/exness/api/configure")
 async def exness_api_configure(request: Request, x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    """Save/change Exness API credentials; never echo secrets. Requires HTTPS and APP_CONFIG_TOKEN."""
+    """Save/change Exness API credentials; never echo secrets. Requires HTTPS and a configured admin token."""
     if not _admin_token_configured():
-        raise HTTPException(503, "In-app Exness setup is disabled. Configure APP_CONFIG_TOKEN on the backend.")
+        raise HTTPException(503, "In-app Exness setup is disabled. Configure TSL_ADMIN_TOKEN (or the legacy APP_CONFIG_TOKEN) on the backend.")
     if not _admin_token_matches(x_admin_token):
         raise HTTPException(403, "Invalid app configuration token")
     if not _request_uses_https(request) and (request.client.host if request.client else "") not in {"127.0.0.1", "::1", "testclient"}:
