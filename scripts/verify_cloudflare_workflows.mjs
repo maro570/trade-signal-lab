@@ -23,3 +23,12 @@ assert.match(bridge, /trade-signal-lab\.maroahmed570\.workers\.dev\/blitz-mcp/);
 assert.doesNotMatch(bridge, /mcp\.blitz\.cloud|BLITZ_MCP_API_KEY|tools\/call/);
 
 console.log("Cloudflare deployment guard, observability config, and read-only diagnostics are valid.");
+
+const circle = readFileSync(".circleci/config.yml", "utf8");
+const circleScript = readFileSync("scripts/secure_blitz_circleci_bridge.mjs", "utf8");
+assert.match(circle, /run_secure_bridge/);
+assert.match(circle, /wrangler@4 deploy --dry-run/);
+assert.doesNotMatch(circle, /--compatibility-date\\s+2026-12-06/);
+assert.match(circleScript, /TSL_CONTROL_TOKEN/);
+assert.match(circleScript, /trade-signal-lab\\.maroahmed570\\.workers\\.dev\\/blitz-mcp/);
+assert.doesNotMatch(circleScript, /mcp\\.blitz\\.cloud|BLITZ_MCP_API_KEY|tools\\/call/);
