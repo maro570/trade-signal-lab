@@ -7,6 +7,8 @@ on:
       - "cloudflare/**"
       - ".github/workflows/cloudflare-worker-check.yml"
       - ".github/workflows/cloudflare-worker-deploy.yml"
+      - ".github/workflows/secure-blitz-circleci-bridge.yml"
+      - "wrangler.jsonc"
   pull_request:
     paths:
       - "cloudflare/**"
@@ -37,6 +39,8 @@ jobs:
         run: node --input-type=module --check < cloudflare/worker.js
       - name: Test dedicated-token read-only MCP allowlist
         run: node --test cloudflare/worker.test.mjs
+      - name: Verify deployment, observability, and read-only diagnostics contracts
+        run: node scripts/verify_cloudflare_workflows.mjs
       - name: Verify production deploy is guarded
         run: |
           grep -Fq "confirm_deploy" .github/workflows/cloudflare-worker-deploy.yml
