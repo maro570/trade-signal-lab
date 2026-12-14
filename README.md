@@ -3,7 +3,7 @@
 مشروع Android + FastAPI لتحليل السوق والتداول على **Exness فقط**. لا يوجد دعم تنفيذي لـ Olymp Trade أو IQ Option أو MT5، ولا يوجد مسار Paper Trading داخلي. حساب Exness Demo حساب وسيط تجريبي حقيقي منفصل عن Exness Real.
 
 ## النطاق المعتمد
-- الوسيط الوحيد: Exness؛ والحسابان المستهدفان Demo وReal بملفين مشفرين ومستقلين.
+- الوسيط الوحيد: Exness؛ حساب Demo وReal محفوظان في ملفين مشفرين مستقلين، بمفتاحين مشتقين منفصلين من `TSL_EXNESS_CREDENTIALS_KEY`.
 - الفريمات المعتمدة: 1m و5m و15m و30m و1h و4h فقط؛ اليومي والأسبوعي والشهري مستبعدة.
 - المحركات الثمانية: Chronos Bolt Tiny، Chronos-2، Granite TTM R2، Kronos Mini، Toto 2.0-22M، Toto 2.0-4M، TiRex، Sundial Base 128M.
 - طبقة الاستراتيجيات: ست عائلات OHLC؛ الدمج مع المحركات fail-closed وأي نقص أو تعارض ينتج WAIT.
