@@ -67,7 +67,7 @@ jobs:
 
   cloudflare-worker-security:
     docker:
-      - image: cimg/node:22.15
+      - image: cimg/node:22.15.0
     working_directory: ~/project
     steps:
       - checkout
