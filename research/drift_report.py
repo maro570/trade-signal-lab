@@ -1,11 +1,55 @@
 #!/usr/bin/env python3
-"""Compare sanitized forecast-error samples with Evidently in an isolated worker."""
+"""Compare sanitized forecast-error samples with Evidently and Page-Hinkley drift checks."""
 from __future__ import annotations
 
 import argparse
+import json
+import math
 from pathlib import Path
+from typing import Iterable
 
 REQUIRED = ("absolute_error", "smape_pct", "direction_correct")
+
+
+def page_hinkley_detect(
+    reference_values: Iterable[float], current_values: Iterable[float], *,
+    delta: float = 0.25, threshold: float = 8.0,
+) -> dict:
+    """Detect a sustained upward shift in matured forecast sMAPE; advisory only."""
+    reference = [float(value) for value in reference_values]
+    current = [float(value) for value in current_values]
+    if len(reference) < 30 or len(current) < 30:
+        raise ValueError("reference_and_current_require_at_least_30_matured_samples")
+    if (not math.isfinite(delta) or delta < 0 or not math.isfinite(threshold) or threshold <= 0
+            or any(not math.isfinite(value) or value < 0 for value in reference + current)):
+        raise ValueError("smape_values_and_thresholds_must_be_finite_non_negative")
+    baseline = sum(reference) / len(reference)
+    cumulative = 0.0
+    minimum = 0.0
+    maximum_statistic = 0.0
+    trigger_index = None
+    for index, value in enumerate(current):
+        cumulative += value - baseline - delta
+        minimum = min(minimum, cumulative)
+        statistic = cumulative - minimum
+        maximum_statistic = max(maximum_statistic, statistic)
+        if statistic > threshold:
+            trigger_index = index
+            break
+    return {
+        "algorithm": "one_sided_page_hinkley",
+        "metric": "smape_pct",
+        "baseline_mean": round(baseline, 6),
+        "max_statistic": round(maximum_statistic, 6),
+        "delta": delta,
+        "threshold": threshold,
+        "drift_detected": trigger_index is not None,
+        "trigger_index": trigger_index,
+        "reference_samples": len(reference),
+        "current_samples": len(current),
+        "advisory_only": True,
+        "automatic_model_or_strategy_changes": False,
+    }
 
 
 def _load(path: Path):
@@ -36,10 +80,15 @@ def create_report(reference_path: Path, current_path: Path, output_path: Path) -
 
     reference = _load(reference_path)
     current = _load(current_path)
+    drift = page_hinkley_detect(reference["smape_pct"].tolist(), current["smape_pct"].tolist())
     report = Report(metrics=[DataDriftPreset()])
     result = report.run(reference_data=reference, current_data=current)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     result.save_html(str(output_path))
+    sidecar = output_path.with_suffix(".page-hinkley.json")
+    temporary = sidecar.with_suffix(sidecar.suffix + ".tmp")
+    temporary.write_text(json.dumps(drift, indent=2, sort_keys=True), encoding="utf-8")
+    temporary.replace(sidecar)
 
 
 def main() -> int:
@@ -50,6 +99,7 @@ def main() -> int:
     args = parser.parse_args()
     create_report(args.reference, args.current, args.output)
     print(f"Drift report written to {args.output}")
+    print(f"Page-Hinkley summary written to {args.output.with_suffix('.page-hinkley.json')}")
     return 0
 
 
