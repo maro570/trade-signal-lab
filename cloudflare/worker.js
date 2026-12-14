@@ -83,7 +83,9 @@ function jsonRpcError(id, code, message, status = 200) {
 }
 
 async function fetchControlOrigin(path, env, requestId) {
-  if (!env?.TSL_CONTROL_TOKEN || String(env.TSL_CONTROL_TOKEN).length < 32 || String(env.TSL_CONTROL_TOKEN).length > 128) {
+  if (!env?.TSL_CONTROL_TOKEN || String(env.TSL_CONTROL_TOKEN).length < 32 ||
+      String(env.TSL_CONTROL_TOKEN).length > 128 ||
+      String(env.TSL_CONTROL_TOKEN) === String(env.TSL_API_TOKEN || "")) {
     throw new Error("control_backend_secret_not_configured");
   }
   const headers = new Headers({
