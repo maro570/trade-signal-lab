@@ -39,7 +39,7 @@ import research_evidence_store
 from model_registry import model_registry
 from ai_integration_audit import ai_integration_audit
 from security import install_security
-from auth_tokens import admin_token_matches as _admin_token_matches, live_confirmation_matches as _live_confirmation_matches, admin_token_configured as _admin_token_configured, live_confirmation_configured as _live_confirmation_configured, admin_token_value as _admin_token_value
+from auth_tokens import admin_token_matches as _admin_token_matches, live_confirmation_matches as _live_confirmation_matches, admin_token_configured as _admin_token_configured, live_confirmation_configured as _live_confirmation_configured, admin_token_value as _admin_token_value, live_confirmation_value as _live_confirmation_value
 from exness_api import ExnessReadOnlyClient, ExnessConfigError, ExnessAPIError, configuration_status
 from exness_universe import classify_instrument
 from timeframe_catalog import TIMEFRAMES, TIMEFRAME_SECONDS, EXNESS_CANDLE_TIMEFRAMES
@@ -2909,7 +2909,7 @@ def _auto_live_execute_candidate(candidate: dict) -> dict:
         take_profit_price=prepared["take_profit"],
         idempotency_key=candidate["idempotency_key"],
     )
-    return exness_live_open_position(order, mode, confirmation)
+    return exness_live_open_position(order, mode, _live_confirmation_value())
 
 
 def _auto_live_close_opposite_position(client, account_mode: str, instrument: str,
