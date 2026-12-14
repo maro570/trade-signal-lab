@@ -548,14 +548,14 @@ def test_candle_vision_rejects_unvalidated_or_too_small_charts():
                             1.2, 1.0, 60, 1700000000, "#00C878", "#FF5050")
 
 
-def test_ai_review_accepts_all_four_server_adapters():
+def test_ai_review_accepts_all_five_server_adapters():
     from pydantic import ValidationError
     from main import AIReviewRequest
     payload = {"symbol": "EUR/USD", "timeframe": "1m", "mode": "forex",
                "candles": [c.model_dump() for c in make_candles(60)]}
     request = AIReviewRequest(analysis=payload,
-                              providers=["gemini", "groq", "cloudflare", "zai"])
-    assert len(request.providers) == 4
+                              providers=["gemini", "groq", "cloudflare", "zai", "freellmapi"])
+    assert len(request.providers) == 5
     import pytest
     with pytest.raises(ValidationError):
         AIReviewRequest(analysis=payload, providers=["unknown_provider"])
