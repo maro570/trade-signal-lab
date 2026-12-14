@@ -38,13 +38,26 @@ object SecureTokenStore {
         preferences(context.applicationContext).edit().putString("backend_api_token", token.trim()).apply()
     }
 
-    fun readAppConfigToken(context: Context): String = runCatching {
-        preferences(context.applicationContext).getString("app_config_token", "").orEmpty()
+    // The mobile credential is an admin token, never the backend encryption master key.
+    // Read the legacy preference once for compatibility with existing installations.
+    fun readAdminToken(context: Context): String = runCatching {
+        val prefs = preferences(context.applicationContext)
+        prefs.getString("admin_token", "").orEmpty().ifBlank {
+            prefs.getString("app_config_token", "").orEmpty()
+        }
     }.getOrDefault("")
 
-    fun saveAppConfigToken(context: Context, token: String) {
-        preferences(context.applicationContext).edit().putString("app_config_token", token.trim()).apply()
+    fun saveAdminToken(context: Context, token: String) {
+        preferences(context.applicationContext).edit()
+            .putString("admin_token", token.trim())
+            .remove("app_config_token")
+            .apply()
     }
+
+    // Compatibility aliases for existing screens and call sites.
+    fun readAppConfigToken(context: Context): String = readAdminToken(context)
+
+    fun saveAppConfigToken(context: Context, token: String) = saveAdminToken(context, token)
 
     fun readTradeConfirmation(context: Context): String = runCatching {
         preferences(context.applicationContext).getString("trade_confirmation_token", "").orEmpty()
@@ -194,7 +207,7 @@ object TradeApiClient {
 
 
     fun getAppUpdateInfo(baseUrl: String, adminToken: String): JSONObject {
-        require(adminToken.isNotBlank()) { "أدخل APP_CONFIG_TOKEN لفحص تحديثات التطبيق." }
+        require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لفحص تحديثات التطبيق." }
         requireServerReady(baseUrl)
         val req = request(baseUrl, "/app-update/latest").header("X-Admin-Token", adminToken.trim()).get().build()
         http.newCall(req).execute().use { response ->
@@ -205,7 +218,7 @@ object TradeApiClient {
     }
 
     fun downloadAppUpdate(baseUrl: String, adminToken: String): ByteArray {
-        require(adminToken.isNotBlank()) { "أدخل APP_CONFIG_TOKEN لتنزيل تحديث التطبيق." }
+        require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لتنزيل تحديث التطبيق." }
         requireServerReady(baseUrl)
         val req = request(baseUrl, "/app-update/download").header("X-Admin-Token", adminToken.trim()).get().build()
         http.newCall(req).execute().use { response ->
@@ -464,7 +477,7 @@ object TradeApiClient {
     /** Demo learning/research is read-only and must not pass through the live-order readiness gates. */
     fun autoLiveResearchStart(baseUrl: String, adminToken: String, accountMode: String, instrument: String,
                               timeframe: String, scanAllAssets: Boolean = true): JSONObject {
-        require(adminToken.isNotBlank()) { "أدخل APP_CONFIG_TOKEN لتأكيد دورة البحث." }
+        require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لتأكيد دورة البحث." }
         require(accountMode in setOf("demo", "real")) { "اختر حساب Exness Demo أو Real." }
         val payload = JSONObject().put("account_mode", accountMode).put("instrument", instrument.trim())
             .put("timeframe", timeframe).put("scan_all_assets", scanAllAssets)
@@ -643,7 +656,7 @@ object TradeApiClient {
     fun aiProviderStatus(baseUrl: String): JSONObject = getJson(baseUrl, "/ai/providers")
 
     fun localAIStatus(baseUrl: String, adminToken: String): JSONObject {
-        require(adminToken.isNotBlank()) { "أدخل APP_CONFIG_TOKEN لفحص جاهزية العقل المحلي والبحث على الإنترنت." }
+        require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لفحص جاهزية العقل المحلي والبحث على الإنترنت." }
         requireServerReady(baseUrl)
         val req = request(baseUrl, "/ai/local/status")
             .header("X-Admin-Token", adminToken.trim())
