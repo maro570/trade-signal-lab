@@ -24,6 +24,26 @@ Reviewed 15 December 2026 using public repository documentation and Exness publi
 6. **Operational UX:** independent health states, last-success timestamps, stale-data warnings, empty-history normal state and bounded retry details.
 7. **Resource budget:** do not adopt a large all-in-one engine or additional local model on the current low-memory host before measuring peak RAM/CPU and persistence impact.
 
+
+## Android app benchmark (public Google Play listings)
+
+| App | Publicly described capabilities | Reusable product pattern | TSL decision |
+|---|---|---|---|
+| TradeLens: AI Chart Analysis (`com.forex.chart.analysis.ai`) | Visual chart scan, pattern and support/resistance recognition, structured analysis, smart notifications; no broker connection in its listing | Simple result hierarchy, notification UX, explainable visual feedback | Do not adopt camera/screenshot ingestion; TSL must use structured Exness candles and its eight-engine provenance |
+| Forex AI - Trading Signals | Chart analysis with trend, levels, entry/SL/TP, confidence, counter-trade view, live price notifications and multi-style preferences | Confidence explanation, watchlist notifications, scenario comparison | Only show confidence as calibrated evidence, not probability; alerts must be sourced from Exness and independently health-checked |
+| Chart AI - Trading Analysis (DL Infosoft) | Separate Full Analysis and Trading Signal modes, chart history, live charts and AI chat tied to analysis | Distinct deep-analysis vs concise-signal views; contextual AI conversation | Use the pattern: concise signal card plus expandable evidence; no image upload requirement |
+| Chart AI (Viksva) | Signal levels, risk/lot calculator, trade journal, expectancy and profit-factor metrics | A compact trade journal and risk/performance summaries | Adopt only net, verified account-scoped metrics; avoid marketing win-rate claims |
+| AI Chart Analyzer: Trade Scan | Live charts, structured bias/levels/patterns and chat attached to saved analyses | Keep chat context attached to a specific analysis | Tie AI chat to a persisted signal/analysis ID and show the account mode and data timestamp |
+
+These are listing-level observations, not hands-on app tests. Store descriptions and third-party install/rating estimates can be stale or developer-supplied; they are not evidence of signal accuracy or profitability.
+
+### Direct links
+- TradeLens: https://play.google.com/store/apps/details?id=com.forex.chart.analysis.ai
+- Forex AI: https://play.google.com/store/apps/details?id=com.aination.forexai
+- Chart AI (DL Infosoft): https://play.google.com/store/apps/details?id=com.dlchartai.analyze
+- Chart AI (Viksva): https://play.google.com/store/apps/details?id=com.viksva.chartanalysis
+- AI Chart Analyzer: https://play.google.com/store/apps/details?id=com.aichartanalyzer.app
+
 ## License and attribution notes
 
 - Replica skill pack: MIT according to its public README. The methodology is used as a checklist; no Replica code is copied into runtime.
