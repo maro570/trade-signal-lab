@@ -2,7 +2,7 @@
 
 This project adopts the useful engineering patterns from NautilusTrader, VectorBT, sktime, and River without importing their full runtimes into the constrained Blitz API container.
 
-## NautilusTrader: event-driven order lifecycle
+## [NautilusTrader](https://github.com/nautechsystems/nautilus_trader): event-driven order lifecycle
 
 **Pattern adopted:** explicit order/request lifecycle, idempotent client request keys, immutable broker correlation identifiers, and reconciliation after uncertain acknowledgements or restarts.
 
@@ -10,7 +10,7 @@ This project adopts the useful engineering patterns from NautilusTrader, VectorB
 
 **Boundary:** keep the Exness client and existing safety gates as the only production execution adapter. Do not embed NautilusTrader or give an external trading engine broker credentials. Real orders remain approval-gated and fail closed when journal durability is not attested.
 
-## VectorBT: vectorized portfolio analysis
+## [VectorBT](https://github.com/polakowo/vectorbt): vectorized portfolio analysis
 
 **Pattern adopted:** evaluate many bars and position weights with vector operations rather than a Python loop, and include transaction costs and drawdown in the same evaluation.
 
@@ -18,7 +18,7 @@ This project adopts the useful engineering patterns from NautilusTrader, VectorB
 
 **Boundary:** do not install VectorBT in Blitz's production image or use its results as live eligibility without independent forward and holdout evidence.
 
-## sktime: rolling-origin time-series validation
+## [sktime](https://github.com/sktime/sktime): rolling-origin time-series validation
 
 **Pattern adopted:** expanding training windows with validation windows strictly later than the training observations. Validation windows do not overlap within a report.
 
@@ -26,7 +26,7 @@ This project adopts the useful engineering patterns from NautilusTrader, VectorB
 
 **Boundary:** Demo and Real cohorts remain separate. Rolling-origin scores are diagnostics, not permission to alter engine weights.
 
-## River: online drift detection
+## [River](https://github.com/online-ml/river): online drift detection
 
 **Pattern adopted:** Page-Hinkley cumulative change detection on sequential matured forecast errors.
 
