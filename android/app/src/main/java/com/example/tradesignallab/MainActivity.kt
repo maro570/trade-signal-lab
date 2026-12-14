@@ -276,7 +276,7 @@ private fun TradeDashboard() {
     var showLiveTradingSettings by remember { mutableStateOf(false) }
     var showLiveActivationConfirm by remember { mutableStateOf(false) }
     var liveAccountMode by remember { mutableStateOf(prefs.getString("live_account_mode", "demo") ?: "demo") }
-    var liveConfirmToken by remember { mutableStateOf(SecureTokenStore.readAdminToken(context).ifBlank { SecureTokenStore.readTradeConfirmation(context) }) }
+    var liveConfirmToken by remember { mutableStateOf(SecureTokenStore.readTradeConfirmation(context)) }
     var activeScreen by remember {
         mutableStateOf(activity?.intent?.getStringExtra("open_screen")
             ?.takeIf { it in setOf("home", "trades", "stats", "analysis", "ai", "notifications", "settings") } ?: "home")
@@ -3536,8 +3536,19 @@ private fun TradeDashboard() {
                     }
                     Text("الحماية تُفرض من الخادم ولا يستطيع AI تجاوزها. إيقاف المحرك يمنع الصفقات الجديدة ولا يغلق الصفقات المفتوحة.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(
+                        value = liveConfirmToken,
+                        onValueChange = {
+                            liveConfirmToken = it
+                            SecureTokenStore.saveTradeConfirmation(context, it)
+                        },
+                        label = { Text("TSL_LIVE_CONFIRMATION_TOKEN") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     Text(
-                        "يستخدم التطبيق رمز إعداد الخادم المحفوظ. احفظ إعدادات الخادم أولًا إذا لم يكن الرمز محفوظًا.",
+                        "رمز تأكيد التداول منفصل عن TSL_ADMIN_TOKEN وTSL_API_TOKEN، ولا يُستخدم لإدارة إعدادات الخادم.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
