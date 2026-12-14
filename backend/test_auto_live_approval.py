@@ -37,3 +37,18 @@ def test_auto_live_approval_requires_explicit_confirmation(tmp_path, monkeypatch
     response = client.post("/exness/live/auto/approve", json={"candidate_id": candidate["candidate_id"]},
                            headers={"X-Live-Trade-Confirm": "wrong"})
     assert response.status_code == 403
+
+
+def test_unattended_execution_cannot_be_enabled_without_backend_gate(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "auto.db"))
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "x" * 40)
+    monkeypatch.setenv("LIVE_AUTO_UNATTENDED_ORDERS_ENABLED", "false")
+    auto_live.set_state(armed="1", account_mode="demo", lifecycle_status="healthy",
+                        lifecycle_last_check_at=main.datetime.now(main.timezone.utc).isoformat())
+    response = TestClient(main.app).post(
+        "/exness/live/auto/approval-mode",
+        json={"require_trade_approval": False},
+        headers={"X-Live-Trade-Confirm": "x" * 40},
+    )
+    assert response.status_code == 423
+    assert auto_live.get_state()["require_trade_approval"] == "1"

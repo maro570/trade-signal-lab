@@ -33,16 +33,15 @@ def _bounded_int(name: str, default: int, minimum: int, maximum: int) -> int:
 
 
 def install_security(app: FastAPI) -> None:
-    """Install opt-in bearer/API-key auth, body cap, and per-process rate limiting.
+    """Install fail-closed auth, body cap, and per-process rate limiting.
 
-    Auth is opt-in for backwards compatibility during local development. A public
-    deployment must set TSL_REQUIRE_AUTH=true and TSL_API_TOKEN to a random secret
-    of at least 32 characters. Health remains public for platform health checks.
+    Authentication is required by default. Only /health remains public.
+    Set TSL_ALLOW_INSECURE_LOCAL_DEV=true only for isolated local development.
     """
     @app.middleware("http")
     async def perimeter(request: Request, call_next):
         path = request.url.path
-        if path not in _EXEMPT and _truthy(os.getenv("TSL_REQUIRE_AUTH")):
+        if path != "/health" and (not _truthy(os.getenv("TSL_ALLOW_INSECURE_LOCAL_DEV")) or _truthy(os.getenv("TSL_REQUIRE_AUTH"))):
             expected = os.getenv("TSL_API_TOKEN", "").strip()
             supplied = request.headers.get("x-api-key", "")
             auth = request.headers.get("authorization", "")

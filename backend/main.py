@@ -117,17 +117,15 @@ async def capture_server_errors(request: Request, call_next):
 
 
 def _request_uses_https(request: Request) -> bool:
-    """Honor forwarded HTTPS only when explicitly enabled for the proxy."""
+    """Trust forwarded HTTPS only when the request carries the shared edge secret."""
     if request.url.scheme.lower() == "https":
         return True
-    trusted = os.getenv(
-        "TSL_TRUST_PROXY_HEADERS", "false"
-    ).strip().lower() in {"1", "true", "yes", "on"}
-    if not trusted:
+    trusted = os.getenv("TSL_TRUST_PROXY_HEADERS", "false").strip().lower() in {"1", "true", "yes", "on"}
+    expected = os.getenv("TSL_EDGE_ORIGIN_SECRET", "").strip()
+    supplied = request.headers.get("x-tsl-edge-secret", "").strip()
+    if not trusted or len(expected) < 32 or not supplied or not hmac.compare_digest(supplied, expected):
         return False
-    forwarded = request.headers.get(
-        "x-forwarded-proto", ""
-    ).split(",", 1)[0].strip().lower()
+    forwarded = request.headers.get("x-forwarded-proto", "").split(",", 1)[0].strip().lower()
     return forwarded == "https"
 
 
@@ -3347,7 +3345,8 @@ def _auto_live_cycle_for_active_account() -> dict:
                     "broker_execution": "awaiting_explicit_trade_approval",
                     "expires_at": int(time.time()) + interval * 2,
                 })
-                if st.get("require_trade_approval", "1") == "1":
+                unattended_enabled = os.getenv("LIVE_AUTO_UNATTENDED_ORDERS_ENABLED", "false").strip().lower() == "true"
+                if st.get("require_trade_approval", "1") == "1" or not unattended_enabled:
                     auto_live.set_state(
                         pending_candidate=json.dumps(candidate, separators=(",", ":"), ensure_ascii=False),
                         pending_expires_at=candidate["expires_at"],
@@ -3369,7 +3368,8 @@ def _auto_live_cycle_for_active_account() -> dict:
                 scan_recent_candidates=json.dumps(recent[:100], separators=(",", ":"), ensure_ascii=False),
                 last_decision="SIGNAL_CANDIDATE", last_reason=reason, last_run_at=now,
             )
-            if not research_only and st.get("require_trade_approval", "1") == "0":
+            unattended_enabled = os.getenv("LIVE_AUTO_UNATTENDED_ORDERS_ENABLED", "false").strip().lower() == "true"
+            if not research_only and st.get("require_trade_approval", "1") == "0" and unattended_enabled:
                 try:
                     broker_result = _auto_live_execute_candidate(candidate)
                 except Exception as exc:
@@ -3717,6 +3717,8 @@ def _exness_live_auto_approval_mode_locked(req: AutoLiveApprovalModeRequest,
                 raise ValueError("stale")
         except (TypeError, ValueError):
             raise HTTPException(423, "Automatic execution requires a fresh lifecycle reconciliation") from None
+        if os.getenv("LIVE_AUTO_UNATTENDED_ORDERS_ENABLED", "false").strip().lower() != "true":
+            raise HTTPException(423, "Unattended automatic orders are disabled by the backend; explicit per-trade approval remains required")
     auto_live.set_state(
         require_trade_approval="1" if req.require_trade_approval else "0",
         pending_candidate="", pending_expires_at="", pending_candidate_id=""
@@ -4466,7 +4468,7 @@ async def exness_api_ticks(websocket: WebSocket, instrument: str, account_mode: 
         return
     # Starlette HTTP middleware does not protect WebSocket handshakes. Enforce
     # the same bearer-token perimeter explicitly before opening the upstream feed.
-    require_auth = os.getenv("TSL_REQUIRE_AUTH", "").strip().lower() in {"1", "true", "yes", "on"}
+    require_auth = (os.getenv("TSL_ALLOW_INSECURE_LOCAL_DEV", "false").strip().lower() not in {"1", "true", "yes", "on"} or os.getenv("TSL_REQUIRE_AUTH", "false").strip().lower() in {"1", "true", "yes", "on"})
     if require_auth:
         expected = os.getenv("TSL_API_TOKEN", "").strip()
         authorization = websocket.headers.get("authorization", "")
@@ -4509,7 +4511,7 @@ async def exness_api_transaction_events(websocket: WebSocket, account_mode: str 
     if account_mode not in {"demo", "real"}:
         await websocket.close(code=1008, reason="account_mode must be demo or real")
         return
-    require_auth = os.getenv("TSL_REQUIRE_AUTH", "").strip().lower() in {"1", "true", "yes", "on"}
+    require_auth = (os.getenv("TSL_ALLOW_INSECURE_LOCAL_DEV", "false").strip().lower() not in {"1", "true", "yes", "on"} or os.getenv("TSL_REQUIRE_AUTH", "false").strip().lower() in {"1", "true", "yes", "on"})
     await websocket.accept()
     if require_auth:
         expected = os.getenv("TSL_API_TOKEN", "").strip()
