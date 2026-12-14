@@ -7,7 +7,7 @@ const { default: worker } = await import(
   "data:text/javascript;base64," + Buffer.from(source).toString("base64")
 );
 const token = "worker-control-token-" + "z".repeat(40);
-const env = { TSL_CONTROL_TOKEN: token, TSL_API_TOKEN: "backend-api-token", BLITZ_API_TOKEN: "must-not-be-used" };
+const env = { TSL_CONTROL_TOKEN: token, TSL_API_TOKEN: "backend-api-token", TSL_BACKEND_ORIGIN: "https://api.example.test", TSL_BACKEND_ALLOWED_HOSTS: "api.example.test", BLITZ_API_TOKEN: "must-not-be-used" };
 
 function request(path = "/blitz-mcp", options = {}) {
   return new Request(`https://worker.test${path}`, options);
@@ -208,10 +208,10 @@ test("edge health performs a bounded read-only probe of the backend /health rout
     return Response.json({ status: "ok" }, { status: 200 });
   };
   try {
-    const response = await worker.fetch(request("/__tsl/edge-health"), {});
+    const response = await worker.fetch(request("/__tsl/edge-health"), { TSL_BACKEND_ORIGIN: "https://api.example.test", TSL_BACKEND_ALLOWED_HOSTS: "api.example.test" });
     const payload = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(requestedUrl, "https://bakar.prod.page/health");
+    assert.equal(requestedUrl, "https://api.example.test/health");
     assert.equal(payload.upstream_application_probed, true);
     assert.equal(payload.upstream_ok, true);
     assert.equal(payload.upstream_status, 200);
@@ -224,7 +224,7 @@ test("edge health reports backend failure without claiming upstream health", asy
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => Response.json({ status: "unavailable" }, { status: 503 });
   try {
-    const response = await worker.fetch(request("/__tsl/edge-health"), {});
+    const response = await worker.fetch(request("/__tsl/edge-health"), { TSL_BACKEND_ORIGIN: "https://api.example.test", TSL_BACKEND_ALLOWED_HOSTS: "api.example.test" });
     const payload = await response.json();
     assert.equal(response.status, 200);
     assert.equal(payload.upstream_application_probed, true);
@@ -252,4 +252,25 @@ test("chunked request body is rejected before it is fully buffered", async () =>
   const response = await worker.fetch(requestWithStream, env);
   assert.equal(response.status, 413);
   assert.equal(cancelled, true);
+});
+
+
+test("backend origin is required and must be HTTPS and explicitly allowlisted", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls += 1; return Response.json({}); };
+  try {
+    const missing = await worker.fetch(
+      mcpRequest({ jsonrpc: "2.0", id: 31, method: "tools/call", params: { name: "tsl_health", arguments: {} } }),
+      { TSL_CONTROL_TOKEN: token, TSL_API_TOKEN: "backend-api-token" },
+    );
+    assert.equal((await missing.json()).result.isError, true);
+    const invalidEnv = { ...env, TSL_BACKEND_ORIGIN: "http://api.example.test" };
+    const invalid = await worker.fetch(
+      mcpRequest({ jsonrpc: "2.0", id: 32, method: "tools/call", params: { name: "tsl_health", arguments: {} } }),
+      invalidEnv,
+    );
+    assert.equal((await invalid.json()).result.isError, true);
+    assert.equal(calls, 0);
+  } finally { globalThis.fetch = originalFetch; }
 });

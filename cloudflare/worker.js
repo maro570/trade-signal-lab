@@ -1,4 +1,17 @@
-const ORIGIN = "https://bakar.prod.page";
+function backendOrigin(env) {
+  const configured = String(env?.TSL_BACKEND_ORIGIN || "").trim();
+  const allowed = String(env?.TSL_BACKEND_ALLOWED_HOSTS || "").split(",")
+    .map(value => value.trim().toLowerCase()).filter(Boolean);
+  if (!configured) throw new Error("backend_origin_not_configured");
+  let parsed;
+  try { parsed = new URL(configured); } catch { throw new Error("backend_origin_invalid"); }
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password ||
+      parsed.pathname !== "/" || parsed.search || parsed.hash ||
+      !allowed.includes(parsed.hostname.toLowerCase())) {
+    throw new Error("backend_origin_not_allowlisted_https");
+  }
+  return parsed.origin;
+}
 
 
 const MCP_PROTOCOL_VERSION = "2025-03-26";
@@ -94,7 +107,7 @@ async function fetchControlOrigin(path, env, requestId) {
     "x-tsl-request-id": requestId,
   });
   if (env.TSL_API_TOKEN) headers.set("authorization", `Bearer ${env.TSL_API_TOKEN}`);
-  const response = await fetch(new Request(new URL(path, ORIGIN).toString(), {
+  const response = await fetch(new Request(new URL(path, backendOrigin(env)).toString(), {
     method: "GET",
     headers,
     redirect: "manual",
@@ -237,7 +250,7 @@ export default {
     if (incoming.pathname === "/blitz-mcp" || incoming.pathname === "/mcp") {
       return handleMcpRequest(request, env, edgeRequestId);
     }
-    const target = new URL(incoming.pathname + incoming.search, ORIGIN);
+    const target = new URL(incoming.pathname + incoming.search, backendOrigin(env));
     const isWebSocket = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
 
     // Public, read-only edge probe for the local AI supervisor. This route does not
@@ -246,7 +259,7 @@ export default {
       let upstreamStatus = 0;
       let upstreamOk = false;
       try {
-        const healthResponse = await fetch(new URL("/health", ORIGIN).toString(), {
+        const healthResponse = await fetch(new URL("/health", backendOrigin(env)).toString(), {
           method: "GET",
           headers: { accept: "application/json" },
           redirect: "manual",
@@ -270,7 +283,7 @@ export default {
         worker: "trade-signal-lab",
         request_id: edgeRequestId,
         observed_at: new Date().toISOString(),
-        proxy_origin_configured: Boolean(ORIGIN),
+        proxy_origin_configured: Boolean(String(env?.TSL_BACKEND_ORIGIN || "").trim()),
         upstream_application_probed: true,
         upstream_ok: upstreamOk,
         upstream_status: upstreamStatus,

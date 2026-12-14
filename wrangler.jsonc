@@ -4,6 +4,10 @@
   "main": "cloudflare/worker.js",
   "compatibility_date": "2026-12-14",
   "workers_dev": true,
+  "vars": {
+    "TSL_BACKEND_ORIGIN": "",
+    "TSL_BACKEND_ALLOWED_HOSTS": ""
+  },
   "observability": {
     "enabled": true,
     "headSamplingRate": 0.05,
