@@ -159,6 +159,9 @@ jobs:
           name: Test dedicated-token read-only MCP allowlist
           command: node --test cloudflare/worker.test.mjs
       - run:
+          name: Verify deployment and read-only bridge contracts
+          command: node scripts/verify_cloudflare_workflows.mjs
+      - run:
           name: Validate Wrangler configuration without deploying
           command: npx --yes wrangler@4 deploy --dry-run
 
@@ -253,8 +256,10 @@ jobs:
     steps:
       - checkout
       - run:
-          name: Validate secure bridge script
-          command: node --check scripts/secure_blitz_circleci_bridge.mjs
+          name: Validate secure bridge scripts
+          command: |
+            node --check scripts/secure_blitz_circleci_bridge.mjs
+            node --check scripts/verify_cloudflare_workflows.mjs
       - run:
           name: Run read-only Blitz and CircleCI connectivity audit
           command: node scripts/secure_blitz_circleci_bridge.mjs
