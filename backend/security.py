@@ -68,8 +68,8 @@ def install_security(app: FastAPI) -> None:
     Authentication is required by default. Only /health remains public.
     Set TSL_ALLOW_INSECURE_LOCAL_DEV=true only for isolated local development.
     """
-    @app.add_exception_handler(HTTPException, _handle_http_exception)
-    @app.add_exception_handler(RequestValidationError, _handle_validation_error)
+    app.add_exception_handler(HTTPException, _handle_http_exception)
+    app.add_exception_handler(RequestValidationError, _handle_validation_error)
 
     @app.middleware("http")
     async def perimeter(request: Request, call_next):
