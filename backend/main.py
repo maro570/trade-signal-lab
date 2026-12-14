@@ -868,10 +868,9 @@ def exness_account_gateway(account_mode: str, request: Request,
     """Return only the saved DNS-widget Gateway to the authenticated app; never return credentials."""
     if account_mode not in {"demo", "real"}:
         raise HTTPException(422, detail="account_mode must be demo or real")
-    expected = os.getenv("APP_CONFIG_TOKEN", "").strip()
-    if len(expected) < 32:
-        raise HTTPException(503, detail="APP_CONFIG_TOKEN is not configured on the backend")
-    if not hmac.compare_digest(x_admin_token, expected):
+    if not _admin_token_configured():
+        raise HTTPException(503, detail="Admin token is not configured on the backend")
+    if not _admin_token_matches(x_admin_token):
         raise HTTPException(403, detail="Invalid app configuration token")
     if not _request_uses_https(request) and (request.client.host if request.client else "") not in {"127.0.0.1", "::1", "testclient"}:
         raise HTTPException(400, detail="Exness Gateway may only be read over HTTPS")
@@ -903,10 +902,9 @@ async def exness_account_profile_configure(account_mode: str, request: Request,
     """Save a separate encrypted credential set for one selected Exness account."""
     if account_mode not in {"demo", "real"}:
         raise HTTPException(422, detail="account_mode must be demo or real")
-    expected = os.getenv("APP_CONFIG_TOKEN", "").strip()
-    if len(expected) < 32:
-        raise HTTPException(503, detail="APP_CONFIG_TOKEN is not configured on the backend")
-    if not hmac.compare_digest(x_admin_token, expected):
+    if not _admin_token_configured():
+        raise HTTPException(503, detail="Admin token is not configured on the backend")
+    if not _admin_token_matches(x_admin_token):
         raise HTTPException(403, detail="Invalid app configuration token")
     if not _request_uses_https(request) and (request.client.host if request.client else "") not in {"127.0.0.1", "::1", "testclient"}:
         raise HTTPException(400, detail="Exness credentials may only be submitted over HTTPS")
