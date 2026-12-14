@@ -160,7 +160,7 @@ jobs:
           command: node --test cloudflare/worker.test.mjs
       - run:
           name: Validate Wrangler configuration without deploying
-          command: npx --yes wrangler@4 deploy cloudflare/worker.js --name trade-signal-lab --compatibility-date 2026-12-06 --dry-run
+          command: npx --yes wrangler@4 deploy --dry-run
 
   research-python-checks:
     docker:
