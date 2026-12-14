@@ -51,6 +51,9 @@
 - CircleCI: `.circleci/config.yml` يحتوي وظائف Backend وAndroid وCloudflare وResearch، لكن `run_circleci` افتراضيًا `false`؛ لذلك لا تفترض أن كل Push يشغّل CircleCI.
 - GitHub Actions: اختبارات Backend وResearch وAndroid تعمل تلقائيًا وفق مسارات الملفات المحددة في ملفات workflow داخل `.github/workflows/`. إصدار Android الموقّع يدوي فقط ويتطلب مفتاح التوقيع الأصلي؛ وAPK Debug مخصص للاختبار ولا يصلح كتحديث للتثبيت الحالي.
 - تفاصيل بوابات المحركات والتنفيذ: [docs/EXNESS_EIGHT_ENGINE_LIVE_READINESS_AR.md](docs/EXNESS_EIGHT_ENGINE_LIVE_READINESS_AR.md)
+- الأمن وترحيل المفاتيح وصيغة أخطاء API وحدود Rate Limit: [docs/SECURITY_AND_OPERATIONS_AR.md](docs/SECURITY_AND_OPERATIONS_AR.md)
+- تراخيص أوزان المحركات الثمانية: [docs/MODEL_LICENSES_AR.md](docs/MODEL_LICENSES_AR.md)
+- مصدر إصدار Backend وAndroid المشترك: `backend/version.properties`
 
 ## قواعد السلامة
 - لا تفعّل \`LIVE_TRADING_DEMO_ENABLED\` أو \`LIVE_TRADING_REAL_ENABLED\` أو أعلام التشغيل الآلي لمجرد نجاح الاختبارات.
