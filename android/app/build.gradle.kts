@@ -1,10 +1,12 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val tslVersion = java.util.Properties().apply {
+val tslVersion = Properties().apply {
     rootProject.file("../backend/version.properties").inputStream().use { load(it) }
 }
 android {
