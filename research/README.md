@@ -238,3 +238,20 @@ It also emits `strategy-proposals.json` with an explicit blocked status until th
 Exness cost-sign/currency semantics are verified and a complete cost-adjusted Demo
 outcome dataset exists. AI reviewers may critique the evidence and suggest tests, but
 neither AI nor the research worker can save production settings.
+
+
+### Rolling-origin engine evaluation (sktime-inspired)
+
+The benchmark also reports up to five expanding rolling-origin folds per eligible cohort. Each fold trains only on earlier matured observations and evaluates the next non-overlapping validation window. The fold report is diagnostic only; it does not select weights or modify strategies. This brings the time-series evaluation discipline used by sktime into the existing isolated benchmark without adding another forecasting framework.
+
+### Vectorized position-series comparison (VectorBT-inspired)
+
+`research/vectorized_backtest.py` evaluates a caller-supplied position series against next-bar returns using NumPy vector operations, turnover-based round-trip costs, compounded equity and maximum drawdown. Positions are bounded to [-1, 1], cost assumptions must be explicit, and the output is research-only. It is not wired to the live signal or order path and does not require VectorBT itself in the production runtime.
+
+### Page-Hinkley drift alert (River-inspired)
+
+The Evidently report now also writes a `.page-hinkley.json` sidecar for sustained increases in matured forecast sMAPE. It requires at least 30 samples in each same-cohort reference/current set. The alert is advisory and never disables or promotes a model or strategy. This keeps drift monitoring lightweight and dependency-free in the Blitz backend.
+
+### NautilusTrader lifecycle patterns
+
+The production Exness path remains the existing broker client and execution journal. We reuse the useful architectural ideas—explicit order lifecycle transitions, account-scoped idempotency, immutable request/fill records, and event-driven reconciliation—without embedding NautilusTrader's larger C++/Python trading runtime or giving it broker credentials. The current live execution store remains the single source of truth for order recovery.
