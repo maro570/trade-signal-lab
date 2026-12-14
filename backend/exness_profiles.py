@@ -176,7 +176,8 @@ def _write_legacy_bundle(profiles: dict) -> None:
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
     updated = [line for line in lines if not line.startswith(ENV_NAME + "=")]
     updated.append(f"{ENV_NAME}={encrypted}")
-    _atomic_write(path, ("\\n".join(updated).rstrip() + "\\n").encode("utf-8"), ".exness-profiles.")
+    _atomic_write(path, ("\n".join(updated).rstrip() + "\n").encode("utf-8"), ".exness-profiles.")
+    os.environ[ENV_NAME] = encrypted
 
 
 def save_profile(mode: str, api_key: str, private_key: str, account_id: str, gateway: str) -> None:
@@ -193,7 +194,6 @@ def save_profile(mode: str, api_key: str, private_key: str, account_id: str, gat
     for profile_mode, profile in profiles.items():
         _write_profile(profile_mode, profile)
     _write_legacy_bundle(profiles)
-    os.environ[ENV_NAME] = _read_legacy_profiles() and os.getenv(ENV_NAME, "") or os.getenv(ENV_NAME, "")
 
 
 def get_profile(mode: str) -> dict:
