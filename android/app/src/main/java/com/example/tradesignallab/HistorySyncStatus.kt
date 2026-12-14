@@ -10,6 +10,7 @@ internal fun localizedHistoryStatus(
     dealsStored: Int = 0,
 ): String {
     val account = if (accountMode == "real") "Real" else "Demo"
+    val readOnlyNote = if (accountMode == "real") " • قراءة فقط؛ لا أوامر." else ""
     return when (status) {
         "completed" ->
             "اكتملت قراءة نافذة Exness المنشورة لـ $account • $pages صفحات • $items أحداث • $dealsStored محفوظة • $outcomesImported نتائج مؤهلة للتعلم • $outcomesSkipped مؤجلة."
