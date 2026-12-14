@@ -456,7 +456,12 @@ private fun TradeDashboard() {
             if (requestGeneration != historyStatusGeneration) return@LaunchedEffect
             demoStatus.onSuccess { snapshot ->
                 demoHistorySnapshot = snapshot
-                val status = historyStatusCode(snapshot, "demo")
+                val status = historyStatusCode(
+                    snapshot.optString("history_state"),
+                    snapshot.optString("status"),
+                    snapshot.optJSONObject("sync_state")?.optString("status").orEmpty(),
+                    "demo",
+                )
                 demoHistoryStatusText = localizedHistoryStatus(
                     "demo", status,
                     pages = snapshot.optInt("pages_total", snapshot.optInt("pages_read", 0)),
@@ -478,7 +483,12 @@ private fun TradeDashboard() {
             if (requestGeneration != historyStatusGeneration) return@LaunchedEffect
             realStatus.onSuccess { snapshot ->
                 realHistorySnapshot = snapshot
-                val status = historyStatusCode(snapshot, "real")
+                val status = historyStatusCode(
+                    snapshot.optString("history_state"),
+                    snapshot.optString("status"),
+                    snapshot.optJSONObject("sync_state")?.optString("status").orEmpty(),
+                    "real",
+                )
                 realHistoryStatusText = localizedHistoryStatus(
                     "real", status,
                     pages = snapshot.optInt("pages_total", snapshot.optInt("pages_read", 0)),
