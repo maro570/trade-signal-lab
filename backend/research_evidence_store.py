@@ -146,11 +146,12 @@ def _filter_bundle_for_account(bundle: dict[str, Any], account_mode: str) -> dic
             summary.pop(key, None)
         if not account_groups:
             forecast["status"] = "no_account_scoped_evidence"
-    page_hinkley = reports.get("page_hinkley_drift")
-    if isinstance(page_hinkley, dict) and isinstance(page_hinkley.get("summary"), dict):
-        cohort = page_hinkley["summary"].get("cohort")
-        if not isinstance(cohort, dict) or cohort.get("account_mode") != account_mode:
-            reports.pop("page_hinkley_drift", None)
+    for drift_name in ("evidently_drift", "page_hinkley_drift"):
+        drift_report = reports.get(drift_name)
+        if isinstance(drift_report, dict) and isinstance(drift_report.get("summary"), dict):
+            cohort = drift_report["summary"].get("cohort")
+            if not isinstance(cohort, dict) or cohort.get("account_mode") != account_mode:
+                reports.pop(drift_name, None)
     engine_report = reports.get("engine_weight_proposals")
     if isinstance(engine_report, dict) and isinstance(engine_report.get("summary"), dict):
         summary = engine_report["summary"]
