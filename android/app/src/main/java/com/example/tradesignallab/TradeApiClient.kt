@@ -494,7 +494,7 @@ object TradeApiClient {
     fun autoLiveStart(baseUrl: String, confirmToken: String, accountMode: String, instrument: String,
                       timeframe: String, minScore: Int, positionValue: String = "100.00", aiProvider: String = "",
                       scanAllAssets: Boolean = false, requireTradeApproval: Boolean = true): JSONObject {
-        require(confirmToken.isNotBlank()) { "أدخل APP_CONFIG_TOKEN لتأكيد التشغيل." }
+        require(confirmToken.isNotBlank()) { "أدخل TSL_LIVE_CONFIRMATION_TOKEN لتأكيد التشغيل." }
         require(accountMode in setOf("demo", "real")) { "اختر حساب Exness Demo أو Real." }
         val payload = JSONObject().put("account_mode", accountMode).put("instrument", instrument.trim())
             .put("timeframe", timeframe).put("min_score", minScore).put("position_value", positionValue).put("ai_provider", aiProvider)
@@ -1258,7 +1258,7 @@ object TradeApiClient {
 
     fun chatWithAI(baseUrl: String, adminToken: String, provider: String,
                    messages: JSONArray): JSONObject {
-        require(adminToken.isNotBlank()) { "أدخل APP_CONFIG_TOKEN في إعدادات الخادم لاستخدام محادثة AI." }
+        require(adminToken.isNotBlank()) { "أدخل TSL_ADMIN_TOKEN في إعدادات الخادم لاستخدام محادثة AI." }
         require(provider in setOf("auto", "local", "gemini", "groq", "cloudflare", "zai", "freellmapi")) { "اختر الذكاء المحلي أو التوجيه التلقائي أو أحد مزودي AI المهيئين على الخادم." }
         require(messages.length() in 1..16) { "سياق المحادثة غير صالح." }
         requireServerReady(baseUrl)
