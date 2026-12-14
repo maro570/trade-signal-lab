@@ -3,6 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+val tslVersion = java.util.Properties().apply {
+    rootProject.file("../backend/version.properties").inputStream().use { load(it) }
+}
 android {
     namespace = "com.example.tradesignallab"
     compileSdk = 35
@@ -10,8 +14,8 @@ android {
         applicationId = "com.example.tradesignallab"
         minSdk = 26
         targetSdk = 35
-        versionCode = 93
-        versionName = "1.34.30"
+        versionCode = tslVersion.getProperty("ANDROID_VERSION_CODE").toInt()
+        versionName = tslVersion.getProperty("ANDROID_VERSION_NAME")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
