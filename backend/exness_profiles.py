@@ -30,16 +30,33 @@ def _fernet_for_secret(secret: str) -> Fernet:
     return Fernet(base64.urlsafe_b64encode(hashlib.sha256(secret.encode()).digest()))
 
 
-def _profile_fernet(mode: str) -> Fernet:
-    """Derive independent Demo/Real encryption keys from the configured master secret."""
+def _profile_fernet_candidates(mode: str) -> list[Fernet]:
+    """Try the dedicated key first, then the legacy key for safe key rotation."""
     if mode not in VALID_MODES:
         raise ValueError("account_mode must be demo or real")
-    derived = hmac.new(
-        _master_secret().encode("utf-8"),
-        f"trade-signal-lab:exness-profile:{mode}".encode("ascii"),
-        hashlib.sha256,
-    ).digest()
-    return Fernet(base64.urlsafe_b64encode(derived))
+    secrets = []
+    for name in ("TSL_EXNESS_CREDENTIALS_KEY", "APP_CONFIG_TOKEN"):
+        secret = os.getenv(name, "").strip()
+        if len(secret) >= 32 and secret not in secrets:
+            secrets.append(secret)
+    if not secrets:
+        raise ValueError("No Exness credentials encryption key is configured")
+    candidates = []
+    for secret in secrets:
+        derived = hmac.new(
+            secret.encode("utf-8"),
+            f"trade-signal-lab:exness-profile:{mode}".encode("ascii"),
+            hashlib.sha256,
+        ).digest()
+        candidate = Fernet(base64.urlsafe_b64encode(derived))
+        if all(candidate._signing_key != existing._signing_key for existing in candidates):
+            candidates.append(candidate)
+    return candidates
+
+
+def _profile_fernet(mode: str) -> Fernet:
+    """Use the dedicated account key for all new writes."""
+    return _profile_fernet_candidates(mode)[0]
 
 
 def _legacy_fernet_candidates() -> list[Fernet]:
@@ -120,8 +137,17 @@ def _read_profile(mode: str, legacy_profiles: dict | None = None) -> dict | None
     path = _profile_path(mode)
     if path.is_file():
         try:
-            value = json.loads(_profile_fernet(mode).decrypt(path.read_bytes()))
-        except (OSError, InvalidToken, ValueError, json.JSONDecodeError):
+            encrypted = path.read_bytes()
+            last_error = None
+            for fernet in _profile_fernet_candidates(mode):
+                try:
+                    value = json.loads(fernet.decrypt(encrypted))
+                    break
+                except (InvalidToken, ValueError, json.JSONDecodeError) as exc:
+                    last_error = exc
+            else:
+                raise ValueError(f"Saved Exness {mode} profile cannot be decrypted") from last_error
+        except (OSError, ValueError):
             raise ValueError(f"Saved Exness {mode} profile cannot be decrypted") from None
         if not isinstance(value, dict):
             raise ValueError(f"Saved Exness {mode} profile has an invalid format")
