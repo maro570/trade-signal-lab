@@ -40,7 +40,7 @@ def _profile_fernet_candidates(mode: str) -> list[Fernet]:
         if len(secret) >= 32 and secret not in secrets:
             secrets.append(secret)
     if not secrets:
-        raise ValueError("No Exness credentials encryption key is configured")
+        raise ValueError("No Exness credentials encryption key is configured (TSL_EXNESS_CREDENTIALS_KEY or legacy APP_CONFIG_TOKEN)")
     candidates = []
     for secret in secrets:
         derived = hmac.new(
