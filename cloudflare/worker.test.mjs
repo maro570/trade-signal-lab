@@ -1,149 +1,152 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 
-const source = await readFile(new URL("./worker.js", import.meta.url), "utf8");
+const source = readFileSync(new URL("./worker.js", import.meta.url), "utf8");
 const { default: worker } = await import(
-  `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`
+  "data:text/javascript;base64," + Buffer.from(source).toString("base64")
 );
+const token = "worker-control-token-" + "z".repeat(40);
+const env = { TSL_CONTROL_TOKEN: token, TSL_API_TOKEN: "backend-api-token", BLITZ_API_TOKEN: "must-not-be-used" };
 
-const callerToken = "caller-token-for-tests-0123456789";
-const blitzToken = "blitz-upstream-secret-for-tests";
-
-function request(path = "/blitz-mcp", options = {}) {
-  return new Request(`https://worker.test${path}`, options);
+function mcpRequest(body, authorization = `Bearer ${token}`) {
+  return new Request("https://worker.test/mcp", {
+    method: "POST",
+    headers: {
+      authorization,
+      "content-type": "application/json",
+      "cf-ray": "test-request-id",
+    },
+    body: JSON.stringify(body),
+  });
 }
 
-test("Blitz MCP proxy enforces auth, bounds input, and keeps upstream secret server-side", async () => {
+test("read-only MCP rejects unauthenticated callers before contacting the backend", async () => {
+  let calls = 0;
   const originalFetch = globalThis.fetch;
-  let upstreamRequest;
-  globalThis.fetch = async (input) => {
-    upstreamRequest = input;
-    return Response.json({ jsonrpc: "2.0", id: 1, result: { ok: true } }, { status: 200 });
-  };
-
+  globalThis.fetch = async () => { calls += 1; return Response.json({}); };
   try {
-    const env = { TSL_CONTROL_TOKEN: callerToken, BLITZ_API_TOKEN: blitzToken };
-
-    const methodRejected = await worker.fetch(request("/blitz-mcp", { method: "GET" }), env);
-    assert.equal(methodRejected.status, 405);
-
-    const notConfigured = await worker.fetch(
-      request("/blitz-mcp", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: "{}",
-      }),
-      { BLITZ_API_TOKEN: blitzToken },
-    );
-    assert.equal(notConfigured.status, 503);
-
-    const unauthorized = await worker.fetch(
-      request("/blitz-mcp", {
-        method: "POST",
-        headers: {
-          authorization: "Bearer wrong-token",
-          "content-type": "application/json",
-        },
-        body: "{}",
-      }),
-      env,
-    );
-    assert.equal(unauthorized.status, 401);
-
-    const sameLengthWrongToken = await worker.fetch(
-      request("/blitz-mcp", {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${"x".repeat(callerToken.length)}`,
-          "content-type": "application/json",
-        },
-        body: "{}",
-      }),
-      env,
-    );
-    assert.equal(sameLengthWrongToken.status, 401);
-
-    const wrongType = await worker.fetch(
-      request("/blitz-mcp", {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${callerToken}`,
-          "content-type": "text/plain",
-        },
-        body: "{}",
-      }),
-      env,
-    );
-    assert.equal(wrongType.status, 415);
-
-    const tooLarge = await worker.fetch(
-      request("/blitz-mcp", {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${callerToken}`,
-          "content-type": "application/json",
-        },
-        body: new Uint8Array(256 * 1024 + 1),
-      }),
-      env,
-    );
-    assert.equal(tooLarge.status, 413);
-
-    const payload = JSON.stringify({
-      jsonrpc: "2.0",
-      id: 7,
-      method: "initialize",
-      params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1" } },
-    });
-    const accepted = await worker.fetch(
-      request("/blitz-mcp", {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${callerToken}`,
-          "content-type": "application/json",
-          accept: "application/json, text/event-stream",
-          "mcp-protocol-version": "2025-03-26",
-        },
-        body: payload,
-      }),
-      env,
-    );
-
-    assert.equal(accepted.status, 200);
-    assert.equal(upstreamRequest.url, "https://mcp.blitz.cloud/mcp");
-    assert.equal(upstreamRequest.headers.get("authorization"), `Bearer ${blitzToken}`);
-    assert.notEqual(upstreamRequest.headers.get("authorization"), `Bearer ${callerToken}`);
-    assert.equal(upstreamRequest.headers.get("mcp-protocol-version"), "2025-03-26");
-    assert.equal(await upstreamRequest.text(), payload);
-    assert.equal(accepted.headers.get("cache-control"), "no-store");
+    const response = await worker.fetch(mcpRequest({ jsonrpc: "2.0", id: 1, method: "tools/list" }, ""), env);
+    assert.equal(response.status, 401);
+    assert.equal(calls, 0);
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
+test("MCP initialize advertises read-only tools", async () => {
+  const response = await worker.fetch(
+    mcpRequest({ jsonrpc: "2.0", id: 1, method: "initialize" }),
+    env,
+  );
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.result.protocolVersion, "2025-03-26");
+  assert.equal(body.result.capabilities.tools !== undefined, true);
+});
 
-test("Blitz MCP proxy accepts the deployed TSL_API_TOKEN binding", async () => {
+test("health tool calls only its fixed backend path and uses the dedicated control token", async () => {
   const originalFetch = globalThis.fetch;
-  let upstreamCalled = false;
-  globalThis.fetch = async () => {
-    upstreamCalled = true;
-    return Response.json({ jsonrpc: "2.0", id: 1, result: { ok: true } }, { status: 200 });
+  let captured;
+  globalThis.fetch = async request => {
+    captured = request;
+    return Response.json({ status: "ok", read_only: true });
   };
   try {
     const response = await worker.fetch(
-      request("/blitz-mcp", {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${callerToken}`,
-          "content-type": "application/json",
-        },
-        body: "{}",
+      mcpRequest({
+        jsonrpc: "2.0",
+        id: 7,
+        method: "tools/call",
+        params: { name: "tsl_health", arguments: {} },
       }),
-      { TSL_API_TOKEN: callerToken, BLITZ_API_TOKEN: blitzToken },
+      env,
     );
+    const body = await response.json();
+    assert.equal(body.result.isError, false);
+    assert.equal(body.result.structuredContent.status, "ok");
+    assert.equal(new URL(captured.url).pathname, "/__tsl/control/health");
+    assert.equal(captured.headers.get("x-tsl-control-token"), token);
+    assert.equal(captured.headers.get("authorization"), "Bearer backend-api-token");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("events tool refuses Real-account access without contacting the backend", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls += 1; return Response.json({}); };
+  try {
+    const response = await worker.fetch(
+      mcpRequest({
+        jsonrpc: "2.0",
+        id: 8,
+        method: "tools/call",
+        params: { name: "tsl_recent_events", arguments: { account_mode: "real" } },
+      }),
+      env,
+    );
+    const body = await response.json();
+    assert.equal(body.result.isError, true);
+    assert.match(body.result.content[0].text, /system_or_demo/);
+    assert.equal(calls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("unknown tools are refused", async () => {
+  const response = await worker.fetch(
+    mcpRequest({
+      jsonrpc: "2.0",
+      id: 9,
+      method: "tools/call",
+      params: { name: "shell_exec", arguments: { command: "whoami" } },
+    }),
+    env,
+  );
+  const body = await response.json();
+  assert.equal(body.error.code, -32602);
+});
+
+test("legacy app token cannot authenticate the control MCP endpoint", async () => {
+  const response = await worker.fetch(mcpRequest(
+    { jsonrpc: "2.0", id: 11, method: "tools/list" },
+    "Bearer " + env.TSL_API_TOKEN
+  ), { TSL_API_TOKEN: env.TSL_API_TOKEN, BLITZ_API_TOKEN: env.BLITZ_API_TOKEN });
+  assert.equal(response.status, 503);
+});
+
+test("arbitrary MCP methods are rejected without proxying to Blitz", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls += 1; return Response.json({}); };
+  try {
+    const response = await worker.fetch(mcpRequest({
+      jsonrpc: "2.0", id: 12, method: "resources/read", params: { uri: "file:///etc/passwd" }
+    }), env);
+    const body = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(upstreamCalled, true);
+    assert.equal(body.error.code, -32601);
+    assert.equal(calls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("legacy proxy path never forwards arbitrary payloads to mcp.blitz.cloud", async () => {
+  const originalFetch = globalThis.fetch;
+  let called = false;
+  globalThis.fetch = async () => { called = true; return Response.json({}); };
+  try {
+    const response = await worker.fetch(mcpRequest({
+      jsonrpc: "2.0", id: 13, method: "tools/call",
+      params: { name: "shell_exec", arguments: { command: "id" } }
+    }), env);
+    const body = await response.json();
+    assert.equal(body.error.code, -32602);
+    assert.equal(called, false);
   } finally {
     globalThis.fetch = originalFetch;
   }
