@@ -39,8 +39,10 @@ def test_combined_consensus_runs_both_layers_and_never_sends_orders(monkeypatch)
             "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
             "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m",
         )
+        last_candle = candles[-1]
+        candle_timestamp = int(last_candle.timestamp if hasattr(last_candle, "timestamp") else last_candle["timestamp"])
         source = {"instrument": instrument, "timeframe": timeframe,
-                  "candle_timestamp": candles[-1]["timestamp"], "candle_count": 512,
+                  "candle_timestamp": candle_timestamp, "candle_count": 512,
                   "config_revision": int(engine_config.get("revision", 0)),
                   "finished_at": "2026-12-14T18:00:00+00:00"}
         return {"complete": True, "engines_expected": 8, "engines_succeeded": 8,
