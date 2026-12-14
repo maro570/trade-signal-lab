@@ -13,6 +13,9 @@ on:
     paths:
       - "cloudflare/**"
       - ".github/workflows/cloudflare-worker-check.yml"
+      - ".github/workflows/cloudflare-worker-deploy.yml"
+      - ".github/workflows/secure-blitz-circleci-bridge.yml"
+      - "wrangler.jsonc"
   workflow_dispatch:
 
 permissions:
