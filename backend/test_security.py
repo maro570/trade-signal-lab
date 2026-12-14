@@ -27,6 +27,10 @@ def make_client(monkeypatch):
     def conflict():
         raise HTTPException(status_code=409, detail="conflict")
 
+    @app.get('/unexpected')
+    def unexpected():
+        raise RuntimeError("sensitive upstream token must never be echoed")
+
     return TestClient(app)
 
 
@@ -161,3 +165,14 @@ def test_rate_limit_error_uses_standard_error_shape(monkeypatch):
     assert response.status_code == 429
     assert response.headers["Retry-After"] == "60"
     assert response.json()["error"]["code"] == "rate_limited"
+
+
+
+def test_unexpected_errors_use_safe_generic_envelope(monkeypatch):
+    monkeypatch.setenv("TSL_ALLOW_INSECURE_LOCAL_DEV", "true")
+    client = make_client(monkeypatch)
+    response = client.get("/unexpected")
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Internal server error"
+    assert response.json()["error"]["code"] == "internal_error"
+    assert "sensitive" not in response.text
