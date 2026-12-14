@@ -41,7 +41,7 @@ def install_security(app: FastAPI) -> None:
     @app.middleware("http")
     async def perimeter(request: Request, call_next):
         path = request.url.path
-        if path != "/health" and not _truthy(os.getenv("TSL_ALLOW_INSECURE_LOCAL_DEV")):
+        if path != "/health" and (not _truthy(os.getenv("TSL_ALLOW_INSECURE_LOCAL_DEV")) or _truthy(os.getenv("TSL_REQUIRE_AUTH"))):
             expected = os.getenv("TSL_API_TOKEN", "").strip()
             supplied = request.headers.get("x-api-key", "")
             auth = request.headers.get("authorization", "")
