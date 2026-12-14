@@ -447,9 +447,9 @@ private fun TradeDashboard() {
     var historyStatusGeneration by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(activeScreen, serverConnected, baseUrl, appConfigToken) {
+        val requestGeneration = historyStatusGeneration + 1
+        historyStatusGeneration = requestGeneration
         if (activeScreen == "stats" && serverConnected && appConfigToken.isNotBlank()) {
-            val requestGeneration = historyStatusGeneration + 1
-            historyStatusGeneration = requestGeneration
             val demoStatus = withContext(Dispatchers.IO) {
                 runCatching { TradeApiClient.demoHistoryStatus(baseUrl, appConfigToken) }
             }
@@ -2144,14 +2144,15 @@ private fun TradeDashboard() {
                             realBusy = realHistoryBusy,
                             enabled = serverConnected && appConfigToken.isNotBlank(),
                             onSyncDemo = {
-                                historyStatusGeneration++
+                                val syncGeneration = historyStatusGeneration + 1
+                                historyStatusGeneration = syncGeneration
                                 demoHistoryBusy = true
                                 scope.launch {
                                     try {
                                         val synced = withContext(Dispatchers.IO) {
                                             runCatching { TradeApiClient.syncDemoHistory(baseUrl, appConfigToken) }
                                         }
-                                        synced.onSuccess { snapshot ->
+                                        if (syncGeneration == historyStatusGeneration) synced.onSuccess { snapshot ->
                                             demoHistorySnapshot = snapshot
                                             demoHistoryStatusText = localizedHistoryStatus(
                                                 "demo", snapshot.optString("status"),
@@ -2162,7 +2163,9 @@ private fun TradeDashboard() {
                                                 dealsStored = snapshot.optInt("items_total", 0),
                                             )
                                         }.onFailure {
-                                            demoHistoryStatusText = localizedHistoryFailure("demo")
+                                            if (syncGeneration == historyStatusGeneration) {
+                                                demoHistoryStatusText = localizedHistoryFailure("demo")
+                                            }
                                         }
                                     } finally {
                                         demoHistoryBusy = false
@@ -2170,14 +2173,15 @@ private fun TradeDashboard() {
                                 }
                             },
                             onSyncReal = {
-                                historyStatusGeneration++
+                                val syncGeneration = historyStatusGeneration + 1
+                                historyStatusGeneration = syncGeneration
                                 realHistoryBusy = true
                                 scope.launch {
                                     try {
                                         val synced = withContext(Dispatchers.IO) {
                                             runCatching { TradeApiClient.syncRealHistory(baseUrl, appConfigToken) }
                                         }
-                                        synced.onSuccess { snapshot ->
+                                        if (syncGeneration == historyStatusGeneration) synced.onSuccess { snapshot ->
                                             realHistorySnapshot = snapshot
                                             realHistoryStatusText = localizedHistoryStatus(
                                                 "real", snapshot.optString("status"),
@@ -2188,7 +2192,9 @@ private fun TradeDashboard() {
                                                 dealsStored = snapshot.optInt("items_total", 0),
                                             )
                                         }.onFailure {
-                                            realHistoryStatusText = localizedHistoryFailure("real")
+                                            if (syncGeneration == historyStatusGeneration) {
+                                                realHistoryStatusText = localizedHistoryFailure("real")
+                                            }
                                         }
                                     } finally {
                                         realHistoryBusy = false
