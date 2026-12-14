@@ -3793,7 +3793,7 @@ def _exness_live_auto_approve_locked(req: AutoLiveCandidateDecision,
         take_profit_price=prepared["take_profit"],
         idempotency_key=candidate["idempotency_key"])
     try:
-        result = exness_live_open_position(order, mode, confirmation)
+        result = exness_live_open_position(order, mode, x_live_trade_confirm)
     except HTTPException:
         raise
     auto_live.set_state(pending_candidate="", pending_expires_at="0", pending_candidate_id="",
@@ -4339,13 +4339,12 @@ async def _ai_supervisor_start_loop():
             # It creates account-scoped approval proposals only; it never applies
             # settings or submits broker orders. Real trade P&L remains excluded.
             try:
-                admin_token = os.getenv("APP_CONFIG_TOKEN", "").strip()
+                admin_token = _admin_token_value()
                 real_profile = exness_profile_status().get("real", {})
                 if len(admin_token) >= 32 and real_profile.get("configured"):
                     with engine_config_store.account_scope("real"), strategy_config_store.account_scope("real"):
                         real_engine_cfg = engine_config_store.get_config()
                         real_strategy_cfg = strategy_config_store.get_config()
-                    import learning_approval_store
                     recent_real_proposal = await asyncio.to_thread(
                         learning_approval_store.has_recent_proposal,
                         real_strategy_cfg["revision"], real_engine_cfg["revision"], 24, "real"
@@ -6342,7 +6341,7 @@ def ai_providers_endpoint():
             },
             "role": "independent_advisory_review_only",
             "keys_location": "backend/.env", "keys_exposed": False,
-            "configuration_available": len(os.getenv("APP_CONFIG_TOKEN", "").strip()) >= 32,
+            "configuration_available": _admin_token_configured(),
             "note": "AI reviews are advisory only and cannot create, modify, or override a trading signal."}
 
 
