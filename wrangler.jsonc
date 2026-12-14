@@ -13,6 +13,11 @@
       "invocationLogs": true,
       "headSamplingRate": 1,
       "persist": true
+    },
+    "traces": {
+      "enabled": true,
+      "headSamplingRate": 0.05,
+      "persist": true
     }
   }
 }
