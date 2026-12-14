@@ -8,11 +8,36 @@ from cryptography.fernet import Fernet, InvalidToken
 VALID_MODES = {"demo", "real"}
 ENV_NAME = "EXN_PROFILES_ENCRYPTED"
 
-def _fernet() -> Fernet:
-    token = os.getenv("APP_CONFIG_TOKEN", "").strip()
+def _fernet_for(token_name: str) -> Fernet:
+    token = os.getenv(token_name, "").strip()
     if len(token) < 32:
-        raise ValueError("APP_CONFIG_TOKEN is not configured")
+        raise ValueError(f"{token_name} is not configured")
     return Fernet(base64.urlsafe_b64encode(hashlib.sha256(token.encode()).digest()))
+
+
+def _fernet() -> Fernet:
+    """Encrypt with the dedicated key when configured; otherwise retain legacy behavior."""
+    if len(os.getenv("TSL_EXNESS_CREDENTIALS_KEY", "").strip()) >= 32:
+        return _fernet_for("TSL_EXNESS_CREDENTIALS_KEY")
+    return _fernet_for("APP_CONFIG_TOKEN")
+
+
+def _decrypt_profiles(encrypted: str) -> dict:
+    """Read dedicated-key ciphertext first, then legacy APP_CONFIG_TOKEN ciphertext."""
+    last_error = None
+    for key_name in ("TSL_EXNESS_CREDENTIALS_KEY", "APP_CONFIG_TOKEN"):
+        if len(os.getenv(key_name, "").strip()) < 32:
+            continue
+        try:
+            value = json.loads(_fernet_for(key_name).decrypt(encrypted.encode("ascii")))
+            if not isinstance(value, dict):
+                raise ValueError("Saved Exness profiles have an invalid format")
+            return value
+        except (InvalidToken, ValueError, json.JSONDecodeError) as exc:
+            last_error = exc
+    if last_error is not None:
+        raise ValueError("Saved Exness account profiles cannot be decrypted") from None
+    raise ValueError("No Exness credentials encryption key is configured")
 
 def _env_path() -> Path:
     configured = os.getenv("TSL_EXNESS_PROFILES_ENV_PATH", "").strip()
@@ -44,13 +69,7 @@ def _read_profiles() -> dict:
     encrypted = encrypted or os.getenv(ENV_NAME, "").strip()
     if not encrypted:
         return {}
-    try:
-        value = json.loads(_fernet().decrypt(encrypted.encode("ascii")))
-    except (InvalidToken, ValueError, json.JSONDecodeError):
-        raise ValueError("Saved Exness account profiles cannot be decrypted") from None
-    if not isinstance(value, dict):
-        raise ValueError("Saved Exness profiles have an invalid format")
-    return value
+    return _decrypt_profiles(encrypted)
 
 def save_profile(mode: str, api_key: str, private_key: str, account_id: str, gateway: str) -> None:
     if mode not in VALID_MODES:
