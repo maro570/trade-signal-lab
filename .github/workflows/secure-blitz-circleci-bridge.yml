@@ -1,4 +1,4 @@
-name: Secure Blitz and CircleCI bridge
+name: Secure read-only control bridge and CircleCI diagnostics
 on:
   workflow_dispatch:
 permissions:
@@ -8,73 +8,81 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Check Blitz MCP and CircleCI (read-only)
+      - name: Inspect the read-only Cloudflare MCP gateway and CircleCI (read-only)
         env:
-          BLITZ_MCP_API_KEY: ${{ secrets.BLITZ_MCP_API_KEY }}
+          TSL_CONTROL_TOKEN: ${{ secrets.TSL_CONTROL_TOKEN }}
           CIRCLECI_TOKEN: ${{ secrets.CIRCLECI_TOKEN }}
         run: |
           node <<'NODE'
-          const fs = require('fs');
-          const out = [];
-          async function readMcp(res) {
-            const body = await res.text();
-            if (!res.ok) throw new Error(`Blitz MCP HTTP ${res.status}`);
+          async function readJson(response, label) {
+            const body = await response.text();
+            if (!response.ok) throw new Error(`${label} HTTP ${response.status}`);
             if (!body.trim()) return null;
-            if (body.trim().startsWith('{')) return JSON.parse(body);
-            const data = body.split(/\r?\n/).filter(x => x.startsWith('data:')).map(x => x.slice(5).trim()).filter(Boolean);
-            return data.length ? JSON.parse(data[data.length - 1]) : null;
+            try { return JSON.parse(body); }
+            catch { throw new Error(`${label} returned invalid JSON`); }
           }
+
           async function main() {
-            if (!process.env.BLITZ_MCP_API_KEY || !process.env.CIRCLECI_TOKEN) {
-              throw new Error('Missing required repository secrets: BLITZ_MCP_API_KEY and/or CIRCLECI_TOKEN');
+            if (!process.env.TSL_CONTROL_TOKEN || !process.env.CIRCLECI_TOKEN) {
+              throw new Error('Missing repository secrets: TSL_CONTROL_TOKEN and/or CIRCLECI_TOKEN');
             }
+            const endpoint = 'https://trade-signal-lab.maroahmed570.workers.dev/blitz-mcp';
             const headers = {
-              Authorization: `Bearer ${process.env.BLITZ_MCP_API_KEY}`,
+              Authorization: `Bearer ${process.env.TSL_CONTROL_TOKEN}`,
               'Content-Type': 'application/json',
-              Accept: 'application/json, text/event-stream'
+              Accept: 'application/json'
             };
-            const init = await fetch('https://mcp.blitz.cloud/mcp', {
+            const initResponse = await fetch(endpoint, {
               method: 'POST', headers,
               body: JSON.stringify({
                 jsonrpc: '2.0', id: 1, method: 'initialize',
-                params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'trade-signal-lab-bridge', version: '1.0.0' } }
+                params: {
+                  protocolVersion: '2025-03-26', capabilities: {},
+                  clientInfo: { name: 'trade-signal-lab-readonly-diagnostics', version: '1.0.0' }
+                }
               })
             });
-            const initData = await readMcp(init);
-            const session = init.headers.get('mcp-session-id');
-            const h2 = { ...headers };
-            if (session) h2['mcp-session-id'] = session;
-            await fetch('https://mcp.blitz.cloud/mcp', {
-              method: 'POST', headers: h2,
+            const init = await readJson(initResponse, 'Cloudflare MCP initialize');
+            if (!init?.result?.serverInfo?.name) throw new Error('Read-only MCP initialization was incomplete');
+
+            const notification = await fetch(endpoint, {
+              method: 'POST', headers,
               body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })
             });
-            const listed = await fetch('https://mcp.blitz.cloud/mcp', {
-              method: 'POST', headers: h2,
+            if (notification.status !== 202) throw new Error(`MCP initialized notification HTTP ${notification.status}`);
+
+            const listResponse = await fetch(endpoint, {
+              method: 'POST', headers,
               body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })
             });
-            const toolsData = await readMcp(listed);
-            const tools = toolsData?.result?.tools || [];
-            out.push('Blitz MCP: connected');
-            out.push(`Blitz tools visible: ${tools.length}`);
-            out.push('Blitz read/manage tool names: ' + tools.map(t => t.name).slice(0, 80).join(', '));
+            const listed = await readJson(listResponse, 'Cloudflare MCP tools/list');
+            const tools = listed?.result?.tools || [];
+            const expected = ['tsl_health', 'tsl_supervisor_status', 'tsl_local_ai_status', 'tsl_recent_events'];
+            const actual = tools.map(tool => tool.name).sort();
+            if (actual.length !== expected.length || expected.slice().sort().some((name, i) => name !== actual[i])) {
+              throw new Error('Cloudflare MCP tool allowlist did not match the four approved read-only tools');
+            }
+            const out = [
+              'Cloudflare MCP: authenticated; four approved read-only tools only.',
+              'Tools: ' + actual.join(', ')
+            ];
 
-            const cr = await fetch('https://circleci.com/api/v2/me', {
+            const meResponse = await fetch('https://circleci.com/api/v2/me', {
               headers: { Authorization: `Bearer ${process.env.CIRCLECI_TOKEN}`, Accept: 'application/json' }
             });
-            if (!cr.ok) throw new Error(`CircleCI API HTTP ${cr.status}`);
-            const me = await cr.json();
+            const me = await readJson(meResponse, 'CircleCI identity');
             out.push(`CircleCI: authenticated as ${me.login || me.name || 'account'}`);
 
-            const pr = await fetch('https://circleci.com/api/v2/project/gh/maro570/trade-signal-lab/pipeline?branch=main', {
+            const pipelineResponse = await fetch('https://circleci.com/api/v2/project/gh/maro570/trade-signal-lab/pipeline?branch=main', {
               headers: { Authorization: `Bearer ${process.env.CIRCLECI_TOKEN}`, Accept: 'application/json' }
             });
-            if (!pr.ok) throw new Error(`CircleCI project pipeline API HTTP ${pr.status}`);
-            const pdata = await pr.json();
-            const pipelines = pdata.items || [];
+            const pipelineData = await readJson(pipelineResponse, 'CircleCI main pipeline');
+            const pipelines = pipelineData.items || [];
             out.push(`CircleCI main pipelines returned: ${pipelines.length}`);
-            for (const p of pipelines.slice(0, 5)) out.push(`- pipeline ${p.number ?? 'n/a'}: ${p.state || 'unknown'} (${p.created_at || 'date n/a'})`);
-
-            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out.join('\n') + '\n');
+            for (const pipeline of pipelines.slice(0, 5)) {
+              out.push(`- pipeline ${pipeline.number ?? 'n/a'}: ${pipeline.state || 'unknown'} (${pipeline.created_at || 'date n/a'})`);
+            }
+            require('fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY, out.join('\n') + '\n');
           }
-          main().catch(e => { console.error(e.message); process.exit(1); });
+          main().catch(error => { console.error(error.message); process.exit(1); });
           NODE
