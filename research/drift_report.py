@@ -89,10 +89,10 @@ def _load(path: Path):
         raise ValueError("direction_correct must contain only 0 or 1")
     cohort = {}
     for column in METADATA_FIELDS:
-        values = frame[column].dropna().astype(str).unique().tolist()
-        if len(values) != 1 or not values[0].strip():
+        values = frame[column].dropna().unique().tolist()
+        if len(values) != 1 or not str(values[0]).strip():
             raise ValueError("drift_file_must_contain_one_exact_cohort:" + column)
-        cohort[column] = values[0]
+        cohort[column] = str(int(values[0])) if column == "horizon_candles" else str(values[0])
     if cohort["account_mode"] not in {"demo", "real"}:
         raise ValueError("drift_account_mode_must_be_demo_or_real")
     if int(cohort["horizon_candles"]) < 1:
