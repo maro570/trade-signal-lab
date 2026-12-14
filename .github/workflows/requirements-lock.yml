@@ -36,7 +36,7 @@ jobs:
           uv pip compile backend/requirements-vision.txt --python-version 3.12 --generate-hashes --no-emit-index-url --output-file backend/requirements-vision.lock
       - name: Commit lock refresh on main
         run: |
-          if git diff --quiet -- backend/requirements.lock backend/requirements-ml.lock backend/requirements-vision.lock; then
+          if [ -z "$(git status --porcelain -- backend/requirements.lock backend/requirements-ml.lock backend/requirements-vision.lock)" ]; then
             echo "Dependency locks are already current."
             exit 0
           fi
