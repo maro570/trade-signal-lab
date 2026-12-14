@@ -48,7 +48,7 @@
 - إصدار Android القابل للتحديث يجب أن يحتفظ بمفتاح التوقيع الأصلي، وأن يزيد `ANDROID_VERSION_CODE`. APK Debug لا يصلح كتحديث in-place.
 - نجاح اختبارات GitHub لا يثبت أن Blitz يشغّل نفس commit. يلزم بناء Blitz ثم فحص `/health` و`/deployment/status` ونسخة OpenAPI بعد النشر.
 - إعداد Ruff وGitleaks وDependabot موجود في GitHub. Mypy advisory حاليًا بسبب ديون الأنواع السابقة؛ لا يعلن أن الديون اختفت.
-- ملف `backend/requirements.txt` يحدد النطاقات الحالية؛ لا يوجد في هذا التغيير lock file كامل مولّد بمحلّل اعتماديات ومختبر على Python 3.12. لا تُنشئ قفلًا يدويًا أو تثبّت تبعيات عابرة دون اختبار حلّها على بيئة البناء الفعلية.
+- ملفات `backend/requirements.lock` و`requirements-ml.lock` و`requirements-vision.lock` مولّدة بواسطة uv على Python 3.12 مع SHA-256 hashes. Docker يثبتها عبر `pip --require-hashes`، وسير عمل `requirements-lock.yml` يعيد توليدها عند تغيير ملفات المتطلبات. راجع الفروق واختبر البناء قبل اعتماد تحديثات الاعتماديات.
 
 ## حدود النشر
 
