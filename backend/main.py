@@ -37,9 +37,9 @@ import real_history_sync
 import real_order_history_sync
 import research_evidence_store
 from model_registry import model_registry
-from ai_integration_audit import ai_integration_audit
 from app_version import API_VERSION
 from health_routes import router as health_router
+from model_routes import router as model_router
 from security import install_security
 from auth_tokens import admin_token_matches as _admin_token_matches, live_confirmation_matches as _live_confirmation_matches, admin_token_configured as _admin_token_configured, live_confirmation_configured as _live_confirmation_configured, admin_token_value as _admin_token_value, live_confirmation_value as _live_confirmation_value
 from exness_api import ExnessReadOnlyClient, ExnessConfigError, ExnessAPIError, configuration_status
@@ -60,6 +60,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1024)
 install_security(app)
 app.include_router(control_bridge.router)
 app.include_router(health_router)
+app.include_router(model_router)
 
 
 def _exception_stack_signature(exc: BaseException | None) -> str:
@@ -4679,18 +4680,6 @@ def monte_carlo_risk_endpoint(
         }
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
-
-@app.get("/models/registry")
-def models_registry_endpoint():
-    """Report integrated vs research-only model components without loading weights."""
-    return model_registry(ai_provider_status())
-
-
-@app.get("/research/ai-integration-audit")
-def ai_integration_audit_endpoint():
-    """Offline audit of AI adapters, optional packages, weights and provider configuration."""
-    return ai_integration_audit()
-
 
 @app.post("/research/ai-runtime-validation")
 def ai_runtime_validation_endpoint():
