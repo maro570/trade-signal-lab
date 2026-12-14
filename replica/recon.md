@@ -16,7 +16,7 @@
 | Current Android client source | navigation, account selector, top bar, operational pipeline | https://github.com/maro570/trade-signal-lab/blob/main/android/app/src/main/java/com/example/tradesignallab/MainActivity.kt |
 | Current backend source | Exness, research, supervisor, AI, risk and history routes | https://github.com/maro570/trade-signal-lab/blob/main/backend/main.py |
 | Exness API public overview | broker capability and account eligibility | https://get.exness.help/hc/en-us/articles/27866287512476-Exness-API |
-| Hindsight / Vectorize | retain/recall/reflect memory pattern; SQLite-backed adaptation only | https://github.com/hindsightai/hindsight |
+| Hindsight / Vectorize | retain/recall/reflect memory pattern; SQLite-backed adaptation only | https://github.com/vectorize-io/hindsight |
 | Orca | evaluated agent IDE; deliberately excluded after user direction | https://github.com/stablyai/orca |
 | Replica skills | clean-room app recon, architecture, design, test and parity workflow | https://github.com/Jakeschincariol/replica-skill |
 | TradeLens: AI Chart Analysis | app store feature inventory for the exact previously referenced package | https://play.google.com/store/apps/details?id=com.forex.chart.analysis.ai |
