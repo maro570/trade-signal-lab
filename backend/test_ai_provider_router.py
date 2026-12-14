@@ -449,17 +449,66 @@ def test_freellmapi_provider_status_never_exposes_unified_key(monkeypatch):
 
 
 
-def test_freellmapi_is_accepted_by_chat_and_provider_test_requests():
+def test_all_router_providers_are_accepted_by_chat_review_and_provider_test_requests():
     import main
 
-    chat = main.AIChatRequest(
-        provider="freellmapi",
-        messages=[main.AIChatMessage(role="user", content="test")],
+    analysis = main.AnalyzeRequest(
+        symbol="EURUSD",
+        timeframe="1m",
+        candles=make_candles(60),
     )
-    provider_test = main.AIProviderTestRequest(provider="freellmapi")
+    for provider in router.PROVIDER_ORDER:
+        chat = main.AIChatRequest(
+            provider=provider,
+            messages=[main.AIChatMessage(role="user", content="test")],
+        )
+        review = main.AIReviewRequest(analysis=analysis, providers=[provider])
+        provider_test = main.AIProviderTestRequest(provider=provider)
 
-    assert chat.provider == "freellmapi"
-    assert provider_test.provider == "freellmapi"
+        assert chat.provider == provider
+        assert review.providers == [provider]
+        assert provider_test.provider == provider
+
+
+def test_local_and_auto_chat_are_special_non_router_choices():
+    import main
+
+    for provider in ("auto", "local"):
+        request = main.AIChatRequest(
+            provider=provider,
+            messages=[main.AIChatMessage(role="user", content="test")],
+        )
+        assert request.provider == provider
+
+
+def test_unknown_provider_is_rejected_by_all_provider_request_models():
+    import pytest
+    from pydantic import ValidationError
+    import main
+
+    with pytest.raises(ValidationError):
+        main.AIChatRequest(provider="unknown", messages=[
+            main.AIChatMessage(role="user", content="test")
+        ])
+    with pytest.raises(ValidationError):
+        main.AIProviderTestRequest(provider="unknown")
+    with pytest.raises(ValidationError):
+        main.AIReviewRequest(
+            analysis=main.AnalyzeRequest(symbol="EURUSD", timeframe="1m", candles=make_candles(60)),
+            providers=["unknown"],
+        )
+
+
+def test_in_app_provider_key_configuration_remains_restricted():
+    import pytest
+    from pydantic import ValidationError
+    import main
+
+    for provider in ("gemini", "zai"):
+        request = main.AIProviderConfigRequest(provider=provider, api_key="x" * 24)
+        assert request.provider == provider
+    with pytest.raises(ValidationError):
+        main.AIProviderConfigRequest(provider="freellmapi", api_key="x" * 24)
 
 
 
