@@ -124,7 +124,7 @@ async function handleMcpRequest(request, env, requestId) {
     });
   }
   const contentType = request.headers.get("content-type") || "";
-  if (!contentType.toLowerCase().includes("application/json")) {
+  if (!/^application\\/json(?:\\s*;|$)/i.test(contentType)) {
     return new Response("Content-Type must be application/json", { status: 415, headers: { "cache-control": "no-store" } });
   }
   const declaredLength = Number(request.headers.get("content-length") || 0);
@@ -145,6 +145,9 @@ async function handleMcpRequest(request, env, requestId) {
   }
   const id = message.id;
   const hasId = Object.prototype.hasOwnProperty.call(message, "id");
+  if (hasId && !(typeof id === "string" || (typeof id === "number" && Number.isFinite(id)))) {
+    return jsonRpcError(null, -32600, "Invalid Request id");
+  }
   if (!hasId && message.method === "notifications/initialized") {
     return new Response(null, { status: 202, headers: { "cache-control": "no-store" } });
   }
