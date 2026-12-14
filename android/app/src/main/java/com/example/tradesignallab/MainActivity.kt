@@ -624,7 +624,20 @@ private fun TradeDashboard() {
     LaunchedEffect(activeScreen, baseUrl, backendApiToken, appConfigToken, statsRefreshTrigger, liveAccountMode) {
         if (activeScreen == "stats") {
             statsLoading = true
-            statsLoadText = "جارٍ تحميل تقارير الأداء من الخادم..."
+            statsLoadText = "جارٍ تحميل تقارير الأداء للحساب المحدد..."
+            // Clear account-scoped results before starting a new load. A failed
+            // request must not leave the previous account's learning/config visible.
+            strategyConfig = null
+            strategyConfigHistory = JSONArray()
+            engineConfig = null
+            engineConfigHistory = JSONArray()
+            demoOptimization = null
+            researchEvidence = null
+            centralControllerStatus = null
+            learningProposalItems = JSONArray()
+            strategyConfigStatus = "جارٍ تحميل إعدادات الحساب المحدد..."
+            engineConfigStatus = "جارٍ تحميل إعدادات المحركات للحساب المحدد..."
+            demoOptimizationStatus = "جارٍ تحميل مقترحات الحساب المحدد..."
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     TradeApiClient.setApiToken(backendApiToken)
