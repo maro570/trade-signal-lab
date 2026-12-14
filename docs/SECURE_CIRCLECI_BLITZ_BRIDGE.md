@@ -30,7 +30,7 @@ Normal CI runs leave this parameter false and do not execute the bridge.
 ## What it checks
 
 1. Authenticates to the dedicated Cloudflare Worker read-only MCP endpoint.
-2. Negotiates the MCP session and lists only the four approved read-only tool names.
+2. Initializes MCP and lists only the four approved read-only tool names.
 3. Authenticates to CircleCI API v2 and reads recent main-branch pipeline summaries.
 4. Stores a redacted report as a CircleCI artifact at `secure-bridge/report.md`.
 
