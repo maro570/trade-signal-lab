@@ -22,3 +22,8 @@ def admin_token_configured() -> bool:
 
 def live_confirmation_configured() -> bool:
     return bool(_tokens("TSL_LIVE_CONFIRMATION_TOKEN"))
+
+
+def admin_token_value() -> str:
+    """Return the preferred admin token, falling back to the legacy mobile token."""
+    return next(iter(_tokens("TSL_ADMIN_TOKEN")), "")
