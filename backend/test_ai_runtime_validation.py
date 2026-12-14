@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 from main import app, AutoLiveStartRequest
-from app_version import API_VERSION
+from app_version import API_VERSION, ANDROID_VERSION_NAME, ANDROID_VERSION_CODE
 from ai_runtime_validation import run_ai_runtime_validation
 
 
@@ -27,6 +27,8 @@ def test_runtime_validation_endpoint_is_available():
 def test_openapi_and_version_are_updated():
     schema = app.openapi()
     assert schema["info"]["version"] == API_VERSION
+    assert API_VERSION == ANDROID_VERSION_NAME
+    assert ANDROID_VERSION_CODE >= 1
     assert "/exness/api/status" in schema["paths"]
     assert "/exness/api/configure" in schema["paths"]
     assert "/exness/api/test-connection" in schema["paths"]
