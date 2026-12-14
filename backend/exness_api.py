@@ -174,17 +174,25 @@ class ExnessReadOnlyClient:
         if encrypted:
             try:
                 from cryptography.fernet import Fernet, InvalidToken
-                master = os.getenv("APP_CONFIG_TOKEN", "").strip()
-                if len(master) < 32:
-                    raise ExnessConfigError("APP_CONFIG_TOKEN is required to decrypt saved Exness credentials")
-                material = hashlib.sha256(master.encode("utf-8")).digest()
-                fernet_key = base64.urlsafe_b64encode(material)
-                payload = json.loads(Fernet(fernet_key).decrypt(encrypted.encode("ascii")))
+                payload = None
+                for key_name in ("TSL_EXNESS_CREDENTIALS_KEY", "APP_CONFIG_TOKEN"):
+                    master = os.getenv(key_name, "").strip()
+                    if len(master) < 32:
+                        continue
+                    material = hashlib.sha256(master.encode("utf-8")).digest()
+                    fernet_key = base64.urlsafe_b64encode(material)
+                    try:
+                        payload = json.loads(Fernet(fernet_key).decrypt(encrypted.encode("ascii")))
+                        break
+                    except (InvalidToken, ValueError, json.JSONDecodeError):
+                        continue
+                if not isinstance(payload, dict):
+                    raise ExnessConfigError("Saved Exness credentials could not be decrypted; verify the configured credentials key")
                 return cls(payload["api_key"], payload["private_key"], payload["account_id"], payload["gateway"])
             except ExnessConfigError:
                 raise
-            except Exception:
-                raise ExnessConfigError("Saved Exness credentials could not be decrypted; verify APP_CONFIG_TOKEN") from None
+            except (KeyError, TypeError):
+                raise ExnessConfigError("Saved Exness credentials have an invalid format") from None
         # Legacy environment-based setup remains supported for existing deployments.
         names = ("EXN_API_KEY", "EXN_ACCOUNT_ID", "EXN_DISCOVERY_BASE_URL")
         missing = [name for name in names if not os.getenv(name, "").strip()]
