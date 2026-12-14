@@ -303,7 +303,7 @@ private fun TradeDashboard() {
     }
     var liveInstrument by remember { mutableStateOf("EURUSD") }
     var liveTimeframe by remember { mutableStateOf("5m") }
-    var statsAccountMode by remember { mutableStateOf(liveAccountMode) }
+    var statsConfigScope by remember { mutableStateOf("") }
 
     // Keep the read-only Exness live feeds tied to the visible dashboard lifecycle.
     DisposableEffect(serverConnected, baseUrl, backendApiToken, liveInstrument, liveAccountMode, activeScreen, exnessStreamReconnectTrigger) {
@@ -628,8 +628,9 @@ private fun TradeDashboard() {
             statsLoadText = "جارٍ تحميل تقارير الأداء للحساب المحدد..."
             // Clear account-scoped values only when Demo/Real changes, not on the
             // periodic refresh. This prevents stale cross-account data without UI flicker.
-            if (statsAccountMode != liveAccountMode) {
-                statsAccountMode = liveAccountMode
+            val currentStatsConfigScope = "$baseUrl|${backendApiToken.hashCode()}|${appConfigToken.hashCode()}|$liveAccountMode"
+            if (statsConfigScope != currentStatsConfigScope) {
+                statsConfigScope = currentStatsConfigScope
                 statsForecast = null
                 statsStrategies = null
                 statsAiEvents = null
@@ -722,7 +723,7 @@ private fun TradeDashboard() {
                 }
             }.onFailure { error ->
                 statsLoadText = "تعذر تحميل بعض تقارير الأداء: ${error.message ?: "خطأ اتصال"}"
-                strategyConfigStatus = if (strategyConfig != null) "تعذر تحديث إعدادات الحساب؛ المعروض آخر إعدادات محفوظة لنفس الحساب المحدد." else "تعذر تحميل إعدادات الحساب المحدد؛ لا توجد إعدادات معروضة."
+                strategyConfigStatus = if (strategyConfig != null) "تعذر التحديث؛ المعروض آخر إعدادات تم تحميلها ضمن نفس اتصال الخادم والحساب." else "تعذر تحميل إعدادات الحساب المحدد؛ لا توجد إعدادات معروضة."
                 engineConfigStatus = "تعذر تحديث إعدادات المحركات؛ أعد المحاولة عند عودة الاتصال."
                 demoOptimizationStatus = "تعذر تحديث مقترحات الحساب؛ أعد المحاولة عند عودة الاتصال."
             }
@@ -2112,9 +2113,9 @@ private fun TradeDashboard() {
                                 Text("إصدار المحركات: ${engineConfig?.optInt("revision", 0) ?: "—"} • إصدار الاستراتيجيات: ${strategyConfig?.optInt("revision", 0) ?: "—"}",
                                     style = MaterialTheme.typography.labelSmall, color = Color(0xFF9CB5C4))
                                 Text(strategyConfigStatus, style = MaterialTheme.typography.labelSmall,
-                                    color = if (strategyConfig != null) Color(0xFF9CB5C4) else Color(0xFFFFC36B))
+                                    color = if (strategyConfigStatus.startsWith("تعذر")) Color(0xFFFFC36B) else Color(0xFF9CB5C4))
                                 Text(engineConfigStatus, style = MaterialTheme.typography.labelSmall,
-                                    color = if (engineConfig != null) Color(0xFF9CB5C4) else Color(0xFFFFC36B))
+                                    color = if (engineConfigStatus.startsWith("تعذر")) Color(0xFFFFC36B) else Color(0xFF9CB5C4))
                                 OutlinedButton(onClick = { activeScreen = "notifications" }, modifier = Modifier.fillMaxWidth()) {
                                     Text("مراجعة مقترحات التعديل والموافقة عليها")
                                 }
