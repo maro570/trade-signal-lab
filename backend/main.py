@@ -39,7 +39,7 @@ import research_evidence_store
 from model_registry import model_registry
 from ai_integration_audit import ai_integration_audit
 from security import install_security
-from auth_tokens import admin_token_matches as _admin_token_matches, live_confirmation_matches as _live_confirmation_matches, admin_token_configured as _admin_token_configured, live_confirmation_configured as _live_confirmation_configured
+from auth_tokens import admin_token_matches as _admin_token_matches, live_confirmation_matches as _live_confirmation_matches, admin_token_configured as _admin_token_configured, live_confirmation_configured as _live_confirmation_configured, admin_token_value as _admin_token_value
 from exness_api import ExnessReadOnlyClient, ExnessConfigError, ExnessAPIError, configuration_status
 from exness_universe import classify_instrument
 from timeframe_catalog import TIMEFRAMES, TIMEFRAME_SECONDS, EXNESS_CANDLE_TIMEFRAMES
@@ -851,7 +851,7 @@ async def exness_api_configure(request: Request, x_admin_token: str = Header(def
 @app.get("/exness/api/status")
 def exness_api_status():
     status = configuration_status()
-    status["in_app_configuration_available"] = len(os.getenv("APP_CONFIG_TOKEN", "").strip()) >= 32
+    status["in_app_configuration_available"] = _admin_token_configured()
     return status
 
 
@@ -2889,8 +2889,7 @@ def _auto_live_execute_candidate(candidate: dict) -> dict:
     lifecycle = auto_live.get_state(mode)
     if lifecycle.get("lifecycle_status") != "healthy" or lifecycle.get("account_mode") != mode:
         raise ValueError("automatic_execution_requires_healthy_selected_account_lifecycle")
-    confirmation = os.getenv("APP_CONFIG_TOKEN", "").strip()
-    if len(confirmation) < 32:
+    if not _live_confirmation_configured():
         raise ValueError("automatic_execution_confirmation_secret_unavailable")
     client = ExnessReadOnlyClient.from_profile(mode)
     candles = _auto_live_candles(client, candidate["instrument"], candidate["timeframe"], count=513)
@@ -4299,7 +4298,7 @@ async def _ai_supervisor_start_loop():
                     # approval item automatically. The AI review remains advisory;
                     # only the deterministic evidence gates build the exact snapshot.
                     try:
-                        admin_token = os.getenv("APP_CONFIG_TOKEN", "").strip()
+                        admin_token = _admin_token_value()
                         if len(admin_token) >= 32 and not await asyncio.to_thread(
                                 learning_approval_store.has_recent_proposal,
                                 int(strategy_cfg["revision"]), int(engine_cfg["revision"]), 24):
@@ -5165,8 +5164,7 @@ def _ai_supervisor_interval_seconds() -> int:
 
 
 def _require_supervisor_admin(token: str) -> None:
-    expected = os.getenv("APP_CONFIG_TOKEN", "").strip()
-    if len(expected) < 32 or not hmac.compare_digest(token, expected):
+    if not _admin_token_matches(token):
         raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required")
 
 
