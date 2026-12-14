@@ -34,8 +34,6 @@ class HistorySyncStatusTest {
             localizedHistoryFailure("real")
         )
     }
-}
-
 
     @Test
     fun emptyDemoHistoryIsShownAsNormalNotAnError() {
@@ -54,3 +52,4 @@ class HistorySyncStatusTest {
         val unavailable = org.json.JSONObject("""{"status":"unavailable_or_limits_not_published"}""")
         assertEquals("unavailable_or_limits_not_published", historyStatusCode(unavailable, "demo"))
     }
+}
