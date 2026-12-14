@@ -39,6 +39,7 @@ import research_evidence_store
 from model_registry import model_registry
 from ai_integration_audit import ai_integration_audit
 from app_version import API_VERSION
+from health_routes import router as health_router
 from security import install_security
 from auth_tokens import admin_token_matches as _admin_token_matches, live_confirmation_matches as _live_confirmation_matches, admin_token_configured as _admin_token_configured, live_confirmation_configured as _live_confirmation_configured, admin_token_value as _admin_token_value, live_confirmation_value as _live_confirmation_value
 from exness_api import ExnessReadOnlyClient, ExnessConfigError, ExnessAPIError, configuration_status
@@ -58,6 +59,7 @@ from starlette.middleware.gzip import GZipMiddleware
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 install_security(app)
 app.include_router(control_bridge.router)
+app.include_router(health_router)
 
 
 def _exception_stack_signature(exc: BaseException | None) -> str:
@@ -657,17 +659,6 @@ def indicator_series_endpoint(req: AnalyzeRequest):
         "divergence": divergence,
         "execution": "analysis_only",
     }
-
-
-@app.get("/health")
-def health():
-    return {
-        "status": "ok",
-        "provider": "Exness Trader API (account and market-data access)",
-        "exness_api_configured": configuration_status()["configured"],
-        "execution": "analysis_only"
-    }
-
 
 
 def _get_latest_android_release():
