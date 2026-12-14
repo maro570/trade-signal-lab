@@ -23,7 +23,7 @@ def _master_secret() -> str:
     legacy = os.getenv("APP_CONFIG_TOKEN", "").strip()
     if len(legacy) >= 32:
         return legacy
-    raise ValueError("No Exness credentials encryption key is configured")
+    raise ValueError("No Exness credentials encryption key is configured (TSL_EXNESS_CREDENTIALS_KEY or legacy APP_CONFIG_TOKEN)")
 
 
 def _fernet_for_secret(secret: str) -> Fernet:
@@ -70,6 +70,9 @@ def _profile_dir() -> Path:
     data_dir = os.getenv("TSL_DATA_DIR", "").strip()
     if data_dir:
         return Path(data_dir) / "exness_profiles"
+    legacy_path = os.getenv("TSL_EXNESS_PROFILES_ENV_PATH", "").strip()
+    if legacy_path:
+        return Path(legacy_path).parent / "exness_profiles"
     return Path(__file__).with_name(".exness_profiles")
 
 
@@ -140,16 +143,12 @@ def _read_profiles() -> dict:
     return profiles
 
 
-def _write_profile(mode: str, profile: dict) -> None:
-    path = _profile_path(mode)
+def _atomic_write(path: Path, content: bytes, prefix: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    encrypted = _profile_fernet(mode).encrypt(
-        json.dumps(profile, separators=(",", ":"), sort_keys=True).encode("utf-8")
-    )
-    fd, temporary = tempfile.mkstemp(prefix=f".{mode}.", suffix=".tmp", dir=str(path.parent))
+    fd, temporary = tempfile.mkstemp(prefix=prefix, suffix=".tmp", dir=str(path.parent))
     try:
         with os.fdopen(fd, "wb") as stream:
-            stream.write(encrypted)
+            stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
         os.chmod(temporary, 0o600)
@@ -158,6 +157,26 @@ def _write_profile(mode: str, profile: dict) -> None:
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
+
+
+def _write_profile(mode: str, profile: dict) -> None:
+    path = _profile_path(mode)
+    encrypted = _profile_fernet(mode).encrypt(
+        json.dumps(profile, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    )
+    _atomic_write(path, encrypted, f".{mode}.")
+
+
+def _write_legacy_bundle(profiles: dict) -> None:
+    """Keep a single encrypted recovery bundle for older builds and disaster recovery."""
+    encrypted = _fernet_for_secret(_master_secret()).encrypt(
+        json.dumps(profiles, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    ).decode("ascii")
+    path = _env_path()
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    updated = [line for line in lines if not line.startswith(ENV_NAME + "=")]
+    updated.append(f"{ENV_NAME}={encrypted}")
+    _atomic_write(path, ("\\n".join(updated).rstrip() + "\\n").encode("utf-8"), ".exness-profiles.")
 
 
 def save_profile(mode: str, api_key: str, private_key: str, account_id: str, gateway: str) -> None:
@@ -173,6 +192,8 @@ def save_profile(mode: str, api_key: str, private_key: str, account_id: str, gat
     # Each account is atomic and has its own derived key. Legacy ciphertext is retained as backup.
     for profile_mode, profile in profiles.items():
         _write_profile(profile_mode, profile)
+    _write_legacy_bundle(profiles)
+    os.environ[ENV_NAME] = _read_legacy_profiles() and os.getenv(ENV_NAME, "") or os.getenv(ENV_NAME, "")
 
 
 def get_profile(mode: str) -> dict:
@@ -204,6 +225,5 @@ def profile_status() -> dict:
             "account_id_suffix": str(profile.get("account_id", ""))[-4:] if configured else None,
             "gateway_valid": bool(configured and official_host),
             "gateway_requires_update": bool(configured and not official_host),
-            "storage": "isolated_encrypted_file" if _profile_path(mode).is_file() else "legacy_encrypted_bundle",
         }
     return result
