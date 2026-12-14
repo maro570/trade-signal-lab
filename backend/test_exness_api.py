@@ -309,6 +309,32 @@ def test_encrypted_exness_credentials_are_decrypted_from_backend_environment(mon
     assert client.account_id == "123456"
 
 
+def test_encrypted_exness_credentials_prefer_dedicated_key(monkeypatch):
+    import base64
+    import hashlib
+    from cryptography.fernet import Fernet
+    dedicated = "dedicated-exness-key-" + "n" * 40
+    legacy = "legacy-app-config-key-" + "o" * 40
+    key = Ed25519PrivateKey.generate()
+    from cryptography.hazmat.primitives import serialization
+    seed = key.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw,
+                             serialization.NoEncryption())
+    pub = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    private_hex = (seed + pub).hex()
+    clear = json.dumps({"api_key": "dedicated-key-test", "private_key": private_hex,
+                        "account_id": "654321", "gateway": "https://gateway-test.exness.com"}).encode()
+    fkey = base64.urlsafe_b64encode(hashlib.sha256(dedicated.encode()).digest())
+    encrypted = Fernet(fkey).encrypt(clear).decode()
+    monkeypatch.setenv("TSL_EXNESS_CREDENTIALS_KEY", dedicated)
+    monkeypatch.setenv("APP_CONFIG_TOKEN", legacy)
+    monkeypatch.setenv("EXN_CREDENTIALS_ENCRYPTED", encrypted)
+    for name in ("EXN_API_KEY", "EXN_PRIVATE_KEY", "EXN_PRIVATE_KEY_B64", "EXN_ACCOUNT_ID", "EXN_DISCOVERY_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    client = ExnessReadOnlyClient.from_env()
+    assert client.api_key == "dedicated-key-test"
+    assert client.account_id == "654321"
+
+
 def test_extended_read_endpoints_use_exact_account_paths(monkeypatch):
     client = _test_client()
     client.access_point = "https://ap-test.exness.com"
