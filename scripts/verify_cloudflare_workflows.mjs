@@ -19,6 +19,8 @@ assert.doesNotMatch(deploy, /--compatibility-date\s+2026-12-06/);
 
 const check = readFileSync(".github/workflows/secure-server-connection-check.yml", "utf8");
 assert.ok(check.includes("TSL_CONTROL_TOKEN"));
+assert.ok(check.includes("/__tsl/edge-health"));
+assert.ok(check.includes("upstream_ok"));
 assert.ok(check.includes("https://trade-signal-lab.maroahmed570.workers.dev/blitz-mcp"));
 for (const name of ["tsl_health", "tsl_supervisor_status", "tsl_local_ai_status", "tsl_recent_events"]) {
   assert.ok(check.includes(name));
