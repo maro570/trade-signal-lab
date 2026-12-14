@@ -13,14 +13,13 @@ ENV TSL_DATA_DIR=/app/data \
 
 RUN mkdir -p /app/data
 
-COPY requirements.txt ./requirements.txt
-COPY requirements-ml.txt ./requirements-ml.txt
-COPY requirements-vision.txt ./requirements-vision.txt
-# Split large dependency layers to avoid registry upload limits.
-RUN pip install --no-cache-dir -r requirements.txt
-RUN pip install --no-cache-dir "numpy>=1.26,<3"
-RUN pip install --no-cache-dir -r requirements-ml.txt
-RUN pip install --no-cache-dir --no-deps "opencv-python-headless>=4.10,<5"
+COPY requirements.lock ./requirements.lock
+COPY requirements-ml.lock ./requirements-ml.lock
+COPY requirements-vision.lock ./requirements-vision.lock
+# Keep the locked base, research and vision dependency layers separate for smaller image uploads.
+RUN pip install --no-cache-dir --require-hashes -r requirements.lock
+RUN pip install --no-cache-dir --require-hashes -r requirements-ml.lock
+RUN pip install --no-cache-dir --require-hashes -r requirements-vision.lock
 COPY . .
 
 EXPOSE 8000
