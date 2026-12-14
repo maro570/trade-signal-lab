@@ -415,3 +415,50 @@ def test_gateway_read_endpoint_requires_admin_and_returns_only_saved_gateway(mon
     assert payload["credentials_returned"] is False
     assert "api_key" not in payload and "private_key" not in payload and "account_id" not in payload
 
+
+
+def test_dedicated_key_rotation_keeps_legacy_encrypted_account_files_readable(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_EXNESS_PROFILE_DIR", str(tmp_path / "profiles"))
+    monkeypatch.setenv("TSL_EXNESS_PROFILES_ENV_PATH", str(tmp_path / "profiles.env"))
+    monkeypatch.delenv("TSL_DATA_DIR", raising=False)
+    monkeypatch.delenv("EXN_PROFILES_ENCRYPTED", raising=False)
+    old_key = "legacy-master-key-" + "o" * 40
+    new_key = "dedicated-master-key-" + "n" * 40
+    monkeypatch.setenv("APP_CONFIG_TOKEN", old_key)
+    monkeypatch.delenv("TSL_EXNESS_CREDENTIALS_KEY", raising=False)
+
+    from exness_profiles import save_profile, get_profile
+    save_profile("demo", "demo-api", "demo-private", "100001", "https://api.exness.com")
+    save_profile("real", "real-api", "real-private", "200002", "https://api.exness.com")
+
+    monkeypatch.setenv("TSL_EXNESS_CREDENTIALS_KEY", new_key)
+    assert get_profile("demo")["api_key"] == "demo-api"
+    assert get_profile("real")["api_key"] == "real-api"
+
+    # The next legitimate save re-encrypts both account files with the dedicated key.
+    save_profile("demo", "demo-api-new", "demo-private-new", "100001", "https://api.exness.com")
+    assert get_profile("demo")["api_key"] == "demo-api-new"
+    assert get_profile("real")["api_key"] == "real-api"
+
+    monkeypatch.delenv("APP_CONFIG_TOKEN")
+    assert get_profile("demo")["api_key"] == "demo-api-new"
+    assert get_profile("real")["api_key"] == "real-api"
+
+
+def test_wrong_new_encryption_key_never_overwrites_existing_profile(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_EXNESS_PROFILE_DIR", str(tmp_path / "profiles"))
+    monkeypatch.setenv("TSL_EXNESS_PROFILES_ENV_PATH", str(tmp_path / "profiles.env"))
+    monkeypatch.delenv("TSL_DATA_DIR", raising=False)
+    monkeypatch.delenv("EXN_PROFILES_ENCRYPTED", raising=False)
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "legacy-key-" + "x" * 40)
+
+    from exness_profiles import save_profile, get_profile, _profile_path
+    save_profile("demo", "demo-api", "demo-private", "100001", "https://api.exness.com")
+    demo_path = _profile_path("demo")
+    before = demo_path.read_bytes()
+
+    monkeypatch.setenv("TSL_EXNESS_CREDENTIALS_KEY", "different-key-" + "y" * 40)
+    monkeypatch.delenv("APP_CONFIG_TOKEN")
+    with pytest.raises(ValueError, match="cannot be decrypted"):
+        get_profile("demo")
+    assert demo_path.read_bytes() == before
