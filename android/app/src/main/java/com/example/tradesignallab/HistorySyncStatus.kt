@@ -43,19 +43,22 @@ internal fun localizedHistoryFailure(accountMode: String): String {
 }
 
 
-internal fun historyStatusCode(snapshot: org.json.JSONObject, accountMode: String): String {
+internal fun historyStatusCode(
+    historyState: String,
+    topStatus: String,
+    syncStatus: String,
+    accountMode: String,
+): String {
     if (accountMode == "demo") {
-        when (snapshot.optString("history_state")) {
+        when (historyState) {
             "no_history_yet" -> return "no_history_yet"
             "history_without_closed_trades" -> return "history_without_closed_trades"
             "history_available" -> return "history_available"
             "sync_in_progress" -> return "in_progress"
         }
     }
-    val topStatus = snapshot.optString("status")
     if (topStatus in setOf("skipped_no_demo_profile", "skipped_no_real_profile",
             "blocked_gateway_update_required", "disabled", "rate_limited",
             "unavailable_or_limits_not_published")) return topStatus
-    return snapshot.optJSONObject("sync_state")?.optString("status")
-        .orEmpty().ifBlank { "not_started" }
+    return syncStatus.ifBlank { "not_started" }
 }
