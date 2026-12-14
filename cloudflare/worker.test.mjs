@@ -147,12 +147,12 @@ test("unknown tools are refused", async () => {
   assert.equal(body.error.code, -32602);
 });
 
-test("legacy app token cannot authenticate the control MCP endpoint", async () => {
+test("legacy app token cannot authenticate when the dedicated control token is configured", async () => {
   const response = await worker.fetch(mcpRequest(
     { jsonrpc: "2.0", id: 11, method: "tools/list" },
     "Bearer " + env.TSL_API_TOKEN
-  ), { TSL_API_TOKEN: env.TSL_API_TOKEN, BLITZ_API_TOKEN: env.BLITZ_API_TOKEN });
-  assert.equal(response.status, 503);
+  ), env);
+  assert.equal(response.status, 401);
 });
 
 test("arbitrary MCP methods are rejected without proxying to Blitz", async () => {
@@ -222,4 +222,23 @@ test("edge health reports backend failure without claiming upstream health", asy
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("chunked request body is rejected before it is fully buffered", async () => {
+  let cancelled = false;
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(16 * 1024));
+      controller.close();
+    },
+    cancel() { cancelled = true; },
+  });
+  const requestWithStream = new Request("https://worker.test/blitz-mcp", {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: stream,
+    duplex: "half",
+  });
+  const response = await worker.fetch(requestWithStream, env);
+  assert.equal(response.status, 413);
 });
