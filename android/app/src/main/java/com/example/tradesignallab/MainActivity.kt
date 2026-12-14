@@ -709,6 +709,12 @@ private fun TradeDashboard() {
 
     LaunchedEffect(activeScreen, serverConnected, baseUrl, backendApiToken, appConfigToken, liveAccountMode) {
         if (activeScreen in setOf("home", "ai") && serverConnected && backendApiToken.isNotBlank()) {
+            // Clear account-scoped UI state before loading the selected account. If the
+            // request fails, never leave the previous account's strategy config visible.
+            strategyConfig = null
+            if (appConfigToken.isNotBlank()) {
+                strategyConfigStatus = "جارٍ تحميل إعدادات الحساب المحدد..."
+            }
             if (activeScreen == "ai" && appConfigToken.isNotBlank()) localAiStatusLoading = true
             val dashboardData = withContext(Dispatchers.IO) {
                 TradeApiClient.setApiToken(backendApiToken)
@@ -722,7 +728,14 @@ private fun TradeDashboard() {
             }
             dashboardData.first?.let { statsRuntime = it }
             dashboardData.second?.let { statsProviders = it }
-            dashboardData.third?.let { strategyConfig = it }
+            if (appConfigToken.isNotBlank()) {
+                dashboardData.third?.let {
+                    strategyConfig = it
+                    strategyConfigStatus = "تم تحميل إعدادات الحساب المحدد • الإصدار ${it.optInt("revision", 0)}"
+                } ?: run {
+                    strategyConfigStatus = "تعذر تحميل إعدادات الحساب المحدد؛ لم يتم عرض إعدادات الحساب السابق."
+                }
+            }
             if (activeScreen == "ai" && appConfigToken.isNotBlank()) {
                 try {
                     localAiRuntimeStatus = withContext(Dispatchers.IO) {
