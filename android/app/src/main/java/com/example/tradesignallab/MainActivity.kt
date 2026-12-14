@@ -722,7 +722,7 @@ private fun TradeDashboard() {
                 }
             }.onFailure { error ->
                 statsLoadText = "تعذر تحميل بعض تقارير الأداء: ${error.message ?: "خطأ اتصال"}"
-                strategyConfigStatus = "تعذر تحديث إعدادات الحساب المحدد؛ البيانات السابقة لم تُستبدل."
+                strategyConfigStatus = if (strategyConfig != null) "تعذر تحديث إعدادات الحساب؛ المعروض آخر إعدادات محفوظة لنفس الحساب المحدد." else "تعذر تحميل إعدادات الحساب المحدد؛ لا توجد إعدادات معروضة."
                 engineConfigStatus = "تعذر تحديث إعدادات المحركات؛ أعد المحاولة عند عودة الاتصال."
                 demoOptimizationStatus = "تعذر تحديث مقترحات الحساب؛ أعد المحاولة عند عودة الاتصال."
             }
@@ -2111,6 +2111,10 @@ private fun TradeDashboard() {
                                 }
                                 Text("إصدار المحركات: ${engineConfig?.optInt("revision", 0) ?: "—"} • إصدار الاستراتيجيات: ${strategyConfig?.optInt("revision", 0) ?: "—"}",
                                     style = MaterialTheme.typography.labelSmall, color = Color(0xFF9CB5C4))
+                                Text(strategyConfigStatus, style = MaterialTheme.typography.labelSmall,
+                                    color = if (strategyConfig != null) Color(0xFF9CB5C4) else Color(0xFFFFC36B))
+                                Text(engineConfigStatus, style = MaterialTheme.typography.labelSmall,
+                                    color = if (engineConfig != null) Color(0xFF9CB5C4) else Color(0xFFFFC36B))
                                 OutlinedButton(onClick = { activeScreen = "notifications" }, modifier = Modifier.fillMaxWidth()) {
                                     Text("مراجعة مقترحات التعديل والموافقة عليها")
                                 }
