@@ -47,8 +47,8 @@ def _authorize(token: str, request: Request, action: str) -> None:
     if not supplied_bytes or not expected_bytes:
         matches = False
     else:
-        supplied_fixed = supplied_bytes[:128].ljust(128, b"\\0")
-        expected_fixed = expected_bytes.ljust(128, b"\\0")
+        supplied_fixed = supplied_bytes[:128].ljust(128, bytes(1))
+        expected_fixed = expected_bytes.ljust(128, bytes(1))
         bytes_match = hmac.compare_digest(supplied_fixed, expected_fixed)
         same_length = len(supplied_bytes) == len(expected_bytes)
         matches = bool(bytes_match & same_length)
