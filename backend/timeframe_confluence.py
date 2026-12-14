@@ -29,8 +29,8 @@ def resolve_multi_timeframe(primary_timeframe: str, results: dict[str, dict[str,
     if primary_direction not in _VALID_DIRECTIONS:
         primary_direction = "WAIT"
 
-    higher = []
-    lower = []
+    higher: list[dict[str, str]] = []
+    lower: list[dict[str, str]] = []
     for timeframe, report in results.items():
         if timeframe not in TIMEFRAME_RANKS:
             raise ValueError(f"unsupported_timeframe:{timeframe}")
