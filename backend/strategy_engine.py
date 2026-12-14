@@ -22,6 +22,20 @@ STRATEGIES = (
     "liquidity_sweep_reversal",
 )
 
+# One strategy is the sole representative of each independent voting family.
+# Keep this one-to-one: correlated indicators inside a family are evidence,
+# not additional votes.
+STRATEGY_FAMILY_BY_KEY = {
+    "ema_directional_efficiency_trend": "trend_following",
+    "donchian_atr_breakout": "channel_breakout",
+    "bollinger_rsi_mean_reversion": "mean_reversion",
+    "macd_roc_momentum": "momentum",
+    "volatility_expansion": "volatility_expansion",
+    "liquidity_sweep_reversal": "liquidity_reversal",
+}
+if set(STRATEGY_FAMILY_BY_KEY) != set(STRATEGIES) or len(set(STRATEGY_FAMILY_BY_KEY.values())) != len(STRATEGIES):
+    raise RuntimeError("strategy_family_mapping_must_be_one_to_one")
+
 
 def _value(candle: Any, key: str) -> float:
     value = candle.get(key) if isinstance(candle, dict) else getattr(candle, key)
@@ -107,7 +121,8 @@ def evaluate_strategies(candles, timeframe: str, min_history: int = 60,
     signals: list[dict[str, Any]] = []
 
     def add(name: str, side: str | None, reason: str, strength: int):
-        signals.append({"strategy": name, "direction": side or "WAIT",
+        signals.append({"strategy": name, "family": STRATEGY_FAMILY_BY_KEY[name],
+                        "direction": side or "WAIT",
                         "strength": strength if side else 0, "reason": reason})
 
     # 1. Trend-following: EMA alignment with close-to-close directional efficiency (not ADX).
@@ -163,7 +178,7 @@ def evaluate_strategies(candles, timeframe: str, min_history: int = 60,
     }
     global_settings = settings.get("global", {})
     strategy_settings = settings.get("strategies", {})
-    votes = {"BUY": 0.0, "SELL": 0.0}
+    family_votes: dict[str, dict[str, Any]] = {}
     for item in signals:
         rule = strategy_settings.get(item["strategy"], {})
         enabled = bool(rule.get("enabled", True))
@@ -176,6 +191,7 @@ def evaluate_strategies(candles, timeframe: str, min_history: int = 60,
             item["weighted_strength"] = 0.0
             item["direction"] = "WAIT"
             item["strength"] = 0
+            family_votes[item["family"]] = {"direction": "WAIT", "weighted_strength": 0.0}
             continue
         weight = float(rule.get("weight", 1.0))
         if weight <= 0:
@@ -185,14 +201,25 @@ def evaluate_strategies(candles, timeframe: str, min_history: int = 60,
             item["weighted_strength"] = 0.0
             item["direction"] = "WAIT"
             item["strength"] = 0
+            family_votes[item["family"]] = {"direction": "WAIT", "weighted_strength": 0.0}
             continue
         weighted = float(item["strength"]) * weight
         item["enabled"] = True
         item["applicable"] = True
         item["weight"] = weight
         item["weighted_strength"] = round(weighted, 6)
-        if item["direction"] in votes:
-            votes[item["direction"]] += weighted
+        family = item["family"]
+        if family in family_votes:
+            raise ValueError("strategy_family_duplicate_vote")
+        family_votes[family] = {"direction": item["direction"],
+                                "weighted_strength": round(weighted, 6)}
+    if set(family_votes) != set(STRATEGY_FAMILY_BY_KEY.values()):
+        raise ValueError("strategy_family_vote_set_incomplete")
+    votes = {
+        side: round(sum(float(vote["weighted_strength"]) for vote in family_votes.values()
+                        if vote["direction"] == side), 6)
+        for side in ("BUY", "SELL")
+    }
     direction = "BUY" if votes["BUY"] > votes["SELL"] else "SELL" if votes["SELL"] > votes["BUY"] else "WAIT"
     total = votes["BUY"] + votes["SELL"]
     agreement = max(votes.values()) / total if total else 0.0
@@ -209,6 +236,8 @@ def evaluate_strategies(candles, timeframe: str, min_history: int = 60,
         "ema_20": round(ema20, 10),
         "ema_50": round(ema50, 10),
         "strategy_signals": signals,
+        "family_vote_count": len(family_votes),
+        "family_votes": family_votes,
         "votes": votes,
         "agreement_ratio": round(agreement, 4),
         "direction": direction,
