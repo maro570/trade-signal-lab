@@ -283,7 +283,7 @@ export default {
         worker: "trade-signal-lab",
         request_id: edgeRequestId,
         observed_at: new Date().toISOString(),
-        proxy_origin_configured: Boolean(ORIGIN),
+        proxy_origin_configured: Boolean(String(env?.TSL_BACKEND_ORIGIN || "").trim()),
         upstream_application_probed: true,
         upstream_ok: upstreamOk,
         upstream_status: upstreamStatus,
