@@ -66,6 +66,9 @@ async function main() {
       clientInfo: { name: "trade-signal-lab-circleci-readonly", version: "1.0.0" },
     },
   }, "Cloudflare MCP initialize");
+  if (initialized?.error) {
+    throw new Error(`Cloudflare MCP initialize JSON-RPC error: ${initialized.error.message || "request failed"}`);
+  }
   if (!initialized?.result?.serverInfo?.name) {
     throw new Error("Read-only MCP initialization was incomplete");
   }
@@ -79,10 +82,34 @@ async function main() {
     throw new Error(`MCP initialized notification HTTP ${notification.status}`);
   }
 
-  const listed = await mcpRequest(headers, {
-    jsonrpc: "2.0", id: 2, method: "tools/list", params: {},
-  }, "Cloudflare MCP tools/list");
-  const toolNames = (listed?.result?.tools || []).map(tool => tool.name).sort();
+  const toolNames = [];
+  const seenCursors = new Set();
+  let cursor;
+  for (let pageNumber = 0; pageNumber < 20; pageNumber += 1) {
+    const params = cursor ? { cursor } : {};
+    const listed = await mcpRequest(headers, {
+      jsonrpc: "2.0", id: pageNumber + 2, method: "tools/list", params,
+    }, "Cloudflare MCP tools/list");
+    if (listed?.error) {
+      throw new Error(`Cloudflare MCP tools/list JSON-RPC error: ${listed.error.message || "request failed"}`);
+    }
+    if (!Array.isArray(listed?.result?.tools)) {
+      throw new Error("Cloudflare MCP tools/list returned no tools array");
+    }
+    for (const tool of listed.result.tools) {
+      if (typeof tool?.name !== "string" || !tool.name) {
+        throw new Error("Cloudflare MCP tools/list returned an invalid tool name");
+      }
+      toolNames.push(tool.name);
+    }
+    const nextCursor = listed.result.nextCursor;
+    if (!nextCursor) break;
+    if (seenCursors.has(nextCursor)) throw new Error("Cloudflare MCP tools/list repeated a pagination cursor");
+    seenCursors.add(nextCursor);
+    cursor = nextCursor;
+    if (pageNumber === 19) throw new Error("Cloudflare MCP tools/list exceeded the 20-page safety limit");
+  }
+  toolNames.sort();
   if (toolNames.length !== ALLOWED_TOOLS.length ||
       ALLOWED_TOOLS.slice().sort().some((name, index) => name !== toolNames[index])) {
     throw new Error("Cloudflare MCP tool allowlist did not match the four approved read-only tools");
@@ -99,13 +126,17 @@ async function main() {
     headers: { Authorization: `Bearer ${circleToken}`, Accept: "application/json" },
   });
   const me = await readJson(meResponse, "CircleCI identity");
+  if (!me || typeof me !== "object") throw new Error("CircleCI identity response was empty or invalid");
 
   const pipelineResponse = await fetchWithTimeout(
     `${CIRCLECI_API}/project/${PROJECT_SLUG}/pipeline?branch=main`,
     { headers: { Authorization: `Bearer ${circleToken}`, Accept: "application/json" } },
   );
   const pipelineData = await readJson(pipelineResponse, "CircleCI main pipeline");
-  const pipelines = pipelineData.items || [];
+  if (!pipelineData || !Array.isArray(pipelineData.items)) {
+    throw new Error("CircleCI main pipeline response did not contain an items array");
+  }
+  const pipelines = pipelineData.items;
 
   report.push("## CircleCI");
   report.push("- Authentication: successful.");
