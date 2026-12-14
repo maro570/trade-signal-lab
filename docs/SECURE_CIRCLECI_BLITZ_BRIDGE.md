@@ -6,7 +6,7 @@ This bridge is intentionally **read-only** in its first release.
 
 Add these two variables in CircleCI Project Settings → Environment Variables:
 
-- `BLITZ_MCP_API_KEY`: the blitz.cloud AI Tools / MCP key.
+- `TSL_CONTROL_TOKEN`: the dedicated read-only control token, identical to the value stored in Blitz and Cloudflare Worker Secrets.
 - `CIRCLECI_TOKEN`: a CircleCI personal API token.
 
 Do not commit either value, put it in pipeline parameters, or print it in a build log.
@@ -15,7 +15,7 @@ Do not commit either value, put it in pipeline parameters, or print it in a buil
 
 GitHub Actions secrets are encrypted and can only be injected into GitHub Actions jobs. CircleCI cannot read their values through GitHub's API, and this repository must not try to export them through workflow parameters or commit them. If these keys currently exist only in GitHub Secrets, they must be entered separately into CircleCI's protected project environment variables before this bridge can authenticate.
 
-The bridge reuses the same variable names as the existing GitHub Actions diagnostic workflow, but the storage locations are separate.
+Add the same TSL_CONTROL_TOKEN to Blitz Environment, Cloudflare Worker Secrets, GitHub Actions Secrets, and CircleCI Project Environment Variables. Keep CIRCLECI_TOKEN as a separate CircleCI API credential.
 
 ## Run the bridge
 
@@ -29,8 +29,8 @@ Normal CI runs leave this parameter false and do not execute the bridge.
 
 ## What it checks
 
-1. Authenticates to the official Blitz MCP endpoint.
-2. Negotiates the MCP session and lists available tool names.
+1. Authenticates to the dedicated Cloudflare Worker read-only MCP endpoint.
+2. Negotiates the MCP session and lists only the four approved read-only tool names.
 3. Authenticates to CircleCI API v2 and reads recent main-branch pipeline summaries.
 4. Stores a redacted report as a CircleCI artifact at `secure-bridge/report.md`.
 
