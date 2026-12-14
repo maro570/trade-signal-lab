@@ -745,9 +745,17 @@ private fun TradeDashboard() {
                     localAiStatusLoading = false
                 }
             }
-        } else if (activeScreen == "ai") {
-            localAiStatusLoading = false
-            if (appConfigToken.isBlank()) localAiRuntimeStatus = null
+        } else if (activeScreen in setOf("home", "ai")) {
+            // If the selected account cannot be queried (offline or missing auth),
+            // hide any previously loaded account-scoped configuration.
+            strategyConfig = null
+            if (appConfigToken.isNotBlank()) {
+                strategyConfigStatus = "تعذر تحميل إعدادات الحساب المحدد؛ تحقق من الاتصال بالخادم."
+            }
+            if (activeScreen == "ai") {
+                localAiStatusLoading = false
+                if (appConfigToken.isBlank()) localAiRuntimeStatus = null
+            }
         }
     }
 
