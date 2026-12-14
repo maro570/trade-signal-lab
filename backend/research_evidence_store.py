@@ -75,7 +75,7 @@ def validate_bundle(bundle: dict[str, Any]) -> dict[str, Any]:
     reports = bundle.get("reports")
     allowed_reports = {"forecast_benchmark", "evidently_drift", "statsforecast_baseline",
                        "optuna_search", "mlflow_summary", "quantstats", "duckdb_quality",
-                       "engine_weight_proposals", "strategy_proposals", "strategy_parameter_optimizer"}
+                       "engine_weight_proposals", "strategy_proposals", "strategy_parameter_optimizer", "page_hinkley_drift"}
     if not isinstance(reports, dict) or set(reports) - allowed_reports:
         raise ValueError("research_evidence_reports_invalid")
     clean = _clean(bundle)
@@ -146,6 +146,11 @@ def _filter_bundle_for_account(bundle: dict[str, Any], account_mode: str) -> dic
             summary.pop(key, None)
         if not account_groups:
             forecast["status"] = "no_account_scoped_evidence"
+    page_hinkley = reports.get("page_hinkley_drift")
+    if isinstance(page_hinkley, dict) and isinstance(page_hinkley.get("summary"), dict):
+        cohort = page_hinkley["summary"].get("cohort")
+        if not isinstance(cohort, dict) or cohort.get("account_mode") != account_mode:
+            reports.pop("page_hinkley_drift", None)
     engine_report = reports.get("engine_weight_proposals")
     if isinstance(engine_report, dict) and isinstance(engine_report.get("summary"), dict):
         summary = engine_report["summary"]
