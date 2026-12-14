@@ -15,8 +15,10 @@ jobs:
           name: Install backend and regression dependencies
           command: |
             python -m pip install --upgrade pip
-            python -m pip install -r backend/requirements.txt
-            python -m pip install -r backend/requirements-ml.txt -r backend/requirements-vision.txt pandas pytest
+            python -m pip install --require-hashes -r backend/requirements.lock
+            python -m pip install --require-hashes -r backend/requirements-ml.lock
+            python -m pip install --require-hashes -r backend/requirements-vision.lock
+            python -m pip install pandas pytest
             python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - save_cache:
           key: tsl-pip-v1-{{ checksum "backend/requirements.txt" }}-{{ checksum "backend/requirements-ml.txt" }}-{{ checksum "backend/requirements-vision.txt" }}
@@ -56,7 +58,8 @@ jobs:
       - run:
           name: Report legacy Mypy debt (advisory)
           working_directory: ~/project/backend
-          command: mypy . --ignore-missing-imports --follow-imports=silent --no-error-summary || echo "Advisory baseline: legacy typing debt remains."
+          command: |
+            mypy . --ignore-missing-imports --follow-imports=silent --no-error-summary || echo "Advisory baseline: legacy typing debt remains."
       - run:
           name: Type-check isolated security and routing modules
           working_directory: ~/project/backend
