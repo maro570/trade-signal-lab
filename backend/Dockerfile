@@ -15,6 +15,7 @@ RUN mkdir -p /app/data
 
 COPY requirements.lock ./requirements.lock
 COPY requirements-ml.lock ./requirements-ml.lock
+COPY requirements-vision.txt ./requirements-vision.txt
 COPY requirements-vision.lock ./requirements-vision.lock
 # Keep the locked base, research and vision dependency layers separate for smaller image uploads.
 RUN pip install --no-cache-dir --require-hashes -r requirements.lock
