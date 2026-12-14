@@ -19,6 +19,7 @@ from typing import Any
 REPORTS = {
     "forecast_benchmark": "forecast-benchmark.json",
     "evidently_drift": "evidently-drift-summary.json",
+    "page_hinkley_drift": "forecast-drift.page-hinkley.json",
     "statsforecast_baseline": "statsforecast-baseline.json",
     "optuna_search": "optuna-summary.json",
     "mlflow_summary": "mlflow-summary.json",
