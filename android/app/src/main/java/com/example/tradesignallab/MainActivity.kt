@@ -456,12 +456,7 @@ private fun TradeDashboard() {
             if (requestGeneration != historyStatusGeneration) return@LaunchedEffect
             demoStatus.onSuccess { snapshot ->
                 demoHistorySnapshot = snapshot
-                val topStatus = snapshot.optString("status")
-                val status = if (topStatus in setOf("skipped_no_demo_profile", "blocked_gateway_update_required")) {
-                    topStatus
-                } else {
-                    snapshot.optJSONObject("sync_state")?.optString("status").orEmpty().ifBlank { "not_started" }
-                }
+                val status = historyStatusCode(snapshot, "demo")
                 demoHistoryStatusText = localizedHistoryStatus(
                     "demo", status,
                     pages = snapshot.optInt("pages_total", snapshot.optInt("pages_read", 0)),
@@ -483,12 +478,7 @@ private fun TradeDashboard() {
             if (requestGeneration != historyStatusGeneration) return@LaunchedEffect
             realStatus.onSuccess { snapshot ->
                 realHistorySnapshot = snapshot
-                val topStatus = snapshot.optString("status")
-                val status = if (topStatus in setOf("skipped_no_real_profile", "blocked_gateway_update_required")) {
-                    topStatus
-                } else {
-                    snapshot.optJSONObject("sync_state")?.optString("status").orEmpty().ifBlank { "not_started" }
-                }
+                val status = historyStatusCode(snapshot, "real")
                 realHistoryStatusText = localizedHistoryStatus(
                     "real", status,
                     pages = snapshot.optInt("pages_total", snapshot.optInt("pages_read", 0)),
