@@ -38,7 +38,7 @@ def test_auth_misconfiguration_fails_closed_but_health_stays_public(monkeypatch)
 
 
 def test_invalid_security_numeric_settings_fall_back_safely(monkeypatch):
-    monkeypatch.delenv('TSL_REQUIRE_AUTH', raising=False)
+    monkeypatch.setenv('TSL_ALLOW_INSECURE_LOCAL_DEV', 'true')
     monkeypatch.setenv('TSL_MAX_REQUEST_BYTES', 'not-a-number')
     monkeypatch.setenv('TSL_RATE_LIMIT_PER_MINUTE', 'not-a-number')
     client = make_client(monkeypatch)
@@ -77,3 +77,22 @@ def test_exness_websocket_requires_bearer_token_when_auth_enabled(monkeypatch):
         with pytest.raises(WebSocketDisconnect) as allowed:
             allowed_ws.receive_text()
     assert allowed.value.code != 4401
+
+
+def test_auth_is_required_by_default_and_only_health_is_public(monkeypatch):
+    monkeypatch.delenv("TSL_ALLOW_INSECURE_LOCAL_DEV", raising=False)
+    monkeypatch.setenv("TSL_API_TOKEN", "d" * 40)
+    client = make_client(monkeypatch)
+    assert client.get("/health").status_code == 200
+    assert client.post("/protected").status_code == 401
+    assert client.post("/protected", headers={"Authorization": "Bearer " + "d" * 40}).status_code == 200
+
+
+def test_docs_and_openapi_are_not_public_by_default(monkeypatch):
+    monkeypatch.delenv("TSL_ALLOW_INSECURE_LOCAL_DEV", raising=False)
+    monkeypatch.setenv("TSL_API_TOKEN", "d" * 40)
+    app = FastAPI()
+    install_security(app)
+    client = TestClient(app)
+    assert client.get("/docs").status_code == 401
+    assert client.get("/openapi.json").status_code == 401
