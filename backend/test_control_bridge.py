@@ -239,3 +239,14 @@ def test_backend_token_comparison_uses_fixed_length_padded_bytes(monkeypatch):
         control_bridge._authorize("x", request, "test")
     assert error.value.status_code == 401
     assert observed["lengths"] == (128, 128)
+
+
+def test_app_api_token_cannot_be_reused_as_control_token(monkeypatch):
+    client = make_client(monkeypatch)
+    monkeypatch.setenv("TSL_CONTROL_TOKEN", TOKEN)
+    monkeypatch.setenv("TSL_API_TOKEN", TOKEN)
+    response = client.get(
+        "/__tsl/control/health",
+        headers={"X-TSL-Control-Token": TOKEN},
+    )
+    assert response.status_code == 503

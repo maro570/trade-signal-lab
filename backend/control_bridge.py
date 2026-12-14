@@ -32,7 +32,8 @@ _PROVIDER_FIELDS = ("configured", "enabled", "ready", "model", "status", "reason
 def _authorize(token: str, request: Request, action: str) -> None:
     expected = os.getenv("TSL_CONTROL_TOKEN", "").strip()
     request_id = request.headers.get("x-tsl-request-id", "")[:100]
-    if len(expected) < 32 or len(expected) > 128:
+    app_token = os.getenv("TSL_API_TOKEN", "").strip()
+    if len(expected) < 32 or len(expected) > 128 or expected == app_token:
         _LOG.warning("control_bridge_auth_rejected", extra={
             "event": "control_bridge_auth_rejected", "action": action,
             "request_id": request_id, "reason": "control_secret_missing_or_invalid",

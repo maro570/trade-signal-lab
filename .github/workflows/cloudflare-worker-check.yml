@@ -7,15 +7,17 @@ on:
       - "cloudflare/**"
       - ".github/workflows/cloudflare-worker-check.yml"
       - ".github/workflows/cloudflare-worker-deploy.yml"
-      - ".github/workflows/secure-blitz-circleci-bridge.yml"
+      - ".github/workflows/secure-server-connection-check.yml"
       - "wrangler.jsonc"
+      - "scripts/verify_cloudflare_workflows.mjs"
   pull_request:
     paths:
       - "cloudflare/**"
       - ".github/workflows/cloudflare-worker-check.yml"
       - ".github/workflows/cloudflare-worker-deploy.yml"
-      - ".github/workflows/secure-blitz-circleci-bridge.yml"
+      - ".github/workflows/secure-server-connection-check.yml"
       - "wrangler.jsonc"
+      - "scripts/verify_cloudflare_workflows.mjs"
   workflow_dispatch:
 
 permissions:

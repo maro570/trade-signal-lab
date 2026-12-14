@@ -6,12 +6,12 @@
   "workers_dev": true,
   "observability": {
     "enabled": true,
-    "headSamplingRate": 1,
+    "headSamplingRate": 0.05,
     "redactQueryString": true,
     "logs": {
       "enabled": true,
       "invocationLogs": true,
-      "headSamplingRate": 1,
+      "headSamplingRate": 0.05,
       "persist": true
     },
     "traces": {

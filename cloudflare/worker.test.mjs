@@ -38,6 +38,17 @@ test("read-only MCP rejects unauthenticated callers before contacting the backen
   }
 });
 
+test("MCP rejects reuse of the application API token as the control token", async () => {
+  const sameToken = "a".repeat(64);
+  const sameTokenEnv = { ...env, TSL_API_TOKEN: sameToken, TSL_CONTROL_TOKEN: sameToken };
+  const response = await worker.fetch(
+    mcpRequest({ jsonrpc: "2.0", id: 7, method: "tools/list" }, "Bearer " + sameToken),
+    sameTokenEnv,
+  );
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: "control_gateway_not_configured" });
+});
+
 test("MCP fails closed on missing control token and rejects non-JSON requests", async () => {
   const unavailable = await worker.fetch(
     mcpRequest({ jsonrpc: "2.0", id: 2, method: "tools/list" }),

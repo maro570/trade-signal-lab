@@ -83,7 +83,9 @@ function jsonRpcError(id, code, message, status = 200) {
 }
 
 async function fetchControlOrigin(path, env, requestId) {
-  if (!env?.TSL_CONTROL_TOKEN || String(env.TSL_CONTROL_TOKEN).length < 32 || String(env.TSL_CONTROL_TOKEN).length > 128) {
+  if (!env?.TSL_CONTROL_TOKEN || String(env.TSL_CONTROL_TOKEN).length < 32 ||
+      String(env.TSL_CONTROL_TOKEN).length > 128 ||
+      String(env.TSL_CONTROL_TOKEN) === String(env.TSL_API_TOKEN || "")) {
     throw new Error("control_backend_secret_not_configured");
   }
   const headers = new Headers({
@@ -139,7 +141,8 @@ async function handleMcpRequest(request, env, requestId) {
     return new Response("Method not allowed", { status: 405, headers: { "allow": "POST", "cache-control": "no-store" } });
   }
   const expected = env?.TSL_CONTROL_TOKEN || "";
-  if ((String(expected).length < 32 || String(expected).length > 128)) {
+  if (String(expected).length < 32 || String(expected).length > 128 ||
+      String(expected) === String(env?.TSL_API_TOKEN || "")) {
     return Response.json({ error: "control_gateway_not_configured" }, { status: 503, headers: { "cache-control": "no-store" } });
   }
   const authorization = request.headers.get("authorization") || "";
