@@ -23,7 +23,7 @@ def test_legacy_bundle_migrates_to_independent_demo_and_real_files(tmp_path, mon
     legacy_ciphertext = _legacy_fernet(legacy_key).encrypt(
         json.dumps({"demo": demo}, separators=(",", ":")).encode()
     ).decode("ascii")
-    env_path.write_text(f"EXN_PROFILES_ENCRYPTED={legacy_ciphertext}\\n", encoding="utf-8")
+    env_path.write_text(f"EXN_PROFILES_ENCRYPTED={legacy_ciphertext}\n", encoding="utf-8")
 
     monkeypatch.setenv("APP_CONFIG_TOKEN", legacy_key)
     monkeypatch.setenv("TSL_EXNESS_CREDENTIALS_KEY", dedicated_key)
