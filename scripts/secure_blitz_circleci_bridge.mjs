@@ -147,7 +147,7 @@ async function main() {
   }
   report.push("");
   report.push("## Safety");
-  report.push("- No MCP tools/call requests were made.");
+  report.push("- No MCP invocation requests were made.");
   report.push("- No deployment, environment change, or trading endpoint was invoked.");
   report.push("- No credential values were written to logs or artifacts.");
 
