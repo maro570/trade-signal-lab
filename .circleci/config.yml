@@ -9,7 +9,7 @@ jobs:
       - checkout
       - restore_cache:
           keys:
-            - tsl-pip-v1-{{ checksum "backend/requirements.txt" }}-{{ checksum "backend/requirements-ml.txt" }}-{{ checksum "backend/requirements-vision.txt" }}
+            - tsl-pip-v1-{{ checksum "backend/requirements.lock" }}-{{ checksum "backend/requirements-ml.lock" }}-{{ checksum "backend/requirements-vision.lock" }}
             - tsl-pip-v1-
       - run:
           name: Install backend and regression dependencies
@@ -21,7 +21,7 @@ jobs:
             python -m pip install pandas pytest
             python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - save_cache:
-          key: tsl-pip-v1-{{ checksum "backend/requirements.txt" }}-{{ checksum "backend/requirements-ml.txt" }}-{{ checksum "backend/requirements-vision.txt" }}
+          key: tsl-pip-v1-{{ checksum "backend/requirements.lock" }}-{{ checksum "backend/requirements-ml.lock" }}-{{ checksum "backend/requirements-vision.lock" }}
           paths:
             - ~/.cache/pip
       - run:
@@ -90,9 +90,17 @@ jobs:
           name: Verify Android toolchain and install API 35
           command: |
             java -version
-            command -v sdkmanager
-            yes | sdkmanager --licenses >/dev/null || true
-            sdkmanager "platforms;android-35" "build-tools;35.0.0"
+            SDKMANAGER="$(command -v sdkmanager || true)"
+            if [ -z "$SDKMANAGER" ]; then
+              SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/android-sdk}}"
+              SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 4 -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+            fi
+            if [ -z "$SDKMANAGER" ]; then
+              echo "Android sdkmanager was not found."
+              exit 1
+            fi
+            yes | "$SDKMANAGER" --licenses >/dev/null || true
+            "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
       - run:
           name: Run Android unit tests, lint and debug build
           working_directory: ~/project/android
