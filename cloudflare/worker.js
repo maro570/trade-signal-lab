@@ -250,7 +250,7 @@ export default {
     if (incoming.pathname === "/blitz-mcp" || incoming.pathname === "/mcp") {
       return handleMcpRequest(request, env, edgeRequestId);
     }
-    const target = new URL(incoming.pathname + incoming.search, ORIGIN);
+    const target = new URL(incoming.pathname + incoming.search, backendOrigin(env));
     const isWebSocket = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
 
     // Public, read-only edge probe for the local AI supervisor. This route does not
