@@ -227,9 +227,8 @@ test("edge health reports backend failure without claiming upstream health", asy
 test("chunked request body is rejected before it is fully buffered", async () => {
   let cancelled = false;
   const stream = new ReadableStream({
-    start(controller) {
-      controller.enqueue(new Uint8Array(16 * 1024));
-      controller.close();
+    pull(controller) {
+      controller.enqueue(new Uint8Array(8 * 1024));
     },
     cancel() { cancelled = true; },
   });
@@ -241,4 +240,5 @@ test("chunked request body is rejected before it is fully buffered", async () =>
   });
   const response = await worker.fetch(requestWithStream, env);
   assert.equal(response.status, 413);
+  assert.equal(cancelled, true);
 });
