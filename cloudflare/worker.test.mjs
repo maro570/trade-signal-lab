@@ -9,8 +9,12 @@ const { default: worker } = await import(
 const token = "worker-control-token-" + "z".repeat(40);
 const env = { TSL_CONTROL_TOKEN: token, TSL_API_TOKEN: "backend-api-token", BLITZ_API_TOKEN: "must-not-be-used" };
 
+function request(path = "/blitz-mcp", options = {}) {
+  return new Request(`https://worker.test${path}`, options);
+}
+
 function mcpRequest(body, authorization = `Bearer ${token}`) {
-  return new Request("https://worker.test/mcp", {
+  return new Request("https://worker.test/blitz-mcp", {
     method: "POST",
     headers: {
       authorization,
