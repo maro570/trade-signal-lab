@@ -54,6 +54,7 @@
 - الأمن وترحيل المفاتيح وصيغة أخطاء API وحدود Rate Limit: [docs/SECURITY_AND_OPERATIONS_AR.md](docs/SECURITY_AND_OPERATIONS_AR.md)
 - تراخيص أوزان المحركات الثمانية: [docs/MODEL_LICENSES_AR.md](docs/MODEL_LICENSES_AR.md)
 - مصدر إصدار Backend وAndroid المشترك: `backend/version.properties`
+- ملفات اعتماديات Python المثبتة بالبصمات: `backend/requirements.lock` و`requirements-ml.lock` و`requirements-vision.lock`؛ Docker يثبتها مع `--require-hashes`.
 
 ## قواعد السلامة
 - لا تفعّل \`LIVE_TRADING_DEMO_ENABLED\` أو \`LIVE_TRADING_REAL_ENABLED\` أو أعلام التشغيل الآلي لمجرد نجاح الاختبارات.
