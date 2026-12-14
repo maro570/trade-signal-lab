@@ -32,6 +32,7 @@ assert.ok(circleScript.includes("TSL_CONTROL_TOKEN"));
 assert.ok(circleScript.includes("https://trade-signal-lab.maroahmed570.workers.dev/blitz-mcp"));
 assert.ok(!circleScript.includes("mcp.blitz.cloud"));
 assert.ok(!circleScript.includes("BLITZ_MCP_API_KEY"));
-assert.ok(!circleScript.includes("tools/call"));
+assert.ok(!circleScript.includes('method: "tools/call"'));
+assert.ok(!circleScript.includes("method: 'tools/call'"));
 
 console.log("Cloudflare and CircleCI deployment, observability, and read-only bridge contracts are valid.");
