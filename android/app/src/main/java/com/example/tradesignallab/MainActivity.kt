@@ -20,6 +20,9 @@ import androidx.activity.ComponentActivity
 import androidx.core.app.NotificationCompat
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -235,6 +238,7 @@ private fun TradeDashboard() {
     var serverLatencyMs by remember { mutableStateOf<Long?>(null) }
     var serverLastCheck by remember { mutableStateOf("") }
     var serverConnected by remember { mutableStateOf(false) }
+    var appForeground by remember { mutableStateOf(ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
     val connectionAccent by animateColorAsState(
         targetValue = if (serverConnected) Color(0xFF42E6AE) else Color(0xFFFF7187),
         label = "connection-accent"
@@ -252,6 +256,12 @@ private fun TradeDashboard() {
     var unifiedComparisonText by remember { mutableStateOf("المقارنة الموحدة تفصل نماذج تصنيف الاتجاه عن نماذج توقع السعر، ولا تخلط مقاييسهما.") }
     var forecastEvaluationText by remember { mutableStateOf("تقييم rolling-origin يقارن التوقع بالسعر الذي تحقق لاحقًا باستخدام MAE وsMAPE ودقة الاتجاه.") }
     var exnessApiStatusText by remember { mutableStateOf("لم يتم فحص Exness Trading API بعد.") }
+    var serverHealthPayload by remember { mutableStateOf<JSONObject?>(null) }
+    var exnessLiveStatusPayload by remember { mutableStateOf<JSONObject?>(null) }
+    var autoLiveStatusPayload by remember { mutableStateOf<JSONObject?>(null) }
+    var monitorStatusMessage by remember { mutableStateOf("في انتظار أول تحديث من الخادم.") }
+    var monitorUpdatedAt by remember { mutableLongStateOf(0L) }
+    var monitorRefreshTrigger by remember { mutableIntStateOf(0) }
     var exnessUniverseAuditText by remember { mutableStateOf("احفظ بيانات حساب Exness أولاً، ثم افحص الأدوات المتاحة عبر API.") }
     var exnessUniverseNextCursor by remember { mutableIntStateOf(prefs.getInt("exness_universe_cursor_demo", 0)) }
     var exnessUniverseAuditTrigger by remember { mutableIntStateOf(0) }
@@ -473,6 +483,16 @@ private fun TradeDashboard() {
     var realHistoryStatusText by remember { mutableStateOf("سجل Real لم يُفحص بعد.") }
     var realHistoryBusy by remember { mutableStateOf(false) }
     var historyStatusGeneration by remember { mutableIntStateOf(0) }
+
+    DisposableEffect(Unit) {
+        val lifecycle = ProcessLifecycleOwner.get().lifecycle
+        val observer = LifecycleEventObserver { _, _ ->
+            appForeground = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        }
+        lifecycle.addObserver(observer)
+        appForeground = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(activeScreen, serverConnected, baseUrl, adminToken) {
         val requestGeneration = historyStatusGeneration + 1
@@ -918,6 +938,29 @@ private fun TradeDashboard() {
         }
     }
 
+    LaunchedEffect(activeScreen, serverConnected, baseUrl, backendApiToken, liveAccountMode, monitorRefreshTrigger, appForeground) {
+        if (activeScreen != "home" || !appForeground || !serverConnected || baseUrl.isBlank() || backendApiToken.isBlank()) {
+            monitorStatusMessage = "مركز المتابعة يحتاج اتصال الخادم ورمز TSL_API_TOKEN."
+            return@LaunchedEffect
+        }
+        while (true) {
+            val result = withContext(Dispatchers.IO) { runCatching {
+                TradeApiClient.setApiToken(backendApiToken)
+                val health = TradeApiClient.serverHealth(baseUrl)
+                val execution = TradeApiClient.exnessLiveStatus(baseUrl)
+                Pair(health, execution)
+            } }
+            result.onSuccess { (health, execution) ->
+                serverHealthPayload = health
+                exnessLiveStatusPayload = execution
+                monitorUpdatedAt = System.currentTimeMillis()
+                monitorStatusMessage = "تم تحديث صحة الخادم وضوابط Exness. حالة المحرك تُحدّث من دورة المتابعة المستقلة."
+            }.onFailure { error ->
+                monitorStatusMessage = "تعذر تحديث مركز المتابعة: ${error.message ?: "خطأ اتصال"}"
+            }
+            delay(60_000L)
+        }
+    }
     LaunchedEffect(serverConnected, baseUrl, backendApiToken, exnessAccountMode, exnessUniverseAuditTrigger) {
         if (!serverConnected || backendApiToken.isBlank()) return@LaunchedEffect
         TradeApiClient.setApiToken(backendApiToken)
@@ -1003,13 +1046,13 @@ private fun TradeDashboard() {
 
     LaunchedEffect(Unit) { activity?.requestTradeEventNotifications() }
 
-    LaunchedEffect(serverConnected, baseUrl, backendApiToken, manualRefreshTrigger) {
-        if (serverConnected && backendApiToken.isNotBlank()) {
+    LaunchedEffect(serverConnected, baseUrl, backendApiToken, manualRefreshTrigger, liveAccountMode, appForeground) {
+        if (appForeground && serverConnected && backendApiToken.isNotBlank()) {
             TradeApiClient.setApiToken(backendApiToken)
             withContext(Dispatchers.IO) {
                 val real = runCatching { TradeApiClient.exnessAccountSnapshot(baseUrl, "real") }.getOrNull()
                 val demo = runCatching { TradeApiClient.exnessAccountSnapshot(baseUrl, "demo") }.getOrNull()
-                val live = runCatching { TradeApiClient.autoLiveStatus(baseUrl) }.getOrNull()
+                val live = runCatching { TradeApiClient.autoLiveStatus(baseUrl, liveAccountMode) }.getOrNull()
                 withContext(Dispatchers.Main) {
                     realAccountSummary = real?.let { payload ->
                         if (!payload.optBoolean("configured", true)) "ملف Exness Real غير مهيأ. Demo يعمل بصورة مستقلة."
@@ -1103,15 +1146,16 @@ private fun TradeDashboard() {
     }
 
     // Automatic refresh: engine and journal every 30s, balances every 60s.
-    LaunchedEffect(serverConnected, baseUrl, backendApiToken, manualRefreshTrigger) {
+    LaunchedEffect(serverConnected, baseUrl, backendApiToken, manualRefreshTrigger, liveAccountMode, appForeground) {
+        if (!appForeground || !serverConnected || baseUrl.isBlank() || backendApiToken.isBlank()) return@LaunchedEffect
         var pollCount = 0
         while (true) {
-            if (serverConnected && baseUrl.isNotBlank() && backendApiToken.isNotBlank()) {
+            if (appForeground && serverConnected && baseUrl.isNotBlank() && backendApiToken.isNotBlank()) {
                 val cycle = withContext(Dispatchers.IO) {
                     TradeApiClient.setApiToken(backendApiToken)
 
                     val status = runCatching {
-                        TradeApiClient.autoLiveStatus(baseUrl)
+                        TradeApiClient.autoLiveStatus(baseUrl, liveAccountMode)
                     }.getOrNull()
 
                     val journal = runCatching {
@@ -1348,7 +1392,7 @@ private fun TradeDashboard() {
                                     liveStatusText = "جارٍ فحص حالة التداول على الخادم…"
                                     val result = withContext(Dispatchers.IO) { runCatching {
                                         TradeApiClient.setApiToken(backendApiToken)
-                                        TradeApiClient.autoLiveStatus(baseUrl)
+                                        TradeApiClient.autoLiveStatus(baseUrl, liveAccountMode)
                                     } }
                                     result.onSuccess { status ->
     liveArmed = status.optBoolean("armed", false)
@@ -1422,6 +1466,60 @@ private fun TradeDashboard() {
             WorkspaceScreenHero(activeScreen = activeScreen, accountMode = liveAccountMode)
             when (activeScreen) {
                 "home" -> {
+                    val health = serverHealthPayload ?: JSONObject()
+                    val executionStatus = exnessLiveStatusPayload ?: JSONObject()
+                    val automaticStatus = autoLiveStatusPayload ?: JSONObject()
+                    val healthJournal = health.optJSONObject("journal") ?: JSONObject()
+                    val accountReconciliation = health.optJSONObject("last_reconciliation")?.optJSONObject(liveAccountMode) ?: JSONObject()
+                    val executionLimits = executionStatus.optJSONObject("limits") ?: JSONObject()
+                    val executionControls = executionStatus.optJSONObject("live_controls") ?: JSONObject()
+                    val configuredProfiles = executionStatus.optJSONObject("account_profiles_configured") ?: JSONObject()
+                    val autoByAccount = executionStatus.optJSONObject("automatic_execution_by_account") ?: JSONObject()
+                    val blockersByAccount = executionStatus.optJSONObject("automatic_execution_blocker_by_account") ?: JSONObject()
+                    val selectedExecutionBlocker = blockersByAccount.optString(liveAccountMode)
+                    val uptimeSeconds = health.optLong("uptime_seconds", -1L)
+                    val uptimeLabel = if (uptimeSeconds >= 0) "${uptimeSeconds / 3600}س ${uptimeSeconds % 3600 / 60}د" else "غير متاح"
+                    val commitLabel = health.optString("git_commit").takeIf { it.isNotBlank() && it != "unknown" }?.take(8) ?: "غير معروف"
+                    val maxLoss = executionLimits.optString("max_daily_loss_pct").takeIf { it.isNotBlank() && it != "null" } ?: "غير متاح"
+                    val dailyLossVerified = executionStatus.optBoolean("daily_loss_guard_verified", false)
+                    val dailyLossStatus = if (dailyLossVerified) "موثّق" else "غير موثّق"
+                    val maxRequests = executionControls.optString("max_daily_requests_default").takeIf { it.isNotBlank() && it != "null" } ?: "غير محدد"
+                    val profileConfigured = configuredProfiles.optBoolean(liveAccountMode, false)
+                    val autoAllowed = autoByAccount.optBoolean(liveAccountMode, false)
+                    val reconciliationStatus = accountReconciliation.optString("status", "not_checked")
+                    val journalWritable = healthJournal.optBoolean("writable", false)
+                    Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B29),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF285044).copy(alpha = .75f))) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("مركز المتابعة المباشر", color = Color(0xFFEAF6F3), fontWeight = FontWeight.Bold)
+                                    Text("حالة الخادم والحساب وضوابط التنفيذ • ${liveAccountMode.uppercase()}", color = Color(0xFF91B5B0), style = MaterialTheme.typography.labelSmall)
+                                }
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Text(if (health.optString("status") == "ok") "API سليم" else "غير متحقق", color = if (health.optString("status") == "ok") Color(0xFF57E6B4) else Color(0xFFFFC36B), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                                    TextButton(onClick = { monitorRefreshTrigger++ }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)) {
+                                        Text("تحديث", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                            Text("الإصدار ${health.optString("version", "—")} • Commit $commitLabel • مدة التشغيل $uptimeLabel", color = Color(0xFFB8CBD6), style = MaterialTheme.typography.bodySmall)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MonitorMetric("ملف الجورنال", if (journalWritable) "قابل للكتابة" else "غير مؤكد", Modifier.weight(1f), if (journalWritable) Color(0xFF57E6B4) else Color(0xFFFFC36B))
+                                MonitorMetric("ملف الحساب", if (profileConfigured) "مُعدّ" else "غير مُعدّ", Modifier.weight(1f), if (profileConfigured) Color(0xFF57E6B4) else Color(0xFFFFC36B))
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MonitorMetric("المصالحة", reconciliationStatus, Modifier.weight(1f), if (reconciliationStatus == "healthy") Color(0xFF57E6B4) else Color(0xFFFFC36B))
+                                MonitorMetric("المراكز المرصودة", accountReconciliation.optInt("open_positions_observed", 0).toString(), Modifier.weight(1f))
+                            }
+                            Text("حدود الخادم: حجم أقصى ${executionControls.optString("max_volume_hard_cap", "غير متاح")} • مراكز ${executionControls.optString("max_open_positions_default", "غير متاح")} • طلبات يومية $maxRequests • حد الخسارة $maxLoss% • حالة بيانات الخسارة: $dailyLossStatus", color = Color(0xFFB8CBD6), style = MaterialTheme.typography.bodySmall)
+                            Text("التنفيذ التلقائي: ${if (autoAllowed) "مسموح بالبوابات" else "محجوب"} • حالة المحرك: ${if (automaticStatus.optBoolean("research_only", false)) "بحث فقط" else if (automaticStatus.optBoolean("armed", false)) "مراقبة" else "متوقف"} • آخر قرار: ${automaticStatus.optString("last_decision", "—")}", color = Color(0xFFB8CBD6), style = MaterialTheme.typography.bodySmall)
+                            if (selectedExecutionBlocker.isNotBlank() && !autoAllowed) {
+                                Text("سبب المنع: $selectedExecutionBlocker", color = Color(0xFFFFC36B), style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text(monitorStatusMessage + if (monitorUpdatedAt > 0L) " • آخر تحديث ${android.text.format.DateFormat.format("HH:mm:ss", monitorUpdatedAt)}" else "", color = Color(0xFF7797A9), style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
                     val latestAnalysisEvent = (0 until supervisorEvents.length())
                         .mapNotNull { supervisorEvents.optJSONObject(it) }
                         .filter { it.optString("event_type") == "analysis" }
@@ -3608,12 +3706,12 @@ private fun TradeDashboard() {
                             result.onSuccess { status ->
     liveArmed = status.optBoolean("armed", false)
     liveResearchOnly = status.optBoolean("research_only", false)
-    liveExecutionBlocker = status.optString("execution_blocker").ifBlank { status.optString("start_notice").ifBlank { status.optString("halted_reason") } }.toString()
+    liveExecutionBlocker = status.optString("execution_blocker").ifBlank { status.optString("start_notice").ifBlank { status.optString("halted_reason") } }
     prefs.edit().putBoolean("live_research_only", liveResearchOnly).putString("live_execution_blocker", liveExecutionBlocker).apply()
     TradeDashboardWidget.updateAll(context)
     liveStatusText = when {
-        liveResearchOnly -> "تم تشغيل ${liveAccountMode.uppercase()} للبحث فقط؛ لا توجد صفقات أو أوامر تداول. ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}"
-        liveArmed -> "تم تشغيل ${liveAccountMode.uppercase()}. ${if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة" else "كل صفقة تنتظر موافقتك قبل الإرسال"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص المحدد مفعّل"}."
+        liveResearchOnly -> "تم تشغيل ${liveAccountMode.uppercase()} للبحث فقط؛ لا توجد صفقات أو أوامر تداول. ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}",
+        liveArmed -> "تم تشغيل ${liveAccountMode.uppercase()}. ${if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة" else "كل صفقة تنتظر موافقتك قبل الإرسال"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص المحدد مفعّل"}.",
         else -> "لم يؤكد الخادم تفعيل المحرك."
     }
     if (liveArmed) {
@@ -3752,12 +3850,12 @@ private fun TradeDashboard() {
                             result.onSuccess { status ->
     liveArmed = status.optBoolean("armed", false)
     liveResearchOnly = status.optBoolean("research_only", false)
-    liveExecutionBlocker = status.optString("execution_blocker").ifBlank { status.optString("start_notice").ifBlank { status.optString("halted_reason") } }.toString()
+    liveExecutionBlocker = status.optString("execution_blocker").ifBlank { status.optString("start_notice").ifBlank { status.optString("halted_reason") } }
     prefs.edit().putBoolean("live_research_only", liveResearchOnly).putString("live_execution_blocker", liveExecutionBlocker).apply()
     TradeDashboardWidget.updateAll(context)
     liveStatusText = when {
-        liveResearchOnly -> "تم تشغيل ${liveAccountMode.uppercase()} للبحث فقط؛ لا توجد صفقات أو أوامر تداول. ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}"
-        liveArmed -> "تم تشغيل ${liveAccountMode.uppercase()}. ${if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة" else "كل صفقة تنتظر موافقتك قبل الإرسال"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص المحدد مفعّل"}."
+        liveResearchOnly -> "تم تشغيل ${liveAccountMode.uppercase()} للبحث فقط؛ لا توجد صفقات أو أوامر تداول. ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}",
+        liveArmed -> "تم تشغيل ${liveAccountMode.uppercase()}. ${if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة" else "كل صفقة تنتظر موافقتك قبل الإرسال"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص المحدد مفعّل"}.",
         else -> "لم يؤكد الخادم تفعيل المحرك."
     }
     if (liveArmed) {
@@ -3785,6 +3883,14 @@ private fun TradeDashboard() {
 }
 
 
+@Composable
+private fun MonitorMetric(label: String, value: String, modifier: Modifier = Modifier, valueColor: Color = Color(0xFFB8CBD6)) {
+    Column(modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF102635)).padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(label, color = Color(0xFF7797A9), style = MaterialTheme.typography.labelSmall)
+        Text(value, color = valueColor, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
 @Composable
 private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
     val title = when (activeScreen) {
