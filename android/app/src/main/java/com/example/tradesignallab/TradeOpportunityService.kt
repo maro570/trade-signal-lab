@@ -293,8 +293,8 @@ class TradeOpportunityActionReceiver : BroadcastReceiver() {
                 val id = intent.getStringExtra(TradeOpportunityService.EXTRA_CANDIDATE_ID).orEmpty()
                 val accountMode = intent.getStringExtra("account_mode").orEmpty().lowercase()
                 if (accountMode !in setOf("demo", "real")) throw IllegalStateException("حساب الفرصة غير محدد؛ افتح التطبيق للمراجعة")
-                if (accountMode == "real" && intent.action == TradeOpportunityService.ACTION_APPROVE) {
-                    throw IllegalStateException("موافقة Real تتطلب فتح التطبيق ومراجعة التفاصيل")
+                if (accountMode != "demo") {
+                    throw IllegalStateException("قرارات الإشعار والويدجت متاحة لحساب Demo فقط؛ افتح التطبيق للمراجعة")
                 }
                 val prefs = context.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE)
                 val base = prefs.getString("backend_url", "").orEmpty()
