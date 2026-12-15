@@ -3518,7 +3518,7 @@ private fun TradeDashboard() {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("طريقة تنفيذ الصفقات", fontWeight = FontWeight.SemiBold)
-                            Text(if (realAutoExecuteWithoutApproval) "تنفيذ تلقائي للفرص المؤهلة." else "يتطلب موافقتك على كل صفقة.", style = MaterialTheme.typography.bodySmall)
+                            Text("حساب Exness ${liveAccountMode.uppercase()} • " + if (realAutoExecuteWithoutApproval) "تنفيذ تلقائي للفرص المؤهلة بعد التأكيد." else "يتطلب موافقتك على كل صفقة.", style = MaterialTheme.typography.bodySmall)
                         }
                         Switch(checked = realAutoExecuteWithoutApproval, onCheckedChange = { enabled -> if (enabled) showAutoExecutionConfirm = true else setAutomaticApproval(false) })
                     }
