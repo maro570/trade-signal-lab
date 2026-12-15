@@ -191,7 +191,7 @@ def evaluate_live_execution_readiness(account_mode: str) -> dict[str, Any]:
         criteria["broker_lifecycle_error"] = type(exc).__name__
     lifecycle_status = str(lifecycle.get("lifecycle_status", "not_checked"))
     lifecycle_age = _age_seconds(str(lifecycle.get("lifecycle_last_check_at", "")))
-    lifecycle_error = bool(str(lifecycle.get("lifecycle_last_error", "")).strip())
+    lifecycle_error = bool(lifecycle.get("lifecycle_last_error"))
     lifecycle_ready = (
         lifecycle_status == "healthy"
         and lifecycle_age is not None
