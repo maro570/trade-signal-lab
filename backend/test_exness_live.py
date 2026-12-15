@@ -123,11 +123,13 @@ def test_live_operation_status_reconciles_local_journal(monkeypatch, tmp_path):
     reserve_request("operation-test-001", {"instrument": "EURUSD", "side": "buy", "volume": "0.01"}, 3)
     class FakeReadClient:
         @classmethod
-        def from_env(cls): return cls()
+        def from_profile(cls, mode):
+            assert mode == "demo"
+            return cls()
         def read_operation_status(self, operation_id):
             return {"operation_id": operation_id, "client_request_id": "operation-test-001", "status": "confirmed"}
     monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
-    response = TestClient(main.app).get("/exness/live/operations/12345")
+    response = TestClient(main.app).get("/exness/live/operations/12345", params={"account_mode": "demo"})
     assert response.status_code == 200
     assert response.json()["final_execution_confirmed"] is True
     from live_execution_store import recent_requests
