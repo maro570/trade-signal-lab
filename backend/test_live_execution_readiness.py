@@ -67,6 +67,7 @@ def test_live_execution_readiness_requires_all_account_scoped_evidence(tmp_path,
             for _ in range(30)
         ],
     )
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(auto_db))
     monkeypatch.setattr(live_execution_readiness, "_auto_live_db_path", lambda: auto_db)
     monkeypatch.setattr(
         auto_live,
