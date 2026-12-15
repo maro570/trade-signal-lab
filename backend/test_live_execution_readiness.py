@@ -14,6 +14,9 @@ import strategy_forward_monitor
 def test_live_execution_readiness_fails_closed_without_evidence_databases(tmp_path, monkeypatch):
     monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "missing-auto-live.sqlite3"))
+    monkeypatch.setattr(forecast_monitor, "_db_path", lambda: tmp_path / "missing-forecast.sqlite3")
+    monkeypatch.setattr(strategy_forward_monitor, "_path", lambda: tmp_path / "missing-strategy.sqlite3")
+    monkeypatch.setattr(live_execution_store, "_db_path", lambda: tmp_path / "missing-journal.sqlite3")
     monkeypatch.setattr(live_execution_readiness, "_read_oom_kill_count", lambda: None)
 
     result = live_execution_readiness.evaluate_live_execution_readiness("demo")
