@@ -97,10 +97,10 @@ def post_bundle(bundle: dict[str, Any], endpoint: str, token: str) -> None:
     if parsed.scheme != "https" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
         raise ValueError("research evidence upload requires HTTPS")
     if not token or len(token) < 32:
-        raise ValueError("APP_CONFIG_TOKEN (at least 32 characters) is required")
+        raise ValueError("TSL_RESEARCH_WORKER_TOKEN (32 to 128 characters) is required")
     body = json.dumps({"bundle": bundle}, ensure_ascii=False, allow_nan=False).encode("utf-8")
     request = urllib.request.Request(endpoint, data=body, headers={
-        "Content-Type": "application/json", "X-Admin-Token": token
+        "Content-Type": "application/json", "X-Research-Worker-Token": token
     }, method="POST")
     with urllib.request.urlopen(request, timeout=20) as response:
         if response.status < 200 or response.status >= 300:
