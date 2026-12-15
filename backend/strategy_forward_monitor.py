@@ -50,6 +50,8 @@ def _connect() -> sqlite3.Connection:
         db.execute("ALTER TABLE strategy_signal_observations ADD COLUMN evidence_source TEXT NOT NULL DEFAULT 'unverified'")
     db.execute("""CREATE INDEX IF NOT EXISTS idx_strategy_forward_lookup
         ON strategy_signal_observations(account_mode,symbol,timeframe,target_timestamp)""")
+    db.execute("""CREATE INDEX IF NOT EXISTS idx_strategy_forward_evidence
+        ON strategy_signal_observations(account_mode,evidence_source,actual_close)""")
     return db
 
 
