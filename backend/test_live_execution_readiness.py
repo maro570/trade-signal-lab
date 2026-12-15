@@ -110,3 +110,28 @@ def test_model_registry_ready_field_uses_selected_account_evidence(monkeypatch):
     assert demo["readiness_account_mode"] == "demo"
     assert real["ready_for_live_execution"] is False
     assert real["blocking_reason"] == "real_profile_not_ready"
+
+
+def test_forward_forecast_resolution_isolated_by_account_and_evidence_source(tmp_path, monkeypatch):
+    import time
+    monkeypatch.setenv("TSL_RESEARCH_DB", str(tmp_path / "forecast-provenance.sqlite3"))
+    from forecast_monitor import record_forecast, resolve_due_engine_forecasts, _connect
+    target = int(time.time()) - 3600
+    common = dict(symbol="EURUSD", timeframe="5m", model="chronos_bolt_tiny",
+                  horizon_candles=1, origin_close=1.1, forecast_close=1.2,
+                  target_timestamp=target, ensemble_complete=True)
+    record_forecast(**common, source_key="demo-live", account_mode="demo", evidence_source="exness_live_market")
+    record_forecast(**common, source_key="real-live", account_mode="real", evidence_source="exness_live_market")
+    record_forecast(**common, source_key="demo-supplied", account_mode="demo", evidence_source="user_supplied_market_window")
+    resolved = resolve_due_engine_forecasts(
+        symbol="EURUSD", timeframe="5m", candles=[{"timestamp": target, "close": 1.15}],
+        account_mode="demo", evidence_source="exness_live_market"
+    )
+    assert resolved == 1
+    with _connect() as db:
+        rows = {row["source_key"]: row["actual_close"] for row in db.execute(
+            "SELECT source_key,actual_close FROM forecast_observations"
+        ).fetchall()}
+    assert rows["demo-live"] == pytest.approx(1.15)
+    assert rows["real-live"] is None
+    assert rows["demo-supplied"] is None
