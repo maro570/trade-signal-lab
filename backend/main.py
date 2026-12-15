@@ -2681,26 +2681,28 @@ def _live_daily_loss_limit() -> float:
 
 
 def _auto_live_flags(account_mode: str) -> Optional[str]:
-    """Apply independent opt-in execution gates for Demo and Real profiles."""
+    """Apply independent opt-in flags and computed evidence gates per account."""
     if account_mode not in {"demo", "real"}:
         return "account_mode must be demo or real"
     on = lambda name: os.getenv(name, "false").strip().lower() == "true"
+    blockers: list[str] = []
     account_flag = "LIVE_TRADING_DEMO_ENABLED" if account_mode == "demo" else "LIVE_TRADING_REAL_ENABLED"
     if not on(account_flag):
-        return account_flag + " is not true on the backend"
-    ensemble = model_registry().get("active_eight_engine_ensemble", {})
+        blockers.append(account_flag + " is not true on the backend")
+    ensemble = model_registry(account_mode=account_mode).get("active_eight_engine_ensemble", {})
     if not ensemble.get("ready_for_live_execution", False):
-        return "Eight-engine live ensemble is not integrated and approved; automatic orders are fail-closed"
+        readiness = ensemble.get("readiness") or {}
+        reasons = readiness.get("blockers") or [ensemble.get("blocking_reason") or "required evidence is missing"]
+        blockers.append(f"Eight-engine live execution readiness is blocked for {account_mode}: " + "; ".join(str(item) for item in reasons))
     if not on("LIVE_AUTO_ENGINE_ENSEMBLE_READY"):
-        return "LIVE_AUTO_ENGINE_ENSEMBLE_READY is not true on the backend"
+        blockers.append("LIVE_AUTO_ENGINE_ENSEMBLE_READY is not true on the backend")
     if account_mode == "real" and not on("LIVE_AUTO_REAL_ENABLED"):
-        return "LIVE_AUTO_REAL_ENABLED is not true on the backend (real auto-trading is separately locked)"
+        blockers.append("LIVE_AUTO_REAL_ENABLED is not true on the backend (real auto-trading is separately locked)")
     if account_mode == "demo" and not on("LIVE_AUTO_DEMO_ENABLED"):
-        return "LIVE_AUTO_DEMO_ENABLED is not true on the backend"
+        blockers.append("LIVE_AUTO_DEMO_ENABLED is not true on the backend")
     if not _live_execution_journal_persistent():
-        return "Durable live execution journal storage is not confirmed; new positions are blocked"
-    return None
-
+        blockers.append("Durable live execution journal storage is not confirmed; new positions are blocked")
+    return "; ".join(blockers) if blockers else None
 
 def _auto_live_candles(client, instrument: str, timeframe: str, count: int = 512):
     """Fetch only closed, correctly spaced, fresh Exness candles for live evaluation."""
