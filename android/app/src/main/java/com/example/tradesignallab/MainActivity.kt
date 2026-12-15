@@ -401,6 +401,8 @@ private fun TradeDashboard() {
     var liveJournalItems by remember { mutableStateOf(listOf<JSONObject>()) }
     var liveJournalMessage by remember { mutableStateOf("يتم تحديث سجل طلبات التنفيذ تلقائياً.") }
     var pendingTradeCandidate by remember { mutableStateOf<JSONObject?>(null) }
+    var approvalCandidate by remember { mutableStateOf<JSONObject?>(null) }
+    var showCandidateApprovalConfirm by remember { mutableStateOf(false) }
     var pendingTradeMessage by remember { mutableStateOf("لا توجد فرصة تنتظر الموافقة حالياً.") }
     var tradeDecisionBusy by remember { mutableStateOf(false) }
     var brokerDealItems by remember { mutableStateOf(listOf<JSONObject>()) }
@@ -1965,21 +1967,9 @@ private fun TradeDashboard() {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(enabled = !tradeDecisionBusy && approvalDisabledReason.isBlank(),
                                         onClick = {
-                                            tradeDecisionBusy = true
-                                            scope.launch {
-                                                val result = withContext(Dispatchers.IO) { runCatching {
-                                                    TradeApiClient.setApiToken(backendApiToken)
-                                                    TradeApiClient.autoLiveApprove(baseUrl, liveConfirmToken, candidate.optString("candidate_id"), candidate.optString("account_mode"))
-                                                } }
-                                                result.onSuccess { payload ->
-                                                    pendingTradeCandidate = null
-                                                    pendingTradeMessage = "تم إرسال قرار الموافقة للخادم: ${payload.optString("decision")}. تابع حالة التنفيذ في السجل."
-                                                }.onFailure { pendingTradeMessage = "لم تتم الموافقة: ${it.message ?: "فشل التحقق"}؛ لم يتم اعتبار الصفقة منفذة." }
-                                                val refreshed = withContext(Dispatchers.IO) { runCatching { TradeApiClient.autoLivePending(baseUrl) } }
-                                                refreshed.onSuccess { pendingTradeCandidate = it.optJSONObject("candidate") }
-                                                tradeDecisionBusy = false
-                                            }
-                                        }, modifier = Modifier.weight(1f)) { Text("موافقة وتنفيذ") }
+                                            approvalCandidate = candidate
+                                            showCandidateApprovalConfirm = true
+                                        }, modifier = Modifier.weight(1f)) { Text("مراجعة ثم موافقة") }
                                     OutlinedButton(enabled = !tradeDecisionBusy && candidateMode in setOf("demo", "real") && candidateMode == liveAccountMode && serverConnected && backendApiToken.isNotBlank(),
                                         onClick = {
                                             tradeDecisionBusy = true
@@ -3626,6 +3616,45 @@ private fun TradeDashboard() {
         )
     }
 
+    if (showCandidateApprovalConfirm && approvalCandidate != null) {
+        val candidate = approvalCandidate!!
+        AlertDialog(
+            onDismissRequest = { if (!tradeDecisionBusy) showCandidateApprovalConfirm = false },
+            title = { Text("مراجعة الصفقة قبل الموافقة") },
+            text = {
+                Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("حساب Exness: ${candidate.optString("account_mode").uppercase()}", fontWeight = FontWeight.Bold, color = Color(0xFFFFC36B))
+                    Text("الأداة: ${candidate.optString("instrument")} • الاتجاه: ${candidate.optString("side").uppercase()}")
+                    Text("الحجم: ${candidate.optString("volume", "—")} • الدخول: ${candidate.optString("entry", "—")}")
+                    Text("وقف الخسارة: ${candidate.optString("stop_loss", "—")} • الهدف: ${candidate.optString("take_profit", "—")}")
+                    Text("انتهاء الفرصة: ${candidate.optString("expires_at", "غير محدد")}")
+                    Text("مهم: الوصول إلى سعر الهدف لا يعني إغلاق المركز تلقائيًا؛ راقب إدارة المركز من Exness.", color = Color(0xFFFFC36B), style = MaterialTheme.typography.bodySmall)
+                    Text("سيعيد الخادم التحقق من الحساب والسعر والشمعة وحدود المخاطر قبل قبول القرار.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = {
+                Button(enabled = !tradeDecisionBusy, onClick = {
+                    tradeDecisionBusy = true
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) { runCatching {
+                            TradeApiClient.setApiToken(backendApiToken)
+                            TradeApiClient.autoLiveApprove(baseUrl, liveConfirmToken, candidate.optString("candidate_id"), candidate.optString("account_mode"))
+                        } }
+                        result.onSuccess { payload ->
+                            pendingTradeCandidate = null
+                            pendingTradeMessage = "تم إرسال قرار الموافقة للخادم: ${payload.optString("decision")}. تابع حالة التنفيذ النهائية."
+                            showCandidateApprovalConfirm = false
+                            approvalCandidate = null
+                        }.onFailure { pendingTradeMessage = "لم تتم الموافقة: ${it.message ?: "فشل التحقق"}؛ لم يتم اعتبار الصفقة منفذة." }
+                        val refreshed = withContext(Dispatchers.IO) { runCatching { TradeApiClient.autoLivePending(baseUrl) } }
+                        refreshed.onSuccess { pendingTradeCandidate = it.optJSONObject("candidate") }
+                        tradeDecisionBusy = false
+                    }
+                }) { Text(if (tradeDecisionBusy) "جارٍ التحقق…" else "أؤكد الموافقة") }
+            },
+            dismissButton = { TextButton(enabled = !tradeDecisionBusy, onClick = { showCandidateApprovalConfirm = false }) { Text("إلغاء") } }
+        )
+    }
     if (showAutoExecutionConfirm) {
         AlertDialog(
             onDismissRequest = { showAutoExecutionConfirm = false },
