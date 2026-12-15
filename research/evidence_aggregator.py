@@ -120,7 +120,7 @@ def main() -> int:
     temporary.replace(args.output)
     if args.upload:
         endpoint = os.getenv("TSL_RESEARCH_EVIDENCE_API_URL", "").strip()
-        token = os.getenv("APP_CONFIG_TOKEN", "").strip()
+        token = os.getenv("TSL_RESEARCH_WORKER_TOKEN", "").strip()
         if not endpoint:
             raise ValueError("TSL_RESEARCH_EVIDENCE_API_URL is required for upload")
         post_bundle(bundle, endpoint, token)
