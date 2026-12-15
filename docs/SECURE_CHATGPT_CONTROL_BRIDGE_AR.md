@@ -28,7 +28,7 @@
 
 يستخدم Android عنوان Worker فقط. أصل Blitz (`https://bakar.prod.page`) وقائمة السماح `bakar.prod.page` يظلان إعدادين في بيئة Worker على الخادم، ولا يوضعان في التطبيق. ويستخدم Backend `TSL_PUBLIC_EDGE_URL` و`TSL_PUBLIC_EDGE_ALLOWED_HOSTS` لفحص الحافة بشكل صادق.
 
-إعداد عنوان الحافة في الكود لا يثبت أن upstream متصل. يجب أن يرجع `/__tsl/edge-health` الحالة `ok` و`upstream_ok=true` قبل إعلان اكتمال الربط.
+إعداد عنوان الحافة في الكود لا يثبت أن upstream متصل. يجب أن يرجع `/__tsl/edge-health` الحالة `ok` و`upstream_ok=true` قبل إعلان اكتمال الربط. ولا يُفعّل `TSL_REQUIRE_EDGE_PROXY=true` إلا بعد ضبط نفس `TSL_EDGE_ORIGIN_SECRET` على Blitz وWorker والتحقق منهما؛ يظل مفتاح الحجب متوقفًا حتى ذلك الحين.
 
 العنوانان يشيران إلى نفس قائمة الأدوات المحدودة:
 
