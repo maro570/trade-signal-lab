@@ -40,7 +40,7 @@ Updated: 2026-12-15
 
 ## Still open — cannot be marked complete from repository-only evidence
 
-1. **Blitz deployment:** trigger the build from Blitz for the exact validated commit, then verify the deployed commit, health, durable storage and restart behavior. No deployment is claimed here.
+1. **Blitz deployment:** the last observed Blitz build (`49425065131`, commit `708906c`) was cancelled during Docker image construction; the reporting callback then received HTTP 409 because Blitz had cancelled that build. No deployment of the current `main` is verified. Trigger a new Blitz build after the code checks, then verify deployed commit identity, health, durable storage and restart behavior.
 2. **Exness Demo end-to-end:** connect the real Demo profile and verify market data, 512-candle engine run, strategy fusion, proposal/approval, broker acknowledgement, deals/history, costs, reconciliation and restart recovery.
 3. **Demo/Real production migration:** verify the independent encrypted profile files and key rotation on the actual persistent volume with a backup and rollback plan.
 4. **Cloudflare trust chain:** verify the configured origin/control secrets and forwarded-header behavior against the deployed Worker and backend.
