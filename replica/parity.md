@@ -17,7 +17,7 @@ Updated 15 December 2026 after the latest backend and Android validation. This s
 6. **Independent backend/broker/local-AI/provider health probes** — MUST / partial. Several probes exist; validate truthful status and last-success timestamps across every provider.
 7. **Mobile loading, empty, stale and error states** — MUST / partial. Audit each core Android screen and add consistent state components.
 8. **Android signing and in-place upgrade continuity** — MUST / partial. Release workflow protects signing secrets; actual existing-key upgrade test remains unverified.
-9. **Android compile/lint/test on current main** — MUST / no. Latest Android UI token changes have no completed CI result yet.
+9. **Android compile/lint/test on validated app commit** — MUST / yes. Unit tests, lintDebug and assembleDebug passed in GitHub Actions run `49424676736` on app commit `5a4b8df`; the APK is unsigned debug/test-only.
 10. **Dedicated secrets and backward-compatible migration** — MUST / partial. TSL_ADMIN_TOKEN and TSL_LIVE_CONFIRMATION_TOKEN are separated; APP_CONFIG_TOKEN remains for legacy data and the final migration is not complete.
 11. **Demo and Real encrypted stores with independent keys** — MUST / partial. Separate account files and HMAC-derived keys exist; rotation tests are committed but full CI confirmation is pending.
 12. **Cloudflare proxy and forwarded-header trust validation** — MUST / partial. Origin secret and forwarded-proto validation exist; full deployment trust-chain verification is not available from this session.
@@ -36,7 +36,7 @@ Updated 15 December 2026 after the latest backend and Android validation. This s
 25. **Gradual backend main.py decomposition** — SHOULD / no. Still a large module; extract routes in bounded groups with behavior-preserving tests.
 26. **README, security and deployment documentation** — SHOULD / partial. Security and Replica benchmark docs exist; README and deployment guidance need a final verified refresh.
 27. **Hindsight-inspired account-scoped memory** — SHOULD / partial. Retain/recall/reflect boundaries are designed over existing SQLite journals; no external Hindsight service or runtime was added.
-28. **CircleCI validation pipeline** — SHOULD / partial. Four-job config added and YAML parsed locally; project connection and first CircleCI pipeline are not verified.
+28. **GitHub Actions validation and Blitz server as final stage** — SHOULD / partial. Backend, Python/Worker, Android and secret-scan checks have passing evidence; Blitz build/deploy is separate and production verification remains pending.
 
 ## Verified implementation and CI
 
@@ -48,7 +48,7 @@ Updated 15 December 2026 after the latest backend and Android validation. This s
 - Strategy voting: one strategy per independent family; backend enforces unique family votes and exposes the family breakdown. Family-level out-of-sample ablation remains.
 - Six-frame higher-timeframe authority and Exness key-rotation tests passed in backend regression.
 - Replica recon, architecture, design tokens, component-state spec, test plan, benchmark, integration decisions and parity matrix are in the replica folder.
-- CircleCI config has four jobs and its YAML syntax was checked locally; the repository is not connected/activated in CircleCI from this session.
+- GitHub Actions is the only CI provider retained. CircleCI configuration and setup guide have been removed; the Blitz server build remains the final, separately triggered deployment stage.
 
 ## Remaining engineering / deployment tasks
 
@@ -58,7 +58,7 @@ Updated 15 December 2026 after the latest backend and Android validation. This s
 4. Complete walk-forward/no-lookahead, family ablation and forecast confidence calibration on sufficiently large historical samples.
 5. Run a full connected Exness Demo lifecycle on the deployed backend and reconcile deals, commissions, net P&L and learning evidence.
 6. Verify the existing Android release signing key and perform an in-place upgrade test. The debug APK is test-only.
-7. Connect the repository in CircleCI and confirm the first pipeline; then deploy the exact tested commit to Blitz and verify persistent storage and provider/broker health.
+7. After all GitHub Actions checks pass, trigger the Blitz build for the exact intended commit as the final delivery stage; verify deployment identity, persistent storage and provider/broker health.
 8. Keep Real and unattended Real execution disabled until the user explicitly approves after Demo validation.
 
 ## Evidence limitations
