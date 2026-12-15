@@ -30,6 +30,7 @@ def _run_forecast(db_path: Path, output_dir: Path, minimum_samples: int) -> dict
 
     rows = _read_rows(db_path)
     report = evaluate_rows(rows, minimum_samples=minimum_samples)
+    report["status"] = "available" if report["valid_rows"] else "no_verified_rows"
     valid_rows = int(report["valid_rows"])
     report["source_rows"] = "read_only_forecast_journal"
     report["orders_sent"] = False
@@ -197,7 +198,7 @@ def run_cycle(args: argparse.Namespace) -> dict[str, Any]:
     _write_json(bundle_path, bundle)
     if args.upload:
         endpoint = os.getenv("TSL_RESEARCH_EVIDENCE_API_URL", "").strip()
-        token = os.getenv("APP_CONFIG_TOKEN", "").strip()
+        token = os.getenv("TSL_RESEARCH_WORKER_TOKEN", "").strip()
         if not endpoint:
             raise ValueError("TSL_RESEARCH_EVIDENCE_API_URL is required for upload")
         post_bundle(bundle, endpoint, token)
@@ -223,7 +224,8 @@ def run_cycle(args: argparse.Namespace) -> dict[str, Any]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--forecast-db", required=True, type=Path)
+    parser.add_argument("--forecast-db", type=Path, default=Path(os.getenv("TSL_RESEARCH_DB")) if os.getenv("TSL_RESEARCH_DB", "").strip() else None)
+    parser.add_argument("--snapshot-url", default=os.getenv("TSL_RESEARCH_SNAPSHOT_API_URL", "").strip() or None)
     parser.add_argument("--output-dir", type=Path, default=Path("research-output"))
     parser.add_argument("--minimum-samples", type=int, default=30)
     parser.add_argument("--drift-reference", type=Path)
@@ -244,6 +246,24 @@ def main() -> int:
     args = parser.parse_args()
     if args.minimum_samples < 1 or not 1 <= args.horizon <= 12 or not 2 <= args.windows <= 20:
         parser.error("minimum-samples must be positive, horizon 1..12 and windows 2..20")
+    if args.snapshot_url and args.forecast_db:
+        parser.error("use either --snapshot-url or --forecast-db, not both")
+    if args.snapshot_url:
+        args.output_dir.mkdir(parents=True, exist_ok=True)
+        token = os.getenv("TSL_RESEARCH_WORKER_TOKEN", "").strip()
+        if not token:
+            parser.error("TSL_RESEARCH_WORKER_TOKEN is required to fetch a snapshot")
+        if __package__:
+            from .fetch_forecast_snapshot import fetch_forecast_snapshot
+        else:
+            from fetch_forecast_snapshot import fetch_forecast_snapshot
+        snapshot = fetch_forecast_snapshot(
+            args.snapshot_url, token, args.output_dir / "forecast-snapshot.sqlite3")
+        print(json.dumps({"snapshot_status": snapshot["status"], "snapshot_rows": snapshot["row_count"]},
+                         sort_keys=True))
+        args.forecast_db = args.output_dir / "forecast-snapshot.sqlite3"
+    if not args.forecast_db:
+        parser.error("provide --forecast-db or --snapshot-url")
     result = run_cycle(args)
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
     return 0
