@@ -107,11 +107,10 @@ jobs:
         run: ./gradlew --no-daemon --stacktrace --build-cache :app:assembleRelease
 
   android-release:
-    env:
-      TSL_PUBLIC_EDGE_URL: https://bakar.prod.page
     if: github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true
     runs-on: ubuntu-latest
     env:
+      TSL_PUBLIC_EDGE_URL: https://bakar.prod.page
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
