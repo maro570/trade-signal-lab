@@ -35,7 +35,6 @@ def _journal_health() -> dict:
     }
 
 
-@router.get("/health")
 def _reconciliation_health() -> dict:
     # Import lazily: main imports this router before auto_live during app startup.
     try:
@@ -59,6 +58,7 @@ def _reconciliation_health() -> dict:
                 for mode in ("demo", "real")}
 
 
+@router.get("/health")
 def health():
     return {
         "status": "ok",
