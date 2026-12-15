@@ -101,8 +101,12 @@ internal class BlitzSleepGateInterceptor(
             throw java.io.IOException(BlitzSleepGate.USER_MESSAGE, error)
         }
 
-        val retried = chain.proceed(request)
-        if (BlitzSleepGate.isAsleep(retried.header("x-blitz-gate"))) {
+        val retried = try {
+            chain.proceed(request)
+        } catch (error: java.io.IOException) {
+            throw java.io.IOException(BlitzSleepGate.USER_MESSAGE, error)
+        }
+        if (BlitzSleepGate.isAsleep(retried.header("x-blitz-gate")) || retried.code >= 500) {
             retried.close()
             throw java.io.IOException(BlitzSleepGate.USER_MESSAGE)
         }
@@ -206,8 +210,9 @@ object TradeApiClient {
             // skip opening another browser tab and retry the original request now.
             try {
                 return checkServerHealth(baseUrl)
-            } catch (_: BlitzServerAsleepException) {
-                // Still asleep: this request owns the single wake attempt.
+            } catch (_: Exception) {
+                // The original response confirmed the sleep gate. A transient probe
+                // failure must not prevent the one browser wake attempt.
             }
             val context = wakeContext ?: throw java.io.IOException(BlitzSleepGate.USER_MESSAGE)
             try {
