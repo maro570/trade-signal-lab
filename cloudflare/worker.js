@@ -380,6 +380,14 @@ export default {
     headers.delete("cf-ray");
     headers.delete("x-tsl-edge-secret");
     if (env?.TSL_EDGE_ORIGIN_SECRET) headers.set("x-tsl-edge-secret", env.TSL_EDGE_ORIGIN_SECRET);
+    // The isolated runner holds only its narrow research token. Inject the backend
+    // API credential here for these two fixed routes; never expose it to the runner.
+    if (incoming.pathname === "/ai/supervisor/research-snapshot" ||
+        incoming.pathname === "/ai/supervisor/research-evidence") {
+      headers.delete("x-api-key");
+      headers.delete("authorization");
+      if (env?.TSL_API_TOKEN) headers.set("authorization", `Bearer ${env.TSL_API_TOKEN}`);
+    }
     headers.set("x-tsl-request-id", edgeRequestId);
     for (const name of [
       "connection", "keep-alive", "proxy-authenticate",
