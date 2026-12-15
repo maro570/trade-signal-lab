@@ -222,6 +222,20 @@ def save_profile(mode: str, api_key: str, private_key: str, account_id: str, gat
     _write_legacy_bundle(profiles)
 
 
+def save_access_point(mode: str, access_point: str) -> None:
+    """Persist a successfully discovered Access Point inside the encrypted account profile."""
+    if mode not in VALID_MODES:
+        raise ValueError("account_mode must be demo or real")
+    profiles = _read_profiles()
+    profile = profiles.get(mode)
+    if not isinstance(profile, dict):
+        raise ValueError(f"Exness {mode} profile is not configured")
+    profile["access_point"] = access_point
+    profiles[mode] = profile
+    _write_profile(mode, profile)
+    _write_legacy_bundle(profiles)
+
+
 def get_profile(mode: str) -> dict:
     if mode not in VALID_MODES:
         raise ValueError("account_mode must be demo or real")
