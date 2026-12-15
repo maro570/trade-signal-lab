@@ -222,7 +222,6 @@ private fun verifyUpdatePackageIdentity(context: Context, apk: File) {
 @Composable
 private fun TradeDashboard() {
     val context = LocalContext.current
-    TradeApiClient.setWakeContext(context)
     val activity = context as? MainActivity
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE) }
