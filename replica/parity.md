@@ -2,8 +2,8 @@
 
 Updated 15 December 2026 after the latest backend and Android validation. This score measures TSL's own PDF requirements and selected public benchmark patterns; it is not a score against a proprietary competitor app.
 
-- Weighted coverage: **62.1%** (72 / 116 points; must=3, should=2, could=1; partial counts half).
-- Must-have rows fully verified: **14/32**.
+- Weighted coverage: **64.7%** (75 / 116 points; must=3, should=2, could=1; partial counts half).
+- Must-have rows fully verified: **15/32**.
 - Verdict: **not fully shippable for live use** because several must-have deployment, security-migration and research-validation items remain partial/no.
 - No screenshot/layout parity score is claimed: no competitor screenshots were copied or used, and the user does not want chart image capture/upload.
 
@@ -26,7 +26,7 @@ Updated 15 December 2026 after the latest backend and Android validation. This s
 15. **Ruff, Mypy and organized test gates** — MUST / partial. Critical Ruff, targeted Mypy and advisory full baseline exist; complete typing-debt cleanup is unfinished.
 16. **Central version metadata and model license registry** — MUST / partial. Shared version.properties and model license docs exist; release/version audit still needs completion.
 17. **Unified API errors and rate-limit behavior** — MUST / partial. Error envelope is unified; process-local rate limiting and streamed-body limits remain constrained.
-18. **End-to-end Demo lifecycle and regression coverage** — MUST / partial. Many regression tests exist; complete end-to-end broker lifecycle and latest Android validation remain unverified.
+18. **End-to-end Demo lifecycle and regression coverage** — MUST / partial. Many regression tests exist; complete end-to-end broker lifecycle remains unverified; Android unit tests, lintDebug and assembleDebug passed on the validated app commit.
 19. **Provider consensus and per-provider failure transparency** — SHOULD / partial. Provider status endpoints exist; validate response attribution and partial-failure UX.
 20. **Forecast self-scoring and confidence intervals** — SHOULD / partial. Forecast observations/performance exist; calibration and uncertainty reporting remain.
 21. **Session and trusted economic-news filters** — SHOULD / no. Do not add until trusted source, freshness policy and fail-safe behavior are specified.
