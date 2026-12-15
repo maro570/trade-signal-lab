@@ -3,6 +3,7 @@ import json
 
 import pytest
 from app_version import API_VERSION
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from exness_api import (
