@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var eventsNotificationPermissionLauncher: ActivityResultLauncher<String>
     private var notificationNavigationHandler: ((String, String) -> Unit)? = null
     private var returnedFromBackground = false
-    private val blitzWakeFallbackVisible = mutableStateOf(false)
+    internal val blitzWakeFallbackVisible = mutableStateOf(false)
 
     fun setNotificationNavigationHandler(handler: ((String, String) -> Unit)?) {
         notificationNavigationHandler = handler
@@ -3774,15 +3774,17 @@ private fun TradeDashboard() {
             dismissButton = { TextButton(onClick = { showAutoExecutionConfirm = false }) { Text("إبقاء الموافقة اليدوية") } }
         )
     }
-    if (blitzWakeFallbackVisible.value) {
+    val wakeContext = LocalContext.current
+    val wakeFallbackState = (wakeContext as? MainActivity)?.blitzWakeFallbackVisible
+    if (wakeFallbackState?.value == true) {
         AlertDialog(
-            onDismissRequest = { blitzWakeFallbackVisible.value = false },
+            onDismissRequest = { wakeFallbackState.value = false },
             title = { Text(BlitzSleepGate.USER_MESSAGE) },
             confirmButton = {
                 TextButton(onClick = {
-                    blitzWakeFallbackVisible.value = false
+                    wakeFallbackState.value = false
                     val wakeUrl = baseUrl.trimEnd('/') + "/"
-                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(wakeUrl))) }
+                    runCatching { wakeContext.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(wakeUrl))) }
                 }) { Text("افتح السيرفر") }
             }
         )
