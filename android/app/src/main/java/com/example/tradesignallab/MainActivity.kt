@@ -238,7 +238,8 @@ private fun TradeDashboard() {
     val savedBackendUrl = prefs.getString("backend_url", null)?.trim().orEmpty()
     val defaultBackendUrl = BuildConfig.TSL_PUBLIC_EDGE_URL.trim()
     val savedBackendHost = runCatching { java.net.URI(savedBackendUrl).host?.lowercase().orEmpty() }.getOrDefault("")
-    val initialBackendUrl = if (savedBackendUrl.isBlank() || savedBackendHost == "bakar.prod.page" || savedBackendHost.endsWith(".bakar.prod.page")) defaultBackendUrl else savedBackendUrl
+    val shouldUseEdge = defaultBackendUrl.isNotBlank() && (savedBackendUrl.isBlank() || savedBackendHost == "bakar.prod.page" || savedBackendHost.endsWith(".bakar.prod.page"))
+    val initialBackendUrl = if (shouldUseEdge) defaultBackendUrl else savedBackendUrl
     if (savedBackendUrl != initialBackendUrl && initialBackendUrl.isNotBlank()) prefs.edit().putString("backend_url", initialBackendUrl).apply()
     var baseUrl by remember { mutableStateOf(initialBackendUrl) }
     var backendApiToken by remember { mutableStateOf(SecureTokenStore.readApiToken(context)) }
