@@ -248,10 +248,18 @@ object TradeApiClient {
         return when {
             detail.contains("auth_invalid_signature") || detail.contains("invalid signature") ->
                 "رفضت Exness التوقيع الرقمي للطلب. راجع المفتاح الخاص المرتبط بمفتاح API."
-            detail.contains("approval") && (detail.contains("missing") || detail.contains("not found") || detail.contains("pending")) ->
+            detail.contains("approval") && (detail.contains("missing") || detail.contains("not found") || detail.contains("pending")) ||
+                detail.contains("no pending candidate") || detail.contains("no pending approval") ||
+                detail.contains("explicit trade approval") ->
                 "لا توجد موافقة معلّقة صالحة لهذا الطلب. حدّث قائمة الموافقات."
             detail.contains("duplicate") ->
                 "هذا الطلب مكرر بالفعل؛ لم يتم إرسال عملية جديدة."
+            detail.contains("candidate changed") || detail.contains("opportunity expired") ->
+                "انتهت صلاحية فرصة التداول أو تغيرت. حدّث الفرص قبل اتخاذ القرار."
+            detail.contains("requested account does not match") || detail.contains("candidate account does not match") ->
+                "الحساب المحدد لا يطابق الحساب المرتبط بهذه الفرصة. اختر الحساب الصحيح وحدّث القائمة."
+            detail.contains("trading is stopped") || detail.contains("trading blocked") || detail.contains("research-only") ->
+                "التداول متوقف أو محظور لهذا الحساب؛ لم يتم إرسال أي أمر."
             detail.contains("insufficient") || detail.contains("not enough") ->
                 "الرصيد أو الهامش المتاح غير كافٍ لتنفيذ الطلب."
             detail.contains("risk") || detail.contains("limit") || detail.contains("blocked") ->
@@ -268,7 +276,7 @@ object TradeApiClient {
                 "بيانات الطلب غير صالحة أو لا تستوفي شروط التنفيذ."
             statusCode == 400 ->
                 "بيانات الطلب غير مكتملة أو غير صحيحة."
-            else -> "رفض الخادم طلب Exness (HTTP ${statusCode})."
+            else -> "رفض الخادم طلب Exness. راجع تفاصيل الطلب ثم حاول مرة أخرى."
         }
     }
 
