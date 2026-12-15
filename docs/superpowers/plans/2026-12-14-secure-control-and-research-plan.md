@@ -47,7 +47,7 @@
 ### Task 2: Observability and deployment readiness
 
 **Files:**
-- Modify: `.github/workflows/cloudflare-worker-check.yml`, `.circleci/config.yml`
+- Modify: `.github/workflows/cloudflare-worker-check.yml`
 - Modify: `backend/.env.example`
 
 - [x] Enable query-string redaction and sampled traces through Cloudflare settings.
