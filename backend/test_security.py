@@ -1,5 +1,5 @@
 import pytest
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
 from security import install_security, _BUCKETS, _LOCK
@@ -18,6 +18,10 @@ def make_client(monkeypatch):
     @app.post('/protected')
     def protected():
         return {'ok': True}
+
+    @app.post('/echo-body')
+    async def echo_body(request: Request):
+        return {'size': len(await request.body())}
 
     @app.get('/validated')
     def validated(count: int):
@@ -177,3 +181,14 @@ def test_unexpected_errors_use_safe_generic_envelope(monkeypatch):
     assert response.json()["detail"] == "Internal server error"
     assert response.json()["error"]["code"] == "internal_error"
     assert "sensitive" not in response.text
+
+
+def test_request_body_limit_rejects_streamed_body_without_content_length(monkeypatch):
+    monkeypatch.setenv('TSL_ALLOW_INSECURE_LOCAL_DEV', 'true')
+    monkeypatch.setenv('TSL_MAX_REQUEST_BYTES', '1024')
+    client = make_client(monkeypatch)
+    chunks = iter([b'x' * 600, b'y' * 600])
+    response = client.post('/echo-body', content=chunks,
+                           headers={'Content-Type': 'application/octet-stream'})
+    assert response.status_code == 413
+    assert response.json()['error']['code'] == 'payload_too_large'
