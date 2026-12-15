@@ -3776,7 +3776,7 @@ private fun TradeDashboard() {
     }
     val wakeContext = LocalContext.current
     val wakeFallbackState = (wakeContext as? MainActivity)?.blitzWakeFallbackVisible
-    if (wakeFallbackState?.value == true) {
+    if (wakeFallbackState != null && wakeFallbackState.value) {
         AlertDialog(
             onDismissRequest = { wakeFallbackState.value = false },
             title = { Text(BlitzSleepGate.USER_MESSAGE) },
