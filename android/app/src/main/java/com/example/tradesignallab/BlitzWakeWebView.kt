@@ -29,7 +29,7 @@ object BlitzWakeWebView {
         var session: WakeSession? = null
         Handler(Looper.getMainLooper()).post {
             try {
-                if (activity.isFinishing || activity.isDestroyed || !activity.hasWindowFocus()) {
+                if (activity.isFinishing || activity.isDestroyed) {
                     attached.countDown()
                     return@post
                 }
