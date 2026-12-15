@@ -120,10 +120,20 @@ object TradeApiClient {
     }
 
     private val wakeLock = Any()
+    @Volatile private var blitzWakeSessionFactory: ((String, Long) -> AutoCloseable?)? = null
+    @Volatile private var blitzWakeFallbackHandler: (() -> Unit)? = null
+
+    fun setBlitzWakeHandlers(
+        sessionFactory: ((String, Long) -> AutoCloseable?)?,
+        fallbackHandler: (() -> Unit)?
+    ) {
+        blitzWakeSessionFactory = sessionFactory
+        blitzWakeFallbackHandler = fallbackHandler
+    }
     private val sharedConnectionPool = okhttp3.ConnectionPool(4, 5, TimeUnit.MINUTES)
 
-    // The gate wait may be as long as Blitz's Retry-After (15 minutes). Socket
-    // connect/read timeouts still apply; the total budget allows that one retry.
+    // The gate wait is bounded to one minute, followed by exactly one retry.
+    // Socket connect/read timeouts still apply; the total budget covers that retry.
     private val http = OkHttpClient.Builder()
         .retryOnConnectionFailure(true)
         .connectionPool(sharedConnectionPool)
@@ -199,28 +209,39 @@ object TradeApiClient {
                 .build()
                 .toString()
                 .trimEnd('/')
-            // The original gated request has already triggered the host wake path.
-            // Poll the HTTP health endpoint briefly; never launch an external browser
-            // from an Android background request and never wait the full 900 seconds.
             val waitSeconds = retryAfterSeconds.coerceAtMost(BlitzSleepGate.MAX_RETRY_AFTER_SECONDS)
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(waitSeconds)
-            while (true) {
-                try {
-                    return checkServerHealth(baseUrl)
-                } catch (_: Exception) {
-                    // Keep probing only within this single bounded wake window.
+            val pageWaitMillis = minOf(20_000L, TimeUnit.SECONDS.toMillis(waitSeconds))
+            var wakeSession: AutoCloseable? = runCatching {
+                blitzWakeSessionFactory?.invoke(baseUrl, pageWaitMillis)
+            }.getOrNull()
+            try {
+                while (true) {
+                    try {
+                        return checkServerHealth(baseUrl)
+                    } catch (_: Exception) {
+                        // Keep probing only within this single bounded wake window.
+                    }
+                    val remainingNanos = deadline - System.nanoTime()
+                    if (remainingNanos <= 0) {
+                        wakeSession?.close()
+                        wakeSession = null
+                        runCatching { blitzWakeFallbackHandler?.invoke() }
+                        throw java.io.IOException(BlitzSleepGate.USER_MESSAGE)
+                    }
+                    try {
+                        val pauseMillis = minOf(5_000L, TimeUnit.NANOSECONDS.toMillis(remainingNanos).coerceAtLeast(1L))
+                        Thread.sleep(pauseMillis)
+                    } catch (interrupted: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        wakeSession?.close()
+                        wakeSession = null
+                        runCatching { blitzWakeFallbackHandler?.invoke() }
+                        throw java.io.IOException(BlitzSleepGate.USER_MESSAGE, interrupted)
+                    }
                 }
-                val remainingNanos = deadline - System.nanoTime()
-                if (remainingNanos <= 0) {
-                    throw java.io.IOException(BlitzSleepGate.USER_MESSAGE)
-                }
-                try {
-                    val pauseMillis = minOf(5_000L, TimeUnit.NANOSECONDS.toMillis(remainingNanos).coerceAtLeast(1L))
-                    Thread.sleep(pauseMillis)
-                } catch (interrupted: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    throw java.io.IOException(BlitzSleepGate.USER_MESSAGE, interrupted)
-                }
+            } finally {
+                runCatching { wakeSession?.close() }
             }
         }
     }
