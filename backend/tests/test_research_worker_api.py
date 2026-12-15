@@ -97,6 +97,7 @@ def test_research_worker_token_must_not_reuse_admin_api_or_live_tokens(monkeypat
     api_token = "test-api-token-" + "a" * 40
     live_token = "test-live-token-" + "l" * 40
     monkeypatch.setenv("APP_CONFIG_TOKEN", admin_token)
+    monkeypatch.setenv("TSL_ADMIN_TOKEN", admin_token)
     monkeypatch.setenv("TSL_LIVE_CONFIRMATION_TOKEN", live_token)
 
     for token in (admin_token, api_token, live_token):
