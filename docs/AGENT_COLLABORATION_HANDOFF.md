@@ -58,7 +58,7 @@ Last updated: 2026-12-15
 
 ### Cloudflare Worker
 - Deployed Worker: `https://trade-signal-lab.maroahmed570.workers.dev`.
-- Cloudflare account inspection found the Worker deployed with `TSL_BACKEND_ORIGIN` and `TSL_BACKEND_ALLOWED_HOSTS` empty; `TSL_CONTROL_TOKEN` and `TSL_EDGE_ORIGIN_SECRET` were absent from the Worker secret-name list. Existing `TSL_API_TOKEN` and `BLITZ_API_TOKEN` secrets were not read or changed. Direct-origin enforcement is not yet verified and must not be enabled until the same edge secret is confirmed on both sides.
+- Cloudflare account inspection found the Worker deployed with `TSL_BACKEND_ORIGIN` and `TSL_BACKEND_ALLOWED_HOSTS` empty; `TSL_CONTROL_TOKEN` and `TSL_EDGE_ORIGIN_SECRET` were absent from the Worker secret-name list. Existing `TSL_API_TOKEN` and `BLITZ_API_TOKEN` secrets were not read or changed. Backend now has an opt-in `TSL_REQUIRE_EDGE_PROXY` gate (default false). Direct-origin enforcement is not active: Instinct confirmed `TSL_EDGE_ORIGIN_SECRET` is absent on Blitz, and Cloudflare's Worker secret list also lacks it. Do not enable the gate until the same secret is installed on both sides.
 - Intended origin is `https://bakar.prod.page`, but it still requires a live `/health` probe before claiming the Worker is connected.
 - PR #154 handles the Android Blitz sleep gate and is independent of this edge work.
 - The edge-entrypoint PR sets the Worker origin/allowlist in `wrangler.jsonc` and points Android to the Worker URL. It does not deploy or change production secrets.
