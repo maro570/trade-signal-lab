@@ -107,3 +107,23 @@ def test_application_daily_open_limit_is_three_and_cannot_be_disabled_or_raised(
     assert _live_daily_open_limit() == 3
     monkeypatch.setenv("LIVE_TRADING_MAX_DAILY_TRADES", "invalid")
     assert _live_daily_open_limit() == 3
+
+
+def test_execution_cost_observations_include_broker_commission_and_fees(monkeypatch, tmp_path):
+    from live_execution_store import record_execution_quote, record_execution_fill, execution_cost_observations
+    monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "live-cost.sqlite3"))
+    record_execution_quote(
+        account_mode="demo", client_request_id="cost-request", instrument="EURUSD",
+        action="open", bid=1.1, ask=1.1001, quote_timestamp="2026-01-01T00:00:00Z", point_digits=5
+    )
+    record_execution_fill(
+        account_mode="demo", client_request_id="cost-request", deal_id="cost-deal",
+        position_id="cost-position", instrument="EURUSD", direction="buy",
+        fill_price=1.1002, fill_timestamp="2026-01-01T00:00:01Z", volume="0.01",
+        commission=0.12, swap=0.01, fee=0.02
+    )
+    rows = execution_cost_observations("demo")
+    assert len(rows) == 1
+    assert rows[0]["commission"] == pytest.approx(0.12)
+    assert rows[0]["swap"] == pytest.approx(0.01)
+    assert rows[0]["fee"] == pytest.approx(0.02)
