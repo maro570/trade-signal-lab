@@ -305,26 +305,6 @@ private fun TradeDashboard() {
     }
     var liveInstrument by remember { mutableStateOf("EURUSD") }
     var liveTimeframe by remember { mutableStateOf("5m") }
-    fun setAutomaticApproval(enabled: Boolean) {
-        val previous = realAutoExecuteWithoutApproval
-        realAutoExecuteWithoutApproval = enabled
-        prefs.edit().putBoolean("real_auto_execute_without_approval", enabled).apply()
-        if (liveArmed) {
-            scope.launch {
-                val result = withContext(Dispatchers.IO) { runCatching {
-                    TradeApiClient.setApiToken(backendApiToken)
-                    TradeApiClient.autoLiveSetApprovalMode(baseUrl, liveConfirmToken, requireTradeApproval = !enabled)
-                } }
-                result.onFailure {
-                    realAutoExecuteWithoutApproval = previous
-                    prefs.edit().putBoolean("real_auto_execute_without_approval", previous).apply()
-                    liveStatusText = "تعذر تحديث طريقة تنفيذ الصفقات: ${it.message ?: "خطأ اتصال"}"
-                }.onSuccess {
-                    liveStatusText = if (enabled) "تم تفعيل التنفيذ التلقائي لحساب ${liveAccountMode.uppercase()} بعد التأكيد." else "تم تفعيل طلب الموافقة قبل كل صفقة جديدة."
-                }
-            }
-        }
-    }
     var statsConfigScope by remember { mutableStateOf("") }
 
     // Keep the read-only Exness live feeds tied to the visible dashboard lifecycle.
@@ -420,6 +400,27 @@ private fun TradeDashboard() {
     var demoAccountSnapshot by remember { mutableStateOf<JSONObject?>(null) }
     var realAccountSnapshotUpdatedAt by remember { mutableStateOf("") }
     var demoAccountSnapshotUpdatedAt by remember { mutableStateOf("") }
+
+    fun setAutomaticApproval(enabled: Boolean) {
+        val previous = realAutoExecuteWithoutApproval
+        realAutoExecuteWithoutApproval = enabled
+        prefs.edit().putBoolean("real_auto_execute_without_approval", enabled).apply()
+        if (liveArmed) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { runCatching {
+                    TradeApiClient.setApiToken(backendApiToken)
+                    TradeApiClient.autoLiveSetApprovalMode(baseUrl, liveConfirmToken, requireTradeApproval = !enabled)
+                } }
+                result.onFailure {
+                    realAutoExecuteWithoutApproval = previous
+                    prefs.edit().putBoolean("real_auto_execute_without_approval", previous).apply()
+                    liveStatusText = "تعذر تحديث طريقة تنفيذ الصفقات: ${it.message ?: "خطأ اتصال"}"
+                }.onSuccess {
+                    liveStatusText = if (enabled) "تم تفعيل التنفيذ التلقائي لحساب ${liveAccountMode.uppercase()} بعد التأكيد." else "تم تفعيل طلب الموافقة قبل كل صفقة جديدة."
+                }
+            }
+        }
+    }
 
     LaunchedEffect(latestExnessAccountState) {
         val update = latestExnessAccountState ?: return@LaunchedEffect
