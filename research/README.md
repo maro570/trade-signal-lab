@@ -233,7 +233,10 @@ sanitized evidence bundle that enters the AI review queue; approval remains a
 separate human-controlled action. The snapshot endpoint opens the forecast journal
 in SQLite read-only mode and exports only matured rows with
 `ensemble_complete=1`, supported timeframes, and explicit `demo` or `real`
-provenance.
+provenance. The default maximum data age is 365 days (`TSL_RESEARCH_MAX_AGE_DAYS`,
+server-side, bounded to 1–3650 days). Snapshot metadata—including the age window,
+row count, and whether the 10,000-row cap truncated the data—is preserved in the
+uploaded evidence bundle and the workflow summary.
 
 ### Strategy parameter optimizer (research worker only)
 
