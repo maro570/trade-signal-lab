@@ -55,6 +55,11 @@
 - مصدر إصدار Backend وAndroid المشترك: `backend/version.properties`
 - ملفات اعتماديات Python المثبتة بالبصمات: `backend/requirements.lock` و`requirements-ml.lock` و`requirements-vision.lock`؛ Docker يثبتها مع `--require-hashes`.
 
+## تشغيل Backend بنسخة واحدة
+- يمنع backend/instance_guard.py تشغيل أكثر من عملية Backend على مجلد البيانات نفسه باستخدام flock غير حاجب على TSL_DATA_DIR/backend_instance.lock.
+- عند غياب TSL_DATA_DIR يستخدم Backend مجلد backend/data الافتراضي. إذا كان القفل مملوكًا لعملية أخرى يفشل بدء التشغيل برسالة backend_instance_already_running بدل تشغيل عاملين متنافسين.
+- يظل ملف القفل موجودًا كملف عادي بعد الإيقاف؛ الملكية الفعلية مرتبطة بقفل نظام التشغيل وتتحرر عند الإغلاق أو إنهاء العملية.
+
 ## قواعد السلامة
 - لا تفعّل \`LIVE_TRADING_DEMO_ENABLED\` أو \`LIVE_TRADING_REAL_ENABLED\` أو أعلام التشغيل الآلي لمجرد نجاح الاختبارات.
 - \`TSL_JOURNAL_PERSISTENT=true\` لا يُستخدم إلا بعد إثبات التخزين الدائم على الاستضافة؛ كود الخادم يمنع فتح مراكز جديدة عند غياب هذا الإثبات ويسمح بمسار الإغلاق.
