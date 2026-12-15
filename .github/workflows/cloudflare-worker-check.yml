@@ -1,4 +1,4 @@
-name: Cloudflare Worker validation
+name: Cloudflare Worker validation — GitHub Actions
 
 on:
   push:
