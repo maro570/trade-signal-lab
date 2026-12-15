@@ -16,6 +16,7 @@
 | Current Android client source | navigation, account selector, top bar, operational pipeline | https://github.com/maro570/trade-signal-lab/blob/main/android/app/src/main/java/com/example/tradesignallab/MainActivity.kt |
 | Current backend source | Exness, research, supervisor, AI, risk and history routes | https://github.com/maro570/trade-signal-lab/blob/main/backend/main.py |
 | Exness API public overview | broker capability and account eligibility | https://get.exness.help/hc/en-us/articles/27866287512476-Exness-API |
+| AlphaFX trading system | OANDA-based multi-timeframe, regime, risk, Monte Carlo and walk-forward patterns; no adapter import | https://github.com/amin-sharifi-github/alphafx-trading-system |
 | Hindsight / Vectorize | retain/recall/reflect memory pattern; SQLite-backed adaptation only | https://github.com/vectorize-io/hindsight |
 | Orca | evaluated agent IDE; deliberately excluded after user direction | https://github.com/stablyai/orca |
 | Replica skills | clean-room app recon, architecture, design, test and parity workflow | https://github.com/Jakeschincariol/replica-skill |
