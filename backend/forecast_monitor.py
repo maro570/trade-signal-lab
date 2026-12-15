@@ -432,7 +432,7 @@ def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
                 continue
             # Version the source key so previously stored partial/legacy rows
             # cannot block a verified complete-batch observation for the same candle.
-            source_key = f"eight-engine-complete-v1:{account_mode}:{symbol.strip().upper()}:{timeframe}:{engine_id}:{origin_timestamp}:{horizon}"
+            source_key = f"eight-engine-complete-v2:{evidence_source}:{account_mode}:{symbol.strip().upper()}:{timeframe}:{engine_id}:{origin_timestamp}:{horizon}"
             initialize_store()
             with _connect() as conn:
                 exists = conn.execute("SELECT 1 FROM forecast_observations WHERE source_key=?", (source_key,)).fetchone()
