@@ -1100,7 +1100,6 @@ private fun TradeDashboard() {
     LaunchedEffect(baseUrl, backendApiToken, serverProbeTrigger) {
         var wakeStartedAt = System.currentTimeMillis()
         var retryDelayMs = 5_000L
-        var browserWakeAttempted = false
         while (true) {
             serverStatusTitle = if (serverConnected) "الخادم متصل" else "جارٍ الاتصال بالخادم"
             serverStatusDetail = if (serverConnected) "يتم التحقق من استمرار الاتصال…" else "قد يكون الخادم نائمًا ويحتاج بعض الوقت للاستيقاظ."
@@ -1111,7 +1110,6 @@ private fun TradeDashboard() {
                 val hadConnectionState = prefs.contains("last_server_connected")
                 val wasConnected = prefs.getBoolean("last_server_connected", false)
                 serverConnected = true
-                browserWakeAttempted = false
                 prefs.edit().putBoolean("blitz_wake_notification_shown", false).apply()
                 if (!hadConnectionState || !wasConnected) postConnectionNotification(context, true)
                 prefs.edit().putBoolean("last_server_connected", true).apply()
@@ -1128,7 +1126,6 @@ private fun TradeDashboard() {
                 if (isBlitzAsleep) {
                     serverStatusTitle = "جارٍ تجهيز الخادم"
                     serverStatusDetail = "بجهز السيرفر، ثانية"
-                    browserWakeAttempted = true
                 }
                 if (prefs.getBoolean("last_server_connected", false)) postConnectionNotification(context, false)
                 prefs.edit().putBoolean("last_server_connected", false).apply()
