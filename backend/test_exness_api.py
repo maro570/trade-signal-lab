@@ -53,7 +53,7 @@ def test_signed_get_headers_match_official_exness_vector_exactly():
 
 def test_exness_generated_private_key_accepts_wrapped_hex_without_changing_key():
     private_hex = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
-    wrapped = private_hex[:64] + "\\n" + private_hex[64:]
+    wrapped = private_hex[:64] + "\n" + private_hex[64:]
     compact_key = _load_private_key(private_hex)
     wrapped_key = _load_private_key(wrapped)
     assert compact_key.private_bytes(
