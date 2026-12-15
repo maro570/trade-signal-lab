@@ -1457,6 +1457,51 @@ private fun TradeDashboard() {
             WorkspaceScreenHero(activeScreen = activeScreen, accountMode = liveAccountMode)
             when (activeScreen) {
                 "home" -> {
+                    val health = serverHealthPayload ?: JSONObject()
+                    val executionStatus = exnessLiveStatusPayload ?: JSONObject()
+                    val automaticStatus = autoLiveStatusPayload ?: JSONObject()
+                    val healthJournal = health.optJSONObject("journal") ?: JSONObject()
+                    val accountReconciliation = health.optJSONObject("last_reconciliation")?.optJSONObject(liveAccountMode) ?: JSONObject()
+                    val executionLimits = executionStatus.optJSONObject("limits") ?: JSONObject()
+                    val executionControls = executionStatus.optJSONObject("live_controls") ?: JSONObject()
+                    val configuredProfiles = executionStatus.optJSONObject("account_profiles_configured") ?: JSONObject()
+                    val autoByAccount = executionStatus.optJSONObject("automatic_execution_by_account") ?: JSONObject()
+                    val uptimeSeconds = health.optLong("uptime_seconds", -1L)
+                    val uptimeLabel = if (uptimeSeconds >= 0) "${uptimeSeconds / 3600}س ${uptimeSeconds % 3600 / 60}د" else "غير متاح"
+                    val commitLabel = health.optString("git_commit").takeIf { it.isNotBlank() && it != "unknown" }?.take(8) ?: "غير معروف"
+                    val maxLoss = executionLimits.optString("max_daily_loss_pct").takeIf { it.isNotBlank() && it != "null" } ?: "غير متاح"
+                    val maxRequests = executionControls.optString("max_daily_requests_default").takeIf { it.isNotBlank() && it != "null" } ?: "غير محدد"
+                    val profileConfigured = configuredProfiles.optBoolean(liveAccountMode, false)
+                    val autoAllowed = autoByAccount.optBoolean(liveAccountMode, false)
+                    val reconciliationStatus = accountReconciliation.optString("status", "not_checked")
+                    val journalWritable = healthJournal.optBoolean("writable", false)
+                    Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B29),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF285044).copy(alpha = .75f))) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("مركز المتابعة المباشر", color = Color(0xFFEAF6F3), fontWeight = FontWeight.Bold)
+                                    Text("حالة الخادم والحساب وضوابط التنفيذ • ${liveAccountMode.uppercase()}", color = Color(0xFF91B5B0), style = MaterialTheme.typography.labelSmall)
+                                }
+                                Text(if (health.optString("status") == "ok") "API سليم" else "غير متحقق", color = if (health.optString("status") == "ok") Color(0xFF57E6B4) else Color(0xFFFFC36B), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                            }
+                            Text("الإصدار ${health.optString("version", "—")} • Commit $commitLabel • مدة التشغيل $uptimeLabel", color = Color(0xFFB8CBD6), style = MaterialTheme.typography.bodySmall)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MonitorMetric("ملف الجورنال", if (journalWritable) "قابل للكتابة" else "غير مؤكد", Modifier.weight(1f), if (journalWritable) Color(0xFF57E6B4) else Color(0xFFFFC36B))
+                                MonitorMetric("ملف الحساب", if (profileConfigured) "مُعدّ" else "غير مُعدّ", Modifier.weight(1f), if (profileConfigured) Color(0xFF57E6B4) else Color(0xFFFFC36B))
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MonitorMetric("المصالحة", reconciliationStatus, Modifier.weight(1f), if (reconciliationStatus == "healthy") Color(0xFF57E6B4) else Color(0xFFFFC36B))
+                                MonitorMetric("المراكز المرصودة", accountReconciliation.optInt("open_positions_observed", 0).toString(), Modifier.weight(1f))
+                            }
+                            Text("حدود الخادم: حجم أقصى ${executionControls.optString("max_volume_hard_cap", "غير متاح")} • مراكز ${executionControls.optString("max_open_positions_default", "غير متاح")} • طلبات يومية $maxRequests • خسارة يومية $maxLoss%", color = Color(0xFFB8CBD6), style = MaterialTheme.typography.bodySmall)
+                            Text("التنفيذ التلقائي: ${if (autoAllowed) "مسموح بالبوابات" else "محجوب"} • حالة المحرك: ${if (automaticStatus.optBoolean("research_only", false)) "بحث فقط" else if (automaticStatus.optBoolean("armed", false)) "مراقبة" else "متوقف"} • آخر قرار: ${automaticStatus.optString("last_decision", "—")}", color = Color(0xFFB8CBD6), style = MaterialTheme.typography.bodySmall)
+                            if (executionStatus.optString("automatic_execution_blocker").isNotBlank() && !autoAllowed) {
+                                Text("سبب المنع: ${executionStatus.optString("automatic_execution_blocker")}", color = Color(0xFFFFC36B), style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text(monitorStatusMessage + if (monitorUpdatedAt > 0L) " • آخر تحديث ${android.text.format.DateFormat.format("HH:mm:ss", monitorUpdatedAt)}" else "", color = Color(0xFF7797A9), style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
                     val latestAnalysisEvent = (0 until supervisorEvents.length())
                         .mapNotNull { supervisorEvents.optJSONObject(it) }
                         .filter { it.optString("event_type") == "analysis" }
