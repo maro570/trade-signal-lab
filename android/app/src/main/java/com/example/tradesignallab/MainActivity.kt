@@ -240,6 +240,8 @@ private fun TradeDashboard() {
         label = "connection-accent"
     )
     var serverProbeTrigger by remember { mutableIntStateOf(0) }
+    var wakeServerBusy by remember { mutableStateOf(false) }
+    var wakeServerSecondsLeft by remember { mutableIntStateOf(0) }
     var manualRefreshTrigger by remember { mutableIntStateOf(0) }
     var aiReviewText by remember { mutableStateOf("يختار الخادم مزود AI واحدًا للمراجعة، مع تدوير الاستخدام والانتقال إلى بديل عند نفاد الحصة أو فشل الاتصال.") }
     var adminToken by remember { mutableStateOf(SecureTokenStore.readAdminToken(context)) }
@@ -975,8 +977,6 @@ private fun TradeDashboard() {
         }
     }
 
-    LaunchedEffect(Unit) { activity?.requestTradeEventNotifications() }
-
     LaunchedEffect(serverConnected, baseUrl, backendApiToken, manualRefreshTrigger) {
         if (serverConnected && backendApiToken.isNotBlank()) {
             TradeApiClient.setApiToken(backendApiToken)
@@ -1049,12 +1049,8 @@ private fun TradeDashboard() {
                 val isBlitzAsleep = error is BlitzServerAsleepException || (error.message?.contains("Blitz.cloud نائم", ignoreCase = true) == true)
                 if (isBlitzAsleep) {
                     serverStatusTitle = "خادم Blitz نائم"
-                    serverStatusDetail = "نحاول إيقاظه بفتح صفحة الصحة في المتصفح. لا يمكن إيقاظه بطلب API على الخطة الحالية."
-                    if (!browserWakeAttempted) {
-                        browserWakeAttempted = true
-                        val opened = runCatching { TradeApiClient.openBlitzWakePage(context, baseUrl) }.isSuccess
-                        if (!opened) postServerWakeRequiredNotification(context, baseUrl)
-                    }
+                    serverStatusDetail = "الخادم نائم. اضغط «إيقاظ الخادم» لفتح صفحة الصحة وبدء فحص لمدة 60 ثانية."
+                    browserWakeAttempted = true
                 }
                 if (prefs.getBoolean("last_server_connected", false)) postConnectionNotification(context, false)
                 prefs.edit().putBoolean("last_server_connected", false).apply()
@@ -1305,6 +1301,37 @@ private fun TradeDashboard() {
                         }) { Icon(Icons.Filled.Refresh, contentDescription = "تحديث البيانات", tint = Color(0xFFB8D4D6)) }
                         IconButton(onClick = { activeScreen = "settings" }) {
                             Icon(Icons.Filled.Settings, contentDescription = "الإعدادات", tint = Color(0xFFB8D4D6))
+                        }
+                    }
+                    if (!serverConnected) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(serverStatusTitle, color = Color(0xFFFFC36B), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                                Text(if (wakeServerBusy) "جارٍ التحقق من الجاهزية: ${wakeServerSecondsLeft} ثانية" else "يمكنك إيقاظ الخادم يدويًا دون فتح المتصفح تلقائيًا.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                            }
+                            OutlinedButton(enabled = !wakeServerBusy && baseUrl.isNotBlank(), onClick = {
+                                scope.launch {
+                                    wakeServerBusy = true
+                                    wakeServerSecondsLeft = 60
+                                    serverStatusTitle = "جارٍ إيقاظ الخادم"
+                                    serverStatusDetail = "تم فتح صفحة الصحة بطلب منك؛ نتحقق من جاهزية الخادم."
+                                    runCatching { TradeApiClient.openBlitzWakePage(context, baseUrl) }
+                                    while (wakeServerSecondsLeft > 0 && !serverConnected) {
+                                        val probe = withContext(Dispatchers.IO) { runCatching { TradeApiClient.checkServerHealth(baseUrl) } }
+                                        if (probe.isSuccess) {
+                                            serverConnected = true
+                                            serverLatencyMs = probe.getOrNull()
+                                            serverStatusTitle = "الخادم جاهز"
+                                            serverStatusDetail = "فحص /health ناجح."
+                                            break
+                                        }
+                                        delay(3_000L)
+                                        wakeServerSecondsLeft = (wakeServerSecondsLeft - 3).coerceAtLeast(0)
+                                    }
+                                    if (!serverConnected) { serverStatusTitle = "الخادم لم يستجب بعد"; serverStatusDetail = "انتهت مهلة الإيقاظ. يمكنك المحاولة مرة أخرى." }
+                                    wakeServerBusy = false
+                                }
+                            }) { Text(if (wakeServerBusy) "جارٍ الإيقاظ…" else "إيقاظ الخادم") }
                         }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
