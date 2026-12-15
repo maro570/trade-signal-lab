@@ -13,7 +13,8 @@ class HistorySyncStatusTest {
         assertFalse(completed.contains("completed"))
 
         val blocked = localizedHistoryStatus("real", "blocked_gateway_update_required")
-        assertTrue(blocked.contains("تحديث Exness Gateway"))
+        assertTrue(blocked.contains("تعذر الاتصال بحساب Exness"))
+        assertFalse(blocked.contains("Gateway"))
         assertFalse(blocked.contains("blocked_gateway_update_required"))
 
         val realComplete = localizedHistoryStatus("real", "completed", pages = 1, items = 30)
