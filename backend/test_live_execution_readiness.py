@@ -35,29 +35,23 @@ def test_live_execution_readiness_requires_all_account_scoped_evidence(tmp_path,
         path.touch()
 
     monkeypatch.setattr(forecast_monitor, "_db_path", lambda: forecast_db)
-    monkeypatch.setattr(
-        forecast_monitor,
-        "performance_report",
-        lambda **kwargs: {
-            "breakdowns": {
-                "by_model": [
-                    {"group": engine, "metrics": {"samples": 30}}
-                    for engine in live_execution_readiness.ACTIVE_ENGINE_IDS
-                ]
-            }
-        },
-    )
+    forecast_call: dict = {}
+    def fake_forecast_report(**kwargs):
+        forecast_call.update(kwargs)
+        return {"breakdowns": {"by_model": [
+            {"group": engine, "metrics": {"samples": 30}}
+            for engine in live_execution_readiness.ACTIVE_ENGINE_IDS
+        ]}}
+    monkeypatch.setattr(forecast_monitor, "performance_report", fake_forecast_report)
     monkeypatch.setattr(strategy_forward_monitor, "_path", lambda: strategy_db)
-    monkeypatch.setattr(
-        strategy_forward_monitor,
-        "performance_report",
-        lambda **kwargs: {
-            "results": [
-                {"strategy_key": strategy, "resolved_samples": 30}
-                for strategy in live_execution_readiness.ACTIVE_STRATEGY_IDS
-            ]
-        },
-    )
+    strategy_call: dict = {}
+    def fake_strategy_report(**kwargs):
+        strategy_call.update(kwargs)
+        return {"results": [
+            {"strategy_key": strategy, "resolved_samples": 30}
+            for strategy in live_execution_readiness.ACTIVE_STRATEGY_IDS
+        ]}
+    monkeypatch.setattr(strategy_forward_monitor, "performance_report", fake_strategy_report)
     monkeypatch.setattr(live_execution_store, "_db_path", lambda: journal_db)
     monkeypatch.setattr(
         live_execution_store,
@@ -86,6 +80,8 @@ def test_live_execution_readiness_requires_all_account_scoped_evidence(tmp_path,
 
     assert result["ready"] is True
     assert result["blockers"] == []
+    assert forecast_call["evidence_source"] == "exness_live_market"
+    assert strategy_call["evidence_source"] == "exness_live_market"
     assert result["criteria"]["live_market_validation"]["ready"] is True
     assert result["criteria"]["chronological_out_of_sample_calibration"]["ready"] is True
     assert result["criteria"]["transaction_cost_validation"]["matched_samples"] == 30
