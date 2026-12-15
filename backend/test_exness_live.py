@@ -120,7 +120,7 @@ def test_live_operation_status_reconciles_local_journal(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
     monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "live.sqlite3"))
     from live_execution_store import reserve_request
-    reserve_request("operation-test-001", {"instrument": "EURUSD", "side": "buy", "volume": "0.01"}, 3)
+    reserve_request("demo:operation-test-001", {"instrument": "EURUSD", "side": "buy", "volume": "0.01"}, 3)
     class FakeReadClient:
         @classmethod
         def from_profile(cls, mode):
