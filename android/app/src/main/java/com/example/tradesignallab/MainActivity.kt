@@ -109,13 +109,14 @@ class MainActivity : ComponentActivity() {
         BackendKeepAliveWorker.ensureScheduled(this)
         TradeDashboardWidget.updateAll(this)
         eventsNotificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
-        // Fail-safe on a fresh launch only; do not stop an active session during configuration recreation.
-        // A process restart requires a fresh user action before monitoring or execution resumes.
-        if (savedInstanceState == null) {
-            getSharedPreferences("trade_signal_settings", MODE_PRIVATE).edit()
-                .putBoolean("live_auto_monitor_enabled", false).apply()
-            TradeOpportunityService.stop(this)
-        }
+        // A process restart clears the persisted monitor flag. Configuration recreation in the
+        // same process preserves it; a dead process must never silently resume monitoring/execution.
+        val safetyPrefs = getSharedPreferences("trade_signal_settings", MODE_PRIVATE)
+        val monitorEnabled = ProcessRestartSafety.liveMonitorEnabledAfterProcessStart(
+            safetyPrefs.getBoolean("live_auto_monitor_enabled", false)
+        )
+        safetyPrefs.edit().putBoolean("live_auto_monitor_enabled", monitorEnabled).apply()
+        if (!monitorEnabled) TradeOpportunityService.stop(this)
         window.statusBarColor = android.graphics.Color.rgb(7, 17, 31)
         window.navigationBarColor = android.graphics.Color.rgb(7, 17, 31)
         setContent {
@@ -374,7 +375,7 @@ private fun TradeDashboard() {
     var liveMinScore by remember { mutableStateOf("90") }
     var liveVolume by remember { mutableStateOf("100.00") }
     var liveAccountCurrency by remember { mutableStateOf(prefs.getString("live_account_currency", "—") ?: "—") }
-    var realAutoExecuteWithoutApproval by remember { mutableStateOf(prefs.getBoolean("real_auto_execute_without_approval", false)) }
+    var realAutoExecuteWithoutApproval by remember { mutableStateOf(prefs.getBoolean("real_auto_execute_without_approval", TradeSafetyDefaults.REAL_AUTO_EXECUTE_WITHOUT_APPROVAL_DEFAULT)) }
     var liveStatusText by remember { mutableStateOf("لم يتم فحص حالة التداول الحقيقي بعد.") }
     var liveJournalItems by remember { mutableStateOf(listOf<JSONObject>()) }
     var liveJournalMessage by remember { mutableStateOf("يتم تحديث سجل طلبات التنفيذ تلقائياً.") }
