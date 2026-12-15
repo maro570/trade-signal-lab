@@ -94,17 +94,34 @@ def build_bundle(directory: Path) -> dict[str, Any]:
 def post_bundle(bundle: dict[str, Any], endpoint: str, token: str) -> None:
     from urllib.parse import urlparse
     parsed = urlparse(endpoint)
-    if parsed.scheme != "https" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
-        raise ValueError("research evidence upload requires HTTPS")
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.port not in (None, 443)
+            or parsed.username or parsed.password or parsed.query or parsed.fragment
+            or parsed.path.rstrip("/") != "/ai/supervisor/research-evidence"):
+        raise ValueError("research evidence upload requires the HTTPS evidence route")
+    allowed_hosts = {
+        item.strip().lower() for item in os.getenv("TSL_PUBLIC_EDGE_ALLOWED_HOSTS", "").split(",")
+        if item.strip()
+    }
+    if not allowed_hosts or parsed.hostname.lower() not in allowed_hosts:
+        raise ValueError("research evidence host is not allowlisted")
     if not token or not 32 <= len(token) <= 128:
         raise ValueError("TSL_RESEARCH_WORKER_TOKEN (32 to 128 characters) is required")
     body = json.dumps({"bundle": bundle}, ensure_ascii=False, allow_nan=False).encode("utf-8")
     request = urllib.request.Request(endpoint, data=body, headers={
         "Content-Type": "application/json", "X-Research-Worker-Token": token
     }, method="POST")
-    with urllib.request.urlopen(request, timeout=20) as response:
-        if response.status < 200 or response.status >= 300:
-            raise RuntimeError("research evidence upload failed")
+
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+
+    try:
+        opener = urllib.request.build_opener(_NoRedirect)
+        with opener.open(request, timeout=20) as response:
+            if response.status < 200 or response.status >= 300:
+                raise RuntimeError("research evidence upload failed")
+    except Exception:
+        raise RuntimeError("research evidence upload request failed") from None
 
 
 def main() -> int:
