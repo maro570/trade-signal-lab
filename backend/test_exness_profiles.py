@@ -430,26 +430,12 @@ def test_profile_configure_rejects_documentation_example_gateway(monkeypatch, tm
     assert response.json()["credentials_returned"] is False
     assert (tmp_path / ".env").exists()
 
-def test_gateway_read_endpoint_requires_admin_and_returns_only_saved_gateway(monkeypatch, tmp_path):
+def test_gateway_is_not_exposed_through_mobile_api():
     import main
     from fastapi.testclient import TestClient
-    monkeypatch.setenv("APP_CONFIG_TOKEN", "g" * 40)
-    monkeypatch.delenv("EXN_PROFILES_ENCRYPTED", raising=False)
-    monkeypatch.setenv("TSL_EXNESS_PROFILES_ENV_PATH", str(tmp_path / ".env"))
-    gateway = "https://gateway-test.exness.com"
-    from exness_profiles import save_profile
-    save_profile("demo", "exnsk-private-key", private_key_hex(), "123456", gateway)
-    client = TestClient(main.app)
-    denied = client.get("/exness/accounts/demo/gateway")
-    assert denied.status_code == 403
-    response = client.get("/exness/accounts/demo/gateway",
-                          headers={"X-Admin-Token": "g" * 40})
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["gateway"] == gateway
-    assert payload["gateway_valid"] is True
-    assert payload["credentials_returned"] is False
-    assert "api_key" not in payload and "private_key" not in payload and "account_id" not in payload
+    response = TestClient(main.app).get("/exness/accounts/demo/gateway",
+        headers={"X-Admin-Token": "g" * 40})
+    assert response.status_code == 404
 
 
 
