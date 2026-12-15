@@ -3496,10 +3496,10 @@ def exness_live_auto_select(req: AutoLiveAccountSelectRequest):
 
 
 @app.get("/exness/live/auto/status")
-def exness_live_auto_status(account_mode: str = "demo"):
-    if account_mode not in {"demo", "real"}:
+def exness_live_auto_status(account_mode: str | None = None):
+    if account_mode is not None and account_mode not in {"demo", "real"}:
         raise HTTPException(422, "account_mode must be demo or real")
-    st = auto_live.get_state(account_mode)
+    st = auto_live.get_state(account_mode) if account_mode is not None else auto_live.get_state()
     return {"armed": st["armed"] == "1", "research_only": st.get("research_only", "0") == "1",
             "account_mode": st["account_mode"], "instrument": st["instrument"],
             "timeframe": st["timeframe"], "scan_all_assets": st.get("scan_all", "0") == "1",
