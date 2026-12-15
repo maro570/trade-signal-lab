@@ -241,7 +241,8 @@ object TradeApiClient {
         val detail = runCatching { JSONObject(body).optString("detail") }.getOrDefault("")
             .ifBlank { runCatching { JSONObject(body).optString("message") }.getOrDefault("") }
             .lowercase()
-        if (detail.contains("gateway_missing")) {
+        if (detail.contains("gateway_missing") || detail.contains("gateway") && detail.contains("missing") ||
+            body.contains("بوابة Exness غير محفوظ")) {
             return "عنوان بوابة Exness غير محفوظ لهذا الحساب على الخادم. أضِفه في إعدادات الخادم."
         }
         if (statusCode >= 500) return "تعذر الاتصال بخدمة Exness الآن. حاول مرة أخرى لاحقًا."
