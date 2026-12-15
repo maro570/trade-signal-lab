@@ -320,7 +320,8 @@ test("edge health reports an unconfigured backend without throwing", async () =>
   try {
     const response = await worker.fetch(request("/__tsl/edge-health"), {});
     const payload = await response.json();
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 503);
+    assert.equal(payload.status, "not_configured");
     assert.equal(payload.proxy_origin_configured, false);
     assert.equal(payload.upstream_application_probed, false);
     assert.equal(payload.upstream_ok, false);
