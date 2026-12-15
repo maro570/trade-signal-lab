@@ -222,6 +222,7 @@ private fun verifyUpdatePackageIdentity(context: Context, apk: File) {
 @Composable
 private fun TradeDashboard() {
     val context = LocalContext.current
+    TradeApiClient.setWakeContext(context)
     val activity = context as? MainActivity
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE) }
@@ -1076,18 +1077,23 @@ private fun TradeDashboard() {
     LaunchedEffect(baseUrl, backendApiToken, serverProbeTrigger) {
         var wakeStartedAt = System.currentTimeMillis()
         var retryDelayMs = 5_000L
-        var browserWakeAttempted = false
         while (true) {
             serverStatusTitle = if (serverConnected) "الخادم متصل" else "جارٍ الاتصال بالخادم"
             serverStatusDetail = if (serverConnected) "يتم التحقق من استمرار الاتصال…" else "قد يكون الخادم نائمًا ويحتاج بعض الوقت للاستيقاظ."
             val result = withContext(Dispatchers.IO) {
-                runCatching { TradeApiClient.checkServerHealth(baseUrl) }
+                runCatching {
+                    TradeApiClient.ensureServerReady(baseUrl) {
+                        scope.launch {
+                            serverStatusTitle = "جارٍ تجهيز الخادم"
+                            serverStatusDetail = "بجهز السيرفر، ثانية"
+                        }
+                    }
+                }
             }
             result.onSuccess { latency ->
                 val hadConnectionState = prefs.contains("last_server_connected")
                 val wasConnected = prefs.getBoolean("last_server_connected", false)
                 serverConnected = true
-                browserWakeAttempted = false
                 prefs.edit().putBoolean("blitz_wake_notification_shown", false).apply()
                 if (!hadConnectionState || !wasConnected) postConnectionNotification(context, true)
                 prefs.edit().putBoolean("last_server_connected", true).apply()
@@ -1100,15 +1106,11 @@ private fun TradeDashboard() {
                 wakeStartedAt = System.currentTimeMillis()
             }.onFailure { error ->
                 if (serverConnected) wakeStartedAt = System.currentTimeMillis()
-                val isBlitzAsleep = error is BlitzServerAsleepException || (error.message?.contains("Blitz.cloud نائم", ignoreCase = true) == true)
+                val isBlitzAsleep = error is BlitzServerAsleepException ||
+                    error.message == BlitzSleepGate.USER_MESSAGE
                 if (isBlitzAsleep) {
-                    serverStatusTitle = "خادم Blitz نائم"
-                    serverStatusDetail = "نحاول إيقاظه بفتح صفحة الصحة في المتصفح. لا يمكن إيقاظه بطلب API على الخطة الحالية."
-                    if (!browserWakeAttempted) {
-                        browserWakeAttempted = true
-                        val opened = runCatching { TradeApiClient.openBlitzWakePage(context, baseUrl) }.isSuccess
-                        if (!opened) postServerWakeRequiredNotification(context, baseUrl)
-                    }
+                    serverStatusTitle = "جارٍ تجهيز الخادم"
+                    serverStatusDetail = BlitzSleepGate.USER_MESSAGE
                 }
                 if (prefs.getBoolean("last_server_connected", false)) postConnectionNotification(context, false)
                 prefs.edit().putBoolean("last_server_connected", false).apply()
@@ -1119,13 +1121,14 @@ private fun TradeDashboard() {
                 if (!isBlitzAsleep) {
                     serverStatusTitle = if (waking) "الخادم يستيقظ، يرجى الانتظار" else "الخادم غير متصل"
                     serverStatusDetail = if (waking) {
-                        "نحاول الاتصال تلقائيًا. قد يستغرق تشغيل الاستضافة المجانية قرابة دقيقة. (${error.message ?: "لا توجد استجابة"})"
+                        "نحاول الاتصال بالخادم تلقائيًا. قد يستغرق تشغيل الاستضافة بعض الوقت."
                     } else {
-                        "تعذر الوصول إلى الخادم. تحقق من عنوان Backend والإنترنت، أو اضغط إعادة الفحص."
+                        "تعذر الاتصال بالخادم الآن. تحقق من الإنترنت وحاول إعادة الفحص."
                     }
                 }
                 retryDelayMs = if (waking) 5_000L else 30_000L
             }
+            if (result.exceptionOrNull()?.message == BlitzSleepGate.USER_MESSAGE || result.exceptionOrNull() is BlitzServerAsleepException) return@LaunchedEffect
             delay(retryDelayMs)
         }
     }
