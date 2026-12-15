@@ -125,7 +125,7 @@ def record_and_resolve(*, account_mode: str, symbol: str, timeframe: str,
                 if item.get("applicable") is False or item.get("enabled") is False:
                     continue
                 target = origin_ts + interval * horizon_candles
-                source_key = f"strategy-forward:{account_mode}:{symbol_key}:{timeframe}:{strategy}:{origin_ts}:{horizon_candles}"
+                source_key = f"strategy-forward:{evidence_source}:{account_mode}:{symbol_key}:{timeframe}:{strategy}:{origin_ts}:{horizon_candles}"
                 cur = db.execute("""INSERT OR IGNORE INTO strategy_signal_observations
                     (account_mode,symbol,timeframe,strategy,direction,origin_timestamp,
                      target_timestamp,origin_close,created_at,source_key,evidence_source)
