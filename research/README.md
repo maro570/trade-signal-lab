@@ -139,8 +139,9 @@ accepted only by the read-only snapshot and sanitized-evidence upload routes; it
 not an admin token, API token, live-confirmation token, or broker credential.
 
 ```bash
-export TSL_RESEARCH_SNAPSHOT_API_URL="https://trade-signal-lab.maroahmed570.workers.dev/ai/supervisor/research-snapshot"
-export TSL_RESEARCH_EVIDENCE_API_URL="https://trade-signal-lab.maroahmed570.workers.dev/ai/supervisor/research-evidence"
+export TSL_PUBLIC_EDGE_ALLOWED_HOSTS="trade-signal-lab.maroahmed570.workers.dev"
+export TSL_RESEARCH_SNAPSHOT_API_URL="$TSL_PUBLIC_EDGE_URL/ai/supervisor/research-snapshot"
+export TSL_RESEARCH_EVIDENCE_API_URL="$TSL_PUBLIC_EDGE_URL/ai/supervisor/research-evidence"
 export TSL_RESEARCH_WORKER_TOKEN="A_SEPARATE_RANDOM_32_TO_128_CHARACTER_SECRET"
 python research/run_research_cycle.py --snapshot-url "$TSL_RESEARCH_SNAPSHOT_API_URL" \
   --output-dir research-output --upload
@@ -217,7 +218,7 @@ drift score. DuckDB emits only aggregate row/column/null counts, not raw rows.
 
 `.github/workflows/research-cycle.yml` runs daily in an ephemeral GitHub-hosted
 runner and can also be started manually. It reads the non-secret
-`TSL_PUBLIC_EDGE_URL` repository variable and the scoped
+`TSL_PUBLIC_EDGE_URL` and `TSL_PUBLIC_EDGE_ALLOWED_HOSTS` repository variables and the scoped
 `TSL_RESEARCH_WORKER_TOKEN` secret. The Worker injects its server-side
 `TSL_API_TOKEN` only for the two fixed research routes; the runner never receives
 that API token. The backend accepts the worker token only for GET
