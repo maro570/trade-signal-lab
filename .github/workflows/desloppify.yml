@@ -1,6 +1,6 @@
 name: Desloppify Codebase Audit
 
-# Automated checks run in CircleCI; this GitHub workflow is manual fallback only.
+# Manual deep codebase audit; regular validation is handled by the GitHub Actions workflows.
 on:
   workflow_dispatch:
 
