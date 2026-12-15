@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var eventsNotificationPermissionLauncher: ActivityResultLauncher<String>
     private var notificationNavigationHandler: ((String, String) -> Unit)? = null
     private var returnedFromBackground = false
+    private val blitzWakeFallbackVisible = mutableStateOf(false)
 
     fun setNotificationNavigationHandler(handler: ((String, String) -> Unit)?) {
         notificationNavigationHandler = handler
@@ -85,6 +86,11 @@ class MainActivity : ComponentActivity() {
         source.removeExtra("open_screen")
         source.removeExtra("event_id")
         source.removeExtra("candidate_id")
+    }
+
+    override fun onDestroy() {
+        TradeApiClient.setBlitzWakeHandlers(null, null)
+        super.onDestroy()
     }
 
     override fun onPause() {
@@ -111,6 +117,10 @@ class MainActivity : ComponentActivity() {
         // Persistently schedule best-effort health probes even when the dashboard is not open.
         BackendKeepAliveWorker.ensureScheduled(this)
         TradeDashboardWidget.updateAll(this)
+        TradeApiClient.setBlitzWakeHandlers(
+            sessionFactory = { url, timeoutMs -> BlitzWakeWebView.beginVisit(this, url, timeoutMs) },
+            fallbackHandler = { runOnUiThread { blitzWakeFallbackVisible.value = true } },
+        )
         eventsNotificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
         // A process restart clears the persisted monitor flag. Configuration recreation in the
         // same process preserves it; a dead process must never silently resume monitoring/execution.
@@ -3761,6 +3771,19 @@ private fun TradeDashboard() {
             text = { Text("أنت على وشك إلغاء الموافقة اليدوية للفرص الجديدة على حساب Exness ${liveAccountMode.uppercase()}. لن يتجاوز ذلك بوابات الخادم والمخاطر، لكنه يسمح بإرسال الأوامر المؤهلة دون مراجعة كل فرصة. هل تؤكد؟") },
             confirmButton = { Button(onClick = { showAutoExecutionConfirm = false; setAutomaticApproval(true) }) { Text("أؤكد تفعيل التنفيذ التلقائي") } },
             dismissButton = { TextButton(onClick = { showAutoExecutionConfirm = false }) { Text("إبقاء الموافقة اليدوية") } }
+        )
+    }
+    if (blitzWakeFallbackVisible.value) {
+        AlertDialog(
+            onDismissRequest = { blitzWakeFallbackVisible.value = false },
+            title = { Text(BlitzSleepGate.USER_MESSAGE) },
+            confirmButton = {
+                TextButton(onClick = {
+                    blitzWakeFallbackVisible.value = false
+                    val wakeUrl = baseUrl.trimEnd('/') + "/"
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(wakeUrl))) }
+                }) { Text("افتح السيرفر") }
+            }
         )
     }
     if (showLiveActivationConfirm) {
