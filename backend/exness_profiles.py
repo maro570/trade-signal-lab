@@ -16,20 +16,6 @@ VALID_MODES = {"demo", "real"}
 ENV_NAME = "EXN_PROFILES_ENCRYPTED"
 
 
-def _is_official_gateway_url(value: str) -> bool:
-    try:
-        parsed = urlsplit(value.strip())
-        host = (parsed.hostname or "").lower()
-        return bool(
-            parsed.scheme == "https" and not parsed.username and not parsed.password
-            and parsed.path in ("", "/") and not parsed.query and not parsed.fragment
-            and (host == "exness.com" or host.endswith(".exness.com")
-                 or host == "exness-api.com" or host.endswith(".exness-api.com"))
-        )
-    except ValueError:
-        return False
-
-
 def _master_secret() -> str:
     dedicated = os.getenv("TSL_EXNESS_CREDENTIALS_KEY", "").strip()
     if len(dedicated) >= 32:
@@ -236,20 +222,6 @@ def save_profile(mode: str, api_key: str, private_key: str, account_id: str, gat
     _write_legacy_bundle(profiles)
 
 
-def save_access_point(mode: str, access_point: str) -> None:
-    """Persist a successfully discovered Access Point inside the encrypted account profile."""
-    if mode not in VALID_MODES:
-        raise ValueError("account_mode must be demo or real")
-    profiles = _read_profiles()
-    profile = profiles.get(mode)
-    if not isinstance(profile, dict):
-        raise ValueError(f"Exness {mode} profile is not configured")
-    profile["access_point"] = access_point
-    profiles[mode] = profile
-    _write_profile(mode, profile)
-    _write_legacy_bundle(profiles)
-
-
 def get_profile(mode: str) -> dict:
     if mode not in VALID_MODES:
         raise ValueError("account_mode must be demo or real")
@@ -269,7 +241,11 @@ def profile_status() -> dict:
             continue
         configured = isinstance(profile, dict)
         gateway = str(profile.get("gateway", "")).strip() if configured else ""
-        official_host = _is_official_gateway_url(gateway) if gateway else False
+        host = (urlsplit(gateway).hostname or "").lower() if gateway else ""
+        official_host = (
+            host == "exness.com" or host.endswith(".exness.com")
+            or host == "exness-api.com" or host.endswith(".exness-api.com")
+        )
         result[mode] = {
             "configured": configured,
             "account_id_suffix": str(profile.get("account_id", ""))[-4:] if configured else None,
