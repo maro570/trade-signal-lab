@@ -1354,6 +1354,7 @@ private fun TradeDashboard() {
                                         liveArmed = status.optBoolean("armed", false)
                                         liveResearchOnly = status.optBoolean("research_only", false)
                                         liveExecutionBlocker = status.optString("execution_blocker").ifBlank { status.optString("halted_reason").ifBlank { status.optString("last_reason") } }
+                                        prefs.edit().putBoolean("live_research_only", liveResearchOnly).putString("live_execution_blocker", liveExecutionBlocker).apply()
                                         if (liveResearchOnly) liveStatusText = "المحرك يعمل في وضع البحث فقط؛ لا توجد أوامر تداول. السبب: ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}"
                                         // Status is observational; it must never change the user's selected account.
                                         if (!liveResearchOnly) liveStatusText = "الحالة: " + (if (liveArmed) "مفعّل" else "متوقف") + " • الحساب: " + (if (liveAccountMode == "real") "حقيقي" else "تجريبي") + " • آخر قرار: " + status.optString("last_decision", "—")
@@ -3605,6 +3606,7 @@ private fun TradeDashboard() {
     liveArmed = status.optBoolean("armed", false)
     liveResearchOnly = status.optBoolean("research_only", false)
     liveExecutionBlocker = status.optString("execution_blocker").ifBlank { status.optString("start_notice").ifBlank { status.optString("halted_reason") } }
+                                prefs.edit().putBoolean("live_research_only", liveResearchOnly).putString("live_execution_blocker", liveExecutionBlocker).apply()
     liveStatusText = when {
         liveResearchOnly -> "تم تشغيل ${liveAccountMode.uppercase()} للبحث فقط؛ لا توجد صفقات أو أوامر تداول. ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}",
         liveArmed -> "تم تشغيل ${liveAccountMode.uppercase()}. ${if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة" else "كل صفقة تنتظر موافقتك قبل الإرسال"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص المحدد مفعّل"}.",
