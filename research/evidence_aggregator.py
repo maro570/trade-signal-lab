@@ -96,7 +96,7 @@ def post_bundle(bundle: dict[str, Any], endpoint: str, token: str) -> None:
     parsed = urlparse(endpoint)
     if parsed.scheme != "https" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
         raise ValueError("research evidence upload requires HTTPS")
-    if not token or len(token) < 32:
+    if not token or not 32 <= len(token) <= 128:
         raise ValueError("TSL_RESEARCH_WORKER_TOKEN (32 to 128 characters) is required")
     body = json.dumps({"bundle": bundle}, ensure_ascii=False, allow_nan=False).encode("utf-8")
     request = urllib.request.Request(endpoint, data=body, headers={
