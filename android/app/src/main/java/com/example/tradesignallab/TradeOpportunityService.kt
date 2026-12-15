@@ -118,20 +118,31 @@ class TradeOpportunityService : Service() {
 
     private fun pollJournal(base: String, prefs: android.content.SharedPreferences) {
         val accountMode = prefs.getString("live_account_mode", "demo")?.takeIf { it in setOf("demo", "real") } ?: "demo"
-        var response = TradeApiClient.exnessLiveJournal(base, accountMode, 100)
-        var requests = response.optJSONArray("requests") ?: JSONArray()
-        // Reconcile only unresolved operations belonging to the currently selected profile.
+        val response = TradeApiClient.exnessLiveJournal(base, accountMode, 100)
+        val requests = response.optJSONArray("requests") ?: JSONArray()
+        // Bound upstream reconciliation work per poll. Update the already-fetched
+        // journal rows from each read-only operation response instead of refetching
+        // the entire journal immediately after up to 100 individual GET requests.
         val finalStates = setOf("confirmed", "rejected", "failed", "closed")
+        var reconciledCount = 0
         for (i in 0 until requests.length()) {
+            if (reconciledCount >= 5) break
             val item = requests.optJSONObject(i) ?: continue
             val operationId = item.optString("operation_id")
             val status = item.optString("status", "unknown").lowercase()
             if (operationId.matches(Regex("[0-9]{1,20}")) && status !in finalStates) {
-                runCatching { TradeApiClient.exnessLiveOperationStatus(base, operationId, accountMode) }
+                reconciledCount++
+                runCatching {
+                    val statusPayload = TradeApiClient.exnessLiveOperationStatus(base, operationId, accountMode)
+                    val operation = statusPayload.optJSONObject("operation")
+                    val returnedId = operation?.optString("operation_id").orEmpty()
+                    if (operation != null && returnedId == operationId) {
+                        val updatedStatus = operation.optString("status").lowercase()
+                        if (updatedStatus.isNotBlank()) item.put("status", updatedStatus)
+                    }
+                }
             }
         }
-        response = TradeApiClient.exnessLiveJournal(base, accountMode, 100)
-        requests = response.optJSONArray("requests") ?: JSONArray()
         val baselineKey = "journal_baseline_initialized_$accountMode"
         val baselineReady = prefs.getBoolean(baselineKey, false)
         val editor = prefs.edit()
@@ -206,7 +217,11 @@ class TradeOpportunityService : Service() {
         val tp = c.optDouble("take_profit", 0.0)
         val upside = if (entry > 0.0) kotlin.math.abs(tp - entry) / entry * 100.0 else 0.0
         val downside = if (entry > 0.0) kotlin.math.abs(entry - sl) / entry * 100.0 else 0.0
-        val account = c.optString("account_mode", "demo").uppercase()
+        val account = when (c.optString("account_mode").lowercase()) {
+            "demo" -> "DEMO"
+            "real" -> "REAL"
+            else -> "غير محدد"
+        }
         val volume = c.optString("volume", "—")
         val expiry = c.optString("expiry", c.optString("expires_at", "—"))
         val body = "الحساب: $account • ${c.optString("instrument")} • $side\nالإطار: ${c.optString("timeframe")} • التقييم: ${c.optInt("score")}/100\nالحجم: $volume • الدخول: ${c.optString("entry")}\nوقف الخسارة: ${c.optString("stop_loss")} • الهدف: ${c.optString("take_profit")}\nانتهاء الفرصة: $expiry"
