@@ -103,6 +103,7 @@ def evaluate_live_execution_readiness(account_mode: str) -> dict[str, Any]:
         if by_model.get(engine, 0) < MIN_FORWARD_SAMPLES_PER_ENGINE
     }
     criteria["live_market_validation"] = {
+        "evidence_source": "exness_live_market",
         "ready": not missing_engines,
         "required_resolved_samples_per_engine": MIN_FORWARD_SAMPLES_PER_ENGINE,
         "resolved_samples_by_engine": by_model,
@@ -139,6 +140,7 @@ def evaluate_live_execution_readiness(account_mode: str) -> dict[str, Any]:
         if strategy_samples.get(strategy, 0) < MIN_FORWARD_SAMPLES_PER_STRATEGY
     }
     criteria["chronological_out_of_sample_calibration"] = {
+        "evidence_source": "exness_live_market",
         "ready": not missing_strategies,
         "required_resolved_samples_per_strategy": MIN_FORWARD_SAMPLES_PER_STRATEGY,
         "resolved_samples_by_strategy": strategy_samples,
