@@ -16,6 +16,20 @@ VALID_MODES = {"demo", "real"}
 ENV_NAME = "EXN_PROFILES_ENCRYPTED"
 
 
+def _is_official_gateway_url(value: str) -> bool:
+    try:
+        parsed = urlsplit(value.strip())
+        host = (parsed.hostname or "").lower()
+        return bool(
+            parsed.scheme == "https" and not parsed.username and not parsed.password
+            and parsed.path in ("", "/") and not parsed.query and not parsed.fragment
+            and (host == "exness.com" or host.endswith(".exness.com")
+                 or host == "exness-api.com" or host.endswith(".exness-api.com"))
+        )
+    except ValueError:
+        return False
+
+
 def _master_secret() -> str:
     dedicated = os.getenv("TSL_EXNESS_CREDENTIALS_KEY", "").strip()
     if len(dedicated) >= 32:
@@ -246,16 +260,7 @@ def get_profile(mode: str) -> dict:
         env_name = f"EXN_{mode.upper()}_DISCOVERY_BASE_URL"
         server_gateway = os.getenv(env_name, "").strip()
         if server_gateway:
-            host = (urlsplit(server_gateway).hostname or "").lower()
-            official_host = (
-                urlsplit(server_gateway).scheme == "https"
-                and urlsplit(server_gateway).path in ("", "/")
-                and not urlsplit(server_gateway).query
-                and not urlsplit(server_gateway).fragment
-                and (host == "exness.com" or host.endswith(".exness.com")
-                     or host == "exness-api.com" or host.endswith(".exness-api.com"))
-            )
-            if not official_host:
+            if not _is_official_gateway_url(server_gateway):
                 raise ValueError(f"{env_name} is not a valid HTTPS Exness Gateway URL")
             profile["gateway"] = server_gateway.rstrip("/")
             profiles = _read_profiles()
@@ -277,12 +282,7 @@ def profile_status() -> dict:
         gateway = (
             str(profile.get("gateway", "")).strip() or os.getenv(f"EXN_{mode.upper()}_DISCOVERY_BASE_URL", "").strip()
         ) if configured else ""
-        parsed_gateway = urlsplit(gateway) if gateway else None
-        host = (parsed_gateway.hostname or "").lower() if parsed_gateway else ""
-        official_host = bool(parsed_gateway and parsed_gateway.scheme == "https"
-            and parsed_gateway.path in ("", "/") and not parsed_gateway.query and not parsed_gateway.fragment
-            and (host == "exness.com" or host.endswith(".exness.com")
-                 or host == "exness-api.com" or host.endswith(".exness-api.com")))
+        official_host = _is_official_gateway_url(gateway) if gateway else False
         result[mode] = {
             "configured": configured,
             "account_id_suffix": str(profile.get("account_id", ""))[-4:] if configured else None,
