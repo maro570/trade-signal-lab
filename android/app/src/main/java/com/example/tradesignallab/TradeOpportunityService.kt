@@ -118,8 +118,20 @@ class TradeOpportunityService : Service() {
 
     private fun pollJournal(base: String, prefs: android.content.SharedPreferences) {
         val accountMode = prefs.getString("live_account_mode", "demo")?.takeIf { it in setOf("demo", "real") } ?: "demo"
-        val response = TradeApiClient.exnessLiveJournal(base, accountMode, 100)
-        val requests = response.optJSONArray("requests") ?: JSONArray()
+        var response = TradeApiClient.exnessLiveJournal(base, accountMode, 100)
+        var requests = response.optJSONArray("requests") ?: JSONArray()
+        // Reconcile only unresolved operations belonging to the currently selected profile.
+        val finalStates = setOf("confirmed", "rejected", "failed", "closed")
+        for (i in 0 until requests.length()) {
+            val item = requests.optJSONObject(i) ?: continue
+            val operationId = item.optString("operation_id")
+            val status = item.optString("status", "unknown").lowercase()
+            if (operationId.matches(Regex("[0-9]{1,20}")) && status !in finalStates) {
+                runCatching { TradeApiClient.exnessLiveOperationStatus(base, operationId, accountMode) }
+            }
+        }
+        response = TradeApiClient.exnessLiveJournal(base, accountMode, 100)
+        requests = response.optJSONArray("requests") ?: JSONArray()
         val baselineKey = "journal_baseline_initialized_$accountMode"
         val baselineReady = prefs.getBoolean(baselineKey, false)
         val editor = prefs.edit()
