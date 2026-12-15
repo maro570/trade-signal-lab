@@ -50,6 +50,13 @@ python research/drift_report.py --reference reference-errors.csv \\
 
 Do not compare different instruments, timeframes, horizons, models, or regimes in one drift run. The input CSVs must represent the same cohort.
 
+## Research safety and evidence
+
+- Rolling-origin folds are chronological and reject overlapping validation windows; a future target timestamp cannot enter the training window for an earlier validation fold.
+- Page-Hinkley watches only matured forecast-error cohorts and emits an advisory drift warning. It cannot update model weights, strategy parameters, account settings, or trading state.
+- Keep Demo and Real, instrument, timeframe, forecast horizon, regime, and model cohorts isolated. A research report is not a live-performance or profitability claim.
+- Verify the isolated research stack with `python -m compileall -q research`, `python -m pytest -q research/tests`, and `pip check` from the research environment.
+
 ## Selected GitHub projects
 
 | Project | License | Intended use | Boundary |
