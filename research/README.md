@@ -134,14 +134,16 @@ python research/evidence_aggregator.py --input-dir research-output/source-summar
   --output research-output/ai-evidence-bundle.json
 ```
 
-To hand it to the API, use the existing `APP_CONFIG_TOKEN` only as a local environment
-variable (never in Git, logs, or chat):
+To hand it to the API, use the dedicated `TSL_RESEARCH_WORKER_TOKEN`. It is
+accepted only by the read-only snapshot and sanitized-evidence upload routes; it is
+not an admin token, API token, live-confirmation token, or broker credential.
 
 ```bash
-export TSL_RESEARCH_EVIDENCE_API_URL="https://YOUR-BLITZ-HOST/ai/supervisor/research-evidence"
-export APP_CONFIG_TOKEN="YOUR_EXISTING_APP_CONFIG_TOKEN"
-python research/evidence_aggregator.py --input-dir research-output/source-summaries \
-  --output research-output/ai-evidence-bundle.json --upload
+export TSL_RESEARCH_SNAPSHOT_API_URL="https://trade-signal-lab.maroahmed570.workers.dev/ai/supervisor/research-snapshot"
+export TSL_RESEARCH_EVIDENCE_API_URL="https://trade-signal-lab.maroahmed570.workers.dev/ai/supervisor/research-evidence"
+export TSL_RESEARCH_WORKER_TOKEN="A_SEPARATE_RANDOM_32_TO_128_CHARACTER_SECRET"
+python research/run_research_cycle.py --snapshot-url "$TSL_RESEARCH_SNAPSHOT_API_URL" \
+  --output-dir research-output --upload
 ```
 
 The API validates the schema and safety attestations, rejects sensitive field names and
@@ -186,11 +188,12 @@ python research/run_research_cycle.py \
 ```
 
 To log aggregate forecast metrics to the separately managed MLflow tracking server,
-add `--mlflow` and configure `MLFLOW_TRACKING_URI`. To upload the sanitized bundle
-to the Demo review service, configure `TSL_RESEARCH_EVIDENCE_API_URL` and the existing
-`APP_CONFIG_TOKEN` in the worker's protected runtime environment, then add
-`--upload`. Never place these secrets in command-line arguments, source files,
-GitHub, or chat.
+add `--mlflow` and configure `MLFLOW_TRACKING_URI`. To upload the sanitized bundle to the Demo review service, configure
+`TSL_RESEARCH_EVIDENCE_API_URL` and `TSL_RESEARCH_WORKER_TOKEN` in the worker's
+protected runtime environment, then add `--upload`. The same scoped token authorizes
+the read-only snapshot endpoint. Never place it in command-line arguments, source
+files, logs, or chat; store it only in the backend environment and the isolated
+runner's secret store.
 
 The orchestrator deliberately writes Optuna and QuantStats as `blocked` until their
 evidence prerequisites are met. It does not optimize parameters, construct a fake
