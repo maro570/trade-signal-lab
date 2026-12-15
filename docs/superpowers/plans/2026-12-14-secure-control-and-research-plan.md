@@ -65,7 +65,7 @@
 - [x] Add expanding rolling-origin folds with strict chronological boundaries.
 - [x] Add one-sided Page-Hinkley monitoring over matured forecast sMAPE.
 - [x] Keep the output advisory-only and separate by account/cohort.
-- [x] Run the isolated research test suite; rolling-origin, drift and Promptfoo safety tests passed in GitHub Actions. Dependency-resolution job is tracked separately.
+- [x] Run the isolated research test suite; rolling-origin, drift and Promptfoo safety tests passed, and isolated dependency installation plus `pip check` passed in GitHub Actions run `49428465220`.
 
 ### Task 4: Architecture documentation and integration boundaries
 
@@ -82,7 +82,7 @@
 
 - [x] Run Backend regression suite: 673 passed.
 - [x] Run Worker syntax/tests, deployment guard and Wrangler dry-run.
-- [x] Run research regression tests and Promptfoo safety assertions; separate dependency-resolution job remains pending.
+- [x] Run research regression tests, Promptfoo safety assertions and dependency resolution; both jobs passed in run `49428465220`.
 - [x] Graphify review and security checklist completed on indexed revision `e47dcfa`; Graphify index has not yet refreshed to include the latest streamed-body change.
 - [x] Commit directly to `main` only, per the user's explicit instruction; no feature branches or PR merge.
 - [ ] Deploy only after the separate control token exists in both environments and Blitz final-stage validation is available.
