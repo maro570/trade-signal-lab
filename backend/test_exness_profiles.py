@@ -434,11 +434,12 @@ def test_dns_widget_gateway_is_valid_without_exposing_host_or_secrets(monkeypatc
     assert "api_key" not in status
 
 
-def test_profile_configure_rejects_documentation_example_gateway(monkeypatch, tmp_path):
+def test_profile_configure_ignores_client_gateway_and_requires_server_value(monkeypatch, tmp_path):
     import main
     from fastapi.testclient import TestClient
     monkeypatch.setenv("APP_CONFIG_TOKEN", "v" * 40)
     monkeypatch.delenv("EXN_PROFILES_ENCRYPTED", raising=False)
+    monkeypatch.delenv("EXN_DEMO_DISCOVERY_BASE_URL", raising=False)
     monkeypatch.setenv("TSL_EXNESS_PROFILES_ENV_PATH", str(tmp_path / ".env"))
     response = TestClient(main.app).post(
         "/exness/accounts/demo/configure",
@@ -450,9 +451,9 @@ def test_profile_configure_rejects_documentation_example_gateway(monkeypatch, tm
             "gateway": "https://api.exness.com",
         },
     )
-    assert response.status_code == 200, response.text
-    assert response.json()["credentials_returned"] is False
-    assert (tmp_path / ".env").exists()
+    assert response.status_code == 409
+    assert response.json()["detail"] == "عنوان بوابة Exness غير محفوظ لهذا الحساب. أضِفه من إعدادات الخادم أولاً."
+    assert not (tmp_path / ".env").exists()
 
 def test_gateway_is_not_exposed_through_mobile_api():
     import main
