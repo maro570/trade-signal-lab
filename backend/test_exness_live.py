@@ -115,21 +115,24 @@ def test_live_preflight_is_read_only_and_returns_instrument_rules(monkeypatch):
     assert data["open_positions_count"] == 0
 
 
-def test_live_operation_status_reconciles_local_journal(monkeypatch, tmp_path):
+@pytest.mark.parametrize("account_mode", ["demo", "real"])
+def test_live_operation_status_reconciles_selected_profile_journal(monkeypatch, tmp_path, account_mode):
     import main
     from fastapi.testclient import TestClient
     monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "live.sqlite3"))
     from live_execution_store import reserve_request
-    reserve_request("demo:operation-test-001", {"instrument": "EURUSD", "side": "buy", "volume": "0.01"}, 3)
+    reserve_request(f"{account_mode}:operation-test-001", {"instrument": "EURUSD", "side": "buy", "volume": "0.01"}, 3)
     class FakeReadClient:
         @classmethod
         def from_profile(cls, mode):
-            assert mode == "demo"
+            assert mode == account_mode
             return cls()
         def read_operation_status(self, operation_id):
             return {"operation_id": operation_id, "client_request_id": "operation-test-001", "status": "confirmed"}
     monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
-    response = TestClient(main.app).get("/exness/live/operations/12345", params={"account_mode": "demo"})
+    response = TestClient(main.app).get(
+        "/exness/live/operations/12345", params={"account_mode": account_mode}
+    )
     assert response.status_code == 200
     assert response.json()["final_execution_confirmed"] is True
     from live_execution_store import recent_requests
