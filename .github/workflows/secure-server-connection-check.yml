@@ -11,8 +11,8 @@ jobs:
       - name: Probe Cloudflare edge and application origin
         env:
           TSL_CONTROL_TOKEN: ${{ secrets.TSL_CONTROL_TOKEN }}
-          TSL_PUBLIC_EDGE_URL: ${{ vars.TSL_PUBLIC_EDGE_URL }}
-          TSL_PUBLIC_EDGE_ALLOWED_HOSTS: ${{ vars.TSL_PUBLIC_EDGE_ALLOWED_HOSTS }}
+          TSL_PUBLIC_EDGE_URL: ${{ vars.TSL_PUBLIC_EDGE_URL || 'https://trade-signal-lab.maroahmed570.workers.dev' }}
+          TSL_PUBLIC_EDGE_ALLOWED_HOSTS: ${{ vars.TSL_PUBLIC_EDGE_ALLOWED_HOSTS || 'trade-signal-lab.maroahmed570.workers.dev' }}
         run: |
           node <<'NODE'
           async function readJson(response, label) {
