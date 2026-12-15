@@ -249,11 +249,11 @@ export default {
     if (request.method === "GET" && incoming.pathname === "/__tsl/edge-health"
         && !String(env?.TSL_BACKEND_ORIGIN || "").trim()) {
       return Response.json({
-        status: "ok", component: "cloudflare_worker", worker: "trade-signal-lab",
+        status: "not_configured", component: "cloudflare_worker", worker: "trade-signal-lab",
         request_id: edgeRequestId, observed_at: new Date().toISOString(),
         proxy_origin_configured: false, upstream_application_probed: false,
         upstream_ok: false, upstream_status: 0,
-      }, { status: 200, headers: {
+      }, { status: 503, headers: {
         "cache-control": "no-store", "x-tsl-edge-gateway": "cloudflare",
         "x-tsl-request-id": edgeRequestId, "x-tsl-upstream-status": "0",
       }});
@@ -291,7 +291,7 @@ export default {
         }));
       }
       return Response.json({
-        status: "ok",
+        status: upstreamOk ? "ok" : "degraded",
         component: "cloudflare_worker",
         worker: "trade-signal-lab",
         request_id: edgeRequestId,
@@ -301,7 +301,7 @@ export default {
         upstream_ok: upstreamOk,
         upstream_status: upstreamStatus,
       }, {
-        status: 200,
+        status: upstreamOk ? 200 : 503,
         headers: {
           "cache-control": "no-store",
           "x-tsl-edge-gateway": "cloudflare",
