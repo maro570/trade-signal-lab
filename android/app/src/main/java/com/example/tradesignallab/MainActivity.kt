@@ -1351,6 +1351,9 @@ private fun TradeDashboard() {
                                     } }
                                     result.onSuccess { status ->
                                         liveArmed = status.optBoolean("armed", false)
+                                        liveResearchOnly = status.optBoolean("research_only", false)
+                                        liveExecutionBlocker = status.optString("execution_blocker").ifBlank { status.optString("halted_reason").ifBlank { status.optString("last_reason") } }
+                                        if (liveResearchOnly) liveStatusText = "المحرك يعمل في وضع البحث فقط؛ لا توجد أوامر تداول. السبب: ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}"
                                         // Status is observational; it must never change the user's selected account.
                                         liveStatusText = "الحالة: " + (if (liveArmed) "مفعّل" else "متوقف") + " • الحساب: " + (if (liveAccountMode == "real") "حقيقي" else "تجريبي") + " • آخر قرار: " + status.optString("last_decision", "—")
                                     }.onFailure { liveStatusText = "تعذر جلب الحالة: " + (it.message ?: "خطأ اتصال") }
