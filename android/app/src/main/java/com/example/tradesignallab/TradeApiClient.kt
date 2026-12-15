@@ -98,6 +98,8 @@ object TradeApiClient {
         .build()
 
     /** Returns the health-check round-trip time in milliseconds or throws on an unhealthy response. */
+    fun serverHealth(baseUrl: String): JSONObject = getJson(baseUrl, "/health")
+
     fun checkServerHealth(baseUrl: String): Long {
         val startedAt = System.nanoTime()
         val req = Request.Builder().url(normalizedBase(baseUrl) + "/health").get().build()
@@ -451,7 +453,10 @@ object TradeApiClient {
 
     fun exnessAccountProfilesStatus(baseUrl: String): JSONObject = getJson(baseUrl, "/exness/accounts/status")
 
-    fun autoLiveStatus(baseUrl: String): JSONObject = getJson(baseUrl, "/exness/live/auto/status")
+    fun autoLiveStatus(baseUrl: String, accountMode: String): JSONObject {
+        require(accountMode in setOf("demo", "real")) { "اختر حساب Exness Demo أو Real." }
+        return getJson(baseUrl, "/exness/live/auto/status?account_mode=$accountMode")
+    }
 
     /** Switch accounts through the server; both sessions are disarmed while saved progress is retained. */
     fun autoLiveSelectAccount(baseUrl: String, accountMode: String): JSONObject {

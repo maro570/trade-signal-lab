@@ -591,3 +591,25 @@ def test_partial_legacy_migration_is_completed_without_overwriting_namespaced_va
         ).fetchone()
     assert marker == ("1",)
     assert legacy_instrument == ("GBPUSD",)
+
+
+
+def test_auto_live_status_reads_requested_profile_without_switching_active_account(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    import auto_live
+    import main
+
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "status-profile.sqlite3"))
+    auto_live.select_account("demo")
+    auto_live.set_state(armed="1", last_decision="DEMO_PROFILE")
+    with auto_live.account_scope("real"):
+        auto_live.set_state(armed="0", last_decision="REAL_PROFILE")
+
+    response = TestClient(main.app).get("/exness/live/auto/status?account_mode=real")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["account_mode"] == "real"
+    assert payload["last_decision"] == "REAL_PROFILE"
+    assert auto_live.active_account() == "demo"
+    assert auto_live.get_state()["last_decision"] == "DEMO_PROFILE"

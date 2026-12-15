@@ -727,3 +727,16 @@ def test_multiple_positions_refusal_does_not_pin_all_assets_scanner(tmp_path, mo
     assert state["scan_cursor"] == "1"
     assert state["scan_processed"] == "1"
     assert state["orders_sent"] == "0"
+
+
+def test_live_status_reports_account_scoped_execution_blockers(monkeypatch):
+    from fastapi.testclient import TestClient
+    import main
+    monkeypatch.setattr(main, "_auto_live_flags", lambda mode: f"{mode}-readiness-blocker")
+    payload = TestClient(main.app).get("/exness/live/status").json()
+    assert payload["automatic_execution_blocker_by_account"] == {
+        "demo": "demo-readiness-blocker",
+        "real": "real-readiness-blocker",
+    }
+    assert payload["daily_loss_guard_verified"] is False
+    assert payload["daily_loss_guard_status"] == "unverified_incomplete_exness_deal_history_pagination"
