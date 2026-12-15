@@ -25,16 +25,20 @@ def _db_path() -> Path:
     return Path(data_dir).expanduser() / "forecast_monitor.sqlite3" if data_dir else DEFAULT_DB
 
 
-def research_snapshot(limit: int = 10000) -> dict[str, Any]:
+def research_snapshot(limit: int = 10000, max_age_days: int = 365) -> dict[str, Any]:
     """Export a bounded, read-only, identifier-free snapshot for the isolated research worker."""
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10000:
         raise ValueError("research_snapshot_limit_must_be_between_1_and_10000")
+    if isinstance(max_age_days, bool) or not isinstance(max_age_days, int) or not 1 <= max_age_days <= 3650:
+        raise ValueError("research_snapshot_max_age_days_must_be_between_1_and_3650")
+    cutoff = int(time.time()) - max_age_days * 86400
+    window_start = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(cutoff))
     path = _db_path()
     if not path.is_file():
         return {
             "schema_version": 1, "source": "forecast_monitor_read_only",
             "status": "not_provided", "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "row_count": 0, "limit": limit, "truncated": False, "rows": [],
+            "row_count": 0, "limit": limit, "max_age_days": max_age_days, "window_start_utc": window_start, "truncated": False, "rows": [],
         }
     uri = path.resolve().as_uri() + "?mode=ro"
     conn = sqlite3.connect(uri, uri=True, timeout=5)
@@ -66,9 +70,10 @@ def research_snapshot(limit: int = 10000) -> dict[str, Any]:
                     WHERE actual_close IS NOT NULL AND ensemble_complete=1
                       AND account_mode IN ('demo','real')
                       AND timeframe IN ('1m','5m','15m','30m','1h','4h')
+                      AND COALESCE(resolved_at,created_at) >= ?
                     ORDER BY COALESCE(target_timestamp,resolved_at,created_at) DESC
                     LIMIT ?"""
-        rows = [dict(row) for row in conn.execute(query, (limit + 1,))]
+        rows = [dict(row) for row in conn.execute(query, (cutoff, limit + 1))]
         truncated = len(rows) > limit
         rows = rows[:limit]
         rows.reverse()
@@ -79,6 +84,8 @@ def research_snapshot(limit: int = 10000) -> dict[str, Any]:
             "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "row_count": len(rows),
             "limit": limit,
+            "max_age_days": max_age_days,
+            "window_start_utc": window_start,
             "truncated": truncated,
             "rows": rows,
         }
