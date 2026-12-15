@@ -45,12 +45,12 @@ Make Trade Signal Lab a reliable, professional Exness-first trading research and
 - Do not change credentials, APP_CONFIG_TOKEN, signing keys, or deployment secrets.
 - Do not claim an APK is an installable update unless it is signed with the existing production key and its package/version identity is verified.
 
-## Current evidence and findings
+## Current evidence and findings (refreshed 2026-12-15)
 
-- CircleCI pipeline #2 on main/abbc2fd completed successfully: backend-checks, desloppify-audit command, and android-debug-apk all passed; a test-only debug APK artifact exists.
-- The Desloppify command passed but its report still shows 286 open issues and 31 Python security findings; Android scan reports two structural findings. The current job does not upload the detailed findings as artifacts.
-- The CircleCI Android job currently assembles a debug APK but does not run Android unit tests or Android lint.
-- The CircleCI workflow does not validate the Cloudflare Worker, while the equivalent GitHub Actions workflow may be unavailable due account billing limits.
+- Backend regression previously passed with 666 tests on the recorded code commit.
+- GitHub Actions Python critical Ruff, targeted Mypy and Cloudflare Worker security checks passed; Gitleaks passed on the validated Android/UI commit.
+- Android unit tests, lintDebug and assembleDebug passed on app commit `5a4b8df`; the unsigned debug APK is test-only.
+- The current CI provider is GitHub Actions only. Blitz server build/deployment remains a separate final stage and has not been verified from this session.
 - docs/STRATEGY_ENGINE_CONTROL_AND_RESEARCH.md is stale: it says four engines minimum/five by default and says a subset is launched. Current code and tests require all eight approved engines.
 - The Android app already has a four-stage operational progress card and a dark navy/emerald theme, but the primary dashboard remains concentrated in a very large MainActivity.kt and the progress card does not expose each engine's live state.
 - The deployed Cloudflare Worker is an edge proxy to the Blitz backend, not a local LLM host. Its logs are enabled; traces remain disabled. Live query-string redaction was corrected to true while preserving existing logging and sampling settings.
@@ -59,16 +59,16 @@ Make Trade Signal Lab a reliable, professional Exness-first trading research and
 
 1. **Bulk merge old feature branches:** rejected. Several UI and Exness branches are hundreds of commits behind main and diverged; wholesale merging risks reverting current safety, signing, and backend work.
 2. **Direct edits to main and live services:** rejected. This makes regressions difficult to isolate and rollback.
-3. **Incremental hardening on a dedicated branch with CircleCI verification:** selected. Keep main as the deployment baseline, implement small independently testable batches, run CircleCI on each batch, and merge only reviewed green changes. This is the safest path for a trading application.
+3. **Incremental hardening directly on main with GitHub Actions verification:** current user-directed policy. Keep changes small and independently testable, commit only to `main`, and rely on the relevant GitHub Actions checks. The Blitz server remains the final separate delivery step.
 
 ## Delivery phases
 
 ### Phase 1 — CI truthfulness and audit evidence
-- Export Desloppify status, open findings, and priority queue as CircleCI artifacts.
+- Export Desloppify status, open findings, and priority queue as GitHub Actions artifacts.
 - Add Android unit-test and lint tasks to the debug build job.
-- Add Cloudflare Worker syntax and Wrangler dry-run validation to CircleCI.
+- Keep Cloudflare Worker syntax and security validation in GitHub Actions.
 - Correct the stale eight-engine contract documentation.
-- Verify the pipeline and artifact outputs before proceeding.
+- Verify the relevant GitHub Actions runs and artifact outputs before proceeding.
 
 ### Phase 2 — Security triage and fixes
 - Retrieve all detailed scanner findings from the new artifacts.
@@ -99,7 +99,7 @@ Make Trade Signal Lab a reliable, professional Exness-first trading research and
 
 ## Acceptance criteria
 
-- CircleCI exposes downloadable quality reports and validates Python, Android, and Cloudflare.
+- GitHub Actions validates Python, Android, Cloudflare and secret scanning; Blitz deployment is performed last and verified separately.
 - The current eight-engine contract is documented correctly and tested.
 - No regression in Exness-only scope, six timeframes, risk limits, manual approval, or Demo/Real separation.
 - Security findings are individually triaged with source evidence and regression tests for confirmed issues.
