@@ -1201,6 +1201,7 @@ private fun TradeDashboard() {
                     val previous = prefs.getInt(orderCounterKey, -1)
 
                     liveArmed = status.optBoolean("armed", false)
+                    autoLiveStatusPayload = status
                     if (liveArmed) {
                         realAutoExecuteWithoutApproval =
                             !status.optBoolean("require_trade_approval", true)
