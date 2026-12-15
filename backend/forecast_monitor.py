@@ -50,7 +50,7 @@ def research_snapshot(limit: int = 10000, max_age_days: int = 365) -> dict[str, 
             return {
                 "schema_version": 1, "source": "forecast_monitor_read_only",
                 "status": "not_provided", "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                "row_count": 0, "limit": limit, "truncated": False, "rows": [],
+                "row_count": 0, "limit": limit, "max_age_days": max_age_days, "window_start_utc": window_start, "truncated": False, "rows": [],
             }
         columns = {row["name"] for row in conn.execute(
             "PRAGMA table_info(forecast_observations)")}
