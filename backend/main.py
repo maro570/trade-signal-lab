@@ -716,6 +716,32 @@ def _get_latest_android_release():
             "release_notes": body[:1800]}
 
 
+@app.get("/app/config")
+def app_config_endpoint():
+    """Non-secret configuration the app loads so the user only types account and API key.
+
+    Credentials are never part of this payload: the admin, live-confirmation,
+    provider and broker secrets stay on the server and the privileged calls that
+    need them happen here. The block also states, per value the app needs, whether
+    it comes from the build, from the user or from the server.
+    """
+    import app_config as app_config_module
+    import engine_config_store
+    import strategy_engine
+
+    try:
+        provider_state = ai_provider_status()
+        providers = ai_provider_router.available_providers(provider_state)
+    except Exception:  # provider telemetry must never block the app configuration
+        providers = []
+    return app_config_module.build_app_config(
+        profiles=exness_profile_status(),
+        engines=engine_config_store.ENGINE_IDS,
+        strategies=strategy_engine.STRATEGIES,
+        providers=providers,
+    )
+
+
 @app.get("/app-update/latest")
 def app_update_latest(x_admin_token: str = Header(default="")):
     if not _admin_token_matches(x_admin_token):
