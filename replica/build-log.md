@@ -9,3 +9,5 @@
 - 2026-12-15 — Removed the unused CircleCI configuration and setup guide; GitHub Actions is the sole retained CI provider.
 - 2026-12-15 — Clarified delivery order: validate backend/research/Android/security first; Blitz server build and deployment are the final separately triggered stage.
 - 2026-12-15 — Refreshed parity evidence: Android unit tests, lintDebug and assembleDebug passed in GitHub Actions run 49424676736; production Blitz deployment and connected Exness Demo lifecycle remain unverified.
+
+- 2026-12-15 — Graphify review found duplicate Exness history-limit parsers in Demo/Real sync. Extracted the two pure parsers into `backend/history_sync_common.py`, preserved module-level compatibility exports, and added regression tests; GitHub Actions validation is running for the resulting `main` commit.
