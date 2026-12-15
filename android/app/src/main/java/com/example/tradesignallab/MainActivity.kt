@@ -1939,7 +1939,7 @@ private fun TradeDashboard() {
                                             scope.launch {
                                                 val result = withContext(Dispatchers.IO) { runCatching {
                                                     TradeApiClient.setApiToken(backendApiToken)
-                                                    TradeApiClient.autoLiveApprove(baseUrl, liveConfirmToken, candidate.optString("candidate_id"))
+                                                    TradeApiClient.autoLiveApprove(baseUrl, liveConfirmToken, candidate.optString("candidate_id"), candidate.optString("account_mode"))
                                                 } }
                                                 result.onSuccess { payload ->
                                                     pendingTradeCandidate = null
@@ -1956,7 +1956,7 @@ private fun TradeDashboard() {
                                             scope.launch {
                                                 val result = withContext(Dispatchers.IO) { runCatching {
                                                     TradeApiClient.setApiToken(backendApiToken)
-                                                    TradeApiClient.autoLiveReject(baseUrl, candidate.optString("candidate_id"))
+                                                    TradeApiClient.autoLiveReject(baseUrl, candidate.optString("candidate_id"), candidate.optString("account_mode"))
                                                 } }
                                                 result.onSuccess {
                                                     pendingTradeCandidate = null
