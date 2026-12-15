@@ -114,6 +114,7 @@ def initialize_store() -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_forecast_lookup ON forecast_observations(symbol, timeframe, model, created_at)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_forecast_pending ON forecast_observations(actual_close, target_timestamp)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_forecast_regime ON forecast_observations(market_regime, resolved_at)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_forecast_evidence ON forecast_observations(account_mode,evidence_source,ensemble_complete,actual_close)")
 
 
 def record_forecast(*, symbol: str, timeframe: str, model: str,
