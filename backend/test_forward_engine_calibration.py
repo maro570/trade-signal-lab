@@ -284,3 +284,56 @@ def test_forecast_performance_api_scopes_metrics_to_selected_account(monkeypatch
     import pytest
     with pytest.raises(main.HTTPException):
         main.forecast_performance(timeframe="1d", account_mode="demo")
+
+
+def test_forward_learning_health_flags_stalled_resolution(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_RESEARCH_DB", str(tmp_path / "stalled-learning.sqlite3"))
+    now = int(time.time())
+    forecast_monitor.record_forecast(
+        symbol="EURUSD", timeframe="15m", model="chronos_2", horizon_candles=1,
+        origin_close=1.1, forecast_close=1.11, target_timestamp=now - 7200,
+        source_key="stalled-resolution", account_mode="demo", ensemble_complete=True,
+    )
+    forecast_monitor.record_forecast(
+        symbol="GBPUSD", timeframe="15m", model="chronos_2", horizon_candles=1,
+        origin_close=1.1, forecast_close=1.11, target_timestamp=now + 3600,
+        source_key="still-collecting", account_mode="demo", ensemble_complete=True,
+    )
+
+    report = performance_report(account_mode="demo")
+    health = report["learning_health"]
+
+    assert health["status"] == "stalled"
+    assert health["overdue_pending_samples"] == 1
+    assert health["pending_samples"] == 2
+    assert health["resolved_samples"] == 0
+    assert health["oldest_overdue_age_seconds"] >= 7200
+    assert health["last_resolved_at"] is None
+
+
+def test_forward_learning_health_distinguishes_collecting_from_learning(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_RESEARCH_DB", str(tmp_path / "collecting-learning.sqlite3"))
+    now = int(time.time())
+    pending = forecast_monitor.record_forecast(
+        symbol="EURUSD", timeframe="1h", model="chronos_2", horizon_candles=2,
+        origin_close=1.1, forecast_close=1.11, target_timestamp=now + 7200,
+        source_key="collecting-health", account_mode="demo", ensemble_complete=True,
+    )
+    assert performance_report(account_mode="demo")["learning_health"]["status"] == "collecting"
+
+    forecast_monitor.resolve_forecast(pending["id"], 1.12)
+    health = performance_report(account_mode="demo")["learning_health"]
+
+    assert health["status"] == "learning"
+    assert health["resolved_samples"] == 1
+    assert health["pending_samples"] == 0
+    assert health["overdue_pending_samples"] == 0
+    assert health["last_resolved_at"] is not None
+
+
+def test_forward_learning_health_reports_no_evidence_before_any_forecast(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_RESEARCH_DB", str(tmp_path / "empty-learning.sqlite3"))
+    health = performance_report(account_mode="demo")["learning_health"]
+    assert health["status"] == "no_evidence"
+    assert health["resolved_samples"] == 0
+    assert health["pending_samples"] == 0

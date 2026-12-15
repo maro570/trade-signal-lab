@@ -242,6 +242,51 @@ def _model_diagnostics(rows: list[dict[str, Any]], *, minimum_samples: int,
             "ranking_scope_warning": "Compare only within the same symbol, timeframe, horizon, and data source. This report does not normalize away differences in forecast setup."}
 
 
+def _overdue_pending(conn: sqlite3.Connection, pending_sql: str,
+                     pending_params: list[Any], now: int) -> tuple[int, int | None]:
+    """Count verified forecasts whose target candle passed long ago and never resolved."""
+    rows = conn.execute(
+        f"SELECT timeframe,target_timestamp FROM forecast_observations "
+        f"WHERE {pending_sql} AND target_timestamp IS NOT NULL", pending_params).fetchall()
+    overdue = 0
+    oldest = None
+    for row in rows:
+        try:
+            target = int(row["target_timestamp"])
+        except (TypeError, ValueError):
+            continue
+        grace = 3 * _TIMEFRAME_SECONDS.get(str(row["timeframe"]), 3600)
+        if target + grace <= now:
+            overdue += 1
+            oldest = max(oldest or 0, now - target)
+    return overdue, oldest
+
+
+def _learning_health(*, resolved_total: int, pending: int, overdue_pending: int,
+                     oldest_overdue_age_seconds: int | None,
+                     last_resolved_at: int | None) -> dict[str, Any]:
+    """State the forward-learning pipeline plainly: stalled is not the same as collecting."""
+    if overdue_pending:
+        status = "stalled"
+        note = ("Verified forecasts passed their target candle without resolving, so learning "
+                "has stopped for these markets; resume scanning the same symbol and timeframe.")
+    elif resolved_total:
+        status = "learning"
+        note = "Verified forward outcomes are resolving and can support engine comparison."
+    elif pending:
+        status = "collecting"
+        note = "Verified forecasts are journaled and waiting for their target candles."
+    else:
+        status = "no_evidence"
+        note = ("No verified forward outcome has ever been journaled; engine weights cannot "
+                "learn until complete eight-engine batches run on new closed candles.")
+    return {"status": status, "resolved_samples": int(resolved_total),
+            "pending_samples": int(pending),
+            "overdue_pending_samples": int(overdue_pending),
+            "oldest_overdue_age_seconds": oldest_overdue_age_seconds,
+            "last_resolved_at": last_resolved_at, "note": note}
+
+
 def performance_report(*, symbol: str | None = None, timeframe: str | None = None,
                        model: str | None = None, market_regime: str | None = None,
                        horizon_candles: int | None = None, limit: int = 500, minimum_samples: int = 30,
@@ -274,6 +319,12 @@ def performance_report(*, symbol: str | None = None, timeframe: str | None = Non
         unverified_legacy = conn.execute(
             f"SELECT COUNT(*) FROM forecast_observations WHERE {legacy_sql}", params[:-1]
         ).fetchone()[0]
+        now = int(time.time())
+        resolved_total = conn.execute(
+            f"SELECT COUNT(*) FROM forecast_observations WHERE {where}", params[:-1]).fetchone()[0]
+        last_resolved_at = conn.execute(
+            f"SELECT MAX(resolved_at) FROM forecast_observations WHERE {where}", params[:-1]).fetchone()[0]
+        overdue_pending, oldest_overdue_age = _overdue_pending(conn, pending_sql, pending_params, now)
     completed = [dict(r) for r in rows]
 
     def grouped(key_fn):
@@ -300,6 +351,11 @@ def performance_report(*, symbol: str | None = None, timeframe: str | None = Non
         "model_diagnostics": _model_diagnostics(completed, minimum_samples=minimum_samples,
                                                 recent_window=recent_window),
         "pending_observations": pending,
+        "learning_health": _learning_health(
+            resolved_total=resolved_total, pending=int(pending),
+            overdue_pending=overdue_pending,
+            oldest_overdue_age_seconds=oldest_overdue_age,
+            last_resolved_at=last_resolved_at),
         "unverified_legacy_observations": int(unverified_legacy),
         "records": completed,
         "execution": "forward_calibration_only",
