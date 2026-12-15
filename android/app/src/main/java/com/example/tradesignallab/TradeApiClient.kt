@@ -1,8 +1,6 @@
 package com.example.tradesignallab
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
@@ -70,8 +68,8 @@ object SecureTokenStore {
 
 internal object BlitzSleepGate {
     const val USER_MESSAGE = "بجهز السيرفر، ثانية"
-    const val DEFAULT_RETRY_AFTER_SECONDS = 30L
-    const val MAX_RETRY_AFTER_SECONDS = 900L
+    const val DEFAULT_RETRY_AFTER_SECONDS = 15L
+    const val MAX_RETRY_AFTER_SECONDS = 60L
 
     fun isAsleep(header: String?): Boolean = header.equals("asleep", ignoreCase = true)
 
@@ -121,7 +119,6 @@ object TradeApiClient {
         apiToken = token?.trim().orEmpty()
     }
 
-    @Volatile private var wakeContext: Context? = null
     private val wakeLock = Any()
     private val sharedConnectionPool = okhttp3.ConnectionPool(4, 5, TimeUnit.MINUTES)
 
@@ -132,7 +129,7 @@ object TradeApiClient {
         .connectionPool(sharedConnectionPool)
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(75, TimeUnit.SECONDS)
-        .callTimeout(20, TimeUnit.MINUTES)
+        .callTimeout(150, TimeUnit.SECONDS)
         .addInterceptor(BlitzSleepGateInterceptor { request, retryAfter ->
             wakeAndWaitForBlitz(request, retryAfter)
             Unit
@@ -155,10 +152,6 @@ object TradeApiClient {
 
     /** Returns the health-check round-trip time in milliseconds or throws on an unhealthy response. */
     fun serverHealth(baseUrl: String): JSONObject = getJson(baseUrl, "/health")
-
-    fun setWakeContext(context: Context) {
-        wakeContext = context.applicationContext
-    }
 
     fun checkServerHealth(baseUrl: String): Long {
         val startedAt = System.nanoTime()
@@ -206,36 +199,34 @@ object TradeApiClient {
                 .build()
                 .toString()
                 .trimEnd('/')
-            // If another request woke the app while this one was waiting for the lock,
-            // skip opening another browser tab and retry the original request now.
-            try {
-                return checkServerHealth(baseUrl)
-            } catch (_: Exception) {
-                // The original response confirmed the sleep gate. A transient probe
-                // failure must not prevent the one browser wake attempt.
-            }
-            val context = wakeContext ?: throw java.io.IOException(BlitzSleepGate.USER_MESSAGE)
-            try {
-                openBlitzWakePage(context, baseUrl)
-                Thread.sleep(TimeUnit.SECONDS.toMillis(retryAfterSeconds))
-                return checkServerHealth(baseUrl)
-            } catch (interrupted: InterruptedException) {
-                Thread.currentThread().interrupt()
-                throw java.io.IOException(BlitzSleepGate.USER_MESSAGE, interrupted)
-            } catch (error: Exception) {
-                throw java.io.IOException(BlitzSleepGate.USER_MESSAGE, error)
+            // The original gated request has already triggered the host wake path.
+            // Poll the HTTP health endpoint briefly; never launch an external browser
+            // from an Android background request and never wait the full 900 seconds.
+            val waitSeconds = retryAfterSeconds.coerceAtMost(BlitzSleepGate.MAX_RETRY_AFTER_SECONDS)
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(waitSeconds)
+            while (true) {
+                try {
+                    return checkServerHealth(baseUrl)
+                } catch (_: Exception) {
+                    // Keep probing only within this single bounded wake window.
+                }
+                val remainingNanos = deadline - System.nanoTime()
+                if (remainingNanos <= 0) {
+                    throw java.io.IOException(BlitzSleepGate.USER_MESSAGE)
+                }
+                try {
+                    val pauseMillis = minOf(5_000L, TimeUnit.NANOSECONDS.toMillis(remainingNanos).coerceAtLeast(1L))
+                    Thread.sleep(pauseMillis)
+                } catch (interrupted: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw java.io.IOException(BlitzSleepGate.USER_MESSAGE, interrupted)
+                }
             }
         }
     }
 
     /** Opens the Blitz app address in a real browser navigation. On the free plan,
      * programmatic API/uptime requests do not wake a sleeping app; a browser visit does. */
-    fun openBlitzWakePage(context: Context, baseUrl: String) {
-        val wakeUrl = normalizedBase(baseUrl) + "/health"
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(wakeUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
-    }
-
     /** Polls readiness after the browser-triggered wake; never treats the wake request itself as success. */
     fun waitForServerHealth(baseUrl: String, timeoutMs: Long = 120_000L): Long {
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
