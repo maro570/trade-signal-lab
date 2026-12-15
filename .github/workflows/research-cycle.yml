@@ -1,0 +1,65 @@
+name: Isolated research cycle
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: isolated-research-cycle
+  cancel-in-progress: false
+
+jobs:
+  research-cycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch read-only snapshot, benchmark, and upload sanitized evidence
+        env:
+          TSL_PUBLIC_EDGE_URL: ${{ vars.TSL_PUBLIC_EDGE_URL }}
+          TSL_RESEARCH_WORKER_TOKEN: ${{ secrets.TSL_RESEARCH_WORKER_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TSL_PUBLIC_EDGE_URL" ] || [ -z "$TSL_RESEARCH_WORKER_TOKEN" ]; then
+            echo "Research cycle not run: configure the TSL_PUBLIC_EDGE_URL repository variable and the scoped TSL_RESEARCH_WORKER_TOKEN secret." >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::Isolated research worker is not configured; no data was fetched or uploaded."
+            exit 0
+          fi
+          case "$TSL_PUBLIC_EDGE_URL" in
+            https://*) ;;
+            *) echo "TSL_PUBLIC_EDGE_URL must be HTTPS" >&2; exit 1 ;;
+          esac
+          EDGE_BASE="${TSL_PUBLIC_EDGE_URL%/}"
+          export TSL_RESEARCH_SNAPSHOT_API_URL="$EDGE_BASE/ai/supervisor/research-snapshot"
+          export TSL_RESEARCH_EVIDENCE_API_URL="$EDGE_BASE/ai/supervisor/research-evidence"
+          OUTPUT_DIR="$RUNNER_TEMP/tsl-research-output"
+          python research/run_research_cycle.py \
+            --snapshot-url "$TSL_RESEARCH_SNAPSHOT_API_URL" \
+            --output-dir "$OUTPUT_DIR" \
+            --upload
+          python - "$OUTPUT_DIR/ai-evidence-bundle.json" <<'PY'
+          import json, sys
+          from pathlib import Path
+          bundle = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          reports = bundle.get("reports", {})
+          lines = ["## Isolated research cycle", ""]
+          for name, report in sorted(reports.items()):
+              lines.append(f"- {name}: {report.get('status', 'unknown')}")
+          lines.extend(["", "Read-only forecast snapshot; sanitized aggregate evidence uploaded.",
+                        "No broker credentials, raw trades, production settings, or order execution."])
+          Path(__import__("os").environ["GITHUB_STEP_SUMMARY"]).write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PY
+          rm -f "$OUTPUT_DIR/forecast-snapshot.sqlite3"
