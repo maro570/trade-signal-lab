@@ -19,6 +19,10 @@
 
 إذا غاب `TSL_CONTROL_TOKEN` أو كان أقصر من 32 حرفًا، يعيد الجسر 503 ويظل مغلقًا.
 
+## حالة إعداد MCP الحالية
+
+فحص Cloudflare في 2026-12-15 وجد أن `TSL_CONTROL_TOKEN` غير موجود ضمن أسرار Worker. لذلك تظل مسارات MCP مغلقة بأمان حتى يُضبط سر مستقل واحد على Blitz وCloudflare Worker. لا تعِد استخدام `TSL_API_TOKEN` أو `APP_CONFIG_TOKEN`، ولا تضع قيمة السر في Git أو APK أو المحادثات.
+
 ## عنوان الحافة العامة
 
 عنوان Cloudflare Worker المنشور:
