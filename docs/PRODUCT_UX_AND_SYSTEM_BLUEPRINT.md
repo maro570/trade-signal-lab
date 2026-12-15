@@ -109,7 +109,7 @@ Unknown provenance is not treated as Demo. A successful Cloudflare edge health p
 
 ## Delivery sequence and definition of done
 
-1. **Reliability baseline** — backend tests, Android unit tests/lint, Cloudflare Worker checks, schema/migration review, and a current CircleCI pipeline.
+1. **Reliability baseline** — backend tests, Android unit tests/lint, Cloudflare Worker checks, schema/migration review, and passing GitHub Actions validation.
 2. **Navigation and screen correctness** — every declared route has a real destination, deep links open the right screen, and back navigation behaves predictably.
 3. **Workflow UX** — staged progress, source/provenance labels, dedicated analysis history, empty/error/loading states, and proposal review.
 4. **Data correctness** — Demo/Real isolation tests, broker reconciliation tests, stale-data handling, and no false success indicators.
