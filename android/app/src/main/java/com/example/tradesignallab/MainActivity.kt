@@ -3521,7 +3521,7 @@ private fun TradeDashboard() {
                             Text("طريقة تنفيذ الصفقات", fontWeight = FontWeight.SemiBold)
                             Text("حساب Exness ${liveAccountMode.uppercase()} • " + if (realAutoExecuteWithoutApproval) "تنفيذ تلقائي للفرص المؤهلة بعد التأكيد." else "يتطلب موافقتك على كل صفقة.", style = MaterialTheme.typography.bodySmall)
                         }
-                        Switch(checked = realAutoExecuteWithoutApproval, onCheckedChange = { enabled -> if (enabled) showAutoExecutionConfirm = true else setAutomaticApproval(false) })
+                        Switch(checked = realAutoExecuteWithoutApproval, enabled = !liveResearchOnly, onCheckedChange = { enabled -> if (enabled) showAutoExecutionConfirm = true else setAutomaticApproval(false) })
                     }
                     Text(if (liveAccountMode == "real") "Real محمي بفحوص الخادم والمخاطر." else "Demo يخضع لفحوص الخادم والمخاطر.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     Surface(shape = MaterialTheme.shapes.large, color = Color(0xFF082A2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF12C995))) {
