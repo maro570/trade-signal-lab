@@ -129,7 +129,10 @@ object TradeApiClient {
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(75, TimeUnit.SECONDS)
         .callTimeout(20, TimeUnit.MINUTES)
-        .addInterceptor(BlitzSleepGateInterceptor(::wakeAndWaitForBlitz))
+        .addInterceptor(BlitzSleepGateInterceptor { request, retryAfter ->
+            wakeAndWaitForBlitz(request, retryAfter)
+            Unit
+        })
         .build()
 
     // A separate probe client deliberately has no sleep-gate interceptor, avoiding
@@ -171,19 +174,17 @@ object TradeApiClient {
     }
 
     /** Wake once through a real browser visit, honor Retry-After, then make one health retry. */
-    fun ensureServerReady(baseUrl: String, onWaking: (() -> Unit)? = null) {
+    fun ensureServerReady(baseUrl: String, onWaking: (() -> Unit)? = null): Long {
         try {
-            checkServerHealth(baseUrl)
-            return
+            return checkServerHealth(baseUrl)
         } catch (asleep: BlitzServerAsleepException) {
             synchronized(wakeLock) {
                 // Another request may already have completed the shared wake sequence.
                 try {
-                    checkServerHealth(baseUrl)
-                    return
+                    return checkServerHealth(baseUrl)
                 } catch (_: BlitzServerAsleepException) {
                     onWaking?.invoke()
-                    wakeAndWaitForBlitz(
+                    return wakeAndWaitForBlitz(
                         Request.Builder().url(normalizedBase(baseUrl) + "/health").get().build(),
                         asleep.retryAfterSeconds
                     )
@@ -192,7 +193,7 @@ object TradeApiClient {
         }
     }
 
-    private fun wakeAndWaitForBlitz(request: Request, retryAfterSeconds: Long) {
+    private fun wakeAndWaitForBlitz(request: Request, retryAfterSeconds: Long): Long {
         synchronized(wakeLock) {
             val baseUrl = request.url.newBuilder()
                 .encodedPath("/")
@@ -204,8 +205,7 @@ object TradeApiClient {
             // If another request woke the app while this one was waiting for the lock,
             // skip opening another browser tab and retry the original request now.
             try {
-                checkServerHealth(baseUrl)
-                return
+                return checkServerHealth(baseUrl)
             } catch (_: BlitzServerAsleepException) {
                 // Still asleep: this request owns the single wake attempt.
             }
@@ -213,7 +213,7 @@ object TradeApiClient {
             try {
                 openBlitzWakePage(context, baseUrl)
                 Thread.sleep(TimeUnit.SECONDS.toMillis(retryAfterSeconds))
-                checkServerHealth(baseUrl)
+                return checkServerHealth(baseUrl)
             } catch (interrupted: InterruptedException) {
                 Thread.currentThread().interrupt()
                 throw java.io.IOException(BlitzSleepGate.USER_MESSAGE, interrupted)
