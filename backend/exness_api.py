@@ -110,9 +110,13 @@ def _load_private_key(value: str) -> Ed25519PrivateKey:
         if not isinstance(key, Ed25519PrivateKey):
             raise ExnessConfigError("EXN_PRIVATE_KEY must be an Ed25519 PKCS#8 key")
         return key
-    if not re.fullmatch(r"[0-9a-fA-F]{128}", value):
+    # Clipboard/text-area pastes may wrap the 128-hex Exness key across lines.
+    # Removing ASCII whitespace preserves the exact 64 key bytes and does not
+    # accept Base64, a public key, or a seed-only value.
+    compact = re.sub(r"[ \\t\\r\\n]+", "", value)
+    if not re.fullmatch(r"[0-9a-fA-F]{128}", compact):
         raise ExnessConfigError("EXN_PRIVATE_KEY must be 128 hex characters or unencrypted Ed25519 PKCS#8 PEM")
-    raw = bytes.fromhex(value)
+    raw = bytes.fromhex(compact)
     key = Ed25519PrivateKey.from_private_bytes(raw[:32])
     public = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     if public != raw[32:]:
