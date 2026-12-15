@@ -833,9 +833,12 @@ async def exness_api_configure(request: Request, x_admin_token: str = Header(def
         raise HTTPException(400, "Invalid configuration request")
     if not isinstance(data, dict): raise HTTPException(422, "Invalid Exness configuration")
     api_key = data.get("api_key"); private_key = data.get("private_key")
-    account_id = data.get("account_id"); gateway = data.get("gateway")
-    if not all(isinstance(v, str) for v in (api_key, private_key, account_id, gateway)):
-        raise HTTPException(422, "Provide API key, private key, account ID and Gateway URL")
+    account_id = data.get("account_id")
+    gateway = os.getenv("EXN_DISCOVERY_BASE_URL", "").strip()
+    if not all(isinstance(v, str) for v in (api_key, private_key, account_id)):
+        raise HTTPException(422, "أكمل مفتاح API والمفتاح الخاص ورقم الحساب.")
+    if not gateway:
+        raise HTTPException(409, "عنوان بوابة Exness غير مضبوط في إعدادات الخادم.")
     if not 8 <= len(api_key) <= 512 or api_key != api_key.strip():
         raise HTTPException(422, "Exness API key format is invalid")
     if not 1 <= len(private_key) <= 4096:
@@ -867,40 +870,6 @@ def exness_accounts_status():
     """Return Demo/Real profile presence without exposing account identifiers or secrets."""
     return {"broker": "Exness", "profiles": exness_profile_status(),
             "secrets_returned": False, "execution": "not_changed"}
-
-
-@app.get("/exness/accounts/{account_mode}/gateway")
-def exness_account_gateway(account_mode: str, request: Request,
-        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    """Return only the saved DNS-widget Gateway to the authenticated app; never return credentials."""
-    if account_mode not in {"demo", "real"}:
-        raise HTTPException(422, detail="account_mode must be demo or real")
-    if not _admin_token_configured():
-        raise HTTPException(503, detail="Admin token is not configured on the backend")
-    if not _admin_token_matches(x_admin_token):
-        raise HTTPException(403, detail="Invalid app configuration token")
-    if not _request_uses_https(request) and (request.client.host if request.client else "") not in {"127.0.0.1", "::1", "testclient"}:
-        raise HTTPException(400, detail="Exness Gateway may only be read over HTTPS")
-    profile_state = exness_profile_status().get(account_mode, {})
-    if not profile_state.get("configured", False):
-        return {"broker": "Exness", "account_mode": account_mode,
-                "configured": False, "gateway_valid": False, "gateway": None,
-                "credentials_returned": False}
-    if not profile_state.get("gateway_valid", False):
-        return {"broker": "Exness", "account_mode": account_mode,
-                "configured": True, "gateway_valid": False, "gateway": None,
-                "credentials_returned": False}
-    try:
-        from exness_api import _discovery_gateway_url
-        profile = get_exness_profile(account_mode)
-        gateway = _discovery_gateway_url(profile.get("gateway", ""))
-    except (ValueError, KeyError):
-        return {"broker": "Exness", "account_mode": account_mode,
-                "configured": True, "gateway_valid": False, "gateway": None,
-                "credentials_returned": False}
-    return {"broker": "Exness", "account_mode": account_mode,
-            "configured": True, "gateway_valid": True, "gateway": gateway,
-            "credentials_returned": False}
 
 
 @app.post("/exness/accounts/{account_mode}/configure")
