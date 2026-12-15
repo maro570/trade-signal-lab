@@ -47,8 +47,6 @@ def _read_oom_kill_count() -> int | None:
                     values[parts[0]] = int(parts[1])
             if "oom_kill" in values:
                 return values["oom_kill"]
-            if "under_oom" in values:
-                return values["under_oom"]
         except OSError:
             continue
     return None
