@@ -62,6 +62,32 @@ def _bounded_int(name: str, default: int, minimum: int, maximum: int) -> int:
     return min(max(value, minimum), maximum)
 
 
+def _edge_proxy_gate(request: Request) -> JSONResponse | None:
+    """Optionally require the shared Worker secret before accepting public API traffic."""
+    if not _truthy(os.getenv("TSL_REQUIRE_EDGE_PROXY")) or request.url.path in _EXEMPT:
+        return None
+    client_host = request.client.host if request.client else ""
+    if client_host in {"127.0.0.1", "::1", "localhost"}:
+        return None
+    expected = os.getenv("TSL_EDGE_ORIGIN_SECRET", "").strip()
+    if len(expected) < 32:
+        return JSONResponse(
+            _error_payload(503, "edge_proxy_auth_misconfigured",
+                           "Trusted edge proxy authentication is not configured",
+                           request_id=_safe_request_id(request)),
+            status_code=503,
+        )
+    supplied = request.headers.get("x-tsl-edge-secret", "").strip()
+    if not supplied or not hmac.compare_digest(supplied, expected):
+        return JSONResponse(
+            _error_payload(403, "trusted_edge_required",
+                           "Requests must pass through the trusted Cloudflare edge",
+                           request_id=_safe_request_id(request)),
+            status_code=403,
+        )
+    return None
+
+
 class _RequestBodyTooLarge(Exception):
     """Raised when streamed request bytes exceed the configured perimeter cap."""
 
@@ -121,6 +147,9 @@ def install_security(app: FastAPI) -> None:
     @app.middleware("http")
     async def perimeter(request: Request, call_next):
         path = request.url.path
+        edge_denied = _edge_proxy_gate(request)
+        if edge_denied is not None:
+            return edge_denied
         if path != "/health" and (not _truthy(os.getenv("TSL_ALLOW_INSECURE_LOCAL_DEV")) or _truthy(os.getenv("TSL_REQUIRE_AUTH"))):
             expected = os.getenv("TSL_API_TOKEN", "").strip()
             supplied = request.headers.get("x-api-key", "")
