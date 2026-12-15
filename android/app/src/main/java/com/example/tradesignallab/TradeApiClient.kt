@@ -146,7 +146,7 @@ object TradeApiClient {
             val request = chain.request()
             val response = chain.proceed(request)
             val gate = response.header("x-blitz-gate")
-            val body = if (gate.equals("asleep", ignoreCase = true)) {
+            val body = if (gate.equals("asleep", ignoreCase = true) || response.code == 503) {
                 runCatching { response.peekBody(16 * 1024).string() }.getOrDefault("")
             } else ""
             if (!isBlitzSleepResponse(gate, body)) {
@@ -159,7 +159,7 @@ object TradeApiClient {
                 wakeAndWaitForServerHealth(baseUrl, retryAfter)
                 val retried = chain.proceed(request)
                 val retryGate = retried.header("x-blitz-gate")
-                val retryBody = if (retryGate.equals("asleep", ignoreCase = true)) {
+                val retryBody = if (retryGate.equals("asleep", ignoreCase = true) || retried.code == 503) {
                     runCatching { retried.peekBody(16 * 1024).string() }.getOrDefault("")
                 } else ""
                 if (isBlitzSleepResponse(retryGate, retryBody)) {
