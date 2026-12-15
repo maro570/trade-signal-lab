@@ -35,3 +35,46 @@ def test_engine_config_rejects_unsafe_or_stale_settings(tmp_path, monkeypatch):
     payload["engines"]["tirex"]["weight"] = 1.0
     with pytest.raises(ValueError, match="revision_conflict"):
         store.save_config({"global": config["global"], "engines": config["engines"]}, 1)
+
+
+# The frames a row written before 16 December 2026 carries. They are here only as
+# the legacy input under test; the catalog no longer contains 30m or 4h.
+LEGACY_STORED_FRAMES = ["1m", "5m", "15m", "30m", "1h", "4h"]
+REMOVED_FRAMES = ("30m", "4h")
+
+
+def test_legacy_row_is_migrated_to_the_full_engine_gate_and_current_catalog(tmp_path, monkeypatch):
+    db_path = tmp_path / "engine.sqlite3"
+    monkeypatch.setenv("TSL_ENGINE_CONFIG_DB_PATH", str(db_path))
+    store.get_config()  # creates the schema
+    import json, sqlite3
+    legacy = {
+        "global": {"minimum_active_engines": 5, "maximum_dispersion_pct": 2.0},
+        "engines": {key: {"enabled": True, "weight": 1.0, "timeframes": list(LEGACY_STORED_FRAMES)}
+                    for key in store.ENGINE_IDS},
+    }
+    db = sqlite3.connect(db_path)
+    db.execute("UPDATE engine_config SET revision=?, config_json=?, updated_at=? WHERE singleton=1",
+               (3, json.dumps(legacy, sort_keys=True), "2026-12-05T00:00:00+00:00"))
+    db.commit()
+    db.close()
+
+    migrated = store.get_config()
+
+    assert migrated["revision"] == 4
+    assert migrated["global"]["minimum_active_engines"] == 8
+    for engine in migrated["engines"].values():
+        assert engine["timeframes"] == ["1m", "5m", "15m", "1h"]
+        for removed in REMOVED_FRAMES:
+            assert removed not in engine["timeframes"]
+    assert store.history(5)[0]["reason"] == "minimum_active_engines_migrated_to_eight"
+    # A config that still names a removed frame is refused outright, so pruning on
+    # read is the only way such a row can reach a saveable state.
+    stale = {"global": migrated["global"],
+             "engines": {key: dict(value) for key, value in migrated["engines"].items()}}
+    stale["engines"]["chronos_2"]["timeframes"] = list(LEGACY_STORED_FRAMES)
+    with pytest.raises(ValueError, match="invalid_engine_timeframes"):
+        store.save_config(stale, 4)
+    # The migrated row itself is saveable through the normal route.
+    saved = store.save_config({"global": migrated["global"], "engines": migrated["engines"]}, 4)
+    assert saved["revision"] == 5

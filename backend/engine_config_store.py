@@ -107,6 +107,16 @@ def get_config() -> dict[str, Any]:
                     "execution": "research_only", "live_eligible": False}
         raw = json.loads(row["config_json"])
         changed = False
+        migrated_minimum = False
+        global_rules = raw.get("global")
+        if isinstance(global_rules, dict) and global_rules.get("minimum_active_engines") != len(ENGINE_IDS):
+            # A row written when fewer engines existed can carry a lower gate. The
+            # runtime and decision_fusion both require every engine to take part, and
+            # save_config refuses anything but that count, so a legacy row can never be
+            # saved again until it is migrated here.
+            global_rules["minimum_active_engines"] = len(ENGINE_IDS)
+            changed = True
+            migrated_minimum = True
         for engine in raw.get("engines", {}).values():
             frames = engine.get("timeframes", [])
             for frame in TIMEFRAMES:
@@ -124,7 +134,9 @@ def get_config() -> dict[str, Any]:
             now = datetime.now(timezone.utc).isoformat()
             encoded = json.dumps(raw, sort_keys=True, allow_nan=False)
             db.execute("INSERT INTO engine_config_history VALUES(?,?,?,?)",
-                       (revision, encoded, now, "timeframe_scope_sync_to_catalog"))
+                       (revision, encoded, now,
+                        "minimum_active_engines_migrated_to_eight" if migrated_minimum
+                        else "timeframe_scope_sync_to_catalog"))
             db.execute("UPDATE engine_config SET revision=?,config_json=?,updated_at=? WHERE singleton=1",
                        (revision, encoded, now))
             db.commit()
