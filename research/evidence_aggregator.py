@@ -82,7 +82,7 @@ def build_bundle(directory: Path) -> dict[str, Any]:
         try:
             raw_snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
             if isinstance(raw_snapshot, dict):
-                snapshot = {"status": "available", "summary": _safe(raw_snapshot)}
+                snapshot = {"status": raw_snapshot.get("status", "invalid"), "summary": _safe(raw_snapshot)}
             else:
                 snapshot = {"status": "invalid"}
         except (OSError, ValueError, json.JSONDecodeError):
