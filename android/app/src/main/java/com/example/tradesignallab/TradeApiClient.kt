@@ -91,8 +91,9 @@ object TradeApiClient {
     }
 
     internal fun isBlitzSleepResponse(gate: String?, body: String): Boolean {
-        val status = runCatching { JSONObject(body).optString("status") }.getOrDefault("")
-        return gate.equals("asleep", ignoreCase = true) || status.equals("asleep", ignoreCase = true)
+        val bodySignalsSleep = Regex("""["']status["']\\s*:\\s*["']asleep["']""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(body)
+        return gate.equals("asleep", ignoreCase = true) || bodySignalsSleep
     }
 
     internal fun parseBlitzRetryAfter(value: String?): Long =
