@@ -23,7 +23,7 @@ feature,area,priority,original,clone,notes
 "Unified API error envelope without exception leakage","api","must","TSL security PDF","yes","HTTP/validation/unexpected error handlers preserve legacy detail and hide exception text."
 "Shared multi-instance rate limiting","security","should","TSL security PDF","no","Current limit is process-local; gateway/shared store is still required for multiple replicas."
 "Gradual backend main.py decomposition","architecture","should","TSL security PDF","no","Still a large module; extract routes in bounded groups with behavior-preserving tests."
-"Android compile/lint/test on current main","delivery","must","TSL release requirements","no","Latest Android UI token changes have no completed CI result yet."
+"Android compile/lint/test on validated app commit","delivery","must","TSL release requirements","yes","Android unit tests, lintDebug and assembleDebug passed in GitHub Actions run 49424676736; unsigned debug APK is test-only."
 "Dedicated secrets and backward-compatible migration","security","must","PDF item 1","partial","TSL_ADMIN_TOKEN and TSL_LIVE_CONFIRMATION_TOKEN are separated; APP_CONFIG_TOKEN remains for legacy data and the final migration is not complete."
 "Default API authentication and protected documentation paths","security","must","PDF item 2","yes","Authentication is required by default and only /health is public in the perimeter middleware."
 "Cloudflare Worker never exposes backend token to clients","edge","must","PDF item 3","yes","Worker uses configured backend origin and server-side secret handling; secret scan and Worker security tests passed."
@@ -41,4 +41,4 @@ feature,area,priority,original,clone,notes
 "End-to-end Demo lifecycle and regression coverage","testing","must","PDF item 15","partial","Many regression tests exist; complete end-to-end broker lifecycle and latest Android validation remain unverified."
 
 "Hindsight-inspired account-scoped memory","learning","should","Hindsight retain/recall/reflect","partial","Retain/recall/reflect boundaries are designed over existing SQLite journals; no external Hindsight service or runtime was added."
-"CircleCI validation pipeline","delivery","should","CircleCI official Android and Python CI","partial","Four-job config added and YAML parsed locally; project connection and first CircleCI pipeline are not verified."
+"GitHub Actions validation with Blitz server last","delivery","should","TSL delivery policy","partial","Backend, Python/Worker, Android and secret-scan workflows exist and have passing evidence; Blitz build/deploy is a separate final step and its live result is not verified."
