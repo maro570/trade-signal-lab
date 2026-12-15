@@ -37,7 +37,9 @@ class TradeDashboardWidget : AppWidgetProvider() {
             val running = prefs.getBoolean("live_auto_monitor_enabled", false)
             val candidate = runCatching { JSONObject(prefs.getString("widget_pending_candidate", "{}") ?: "{}") }.getOrDefault(JSONObject())
             val candidateId = candidate.optString("candidate_id")
+            val candidateMode = candidate.optString("account_mode").lowercase()
             val hasCandidate = candidateId.isNotBlank()
+            val canDecideFromWidget = hasCandidate && candidateMode == "demo"
 
             views.setTextViewText(R.id.widget_connection, if (connected) "● متصل" else "● غير متصل")
             views.setTextColor(R.id.widget_connection, if (connected) 0xFF46DDB0.toInt() else 0xFFFF7888.toInt())
@@ -45,19 +47,19 @@ class TradeDashboardWidget : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_balance, "الرصيد: " + (prefs.getString("widget_balance_" + account.lowercase(), "—") ?: "—"))
             views.setTextViewText(R.id.widget_engine, if (running) "المراقبة تعمل" else "المراقبة متوقفة")
             views.setTextViewText(R.id.widget_candidate, if (hasCandidate) {
-                "${candidate.optString("instrument")}  •  ${candidate.optString("side").uppercase()}  •  ${candidate.optString("timeframe")}\nقوة ${candidate.optInt("score")}/100"
+                "${candidateMode.uppercase()} • ${candidate.optString("instrument")}  •  ${candidate.optString("side").uppercase()}  •  ${candidate.optString("timeframe")}\nقوة ${candidate.optInt("score")}/100"
             } else "لا توجد صفقة تنتظر موافقتك")
-            views.setViewVisibility(R.id.widget_approve, if (hasCandidate) View.VISIBLE else View.GONE)
-            views.setViewVisibility(R.id.widget_reject, if (hasCandidate) View.VISIBLE else View.GONE)
+            views.setViewVisibility(R.id.widget_approve, if (canDecideFromWidget) View.VISIBLE else View.GONE)
+            views.setViewVisibility(R.id.widget_reject, if (canDecideFromWidget) View.VISIBLE else View.GONE)
 
             val open = PendingIntent.getActivity(context, 8808,
                 Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             views.setOnClickPendingIntent(R.id.widget_root, open)
-            if (hasCandidate) {
+            if (canDecideFromWidget) {
                 val approveIntent = Intent(context, TradeOpportunityActionReceiver::class.java)
                     .setAction(TradeOpportunityService.ACTION_APPROVE)
-                    .putExtra(TradeOpportunityService.EXTRA_CANDIDATE_ID, candidateId)
+                    .putExtra(TradeOpportunityService.EXTRA_CANDIDATE_ID, candidateId).putExtra("account_mode", candidateMode)
                 val rejectIntent = Intent(context, TradeOpportunityActionReceiver::class.java)
                     .setAction(TradeOpportunityService.ACTION_REJECT)
                     .putExtra(TradeOpportunityService.EXTRA_CANDIDATE_ID, candidateId)
