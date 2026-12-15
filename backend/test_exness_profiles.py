@@ -462,3 +462,32 @@ def test_wrong_new_encryption_key_never_overwrites_existing_profile(monkeypatch,
     with pytest.raises(ValueError, match="cannot be decrypted"):
         get_profile("demo")
     assert demo_path.read_bytes() == before
+
+
+def test_account_snapshot_derives_free_margin_when_provider_omits_it(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+
+    class FakeSnapshotClient:
+        account_id = "123456789"
+        @classmethod
+        def from_profile(cls, mode):
+            assert mode == "demo"
+            return cls()
+        def read_account(self):
+            return {"account_name": "Demo", "settings": {"currency": "USD"}}
+        def read_snapshot(self):
+            return {"account_state": {
+                "balance": "500.00", "equity": "499.96", "used_margin": "12.50"
+            }, "positions": []}
+
+    monkeypatch.setattr(main, "exness_profile_status", lambda: {
+        "demo": {"configured": True}, "real": {"configured": False}
+    })
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeSnapshotClient)
+    response = TestClient(main.app).get("/exness/accounts/demo/snapshot")
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["free_margin"] == "487.46"
+    assert payload["read_only"] is True
