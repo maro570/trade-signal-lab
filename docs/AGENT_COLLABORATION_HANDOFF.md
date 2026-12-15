@@ -6,7 +6,7 @@ Last updated: 2026-12-15
 
 - Canonical repository: https://github.com/maro570/trade-signal-lab
 - Default branch: `main`
-- Current merged hardening commit: `0a77ad05bedaced59e5e604d5ae7852efbc43d12`
+- Current main commit: `982bc49978bcf8bfa91dadef89f9da595558601c` (PR #146; Exness operation status/free-margin fix).
 - The seven-task hardening pull request #141 is merged.
 - This file is the shared handoff point for ChatGPT and Instinct. Both agents should read it before proposing or changing code.
 
@@ -33,7 +33,7 @@ Last updated: 2026-12-15
 
 ## Current verified code state
 
-- PR #141 merged to `main`; commit `0a77ad05bedaced59e5e604d5ae7852efbc43d12`.
+- PR #141 merged to `main`; PR #146 merged to `main` as `982bc49978bcf8bfa91dadef89f9da595558601c`.
 - The PR checks passed before merge. Post-merge Backend regression, Python quality, Secret Scan, Cloudflare Worker validation, and Python dependency lock checks passed.
 - Android unit tests and lint passed post-merge; Debug APK build was still running at the time this handoff was written.
 - Backend test suite previously reported 681 passed with 11 warnings on the final hardening branch.

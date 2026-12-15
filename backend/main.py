@@ -2169,8 +2169,11 @@ def exness_live_close_position(position_id: str, account_mode: Optional[str] = N
 
 
 @app.get("/exness/live/journal")
-def exness_live_journal(limit: int = 20):
-    return {"requests": recent_requests(limit), "execution": "journal_only"}
+def exness_live_journal(account_mode: str, limit: int = 20):
+    if account_mode not in {"demo", "real"}:
+        raise HTTPException(status_code=422, detail="account_mode must be demo or real")
+    return {"account_mode": account_mode, "requests": recent_requests(limit, account_mode=account_mode),
+            "execution": "journal_only"}
 
 
 @app.get("/exness/api/instruments")

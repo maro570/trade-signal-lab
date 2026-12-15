@@ -121,11 +121,18 @@ def update_request(idempotency_key: str, status: str, operation_id: str | None =
         db.close()
 
 
-def recent_requests(limit: int = 20) -> list[dict[str, Any]]:
+def recent_requests(limit: int = 20, account_mode: str | None = None) -> list[dict[str, Any]]:
+    if account_mode not in {None, "demo", "real"}:
+        raise ValueError("account_mode must be demo or real")
     db = _connect()
     try:
-        rows = db.execute("SELECT idempotency_key,instrument,side,volume,status,operation_id,created_at,updated_at,detail,action FROM live_requests ORDER BY created_at DESC LIMIT ?",
-                          (max(1, min(int(limit), 100)),)).fetchall()
+        sql = "SELECT idempotency_key,instrument,side,volume,status,operation_id,created_at,updated_at,detail,action FROM live_requests"
+        params: tuple[Any, ...] = ()
+        if account_mode:
+            sql += " WHERE idempotency_key LIKE ?"
+            params = (account_mode + ":%",)
+        sql += " ORDER BY created_at DESC LIMIT ?"
+        rows = db.execute(sql, (*params, max(1, min(int(limit), 100)))).fetchall()
         keys = ("idempotency_key", "instrument", "side", "volume", "status", "operation_id", "created_at", "updated_at", "detail", "action")
         return [dict(zip(keys, row)) for row in rows]
     finally:

@@ -245,6 +245,19 @@ export default {
     const startedAt = Date.now();
     const edgeRequestId = request.headers.get("cf-ray") || crypto.randomUUID();
     const incoming = new URL(request.url);
+    // Report an unconfigured proxy cleanly before constructing an upstream URL.
+    if (request.method === "GET" && incoming.pathname === "/__tsl/edge-health"
+        && !String(env?.TSL_BACKEND_ORIGIN || "").trim()) {
+      return Response.json({
+        status: "not_configured", component: "cloudflare_worker", worker: "trade-signal-lab",
+        request_id: edgeRequestId, observed_at: new Date().toISOString(),
+        proxy_origin_configured: false, upstream_application_probed: false,
+        upstream_ok: false, upstream_status: 0,
+      }, { status: 503, headers: {
+        "cache-control": "no-store", "x-tsl-edge-gateway": "cloudflare",
+        "x-tsl-request-id": edgeRequestId, "x-tsl-upstream-status": "0",
+      }});
+    }
     // Both legacy and canonical paths expose only the dedicated-token read-only MCP allowlist.
     // No arbitrary upstream MCP forwarding is permitted.
     if (incoming.pathname === "/blitz-mcp" || incoming.pathname === "/mcp") {
@@ -278,7 +291,7 @@ export default {
         }));
       }
       return Response.json({
-        status: "ok",
+        status: upstreamOk ? "ok" : "degraded",
         component: "cloudflare_worker",
         worker: "trade-signal-lab",
         request_id: edgeRequestId,
@@ -288,7 +301,7 @@ export default {
         upstream_ok: upstreamOk,
         upstream_status: upstreamStatus,
       }, {
-        status: 200,
+        status: upstreamOk ? 200 : 503,
         headers: {
           "cache-control": "no-store",
           "x-tsl-edge-gateway": "cloudflare",
