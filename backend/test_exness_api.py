@@ -256,15 +256,28 @@ def test_exness_credentials_configure_validates_key_without_echoing_secret(monke
     private_hex = (seed + pub).hex()
     captured = {}
     monkeypatch.setenv("APP_CONFIG_TOKEN", "b" * 40)
+    monkeypatch.setenv("EXN_DISCOVERY_BASE_URL", "https://gateway-test.exness.com")
     monkeypatch.setattr(main, "_persist_exness_credentials", lambda *args: captured.update(values=args))
-    payload = {"api_key": "exnsk-synthetic-key", "private_key": private_hex, "account_id": "123456",
-               "gateway": "https://gateway-test.exness.com"}
+    payload = {"api_key": "exnsk-synthetic-key", "private_key": private_hex, "account_id": "123456"}
     response = TestClient(main.app).post("/exness/api/configure", json=payload,
                                          headers={"X-Admin-Token": "b" * 40})
     assert response.status_code == 200, response.text
     assert response.json()["credentials_returned"] is False
     assert private_hex not in response.text
     assert captured["values"] == ("exnsk-synthetic-key", private_hex, "123456", "https://gateway-test.exness.com")
+
+
+def test_exness_credentials_configure_requires_server_gateway(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "c" * 40)
+    monkeypatch.delenv("EXN_DISCOVERY_BASE_URL", raising=False)
+    payload = {"api_key": "exnsk-synthetic-key", "private_key": "not-used", "account_id": "123456",
+               "gateway": "https://api.exness.com"}
+    response = TestClient(main.app).post("/exness/api/configure", json=payload,
+                                         headers={"X-Admin-Token": "c" * 40})
+    assert response.status_code == 409
+    assert response.json()["detail"] == "gateway_missing"
 
 
 def test_exness_client_loads_base64_private_key_from_environment(monkeypatch):
