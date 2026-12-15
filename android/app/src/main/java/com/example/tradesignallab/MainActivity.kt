@@ -3664,19 +3664,11 @@ private fun TradeDashboard() {
                         } else {
 
                         liveBusy = true
-                        liveStatusText = "جارٍ فحص جاهزية الحساب قبل التفعيل…"
+                        liveStatusText = BlitzSleepGate.USER_MESSAGE
                         scope.launch {
                             TradeApiClient.setApiToken(backendApiToken)
-                            val serverInitiallyReady = withContext(Dispatchers.IO) {
-                                runCatching { TradeApiClient.checkServerHealth(baseUrl) }.isSuccess
-                            }
-                            if (!serverInitiallyReady) {
-                                liveStatusText = "الخادم لا يستجيب؛ جارٍ فتح عنوان Blitz لإيقاظه ثم انتظار الجاهزية…"
-                                runCatching { TradeApiClient.openBlitzWakePage(context, baseUrl) }
-                            }
                             val result = withContext(Dispatchers.IO) { runCatching {
-                                if (!serverInitiallyReady) TradeApiClient.waitForServerHealth(baseUrl, 120_000L)
-                                else TradeApiClient.checkServerHealth(baseUrl)
+                                TradeApiClient.ensureServerReady(baseUrl)
                                 val score = liveMinScore.toIntOrNull()?.coerceIn(50, 100) ?: error("أدخل حد إشارة بين 50 و100")
                                 val vol = liveVolume.toBigDecimalOrNull() ?: error("أدخل قيمة صفقة صحيحة")
                                 require(vol > java.math.BigDecimal.ZERO) { "قيمة الصفقة يجب أن تكون أكبر من صفر" }
@@ -3712,7 +3704,7 @@ private fun TradeDashboard() {
         val notificationBody = if (liveResearchOnly) "وضع بحث فقط؛ لا توجد أوامر تداول. السبب: ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}" else if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة بعد اجتياز جميع فحوص الخادم." else "كل صفقة تنتظر موافقتك قبل إرسالها."
         postLiveTradingNotification(context, "حالة محرك ${liveAccountMode.uppercase()}", notificationBody)
     }
-}.onFailure { liveStatusText = "لم يتم التفعيل: ${it.message ?: "راجع إعدادات الخادم"}. لم نرسل أمر صفقة من شاشة الإعداد." }
+}.onFailure { liveStatusText = if (it.message == BlitzSleepGate.USER_MESSAGE) BlitzSleepGate.USER_MESSAGE else "لم يتم التفعيل: ${it.message ?: "راجع إعدادات الخادم"}. لم نرسل أمر صفقة من شاشة الإعداد." }
                             liveBusy = false
                         }
                         }
