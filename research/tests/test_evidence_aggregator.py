@@ -11,6 +11,7 @@ def test_bundle_marks_missing_reports_and_safety(tmp_path):
     assert bundle["reports"]["forecast_benchmark"]["status"] == "not_provided"
     assert bundle["safety"]["orders_sent"] is False
     assert bundle["safety"]["credentials_included"] is False
+    assert bundle["snapshot"]["status"] == "not_provided"
 
 
 def test_bundle_sanitizes_identifiers_and_credentials(tmp_path):
@@ -78,6 +79,23 @@ def test_upload_rejects_hosts_outside_the_edge_allowlist(tmp_path, monkeypatch):
         assert "allowlisted" in str(exc)
     else:
         raise AssertionError("untrusted upload host must be rejected")
+
+
+def test_bundle_preserves_snapshot_freshness_and_truncation_metadata(tmp_path):
+    (tmp_path / "forecast-snapshot-metadata.json").write_text(json.dumps({
+        "status": "available",
+        "row_count": 10000,
+        "truncated": True,
+        "max_age_days": 365,
+        "window_start_utc": "2025-12-15T00:00:00Z",
+        "snapshot_generated_at_utc": "2026-12-15T00:00:00Z",
+    }), encoding="utf-8")
+    bundle = build_bundle(tmp_path)
+    snapshot = bundle["snapshot"]["summary"]
+    assert bundle["snapshot"]["status"] == "available"
+    assert snapshot["truncated"] is True
+    assert snapshot["max_age_days"] == 365
+    assert snapshot["row_count"] == 10000
 
 
 def test_bundle_preserves_account_mode_but_still_removes_account_identifiers(tmp_path):
