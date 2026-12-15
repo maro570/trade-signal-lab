@@ -26,6 +26,14 @@ def _validate_snapshot(payload: Any) -> list[dict[str, Any]]:
         raise ValueError("research_snapshot_source_invalid")
     if payload.get("status") not in {"available", "no_verified_rows", "not_provided"}:
         raise ValueError("research_snapshot_status_invalid")
+    max_age_days = payload.get("max_age_days")
+    if isinstance(max_age_days, bool) or not isinstance(max_age_days, int) or not 1 <= max_age_days <= 3650:
+        raise ValueError("research_snapshot_max_age_invalid")
+    window_start = payload.get("window_start_utc")
+    if not isinstance(window_start, str) or not window_start.endswith("Z"):
+        raise ValueError("research_snapshot_window_invalid")
+    if not isinstance(payload.get("truncated"), bool):
+        raise ValueError("research_snapshot_truncated_flag_invalid")
     rows = payload.get("rows")
     if not isinstance(rows, list) or len(rows) > 10000:
         raise ValueError("research_snapshot_rows_invalid")
@@ -142,7 +150,9 @@ def fetch_forecast_snapshot(endpoint: str, token: str, output_db: Path, timeout:
     return {
         "status": payload["status"],
         "row_count": len(rows),
-        "truncated": bool(payload.get("truncated")),
+        "truncated": payload["truncated"],
+        "max_age_days": payload["max_age_days"],
+        "window_start_utc": payload["window_start_utc"],
         "snapshot_generated_at_utc": payload.get("generated_at_utc"),
         "database_path": str(output_db),
     }
