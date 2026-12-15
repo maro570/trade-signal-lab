@@ -3866,6 +3866,14 @@ private fun TradeDashboard() {
 
 
 @Composable
+private fun MonitorMetric(label: String, value: String, modifier: Modifier = Modifier, valueColor: Color = Color(0xFFB8CBD6)) {
+    Column(modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF102635)).padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(label, color = Color(0xFF7797A9), style = MaterialTheme.typography.labelSmall)
+        Text(value, color = valueColor, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+@Composable
 private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
     val title = when (activeScreen) {
         "home" -> "نظرة عامة"
