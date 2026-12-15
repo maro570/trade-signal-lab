@@ -30,6 +30,8 @@ def snapshot_payload(rows=None):
         "generated_at_utc": "2026-12-15T00:00:00Z",
         "row_count": len(rows),
         "limit": 10000,
+        "max_age_days": 365,
+        "window_start_utc": "2025-12-15T00:00:00Z",
         "truncated": False,
         "rows": rows,
     }
@@ -65,6 +67,9 @@ def test_snapshot_download_creates_identifier_free_sqlite_copy(tmp_path, monkeyp
     )
 
     assert result["row_count"] == 1
+    assert result["max_age_days"] == 365
+    assert result["window_start_utc"] == "2025-12-15T00:00:00Z"
+    assert result["truncated"] is False
     assert seen["timeout"] == 30
     assert seen["request"].get_header("X-research-worker-token") == "r" * 64
     connection = sqlite3.connect(f"file:{output}?mode=ro", uri=True)
@@ -88,6 +93,18 @@ def test_snapshot_rejects_identifiers_and_untrusted_account_provenance():
     value = snapshot_payload()
     value["rows"][0]["account_mode"] = "unknown"
     with pytest.raises(ValueError, match="account_mode_invalid"):
+        _validate_snapshot(value)
+
+
+def test_snapshot_metadata_requires_freshness_and_truncation_fields():
+    value = snapshot_payload()
+    value["truncated"] = True
+    value["max_age_days"] = 90
+    assert _validate_snapshot(value)[0]["symbol"] == "EURUSD"
+
+    value = snapshot_payload()
+    value["max_age_days"] = 0
+    with pytest.raises(ValueError, match="max_age_invalid"):
         _validate_snapshot(value)
 
 
