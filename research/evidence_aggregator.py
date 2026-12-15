@@ -76,10 +76,22 @@ def build_bundle(directory: Path) -> dict[str, Any]:
             reports[name] = {"status": "available", "summary": _safe(raw)}
         except (OSError, ValueError, json.JSONDecodeError) as exc:
             reports[name] = {"status": "invalid", "error_type": type(exc).__name__}
+    snapshot = {"status": "not_provided"}
+    snapshot_path = directory / "forecast-snapshot-metadata.json"
+    if snapshot_path.is_file():
+        try:
+            raw_snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
+            if isinstance(raw_snapshot, dict):
+                snapshot = {"status": "available", "summary": _safe(raw_snapshot)}
+            else:
+                snapshot = {"status": "invalid"}
+        except (OSError, ValueError, json.JSONDecodeError):
+            snapshot = {"status": "invalid"}
     return {
         "schema_version": 1,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
         "source": "isolated_research_worker",
+        "snapshot": snapshot,
         "reports": reports,
         "safety": {
             "raw_trades_included": False,
