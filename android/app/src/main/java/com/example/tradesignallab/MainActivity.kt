@@ -1466,6 +1466,8 @@ private fun TradeDashboard() {
                     val executionControls = executionStatus.optJSONObject("live_controls") ?: JSONObject()
                     val configuredProfiles = executionStatus.optJSONObject("account_profiles_configured") ?: JSONObject()
                     val autoByAccount = executionStatus.optJSONObject("automatic_execution_by_account") ?: JSONObject()
+                    val blockersByAccount = executionStatus.optJSONObject("automatic_execution_blocker_by_account") ?: JSONObject()
+                    val selectedExecutionBlocker = blockersByAccount.optString(liveAccountMode)
                     val uptimeSeconds = health.optLong("uptime_seconds", -1L)
                     val uptimeLabel = if (uptimeSeconds >= 0) "${uptimeSeconds / 3600}س ${uptimeSeconds % 3600 / 60}د" else "غير متاح"
                     val commitLabel = health.optString("git_commit").takeIf { it.isNotBlank() && it != "unknown" }?.take(8) ?: "غير معروف"
@@ -1496,8 +1498,8 @@ private fun TradeDashboard() {
                             }
                             Text("حدود الخادم: حجم أقصى ${executionControls.optString("max_volume_hard_cap", "غير متاح")} • مراكز ${executionControls.optString("max_open_positions_default", "غير متاح")} • طلبات يومية $maxRequests • خسارة يومية $maxLoss%", color = Color(0xFFB8CBD6), style = MaterialTheme.typography.bodySmall)
                             Text("التنفيذ التلقائي: ${if (autoAllowed) "مسموح بالبوابات" else "محجوب"} • حالة المحرك: ${if (automaticStatus.optBoolean("research_only", false)) "بحث فقط" else if (automaticStatus.optBoolean("armed", false)) "مراقبة" else "متوقف"} • آخر قرار: ${automaticStatus.optString("last_decision", "—")}", color = Color(0xFFB8CBD6), style = MaterialTheme.typography.bodySmall)
-                            if (executionStatus.optString("automatic_execution_blocker").isNotBlank() && !autoAllowed) {
-                                Text("سبب المنع: ${executionStatus.optString("automatic_execution_blocker")}", color = Color(0xFFFFC36B), style = MaterialTheme.typography.bodySmall)
+                            if (selectedExecutionBlocker.isNotBlank() && !autoAllowed) {
+                                Text("سبب المنع: $selectedExecutionBlocker", color = Color(0xFFFFC36B), style = MaterialTheme.typography.bodySmall)
                             }
                             Text(monitorStatusMessage + if (monitorUpdatedAt > 0L) " • آخر تحديث ${android.text.format.DateFormat.format("HH:mm:ss", monitorUpdatedAt)}" else "", color = Color(0xFF7797A9), style = MaterialTheme.typography.labelSmall)
                         }
