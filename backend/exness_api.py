@@ -145,8 +145,7 @@ class ExnessReadOnlyClient:
     """Only exposes GET operations. No order, modify, or cancel methods exist."""
 
     def __init__(self, api_key: str, private_key_text: str, account_id: str,
-                 discovery_base_url: str, timeout: float = 15.0,
-                 account_mode: str | None = None, stored_access_point: str | None = None):
+                 discovery_base_url: str, timeout: float = 15.0):
         if not api_key.strip():
             raise ExnessConfigError("EXN_API_KEY is required")
         if not re.fullmatch(r"[1-9][0-9]*", account_id) or int(account_id) > 2**64 - 1:
@@ -156,18 +155,8 @@ class ExnessReadOnlyClient:
         self.private_key = _load_private_key(private_key_text)
         self.gateway = _discovery_gateway_url(discovery_base_url)
         self.timeout = timeout
-        self.account_mode = account_mode if account_mode in {"demo", "real"} else None
         self._state_key = _client_state_key(self.api_key, self.account_id, self.gateway)
         self.access_point: str | None = _cached_access_point(self._state_key)
-        if isinstance(stored_access_point, str) and stored_access_point.strip():
-            try:
-                candidate = _base_url(stored_access_point, "Exness saved access_point")
-                host = (urlsplit(candidate).hostname or "").lower()
-                if (host == "exness.com" or host.endswith(".exness.com")
-                        or host == "exness-api.com" or host.endswith(".exness-api.com")):
-                    self.access_point = candidate
-            except ExnessConfigError:
-                self.access_point = None
 
     @classmethod
     def from_profile(cls, account_mode: str) -> "ExnessReadOnlyClient":
@@ -175,14 +164,7 @@ class ExnessReadOnlyClient:
         from exness_profiles import get_profile
         try:
             profile = get_profile(account_mode)
-            gateway = str(profile.get("gateway", "")).strip()
-            if not gateway:
-                raise ExnessConfigError(
-                    "عنوان بوابة Exness غير محفوظ لهذا الحساب. أضِفه من إعدادات الخادم أولاً."
-                )
-            return cls(profile["api_key"], profile["private_key"], profile["account_id"],
-                       gateway, account_mode=account_mode,
-                       stored_access_point=profile.get("access_point"))
+            return cls(profile["api_key"], profile["private_key"], profile["account_id"], profile["gateway"])
         except (KeyError, ValueError) as exc:
             raise ExnessConfigError(str(exc)) from None
 
@@ -240,9 +222,6 @@ class ExnessReadOnlyClient:
                 with httpx.Client(timeout=self.timeout, follow_redirects=False) as client:
                     response = client.get(host + path, headers=headers)
             except httpx.HTTPError as exc:
-                if attempt == 0:
-                    time.sleep(0.5)
-                    continue
                 raise ExnessAPIError(f"Exness network request failed: {type(exc).__name__}") from None
 
             if response.status_code in {500, 502, 503, 504} and attempt == 0:
@@ -357,12 +336,6 @@ class ExnessReadOnlyClient:
             _ACCESS_POINT_CACHE[self._state_key] = (
                 time.monotonic() + _ACCESS_POINT_TTL_SECONDS, access_point
             )
-            if self.account_mode:
-                try:
-                    from exness_profiles import save_access_point
-                    save_access_point(self.account_mode, access_point)
-                except (OSError, ValueError):
-                    raise ExnessAPIError("Exness Access Point could not be saved for this account") from None
             return access_point
 
     def read_account(self) -> dict[str, Any]:
