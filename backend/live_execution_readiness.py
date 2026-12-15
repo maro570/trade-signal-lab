@@ -87,7 +87,8 @@ def evaluate_live_execution_readiness(account_mode: str) -> dict[str, Any]:
             by_model: dict[str, int] = {}
         else:
             report = forecast_monitor.performance_report(
-                account_mode=account_mode, minimum_samples=MIN_FORWARD_SAMPLES_PER_ENGINE, limit=2000
+                account_mode=account_mode, evidence_source="exness_live_market",
+                minimum_samples=MIN_FORWARD_SAMPLES_PER_ENGINE, limit=2000
             )
             by_model = {
                 str(row.get("group", "")).lower(): int((row.get("metrics") or {}).get("samples", 0))
@@ -121,7 +122,8 @@ def evaluate_live_execution_readiness(account_mode: str) -> dict[str, Any]:
             strategy_rows: list[dict[str, Any]] = []
         else:
             strategy_report = strategy_forward_monitor.performance_report(
-                account_mode=account_mode, minimum_samples=MIN_FORWARD_SAMPLES_PER_STRATEGY
+                account_mode=account_mode, evidence_source="exness_live_market",
+                minimum_samples=MIN_FORWARD_SAMPLES_PER_STRATEGY
             )
             strategy_rows = strategy_report.get("results", [])
     except Exception as exc:
