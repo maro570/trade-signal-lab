@@ -56,7 +56,8 @@ def test_snapshot_download_creates_identifier_free_sqlite_copy(tmp_path, monkeyp
         seen["timeout"] = timeout
         return Response()
 
-    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setenv("TSL_PUBLIC_EDGE_ALLOWED_HOSTS", "edge.example.test")
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *_args: type("Opener", (), {"open": staticmethod(fake_urlopen)})())
     output = tmp_path / "snapshot.sqlite3"
     result = fetch_forecast_snapshot(
         "https://edge.example.test/ai/supervisor/research-snapshot",
@@ -94,8 +95,9 @@ def test_snapshot_requires_https_and_bounded_worker_token(tmp_path):
     row = snapshot_payload()["rows"]
     with pytest.raises(ValueError, match="https"):
         fetch_forecast_snapshot("http://edge.example.test/snapshot", "r" * 64, tmp_path / "bad.sqlite3")
+    monkeypatch.setenv("TSL_PUBLIC_EDGE_ALLOWED_HOSTS", "edge.example.test")
     with pytest.raises(ValueError, match="32_to_128"):
-        fetch_forecast_snapshot("https://edge.example.test/snapshot", "short", tmp_path / "bad.sqlite3")
+        fetch_forecast_snapshot("https://edge.example.test/ai/supervisor/research-snapshot", "short", tmp_path / "bad.sqlite3")
     assert row[0]["account_mode"] == "demo"
 
 
@@ -106,8 +108,9 @@ def test_empty_snapshot_creates_an_empty_database(tmp_path, monkeypatch):
         def __enter__(self): return self
         def __exit__(self, *_args): return None
         def read(self, _limit): return json.dumps(payload).encode()
-    monkeypatch.setattr(urllib.request, "urlopen", lambda *_args, **_kwargs: Response())
+    monkeypatch.setenv("TSL_PUBLIC_EDGE_ALLOWED_HOSTS", "edge.example.test")
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *_args: type("Opener", (), {"open": staticmethod(lambda *_args, **_kwargs: Response())})())
     output = tmp_path / "empty.sqlite3"
-    result = fetch_forecast_snapshot("https://edge.example.test/snapshot", "s" * 40, output)
+    result = fetch_forecast_snapshot("https://edge.example.test/ai/supervisor/research-snapshot", "s" * 40, output)
     assert result["status"] == "no_verified_rows"
     assert result["row_count"] == 0
