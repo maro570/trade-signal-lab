@@ -136,29 +136,43 @@ object TradeApiClient {
         }
     }
 
-    private inline fun <T> retryOnceAfterBlitzWake(baseUrl: String, request: () -> T): T {
-        return try {
-            request()
-        } catch (asleep: BlitzServerAsleepException) {
-            wakeAndWaitForServerHealth(baseUrl, asleep.retryAfterSeconds)
-            try {
-                request()
-            } catch (_: BlitzServerAsleepException) {
-                throw BlitzServerAsleepException(asleep.retryAfterSeconds)
-            }
-        }
-    }
-
     private val http = OkHttpClient.Builder()
         .retryOnConnectionFailure(true)
         .connectionPool(okhttp3.ConnectionPool(4, 5, TimeUnit.MINUTES))
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(75, TimeUnit.SECONDS)
         .callTimeout(90, TimeUnit.SECONDS)
+        .addInterceptor { chain ->
+            val request = chain.request()
+            val response = chain.proceed(request)
+            val gate = response.header("x-blitz-gate")
+            val body = if (gate.equals("asleep", ignoreCase = true)) {
+                runCatching { response.peekBody(16 * 1024).string() }.getOrDefault("")
+            } else ""
+            if (!isBlitzSleepResponse(gate, body)) {
+                response
+            } else {
+                val retryAfter = parseBlitzRetryAfter(response.header("Retry-After"))
+                response.close()
+                val baseUrl = request.url.newBuilder().encodedPath("/")
+                    .query(null).fragment(null).build().toString().trimEnd('/')
+                wakeAndWaitForServerHealth(baseUrl, retryAfter)
+                val retried = chain.proceed(request)
+                val retryGate = retried.header("x-blitz-gate")
+                val retryBody = if (retryGate.equals("asleep", ignoreCase = true)) {
+                    runCatching { retried.peekBody(16 * 1024).string() }.getOrDefault("")
+                } else ""
+                if (isBlitzSleepResponse(retryGate, retryBody)) {
+                    retried.close()
+                    throw BlitzServerAsleepException(retryAfter)
+                }
+                retried
+            }
+        }
         .build()
-    // A short, independent timeout keeps the dashboard responsive while a free host wakes up.
-    // newBuilder() shares the connection pool and dispatcher with the main client (fewer sockets, faster reuse).
-    private val healthHttp = http.newBuilder()
+    // Health polling must bypass the sleep-gate interceptor to avoid recursive wake attempts.
+    private val healthHttp = OkHttpClient.Builder()
+        .retryOnConnectionFailure(true)
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(5, TimeUnit.SECONDS)
         .callTimeout(8, TimeUnit.SECONDS)
@@ -315,42 +329,31 @@ object TradeApiClient {
 
     fun getJson(baseUrl: String, path: String): JSONObject {
         requireServerReady(baseUrl)
-        return retryOnceAfterBlitzWake(baseUrl) {
-            val req = request(baseUrl, path).get().build()
-            http.newCall(req).execute().use { response ->
-                val body = response.body?.string().orEmpty()
-                throwIfBlitzAsleep(response, body)
-                if (!response.isSuccessful) throw IllegalStateException("تعذر الاتصال بالخادم الآن. حاول مرة أخرى.")
-                JSONObject(body)
-            }
+        val req = request(baseUrl, path).get().build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("تعذر الاتصال بالخادم الآن. حاول مرة أخرى.")
+            return JSONObject(body)
         }
     }
 
     fun getBytes(baseUrl: String, path: String): ByteArray {
         requireServerReady(baseUrl)
-        return retryOnceAfterBlitzWake(baseUrl) {
-            val req = request(baseUrl, path).get().build()
-            http.newCall(req).execute().use { response ->
-                val body = response.body?.bytes() ?: ByteArray(0)
-                throwIfBlitzAsleep(response, "")
-                if (!response.isSuccessful) throw IllegalStateException("تعذر الاتصال بالخادم الآن. حاول مرة أخرى.")
-                if (body.isEmpty()) throw IllegalStateException("الخادم أعاد ملفًا فارغًا")
-                body
-            }
+        val req = request(baseUrl, path).get().build()
+        http.newCall(req).execute().use { response ->
+            if (!response.isSuccessful) throw IllegalStateException("تعذر الاتصال بالخادم الآن. حاول مرة أخرى.")
+            return response.body?.bytes() ?: throw IllegalStateException("الخادم أعاد ملفًا فارغًا")
         }
     }
 
     fun postJson(baseUrl: String, path: String, payload: JSONObject): JSONObject {
         requireServerReady(baseUrl)
-        return retryOnceAfterBlitzWake(baseUrl) {
-            val req = request(baseUrl, path)
-                .post(payload.toString().toRequestBody(jsonType)).build()
-            http.newCall(req).execute().use { response ->
-                val body = response.body?.string().orEmpty()
-                throwIfBlitzAsleep(response, body)
-                if (!response.isSuccessful) throw IllegalStateException("تعذر الاتصال بالخادم الآن. حاول مرة أخرى.")
-                JSONObject(body)
-            }
+        val req = request(baseUrl, path)
+            .post(payload.toString().toRequestBody(jsonType)).build()
+        http.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("تعذر الاتصال بالخادم الآن. حاول مرة أخرى.")
+            return JSONObject(body)
         }
     }
 
