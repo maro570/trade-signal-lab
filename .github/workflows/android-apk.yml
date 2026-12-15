@@ -8,6 +8,9 @@ concurrency:
 
 # Automated validation runs in GitHub Actions. This manual workflow is only for the legacy signing-key release path.
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       build_android_apk:
