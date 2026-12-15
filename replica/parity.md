@@ -1,6 +1,6 @@
 # Replica parity report — Trade Signal Lab
 
-Updated 15 December 2026 after the latest backend and Android validation. This score measures TSL's own PDF requirements and selected public benchmark patterns; it is not a score against a proprietary competitor app.
+Updated 15 December 2026 after backend, Worker, research and Android validation. This score measures TSL's own PDF requirements and selected public benchmark patterns; it is not a score against a proprietary competitor app.
 
 - Weighted coverage: **64.7%** (75 / 116 points; must=3, should=2, could=1; partial counts half).
 - Must-have rows fully verified: **15/32**.
@@ -40,20 +40,22 @@ Updated 15 December 2026 after the latest backend and Android validation. This s
 
 ## Verified implementation and CI
 
-- Backend regression suite: **666 passed** on commit `5603af1`.
-- Python quality: **Ruff critical gate, targeted Mypy, and Cloudflare Worker security tests passed** on the same code commit.
+- Backend regression suite: **673 passed** on code commit `2e77790` (run `49428337327`).
+- Cloudflare Worker syntax, allowlist/security contracts, deploy guard and Wrangler dry-run passed (run `49428471860`).
+- Research rolling-origin/drift/Promptfoo tests passed (run `49428465220`); its separate dependency-resolution job was pending at the time of this update.
+- Python quality: **Ruff critical gate, targeted Mypy, and Cloudflare Worker security tests passed** on code commit `2e77790` (run `49428337465`).
 - Secret scan: **passed** on the Android/UI code commit `5a4b8df`.
 - Android: **unit tests, lintDebug and assembleDebug passed** on app code commit `5a4b8df`; an unsigned debug APK was uploaded as a test artifact. It is not a release APK and cannot safely update the installed signed app.
 - Demo empty-history handling: backend now distinguishes no_history_yet, history_without_closed_trades, history_available and sync_in_progress. Android shows a normal empty-history message and preserves 502/429 as errors.
 - Strategy voting: one strategy per independent family; backend enforces unique family votes and exposes the family breakdown. Family-level out-of-sample ablation remains.
 - Six-frame higher-timeframe authority and Exness key-rotation tests passed in backend regression.
 - Replica recon, architecture, design tokens, component-state spec, test plan, benchmark, integration decisions and parity matrix are in the replica folder.
-- GitHub Actions is the only CI provider retained. CircleCI configuration and setup guide have been removed; the Blitz server build remains the final, separately triggered deployment stage.
+- GitHub Actions is the only retained CI provider; the Blitz server build remains the final, separately triggered deployment stage.
 
 ## Remaining engineering / deployment tasks
 
 1. Complete Demo/Real profile migration and verify production secrets/keys on Blitz without exposing them in chat.
-2. Finish trusted proxy chain validation and replace process-local rate limiting if multiple backend replicas are deployed; enforce streamed request-body limits.
+2. Finish trusted proxy-chain validation and replace process-local rate limiting if multiple backend replicas are deployed; streamed request-body size enforcement is implemented and tested.
 3. Continue extracting bounded routers from backend/main.py.
 4. Complete walk-forward/no-lookahead, family ablation and forecast confidence calibration on sufficiently large historical samples.
 5. Run a full connected Exness Demo lifecycle on the deployed backend and reconcile deals, commissions, net P&L and learning evidence.
