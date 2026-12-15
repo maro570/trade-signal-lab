@@ -237,19 +237,67 @@ object TradeApiClient {
         }
     }
 
+    private fun exnessErrorMessage(statusCode: Int, body: String): String {
+        val detail = runCatching { JSONObject(body).optString("detail") }.getOrDefault("")
+            .ifBlank { runCatching { JSONObject(body).optString("message") }.getOrDefault("") }
+            .lowercase()
+        if (detail.contains("gateway_missing")) {
+            return "عنوان بوابة Exness غير محفوظ لهذا الحساب على الخادم. أضِفه في إعدادات الخادم."
+        }
+        if (statusCode >= 500) return "تعذر الاتصال بخدمة Exness الآن. حاول مرة أخرى لاحقًا."
+        return when {
+            detail.contains("auth_invalid_signature") || detail.contains("invalid signature") ->
+                "رفضت Exness التوقيع الرقمي للطلب. راجع المفتاح الخاص المرتبط بمفتاح API."
+            detail.contains("approval") && (detail.contains("missing") || detail.contains("not found") || detail.contains("pending")) ->
+                "لا توجد موافقة معلّقة صالحة لهذا الطلب. حدّث قائمة الموافقات."
+            detail.contains("duplicate") ->
+                "هذا الطلب مكرر بالفعل؛ لم يتم إرسال عملية جديدة."
+            detail.contains("insufficient") || detail.contains("not enough") ->
+                "الرصيد أو الهامش المتاح غير كافٍ لتنفيذ الطلب."
+            detail.contains("risk") || detail.contains("limit") || detail.contains("blocked") ->
+                "تم رفض الطلب بسبب أحد حدود أو ضوابط المخاطر. راجع تفاصيل التنبيه."
+            detail.contains("account") && (detail.contains("mismatch") || detail.contains("invalid") || detail.contains("not configured")) ->
+                "بيانات حساب Exness لا تطابق الحساب المحدد. راجع الحساب المختار وإعداداته."
+            statusCode == 401 || statusCode == 403 ->
+                "رفض الخادم الطلب بسبب صلاحيات أو بيانات اعتماد غير صالحة."
+            statusCode == 404 ->
+                "العملية أو الموافقة المطلوبة غير موجودة، أو انتهت صلاحيتها."
+            statusCode == 409 ->
+                "تعذر تنفيذ الطلب بسبب تعارض أو تغيّر حالته. حدّث البيانات ثم أعد المحاولة."
+            statusCode == 422 ->
+                "بيانات الطلب غير صالحة أو لا تستوفي شروط التنفيذ."
+            statusCode == 400 ->
+                "بيانات الطلب غير مكتملة أو غير صحيحة."
+            else -> "رفض الخادم طلب Exness (HTTP ${statusCode})."
+        }
+    }
+
+    private fun exnessJsonResponse(response: okhttp3.Response, path: String): JSONObject {
+        val body = response.body?.string().orEmpty()
+        if (!response.isSuccessful) {
+            if (path.startsWith("/exness/")) {
+                throw IllegalStateException(exnessErrorMessage(response.code, body))
+            }
+            throw IllegalStateException("HTTP ${response.code}: ${body.take(500)}")
+        }
+        return JSONObject(body)
+    }
+
+    private fun executeJsonRequest(request: Request, path: String): JSONObject {
+        return try {
+            http.newCall(request).execute().use { response -> exnessJsonResponse(response, path) }
+        } catch (error: java.io.IOException) {
+            if (path.startsWith("/exness/")) {
+                throw IllegalStateException("تعذر الاتصال بخدمة Exness الآن. تحقق من اتصال الإنترنت وحاول مرة أخرى.")
+            }
+            throw error
+        }
+    }
+
     fun getJson(baseUrl: String, path: String): JSONObject {
         requireServerReady(baseUrl)
         val req = request(baseUrl, path).get().build()
-        http.newCall(req).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                if (path.startsWith("/exness/")) {
-                    throw IllegalStateException("تعذر الاتصال بحساب Exness الآن. تحقق من إعدادات الحساب وحاول مرة أخرى.")
-                }
-                throw IllegalStateException("HTTP ${response.code}: ${body.take(300)}")
-            }
-            return JSONObject(body)
-        }
+        return executeJsonRequest(req, path)
     }
 
     fun getBytes(baseUrl: String, path: String): ByteArray {
@@ -268,16 +316,7 @@ object TradeApiClient {
         requireServerReady(baseUrl)
         val req = request(baseUrl, path)
             .post(payload.toString().toRequestBody(jsonType)).build()
-        http.newCall(req).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                if (path.startsWith("/exness/")) {
-                    throw IllegalStateException("تعذر الاتصال بحساب Exness الآن. تحقق من إعدادات الحساب وحاول مرة أخرى.")
-                }
-                throw IllegalStateException("HTTP ${response.code}: ${body.take(500)}")
-            }
-            return JSONObject(body)
-        }
+        return executeJsonRequest(req, path)
     }
 
     fun analyze(baseUrl: String, symbol: String, timeframe: String, mode: String, candlesJson: String): JSONObject {
@@ -468,11 +507,7 @@ object TradeApiClient {
         val req = request(baseUrl, "/exness/live/auto/approve")
             .header("X-Live-Trade-Confirm", confirmToken.trim())
             .post(payload.toString().toRequestBody(jsonType)).build()
-        http.newCall(req).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(400)}")
-            return JSONObject(body)
-        }
+        return executeJsonRequest(req, "/exness/live/auto/approve")
     }
 
     fun autoLiveReject(baseUrl: String, candidateId: String, accountMode: String): JSONObject {
