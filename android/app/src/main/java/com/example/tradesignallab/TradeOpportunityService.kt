@@ -31,16 +31,16 @@ class TradeOpportunityService : Service() {
             prefs.getBoolean("live_auto_monitor_enabled", false)
         )
         prefs.edit().putBoolean("live_auto_monitor_enabled", monitorEnabled).apply()
-        if (!monitorEnabled) {
-            stopSelf()
-            return
-        }
         createChannels()
         startForeground(8801, NotificationCompat.Builder(this, CHANNEL_SERVICE)
             .setSmallIcon(R.drawable.ic_trade_notification)
             .setContentTitle("Trade Signal Lab")
             .setContentText("مراقبة الصفقات")
             .setOngoing(true).setOnlyAlertOnce(true).build())
+        if (!monitorEnabled) {
+            stopSelf()
+            return
+        }
         scope.launch {
             var failures = 0
             while (isActive) {
