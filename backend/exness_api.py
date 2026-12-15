@@ -113,7 +113,7 @@ def _load_private_key(value: str) -> Ed25519PrivateKey:
     # Clipboard/text-area pastes may wrap the 128-hex Exness key across lines.
     # Removing ASCII whitespace preserves the exact 64 key bytes and does not
     # accept Base64, a public key, or a seed-only value.
-    compact = re.sub(r"[ \\t\\r\\n]+", "", value)
+    compact = "".join(value.split())
     if not re.fullmatch(r"[0-9a-fA-F]{128}", compact):
         raise ExnessConfigError("EXN_PRIVATE_KEY must be 128 hex characters or unencrypted Ed25519 PKCS#8 PEM")
     raw = bytes.fromhex(compact)
