@@ -175,8 +175,13 @@ class ExnessReadOnlyClient:
         from exness_profiles import get_profile
         try:
             profile = get_profile(account_mode)
+            gateway = str(profile.get("gateway", "")).strip()
+            if not gateway:
+                raise ExnessConfigError(
+                    "عنوان بوابة Exness غير محفوظ لهذا الحساب. أضِفه من إعدادات الخادم أولاً."
+                )
             return cls(profile["api_key"], profile["private_key"], profile["account_id"],
-                       profile.get("gateway", ""), account_mode=account_mode,
+                       gateway, account_mode=account_mode,
                        stored_access_point=profile.get("access_point"))
         except (KeyError, ValueError) as exc:
             raise ExnessConfigError(str(exc)) from None
