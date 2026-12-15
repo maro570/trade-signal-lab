@@ -24,11 +24,16 @@ Updated: 2026-12-15
 - [x] Design tokens and component-state guidance.
 - [x] Test plan covering account isolation, analysis, approval, history, health and Android.
 - [x] Feature matrix and weighted parity report.
-- [x] Backend regression: 666 tests passed on commit `5603af1`.
-- [x] Python quality and Cloudflare Worker security checks passed on the same validation wave.
+- [x] Backend regression: **673 tests passed** on code commit `2e77790` (GitHub Actions run `49428337327`).
+- [x] Python quality (Ruff critical gate, targeted Mypy, Worker security tests) passed on code commit `2e77790` (run `49428337465`).
+- [x] Cloudflare Worker syntax, security/allowlist checks, deploy guard and Wrangler dry-run passed (run `49428471860`).
+- [x] Gitleaks passed on the current documentation/workflow commit `0aa79b3` (run `49428470879`).
+- [x] Research rolling-origin, drift, Promptfoo and safety tests passed (run `49428465220`); isolated dependency-resolution job was still running at the time of this review.
 - [x] Android unit tests, `lintDebug` and `assembleDebug` passed on commit `5a4b8df` (GitHub Actions run `49424676736`).
 - [x] Gitleaks passed on the validated Android/UI commit.
 - [x] Empty Demo history is represented as a normal state; upstream 502/429 remains an error.
+- [x] Exness history-limit parsing is shared by Demo and Real modules with compatibility exports; its regression coverage is included in the 673-test Backend pass.
+- [x] Request-body limits now enforce both declared `Content-Length` and actual streamed ASGI bytes; regression test covers chunked/unknown-length payloads.
 - [x] GitHub Actions replaces CircleCI as the sole retained CI provider.
 - [x] Exness remains the only broker; Demo/Real learning evidence is account-scoped; Real/unattended execution remains fail-closed.
 
@@ -41,8 +46,8 @@ Updated: 2026-12-15
 5. **Research evidence:** complete chronological no-lookahead walk-forward evaluation, family ablation, regime calibration and forecast confidence intervals on sufficient real historical samples.
 6. **Backend structure/security:** continue safe extraction from the large `backend/main.py`; replace process-local rate limiting for multi-instance deployment and enforce streamed request-body limits.
 7. **Android release continuity:** build with the original signing key and verify an in-place update on the installed package. The unsigned/debug CI APK is test-only.
-8. **Provider readiness:** configure and probe each intended provider on the server; FreeLLMAPI remains inactive until its own key/base URL/model allowlist are configured.
-9. **Latest history parser refactor:** shared Demo/Real limit parsing was extracted and regression tests were added on commit `ce230c1`; the corresponding Backend regression run `49427071217` is still pending with no job assigned, so this change is not yet marked CI-verified.
+8. **Provider readiness:** configure and probe each intended provider on the server; optional FreeLLMAPI remains disabled until its own key/base URL/model allowlist are configured.
+9. **Research dependency resolution:** the research tests passed in run `49428465220`; its separate full dependency installation and `pip check` job was still in progress at review time.
 
 ## Safety and evidence rules
 
