@@ -5,7 +5,7 @@ Updated: 2026-12-15
 ## Delivery policy
 
 - GitHub Actions is the only CI provider retained in this repository.
-- CircleCI configuration and its setup guide are removed.
+- The alternate CI configuration and setup guide are removed.
 - All code/security/research/Android checks run before deployment.
 - **Blitz server build and deployment are the final delivery stage**, triggered separately by Blitz. A green CI run is not proof that Blitz deployed the same commit.
 - Changes remain on `main`; no feature branch or pull request is part of this work.
