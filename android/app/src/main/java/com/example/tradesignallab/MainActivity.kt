@@ -1353,6 +1353,10 @@ private fun TradeDashboard() {
                                     result.onSuccess { status ->
                                         liveArmed = status.optBoolean("armed", false)
                                         liveResearchOnly = status.optBoolean("research_only", false)
+                                liveExecutionBlocker = status.optString("execution_blocker").ifBlank { status.optString("start_notice").ifBlank { status.optString("halted_reason") } }
+                                prefs.edit().putBoolean("live_research_only", liveResearchOnly).putString("live_execution_blocker", liveExecutionBlocker).apply()
+                                TradeDashboardWidget.updateAll(context)
+                                TradeDashboardWidget.updateAll(context)
                                         liveExecutionBlocker = status.optString("execution_blocker").ifBlank { status.optString("halted_reason").ifBlank { status.optString("last_reason") } }
                                         prefs.edit().putBoolean("live_research_only", liveResearchOnly).putString("live_execution_blocker", liveExecutionBlocker).apply()
                                         if (liveResearchOnly) liveStatusText = "المحرك يعمل في وضع البحث فقط؛ لا توجد أوامر تداول. السبب: ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}"
