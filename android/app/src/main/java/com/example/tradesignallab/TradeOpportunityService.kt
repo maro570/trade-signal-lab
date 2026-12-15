@@ -14,10 +14,27 @@ class TradeOpportunityService : Service() {
     @Volatile private var lastCandidateId = ""
     @Volatile private var serverHealthy = true
     override fun onBind(intent: Intent?): IBinder? = null
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val enabled = getSharedPreferences("trade_signal_settings", MODE_PRIVATE)
+            .getBoolean("live_auto_monitor_enabled", false)
+        if (!enabled) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        return START_STICKY
+    }
 
     override fun onCreate() {
         super.onCreate()
+        val prefs = getSharedPreferences("trade_signal_settings", MODE_PRIVATE)
+        val monitorEnabled = ProcessRestartSafety.liveMonitorEnabledAfterProcessStart(
+            prefs.getBoolean("live_auto_monitor_enabled", false)
+        )
+        prefs.edit().putBoolean("live_auto_monitor_enabled", monitorEnabled).apply()
+        if (!monitorEnabled) {
+            stopSelf()
+            return
+        }
         createChannels()
         startForeground(8801, NotificationCompat.Builder(this, CHANNEL_SERVICE)
             .setSmallIcon(R.drawable.ic_trade_notification)
