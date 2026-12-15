@@ -91,7 +91,7 @@ def evaluate_live_execution_readiness(account_mode: str) -> dict[str, Any]:
                 minimum_samples=MIN_FORWARD_SAMPLES_PER_ENGINE, limit=2000
             )
             by_model = {
-                str(row.get("group", "")).lower(): int((row.get("metrics") or {}).get("samples", 0))
+                str(row.get("group", "")).lower(): int((row.get("metrics") or {}).get("samples") or 0)
                 for row in (report.get("breakdowns") or {}).get("by_model", [])
             }
     except Exception as exc:
@@ -131,7 +131,7 @@ def evaluate_live_execution_readiness(account_mode: str) -> dict[str, Any]:
         strategy_rows = []
         criteria["out_of_sample_calibration_error"] = type(exc).__name__
     strategy_samples = {
-        str(row.get("strategy_key", "")): int(row.get("resolved_samples", 0))
+        str(row.get("strategy_key", "")): int(row.get("resolved_samples") or 0)
         for row in strategy_rows
     }
     missing_strategies = {
