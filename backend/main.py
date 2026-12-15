@@ -2681,26 +2681,28 @@ def _live_daily_loss_limit() -> float:
 
 
 def _auto_live_flags(account_mode: str) -> Optional[str]:
-    """Apply independent opt-in execution gates for Demo and Real profiles."""
+    """Apply independent opt-in flags and computed evidence gates per account."""
     if account_mode not in {"demo", "real"}:
         return "account_mode must be demo or real"
     on = lambda name: os.getenv(name, "false").strip().lower() == "true"
+    blockers: list[str] = []
     account_flag = "LIVE_TRADING_DEMO_ENABLED" if account_mode == "demo" else "LIVE_TRADING_REAL_ENABLED"
     if not on(account_flag):
-        return account_flag + " is not true on the backend"
-    ensemble = model_registry().get("active_eight_engine_ensemble", {})
+        blockers.append(account_flag + " is not true on the backend")
+    ensemble = model_registry(account_mode=account_mode).get("active_eight_engine_ensemble", {})
     if not ensemble.get("ready_for_live_execution", False):
-        return "Eight-engine live ensemble is not integrated and approved; automatic orders are fail-closed"
+        readiness = ensemble.get("readiness") or {}
+        reasons = readiness.get("blockers") or [ensemble.get("blocking_reason") or "required evidence is missing"]
+        blockers.append(f"Eight-engine live execution readiness is blocked for {account_mode}: " + "; ".join(str(item) for item in reasons))
     if not on("LIVE_AUTO_ENGINE_ENSEMBLE_READY"):
-        return "LIVE_AUTO_ENGINE_ENSEMBLE_READY is not true on the backend"
+        blockers.append("LIVE_AUTO_ENGINE_ENSEMBLE_READY is not true on the backend")
     if account_mode == "real" and not on("LIVE_AUTO_REAL_ENABLED"):
-        return "LIVE_AUTO_REAL_ENABLED is not true on the backend (real auto-trading is separately locked)"
+        blockers.append("LIVE_AUTO_REAL_ENABLED is not true on the backend (real auto-trading is separately locked)")
     if account_mode == "demo" and not on("LIVE_AUTO_DEMO_ENABLED"):
-        return "LIVE_AUTO_DEMO_ENABLED is not true on the backend"
+        blockers.append("LIVE_AUTO_DEMO_ENABLED is not true on the backend")
     if not _live_execution_journal_persistent():
-        return "Durable live execution journal storage is not confirmed; new positions are blocked"
-    return None
-
+        blockers.append("Durable live execution journal storage is not confirmed; new positions are blocked")
+    return "; ".join(blockers) if blockers else None
 
 def _auto_live_candles(client, instrument: str, timeframe: str, count: int = 512):
     """Fetch only closed, correctly spaced, fresh Exness candles for live evaluation."""
@@ -3215,7 +3217,8 @@ def _auto_live_cycle_for_active_account() -> dict:
         from strategy_forward_monitor import record_and_resolve as record_strategy_forward
         strategy_forward_journal = record_strategy_forward(
             account_mode=mode, symbol=instrument, timeframe=timeframe,
-            candles=candles[-512:], strategy_report=strategy_report)
+            candles=candles[-512:], strategy_report=strategy_report,
+            evidence_source="exness_live_market")
         strategy_report["forward_learning_journal"] = strategy_forward_journal
         strategy_report["strategy_config_revision"] = int(saved_strategy_config["revision"])
         engine_report = run_eight_engine_ensemble(
@@ -3236,7 +3239,7 @@ def _auto_live_cycle_for_active_account() -> dict:
         # are not comparable to full ensembles and must never pollute the journal.
         calibration_journal = record_engine_ensemble_forecasts(
             symbol=instrument, timeframe=timeframe, candles=candles[-512:], ensemble=engine_report,
-            account_mode=mode)
+            account_mode=mode, evidence_source="exness_live_market")
         consensus = fuse_research_decisions(engine_report, strategy_report)
         try:
             exit_result = _auto_live_close_opposite_position(
@@ -5023,7 +5026,8 @@ def strategy_ensemble_endpoint(req: AnalyzeRequest):
         from strategy_forward_monitor import record_and_resolve as record_strategy_forward
         report["forward_learning_journal"] = record_strategy_forward(
             account_mode=req.account_mode, symbol=req.symbol, timeframe=req.timeframe,
-            candles=req.candles, strategy_report=report)
+            candles=req.candles, strategy_report=report,
+            evidence_source="user_supplied_market_window")
         return {"symbol": req.symbol, "timeframe": req.timeframe, "account_mode": req.account_mode, "market": market,
                 "market_classification_source": category_source,
                 "strategy_config_revision": saved_config["revision"],
@@ -6612,7 +6616,8 @@ def eight_engine_ensemble_endpoint(
         from forecast_monitor import record_engine_ensemble_forecasts
         calibration_journal = record_engine_ensemble_forecasts(
             symbol=req.symbol, timeframe=req.timeframe, candles=req.candles,
-            ensemble=report, account_mode=req.account_mode)
+            ensemble=report, account_mode=req.account_mode,
+            evidence_source="user_supplied_market_window")
         return {"symbol": req.symbol, "timeframe": req.timeframe,
                 "account_mode": req.account_mode,
                 "execution": "research_only_no_orders_sent", "ensemble": report,

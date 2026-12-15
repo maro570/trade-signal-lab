@@ -42,10 +42,16 @@ def _connect() -> sqlite3.Connection:
         actual_close REAL,
         created_at INTEGER NOT NULL,
         resolved_at INTEGER,
-        source_key TEXT NOT NULL UNIQUE
+        source_key TEXT NOT NULL UNIQUE,
+        evidence_source TEXT NOT NULL DEFAULT 'unverified'
     )""")
+    columns = {row[1] for row in db.execute("PRAGMA table_info(strategy_signal_observations)")}
+    if "evidence_source" not in columns:
+        db.execute("ALTER TABLE strategy_signal_observations ADD COLUMN evidence_source TEXT NOT NULL DEFAULT 'unverified'")
     db.execute("""CREATE INDEX IF NOT EXISTS idx_strategy_forward_lookup
         ON strategy_signal_observations(account_mode,symbol,timeframe,target_timestamp)""")
+    db.execute("""CREATE INDEX IF NOT EXISTS idx_strategy_forward_evidence
+        ON strategy_signal_observations(account_mode,evidence_source,actual_close)""")
     return db
 
 
@@ -55,7 +61,8 @@ def _value(candle: Any, key: str) -> Any:
 
 def record_and_resolve(*, account_mode: str, symbol: str, timeframe: str,
                        candles: list[Any], strategy_report: dict[str, Any],
-                       horizon_candles: int = 3) -> dict[str, Any]:
+                       horizon_candles: int = 3,
+                       evidence_source: str = "unverified") -> dict[str, Any]:
     if account_mode not in {"demo", "real"}:
         raise ValueError("strategy_forward_account_mode_invalid")
     if timeframe not in TIMEFRAME_SECONDS or not isinstance(candles, list) or len(candles) < 1:
@@ -120,13 +127,13 @@ def record_and_resolve(*, account_mode: str, symbol: str, timeframe: str,
                 if item.get("applicable") is False or item.get("enabled") is False:
                     continue
                 target = origin_ts + interval * horizon_candles
-                source_key = f"strategy-forward:{account_mode}:{symbol_key}:{timeframe}:{strategy}:{origin_ts}:{horizon_candles}"
+                source_key = f"strategy-forward:{evidence_source}:{account_mode}:{symbol_key}:{timeframe}:{strategy}:{origin_ts}:{horizon_candles}"
                 cur = db.execute("""INSERT OR IGNORE INTO strategy_signal_observations
                     (account_mode,symbol,timeframe,strategy,direction,origin_timestamp,
-                     target_timestamp,origin_close,created_at,source_key)
-                    VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                     target_timestamp,origin_close,created_at,source_key,evidence_source)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
                     (account_mode, symbol_key, timeframe, strategy, direction, origin_ts,
-                     target, origin_close, now, source_key))
+                     target, origin_close, now, source_key, (evidence_source or "unverified").strip().lower()[:48]))
                 recorded += max(0, cur.rowcount)
         db.commit()
         return {"account_mode": account_mode, "recorded": recorded, "resolved": resolved,
@@ -137,23 +144,25 @@ def record_and_resolve(*, account_mode: str, symbol: str, timeframe: str,
         db.close()
 
 
-def performance_report(*, account_mode: str, minimum_samples: int = 30) -> dict[str, Any]:
+def performance_report(*, account_mode: str, minimum_samples: int = 30,
+                       evidence_source: str | None = None) -> dict[str, Any]:
     if account_mode not in {"demo", "real"}:
         raise ValueError("strategy_forward_account_mode_invalid")
     db = _connect()
     try:
+        source_clause = " AND evidence_source=?" if evidence_source is not None else ""
+        query_params = (account_mode, evidence_source) if evidence_source is not None else (account_mode,)
         all_resolved = int(db.execute("""SELECT COUNT(*) FROM strategy_signal_observations
-            WHERE account_mode=? AND actual_close IS NOT NULL""", (account_mode,)).fetchone()[0])
+            WHERE account_mode=? AND actual_close IS NOT NULL""" + source_clause, query_params).fetchone()[0])
         # A flat outcome has no directional information. Exclude it from both
         # accuracy and the minimum-sample gate instead of counting every SELL
         # as correct when price did not move.
         rows = db.execute("""SELECT strategy,direction,origin_close,actual_close
             FROM strategy_signal_observations
             WHERE account_mode=? AND actual_close IS NOT NULL
-              AND ABS(actual_close - origin_close) > 1e-12
-            ORDER BY resolved_at DESC""", (account_mode,)).fetchall()
+              AND ABS(actual_close - origin_close) > 1e-12""" + source_clause + " ORDER BY resolved_at DESC", query_params).fetchall()
         pending = db.execute("""SELECT COUNT(*) FROM strategy_signal_observations
-            WHERE account_mode=? AND actual_close IS NULL""", (account_mode,)).fetchone()[0]
+            WHERE account_mode=? AND actual_close IS NULL""" + source_clause, query_params).fetchone()[0]
     finally:
         db.close()
     grouped: dict[str, list[sqlite3.Row]] = {key: [] for key in STRATEGIES}
@@ -170,6 +179,7 @@ def performance_report(*, account_mode: str, minimum_samples: int = 30) -> dict[
                         "directional_accuracy_pct": round(100 * correct / len(sample), 3) if sample else None,
                         "eligible_for_adjustment": len(sample) >= minimum_samples})
     return {"account_mode": account_mode, "minimum_samples": minimum_samples,
+            "evidence_source": evidence_source,
             "resolved_samples": len(rows),
             "non_directional_samples": max(0, all_resolved - len(rows)),
             "pending_samples": int(pending),

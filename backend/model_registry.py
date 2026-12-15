@@ -1,11 +1,14 @@
-"""Honest capability registry for optional AI/quant research components.
+"""Honest capability registry plus read-only, account-scoped execution evidence.
 
-Detection is metadata-only: optional packages are not imported or downloaded.
-A catalog entry is never represented as integrated merely because its name is known.
+Optional packages are never imported or downloaded. Live readiness is calculated
+from persisted Exness forward evidence, broker reconciliation, cost observations,
+and runtime stability; it is not an execution authorization.
 """
 from __future__ import annotations
 import importlib.util
 from typing import Any
+
+from live_execution_readiness import evaluate_live_execution_readiness
 
 ACTIVE_EIGHT_ENGINES = [
 {"id":"chronos_bolt_tiny","name":"Chronos Bolt Tiny","environment":"chronos","checkpoint":"/app/data/models/chronos-bolt-tiny","license":"Apache-2.0","license_source":"https://huggingface.co/amazon/chronos-bolt-tiny"},
@@ -45,7 +48,10 @@ OPTIONAL_COMPONENTS = [
 ]
 
 
-def model_registry(ai_providers: dict[str, Any] | None = None) -> dict[str, Any]:
+def model_registry(ai_providers: dict[str, Any] | None = None, account_mode: str = "demo") -> dict[str, Any]:
+    if account_mode not in {"demo", "real"}:
+        account_mode = "demo"
+    readiness = evaluate_live_execution_readiness(account_mode)
     components=[]
     for item in OPTIONAL_COMPONENTS:
         row=dict(item)
@@ -57,15 +63,17 @@ def model_registry(ai_providers: dict[str, Any] | None = None) -> dict[str, Any]
     return {
         "components":components,
         "active_eight_engine_ensemble":{
-            "engines":[{**item,"status":"synthetic_blitz_inference_passed_live_market_validation_pending",
+            "engines":[{**item,"status":"live_execution_readiness_passed" if readiness["ready"] else "synthetic_inference_passed_live_validation_pending",
                         "execution_enabled":False} for item in ACTIVE_EIGHT_ENGINES],
             "inference_pipeline_integrated":True,
             "inference_endpoint":"POST /research/eight-engine-ensemble",
             "process_isolation":"one dedicated virtualenv subprocess per engine; sequential CPU inference",
             "synthetic_blitz_inference_passed":True,
-            "ready_for_live_execution":False,
-            "blocking_reason":"Eight-engine inference passed on synthetic candles on Blitz; Exness live-market evaluation, chronological out-of-sample calibration, transaction-cost validation, complete broker lifecycle/reconciliation, and sustained server stability remain unverified.",
-            "policy":"The pipeline can run research forecasts and build non-executable candidates only. It never enables live trading or sends broker requests; all eight forecasts must succeed before a consensus summary is emitted.",
+            "ready_for_live_execution":bool(readiness["ready"]),
+            "readiness_account_mode":account_mode,
+            "readiness":readiness,
+            "blocking_reason":"; ".join(readiness["blockers"]) if readiness["blockers"] else None,
+            "policy":"The registry never enables execution. Even when the evidence gate passes, independent account flags, explicit user approval, and all risk controls remain required; all eight forecasts must succeed before a consensus summary is emitted.",
         },
         "ai_review_providers":ai_providers or {},
         "counts":{
@@ -73,6 +81,6 @@ def model_registry(ai_providers: dict[str, Any] | None = None) -> dict[str, Any]
             "research_only":sum(x["status"]=="research_catalog_only" for x in components),
             "optional_packages_detected":sum(x["package_available"] for x in components),
         },
-        "policy":"No model downloads or network calls occur during registry inspection. Adapter integration does not imply checkpoint presence or successful inference.",
+        "policy":"No model downloads or network calls occur during registry inspection. Readiness checks read persisted evidence only; adapter integration does not imply checkpoint presence or successful inference.",
         "execution":"research_only_no_orders_sent",
     }

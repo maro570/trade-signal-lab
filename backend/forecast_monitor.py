@@ -93,7 +93,8 @@ def initialize_store() -> None:
             actual_close REAL CHECK(actual_close IS NULL OR actual_close > 0),
             resolved_at INTEGER,
             source_key TEXT,
-            ensemble_complete INTEGER NOT NULL DEFAULT 0 CHECK(ensemble_complete IN (0,1))
+            ensemble_complete INTEGER NOT NULL DEFAULT 0 CHECK(ensemble_complete IN (0,1)),
+            evidence_source TEXT NOT NULL DEFAULT 'unverified'
         )""")
         # Additive migration: preserve existing v1.16+ observations in place.
         columns = {row[1] for row in conn.execute("PRAGMA table_info(forecast_observations)")}
@@ -107,17 +108,20 @@ def initialize_store() -> None:
             # Historical rows were written before the all-eight gate was enforced.
             # Preserve them but exclude them from trusted directional learning.
             conn.execute("ALTER TABLE forecast_observations ADD COLUMN ensemble_complete INTEGER NOT NULL DEFAULT 0")
+        if "evidence_source" not in columns:
+            conn.execute("ALTER TABLE forecast_observations ADD COLUMN evidence_source TEXT NOT NULL DEFAULT 'unverified'")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_forecast_source_key ON forecast_observations(source_key) WHERE source_key IS NOT NULL")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_forecast_lookup ON forecast_observations(symbol, timeframe, model, created_at)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_forecast_pending ON forecast_observations(actual_close, target_timestamp)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_forecast_regime ON forecast_observations(market_regime, resolved_at)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_forecast_evidence ON forecast_observations(account_mode,evidence_source,ensemble_complete,actual_close)")
 
 
 def record_forecast(*, symbol: str, timeframe: str, model: str,
                     horizon_candles: int, origin_close: float,
                     forecast_close: float, target_timestamp: int | None = None,
                     market_regime: str = "unknown", source_key: str | None = None,
-                    account_mode: str = "unknown",
+                    account_mode: str = "unknown", evidence_source: str = "unverified",
                     ensemble_complete: bool = False) -> dict[str, Any]:
     if not isinstance(ensemble_complete, bool):
         raise ValueError("ensemble_complete_must_be_boolean")
@@ -126,13 +130,13 @@ def record_forecast(*, symbol: str, timeframe: str, model: str,
     initialize_store()
     with _connect() as conn:
         cur = conn.execute("""INSERT OR IGNORE INTO forecast_observations
-            (created_at,symbol,timeframe,model,horizon_candles,origin_close,forecast_close,target_timestamp,market_regime,source_key,account_mode,ensemble_complete)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (created_at,symbol,timeframe,model,horizon_candles,origin_close,forecast_close,target_timestamp,market_regime,source_key,account_mode,ensemble_complete,evidence_source)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (int(time.time()), symbol.strip().upper(), timeframe, model.strip().lower(),
              horizon_candles, origin_close, forecast_close, target_timestamp,
              (market_regime or "unknown").strip().lower()[:32], source_key,
              account_mode.strip().lower() if account_mode in {"demo", "real"} else "unknown",
-             1 if ensemble_complete else 0))
+             1 if ensemble_complete else 0, (evidence_source or "unverified").strip().lower()[:48]))
         row = (conn.execute("SELECT * FROM forecast_observations WHERE source_key=?", (source_key,)).fetchone()
                if source_key and cur.rowcount == 0 else
                conn.execute("SELECT * FROM forecast_observations WHERE id=?", (cur.lastrowid,)).fetchone())
@@ -245,7 +249,8 @@ def _model_diagnostics(rows: list[dict[str, Any]], *, minimum_samples: int,
 def performance_report(*, symbol: str | None = None, timeframe: str | None = None,
                        model: str | None = None, market_regime: str | None = None,
                        horizon_candles: int | None = None, limit: int = 500, minimum_samples: int = 30,
-                       recent_window: int = 20, account_mode: str | None = None) -> dict[str, Any]:
+                       recent_window: int = 20, account_mode: str | None = None,
+                       evidence_source: str | None = None) -> dict[str, Any]:
     """Accuracy report, conservative model ranking, drift checks and UTC buckets."""
     initialize_store()
     clauses, params = ["actual_close IS NOT NULL", "ensemble_complete=1"], []
@@ -254,6 +259,9 @@ def performance_report(*, symbol: str | None = None, timeframe: str | None = Non
             raise ValueError("account_mode must be demo or real")
         clauses.append("account_mode=?")
         params.append(account_mode)
+    if evidence_source is not None:
+        clauses.append("evidence_source=?")
+        params.append(evidence_source.strip().lower())
     for field, value in (("symbol", symbol), ("timeframe", timeframe),
                          ("model", model), ("market_regime", market_regime),
                          ("horizon_candles", horizon_candles)):
@@ -286,7 +294,8 @@ def performance_report(*, symbol: str | None = None, timeframe: str | None = Non
 
     return {
         "filters": {"symbol": symbol, "timeframe": timeframe, "model": model,
-                    "market_regime": market_regime, "horizon_candles": horizon_candles},
+                    "market_regime": market_regime, "horizon_candles": horizon_candles,
+                    "account_mode": account_mode, "evidence_source": evidence_source},
         "metrics": _metrics(completed),
         "breakdowns": {
             "by_symbol": grouped(lambda r: r["symbol"]),
@@ -312,7 +321,9 @@ _TIMEFRAME_SECONDS = TIMEFRAME_SECONDS
 def _candle_value(candle: Any, key: str) -> Any:
     return candle.get(key) if isinstance(candle, dict) else getattr(candle, key)
 
-def resolve_due_engine_forecasts(*, symbol: str, timeframe: str, candles: list[Any]) -> int:
+def resolve_due_engine_forecasts(*, symbol: str, timeframe: str, candles: list[Any],
+                                 account_mode: str | None = None,
+                                 evidence_source: str | None = None) -> int:
     """Resolve only forecasts whose exact target candle has subsequently arrived."""
     if timeframe not in _TIMEFRAME_SECONDS:
         raise ValueError("Unsupported timeframe")
@@ -333,11 +344,18 @@ def resolve_due_engine_forecasts(*, symbol: str, timeframe: str, candles: list[A
     resolved = 0
     with _connect() as conn:
         placeholders = ",".join("?" for _ in actuals)
+        clauses = ["symbol=?", "timeframe=?", "actual_close IS NULL", "ensemble_complete=1",
+                   f"target_timestamp IN ({placeholders})"]
+        params: list[Any] = [symbol.strip().upper(), timeframe, *actuals.keys()]
+        if account_mode is not None:
+            clauses.append("account_mode=?")
+            params.append(account_mode)
+        if evidence_source is not None:
+            clauses.append("evidence_source=?")
+            params.append(evidence_source.strip().lower())
         rows = conn.execute(
-            f"SELECT id,target_timestamp FROM forecast_observations "
-            f"WHERE symbol=? AND timeframe=? AND actual_close IS NULL "
-            f"AND ensemble_complete=1 AND target_timestamp IN ({placeholders})",
-            [symbol.strip().upper(), timeframe, *actuals.keys()]).fetchall()
+            "SELECT id,target_timestamp FROM forecast_observations WHERE " + " AND ".join(clauses),
+            params).fetchall()
         now = int(time.time())
         for row in rows:
             cur = conn.execute(
@@ -349,7 +367,8 @@ def resolve_due_engine_forecasts(*, symbol: str, timeframe: str, candles: list[A
 
 def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
                                      candles: list[Any], ensemble: dict[str, Any],
-                                     account_mode: str = "unknown") -> dict[str, int]:
+                                     account_mode: str = "unknown",
+                                     evidence_source: str = "unverified") -> dict[str, int]:
     """Journal each successful engine's horizon forecast once and resolve matured rows."""
     if account_mode not in {"demo", "real"}:
         raise ValueError("complete_engine_forecasts_require_explicit_account_mode")
@@ -364,7 +383,7 @@ def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
     origin_close = float(_candle_value(origin, "close"))
     if origin_timestamp <= 0 or not math.isfinite(origin_close) or origin_close <= 0:
         raise ValueError("Invalid forecast origin candle")
-    resolved = resolve_due_engine_forecasts(symbol=symbol, timeframe=timeframe, candles=candles)
+    resolved = resolve_due_engine_forecasts(symbol=symbol, timeframe=timeframe, candles=candles, account_mode=account_mode, evidence_source=evidence_source)
     rows = ensemble.get("engines", []) if isinstance(ensemble, dict) else []
     if not isinstance(rows, list):
         rows = []
@@ -423,7 +442,7 @@ def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
                 continue
             # Version the source key so previously stored partial/legacy rows
             # cannot block a verified complete-batch observation for the same candle.
-            source_key = f"eight-engine-complete-v1:{account_mode}:{symbol.strip().upper()}:{timeframe}:{engine_id}:{origin_timestamp}:{horizon}"
+            source_key = f"eight-engine-complete-v2:{evidence_source}:{account_mode}:{symbol.strip().upper()}:{timeframe}:{engine_id}:{origin_timestamp}:{horizon}"
             initialize_store()
             with _connect() as conn:
                 exists = conn.execute("SELECT 1 FROM forecast_observations WHERE source_key=?", (source_key,)).fetchone()
@@ -434,7 +453,7 @@ def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
                 horizon_candles=horizon, origin_close=origin_close, forecast_close=forecast_close,
                 target_timestamp=origin_timestamp + _TIMEFRAME_SECONDS[timeframe] * horizon,
                 market_regime="unknown", source_key=source_key, account_mode=account_mode,
-                ensemble_complete=True)
+                evidence_source=evidence_source, ensemble_complete=True)
             recorded += 1
     return {"recorded": recorded, "duplicates_or_existing": duplicates,
             "resolved": resolved, "engines_seen": len(rows)}
