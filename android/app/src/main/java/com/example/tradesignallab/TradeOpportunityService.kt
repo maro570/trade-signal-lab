@@ -226,6 +226,7 @@ class TradeOpportunityService : Service() {
         val expiry = c.optString("expiry", c.optString("expires_at", "—"))
         val accountMode = c.optString("account_mode").lowercase()
         val validAccountMode = accountMode in setOf("demo", "real")
+        val selectedAccountMode = getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE).getString("live_account_mode", "").orEmpty().lowercase()
         val body = "الحساب: $account • ${c.optString("instrument")} • $side\nالإطار: ${c.optString("timeframe")} • التقييم: ${c.optInt("score")}/100\nالحجم: $volume • الدخول: ${c.optString("entry")}\nوقف الخسارة: ${c.optString("stop_loss")} • الهدف: ${c.optString("take_profit")}\nانتهاء الفرصة: $expiry"
         val yes = PendingIntent.getBroadcast(this, id.hashCode(), Intent(this, TradeOpportunityActionReceiver::class.java)
             .setAction(ACTION_APPROVE).putExtra(EXTRA_CANDIDATE_ID, id).putExtra("account_mode", accountMode), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -243,7 +244,7 @@ class TradeOpportunityService : Service() {
             .setCategory(NotificationCompat.CATEGORY_ALARM).setColor(0xFF20C997.toInt())
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .apply {
-                if (validAccountMode && accountMode == "demo") {
+                if (validAccountMode && accountMode == "demo" && selectedAccountMode == accountMode) {
                     addAction(android.R.drawable.checkbox_on_background, "موافقة على الصفقة", yes)
                     addAction(android.R.drawable.ic_delete, "رفض الصفقة", no)
                 }
