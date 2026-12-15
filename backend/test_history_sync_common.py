@@ -47,7 +47,7 @@ def test_history_limits_are_published_and_operation_scoped():
     assert history_sync_common.extract_deal_history_limits(
         response, "other-operation", "/v1/history/accounts/{account_id}/deals"
     ) == (30, 7)
-    with pytest.raises(ValueError, match="limits_unavailable"):
+    with pytest.raises(ValueError, match="age_or_range_limit_not_published"):
         history_sync_common.extract_deal_history_limits({"limits": {"rest": {"methods": []}}})
 
 
