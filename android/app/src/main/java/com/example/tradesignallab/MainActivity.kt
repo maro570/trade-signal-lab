@@ -402,8 +402,9 @@ private fun TradeDashboard() {
         val balance = accountState.optString("balance")
         val equity = accountState.optString("equity")
         val margin = accountState.optString("used_margin")
+        val freeMargin = accountState.optString("free_margin", "—")
         if (balance.isNotBlank() && equity.isNotBlank()) {
-            val summary = "Exness ${accountMode.uppercase()} • الرصيد $balance $liveAccountCurrency • حقوق الملكية $equity • الهامش المستخدم $margin"
+            val summary = "Exness ${accountMode.uppercase()} • الرصيد $balance $liveAccountCurrency • حقوق الملكية $equity • الهامش المستخدم $margin • الهامش الحر $freeMargin"
             if (accountMode == "demo") demoAccountSummary = summary
             else if (accountMode == "real") realAccountSummary = summary
         }
