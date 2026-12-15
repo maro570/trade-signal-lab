@@ -7,7 +7,6 @@ import math
 import os
 import sqlite3
 import urllib.request
-import urllib.error
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
