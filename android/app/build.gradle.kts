@@ -6,6 +6,12 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val publicEdgeUrl = providers.gradleProperty("TSL_PUBLIC_EDGE_URL").orElse("").get().trim()
+require(publicEdgeUrl.isEmpty() || publicEdgeUrl.startsWith("https://", ignoreCase = true)) {
+    "TSL_PUBLIC_EDGE_URL must be HTTPS when configured"
+}
+val publicEdgeBuildConfig = publicEdgeUrl.replace("\\", "\\\\").replace("\"", "\\\"")
+
 val tslVersion = Properties().apply {
     rootProject.file("../backend/version.properties").inputStream().use { load(it) }
 }
@@ -18,6 +24,7 @@ android {
         targetSdk = 35
         versionCode = tslVersion.getProperty("ANDROID_VERSION_CODE").toInt()
         versionName = tslVersion.getProperty("ANDROID_VERSION_NAME")
+        buildConfigField("String", "TSL_PUBLIC_EDGE_URL", "\"$publicEdgeBuildConfig\"")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

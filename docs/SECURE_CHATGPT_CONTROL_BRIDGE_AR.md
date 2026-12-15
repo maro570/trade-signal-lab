@@ -21,10 +21,12 @@
 
 ## عنوان MCP
 
+اضبط TSL_PUBLIC_EDGE_URL على أصل HTTPS العام، وTSL_PUBLIC_EDGE_ALLOWED_HOSTS على أسماء المضيفين المسموح بها فقط. اتركهما فارغين حتى يكون عنوان Worker منشورًا ومتحققًا منه؛ عند غياب الإعداد لن يدّعي فحص الحالة نجاح الاتصال.
+
 العنوانان يشيران إلى نفس قائمة الأدوات المحدودة:
 
-- `https://trade-signal-lab.maroahmed570.workers.dev/blitz-mcp`
-- `https://trade-signal-lab.maroahmed570.workers.dev/mcp`
+- `https://YOUR_PUBLIC_EDGE_HOST/blitz-mcp`
+- `https://YOUR_PUBLIC_EDGE_HOST/mcp`
 
 المصادقة Bearer Token باستخدام قيمة `TSL_CONTROL_TOKEN`.
 

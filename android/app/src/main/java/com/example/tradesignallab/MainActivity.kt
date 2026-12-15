@@ -222,10 +222,10 @@ private fun TradeDashboard() {
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE) }
     val savedBackendUrl = prefs.getString("backend_url", null)?.trim().orEmpty()
-    val defaultBackendUrl = "https://trade-signal-lab.maroahmed570.workers.dev"
+    val defaultBackendUrl = BuildConfig.TSL_PUBLIC_EDGE_URL.trim()
     val savedBackendHost = runCatching { java.net.URI(savedBackendUrl).host?.lowercase().orEmpty() }.getOrDefault("")
     val initialBackendUrl = if (savedBackendUrl.isBlank() || savedBackendHost == "bakar.prod.page" || savedBackendHost.endsWith(".bakar.prod.page")) defaultBackendUrl else savedBackendUrl
-    if (savedBackendUrl != initialBackendUrl) prefs.edit().putString("backend_url", initialBackendUrl).apply()
+    if (savedBackendUrl != initialBackendUrl && initialBackendUrl.isNotBlank()) prefs.edit().putString("backend_url", initialBackendUrl).apply()
     var baseUrl by remember { mutableStateOf(initialBackendUrl) }
     var backendApiToken by remember { mutableStateOf(SecureTokenStore.readApiToken(context)) }
     var backendStatus by remember { mutableStateOf("لم يتم الاتصال بالمحرك بعد") }

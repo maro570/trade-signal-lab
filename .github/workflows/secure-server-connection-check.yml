@@ -11,6 +11,8 @@ jobs:
       - name: Probe Cloudflare edge and application origin
         env:
           TSL_CONTROL_TOKEN: ${{ secrets.TSL_CONTROL_TOKEN }}
+          TSL_PUBLIC_EDGE_URL: ${{ vars.TSL_PUBLIC_EDGE_URL }}
+          TSL_PUBLIC_EDGE_ALLOWED_HOSTS: ${{ vars.TSL_PUBLIC_EDGE_ALLOWED_HOSTS }}
         run: |
           node <<'NODE'
           async function readJson(response, label) {
@@ -21,8 +23,22 @@ jobs:
           }
           async function main() {
             const summary = ['# Trade Signal Lab — server connection check', ''];
+            const configuredEdge = (process.env.TSL_PUBLIC_EDGE_URL || '').trim();
+            const allowedHosts = (process.env.TSL_PUBLIC_EDGE_ALLOWED_HOSTS || '')
+              .split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+            let edgeBase;
+            try { edgeBase = new URL(configuredEdge); } catch {}
+            if (!edgeBase || edgeBase.protocol !== 'https:' || edgeBase.username || edgeBase.password ||
+                edgeBase.search || edgeBase.hash || !['', '/'].includes(edgeBase.pathname) ||
+                !allowedHosts.includes(edgeBase.hostname.toLowerCase())) {
+              summary.push('- Public edge: NOT VERIFIED — TSL_PUBLIC_EDGE_URL is missing or its HTTPS hostname is not allowlisted.');
+              require('fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary.join('\\n')+'\\n');
+              console.log(summary.join('\\n'));
+              return;
+            }
+            const edgeHealthUrl = new URL('/__tsl/edge-health', edgeBase).toString();
             const edge = await readJson(await fetch(
-              'https://trade-signal-lab.maroahmed570.workers.dev/__tsl/edge-health',
+              edgeHealthUrl,
               { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(10000) }
             ), 'Cloudflare edge health');
             summary.push(`- Cloudflare Worker: ${edge.status || 'unknown'}`);
@@ -30,7 +46,7 @@ jobs:
             summary.push(`- Application origin: ${edge.upstream_ok ? 'reachable' : 'UNAVAILABLE'} (HTTP ${edge.upstream_status || 'n/a'})`);
             if (!edge.upstream_ok || edge.upstream_status !== 200) {
               const originResponse = await fetch(
-                'https://trade-signal-lab.maroahmed570.workers.dev/health',
+                new URL('/health', edgeBase).toString(),
                 { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(10000) }
               );
               const originBody = await originResponse.text();
@@ -47,7 +63,7 @@ jobs:
               console.log(summary.join('\n'));
               return;
             }
-            const endpoint = 'https://trade-signal-lab.maroahmed570.workers.dev/blitz-mcp';
+            const endpoint = new URL('/blitz-mcp', edgeBase).toString();
             const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' };
             async function rpc(id, method, params = {}) {
               const response = await fetch(endpoint, {
