@@ -19,14 +19,21 @@
 
 إذا غاب `TSL_CONTROL_TOKEN` أو كان أقصر من 32 حرفًا، يعيد الجسر 503 ويظل مغلقًا.
 
-## عنوان MCP
+## عنوان الحافة العامة
 
-اضبط TSL_PUBLIC_EDGE_URL على أصل HTTPS العام، وTSL_PUBLIC_EDGE_ALLOWED_HOSTS على أسماء المضيفين المسموح بها فقط. اتركهما فارغين حتى يكون عنوان Worker منشورًا ومتحققًا منه؛ عند غياب الإعداد لن يدّعي فحص الحالة نجاح الاتصال.
+عنوان Cloudflare Worker المنشور:
+
+- `https://trade-signal-lab.maroahmed570.workers.dev`
+- MCP: `https://trade-signal-lab.maroahmed570.workers.dev/blitz-mcp` أو `/mcp`
+
+يستخدم Android عنوان Worker فقط. أصل Blitz (`https://bakar.prod.page`) وقائمة السماح `bakar.prod.page` يظلان إعدادين في بيئة Worker على الخادم، ولا يوضعان في التطبيق. ويستخدم Backend `TSL_PUBLIC_EDGE_URL` و`TSL_PUBLIC_EDGE_ALLOWED_HOSTS` لفحص الحافة بشكل صادق.
+
+إعداد عنوان الحافة في الكود لا يثبت أن upstream متصل. يجب أن يرجع `/__tsl/edge-health` الحالة `ok` و`upstream_ok=true` قبل إعلان اكتمال الربط.
 
 العنوانان يشيران إلى نفس قائمة الأدوات المحدودة:
 
-- `https://YOUR_PUBLIC_EDGE_HOST/blitz-mcp`
-- `https://YOUR_PUBLIC_EDGE_HOST/mcp`
+- `https://trade-signal-lab.maroahmed570.workers.dev/blitz-mcp`
+- `https://trade-signal-lab.maroahmed570.workers.dev/mcp`
 
 المصادقة Bearer Token باستخدام قيمة `TSL_CONTROL_TOKEN`.
 
