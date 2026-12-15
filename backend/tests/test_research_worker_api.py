@@ -92,15 +92,19 @@ def test_research_evidence_upload_accepts_only_the_scoped_worker_token(tmp_path,
         assert accepted.json()["status"] == "stored"
 
 
-def test_research_worker_token_must_not_reuse_admin_or_api_tokens(monkeypatch):
-    token = "test-admin-token-" + "d" * 40
-    monkeypatch.setenv("APP_CONFIG_TOKEN", token)
-    monkeypatch.setenv("TSL_API_TOKEN", "test-api-token-" + "a" * 40)
-    monkeypatch.setenv("TSL_LIVE_CONFIRMATION_TOKEN", "test-live-token-" + "l" * 40)
-    monkeypatch.setenv("TSL_RESEARCH_WORKER_TOKEN", token)
-    try:
-        main._require_research_worker_token(token)
-    except Exception as exc:
-        assert getattr(exc, "status_code", None) == 503
-    else:
-        raise AssertionError("admin token reuse must fail closed")
+def test_research_worker_token_must_not_reuse_admin_api_or_live_tokens(monkeypatch):
+    admin_token = "test-admin-token-" + "d" * 40
+    api_token = "test-api-token-" + "a" * 40
+    live_token = "test-live-token-" + "l" * 40
+    monkeypatch.setenv("APP_CONFIG_TOKEN", admin_token)
+    monkeypatch.setenv("TSL_LIVE_CONFIRMATION_TOKEN", live_token)
+
+    for token in (admin_token, api_token, live_token):
+        monkeypatch.setenv("TSL_API_TOKEN", api_token)
+        monkeypatch.setenv("TSL_RESEARCH_WORKER_TOKEN", token)
+        try:
+            main._require_research_worker_token(token)
+        except Exception as exc:
+            assert getattr(exc, "status_code", None) == 503
+        else:
+            raise AssertionError("privileged token reuse must fail closed")
