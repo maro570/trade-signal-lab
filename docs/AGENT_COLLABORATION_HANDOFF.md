@@ -61,7 +61,7 @@ Last updated: 2026-12-15
 - Cloudflare account inspection found the Worker deployed with `TSL_BACKEND_ORIGIN` and `TSL_BACKEND_ALLOWED_HOSTS` empty; `TSL_CONTROL_TOKEN` and `TSL_EDGE_ORIGIN_SECRET` were absent from the Worker secret-name list. Existing `TSL_API_TOKEN` and `BLITZ_API_TOKEN` secrets were not read or changed. Backend now has an opt-in `TSL_REQUIRE_EDGE_PROXY` gate (default false). Direct-origin enforcement is not active: Instinct confirmed `TSL_EDGE_ORIGIN_SECRET` is absent from the 34 Blitz settings and Cloudflare's Worker secret list. `TSL_TRUST_PROXY_HEADERS=true` on Blitz does not establish trust without that shared secret; the Worker sends `x-tsl-edge-secret` only when its secret is configured. Do not enable the gate until the same secret is installed on both sides.
 - Intended origin is `https://bakar.prod.page`, but it still requires a live `/health` probe before claiming the Worker is connected.
 - PR #154 handles the Android Blitz sleep gate and is independent of this edge work.
-- The edge-entrypoint PR sets the Worker origin/allowlist in `wrangler.jsonc` and points Android to the Worker URL. It does not deploy or change production secrets.
+- The edge-preparation PR sets the Worker origin/allowlist in `wrangler.jsonc` and adds an opt-in backend edge gate. Android `TSL_PUBLIC_EDGE_URL` and backend edge-probe variables remain blank until the Worker is deployed and `/__tsl/edge-health` reports `upstream_ok=true`; do not switch the app before that check. The PR does not deploy or change production secrets.
 
 ### Isolated research
 - `research/` already contains the offline benchmark, cycle runner, evidence aggregator, and Dockerfile; backend stores sanitized bundles and Demo AI review can read them.
