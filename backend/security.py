@@ -62,8 +62,54 @@ def _bounded_int(name: str, default: int, minimum: int, maximum: int) -> int:
     return min(max(value, minimum), maximum)
 
 
+class _RequestBodyTooLarge(Exception):
+    """Raised when streamed request bytes exceed the configured perimeter cap."""
+
+
+class _RequestBodyLimitMiddleware:
+    """Enforce the request cap while ASGI body chunks are consumed, not just by header."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        max_bytes = _bounded_int("TSL_MAX_REQUEST_BYTES", 16777216, 1, 104857600)
+        received_bytes = 0
+        response_started = False
+
+        async def limited_receive():
+            nonlocal received_bytes
+            message = await receive()
+            if message.get("type") == "http.request":
+                received_bytes += len(message.get("body", b""))
+                if received_bytes > max_bytes:
+                    raise _RequestBodyTooLarge
+            return message
+
+        async def tracking_send(message):
+            nonlocal response_started
+            if message.get("type") == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self.app(scope, limited_receive, tracking_send)
+        except _RequestBodyTooLarge:
+            if response_started:
+                raise
+            response = JSONResponse(
+                _error_payload(413, "payload_too_large", "Request body too large"),
+                status_code=413,
+            )
+            await response(scope, receive, send)
+
+
 def install_security(app: FastAPI) -> None:
-    """Install fail-closed auth, body cap, and per-process rate limiting.
+    """Install fail-closed auth, streamed body cap, and per-process rate limiting.
 
     Authentication is required by default. Only /health remains public.
     Set TSL_ALLOW_INSECURE_LOCAL_DEV=true only for isolated local development.
@@ -114,6 +160,8 @@ def install_security(app: FastAPI) -> None:
                                     headers={"Retry-After": "60"})
             bucket.append(now)
         return await call_next(request)
+
+    app.add_middleware(_RequestBodyLimitMiddleware)
 
 
 
