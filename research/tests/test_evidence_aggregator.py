@@ -14,6 +14,19 @@ def test_bundle_marks_missing_reports_and_safety(tmp_path):
     assert bundle["snapshot"]["status"] == "not_provided"
 
 
+def test_bundle_keeps_no_verified_rows_status_explicit(tmp_path):
+    (tmp_path / "forecast-snapshot-metadata.json").write_text(json.dumps({
+        "status": "no_verified_rows",
+        "row_count": 0,
+        "truncated": False,
+        "max_age_days": 365,
+        "window_start_utc": "2025-12-15T00:00:00Z",
+    }), encoding="utf-8")
+    bundle = build_bundle(tmp_path)
+    assert bundle["snapshot"]["status"] == "no_verified_rows"
+    assert bundle["snapshot"]["summary"]["row_count"] == 0
+
+
 def test_bundle_sanitizes_identifiers_and_credentials(tmp_path):
     (tmp_path / "forecast-benchmark.json").write_text(json.dumps({
         "valid_rows": 10, "api_key": "secret", "account_id": "123",
