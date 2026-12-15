@@ -11,6 +11,7 @@ from exness_api import (
     ExnessConfigError,
     ExnessReadOnlyClient,
     _load_private_key,
+    _server_clock_skew_seconds,
     signed_get_headers,
 )
 
@@ -61,6 +62,15 @@ def test_exness_generated_private_key_accepts_wrapped_hex_without_changing_key()
     ) == wrapped_key.private_bytes(
         serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption()
     )
+
+
+def test_signature_rejection_clock_skew_diagnostic_uses_server_date_header():
+    timestamp_ms = 1797336000000  # 2026-12-15 12:00:00 UTC
+    assert _server_clock_skew_seconds(
+        timestamp_ms, "Tue, 15 Dec 2026 12:00:15 GMT"
+    ) == 15
+    assert _server_clock_skew_seconds(timestamp_ms, None) is None
+    assert _server_clock_skew_seconds(timestamp_ms, "not-a-date") is None
 
 
 def test_generated_key_hex_validates_public_half():
