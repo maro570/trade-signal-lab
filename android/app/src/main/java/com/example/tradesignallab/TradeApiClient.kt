@@ -240,7 +240,7 @@ object TradeApiClient {
     internal fun exnessErrorMessage(statusCode: Int, body: String): String {
         // Parse the error envelope without Android's org.json implementation so this
         // formatter behaves identically in local JVM tests and on-device.
-        val detail = Regex("""["'](?:detail|message)["']\\s*:\\s*["']([^"']*)["']""", RegexOption.IGNORE_CASE)
+        val detail = Regex("""["'](?:detail|message)["']\s*:\s*["']([^"']*)["']""", RegexOption.IGNORE_CASE)
             .find(body)?.groupValues?.getOrNull(1).orEmpty().lowercase()
         if (detail.contains("gateway_missing") || detail.contains("gateway") && detail.contains("missing") ||
             body.contains("بوابة Exness غير محفوظ")) {
