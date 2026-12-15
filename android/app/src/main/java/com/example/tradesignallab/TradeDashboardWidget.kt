@@ -62,7 +62,7 @@ class TradeDashboardWidget : AppWidgetProvider() {
                     .putExtra(TradeOpportunityService.EXTRA_CANDIDATE_ID, candidateId).putExtra("account_mode", candidateMode)
                 val rejectIntent = Intent(context, TradeOpportunityActionReceiver::class.java)
                     .setAction(TradeOpportunityService.ACTION_REJECT)
-                    .putExtra(TradeOpportunityService.EXTRA_CANDIDATE_ID, candidateId)
+                    .putExtra(TradeOpportunityService.EXTRA_CANDIDATE_ID, candidateId).putExtra("account_mode", candidateMode)
                 views.setOnClickPendingIntent(R.id.widget_approve, PendingIntent.getBroadcast(context, candidateId.hashCode(),
                     approveIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
                 views.setOnClickPendingIntent(R.id.widget_reject, PendingIntent.getBroadcast(context, candidateId.hashCode() xor 0x55aa,
