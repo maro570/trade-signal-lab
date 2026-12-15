@@ -30,11 +30,12 @@ jobs:
       - name: Fetch read-only snapshot, benchmark, and upload sanitized evidence
         env:
           TSL_PUBLIC_EDGE_URL: ${{ vars.TSL_PUBLIC_EDGE_URL }}
+          TSL_PUBLIC_EDGE_ALLOWED_HOSTS: ${{ vars.TSL_PUBLIC_EDGE_ALLOWED_HOSTS }}
           TSL_RESEARCH_WORKER_TOKEN: ${{ secrets.TSL_RESEARCH_WORKER_TOKEN }}
         run: |
           set -euo pipefail
-          if [ -z "$TSL_PUBLIC_EDGE_URL" ] || [ -z "$TSL_RESEARCH_WORKER_TOKEN" ]; then
-            echo "Research cycle not run: configure the TSL_PUBLIC_EDGE_URL repository variable and the scoped TSL_RESEARCH_WORKER_TOKEN secret." >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$TSL_PUBLIC_EDGE_URL" ] || [ -z "$TSL_PUBLIC_EDGE_ALLOWED_HOSTS" ] || [ -z "$TSL_RESEARCH_WORKER_TOKEN" ]; then
+            echo "Research cycle not run: configure the TSL_PUBLIC_EDGE_URL and TSL_PUBLIC_EDGE_ALLOWED_HOSTS repository variables and the scoped TSL_RESEARCH_WORKER_TOKEN secret." >> "$GITHUB_STEP_SUMMARY"
             echo "::warning::Isolated research worker is not configured; no data was fetched or uploaded."
             exit 0
           fi
