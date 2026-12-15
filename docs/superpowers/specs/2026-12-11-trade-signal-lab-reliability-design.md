@@ -28,7 +28,7 @@ Make Trade Signal Lab a reliable, professional Exness-first trading research and
 - No broker other than Exness; no Olympic Trade or MT5 integration.
 - No enabling Real execution, automatic trade sending, or changing any risk limit.
 - No ninth forecasting engine, no excluded Moirai/TimesFM runtime, and no wholesale merge of stale feature branches.
-- No reintroduction of DeepSeek, Fortytwo, Anthropic, TokenRouter, or FreeLLMAPI.
+- Do not reintroduce DeepSeek, Fortytwo, Anthropic, or TokenRouter. FreeLLMAPI remains an optional, disabled-by-default provider; enable it only after its own server-side key, base URL, model allowlist and connectivity are verified.
 - No Cloudflare-hosted substitute for the server-local llama.cpp model.
 - No paid infrastructure, RAM upgrade, or heavyweight model installation.
 
@@ -40,7 +40,7 @@ Make Trade Signal Lab a reliable, professional Exness-first trading research and
 - Require 512 closed candles for the eight-engine ensemble; any incomplete engine batch produces WAIT.
 - Keep Demo and Real evidence separate. Only closed, fully correlated, cost-complete Demo deals may inform strategy learning. Real remains monitoring/reconciliation only.
 - Keep manual approval ON; preserve max 0.01 lot, one open trade, three opening requests per UTC day, 2% daily loss, and mandatory SL/TP.
-- Keep Gemini, Groq, Cloudflare provider integration, Z.AI, and the server-local llama.cpp coordinator.
+- Keep Gemini, Groq, Cloudflare provider integration, Z.AI, optional FreeLLMAPI (opt-in only), and the server-local llama.cpp coordinator.
 - Respect the approximately 1.56 GB cgroup memory cap. Preserve /app/data, model weights, SQLite journals, and reports.
 - Do not change credentials, APP_CONFIG_TOKEN, signing keys, or deployment secrets.
 - Do not claim an APK is an installable update unless it is signed with the existing production key and its package/version identity is verified.
