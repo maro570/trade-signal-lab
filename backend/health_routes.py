@@ -36,6 +36,29 @@ def _journal_health() -> dict:
 
 
 @router.get("/health")
+def _reconciliation_health() -> dict:
+    # Import lazily: main imports this router before auto_live during app startup.
+    try:
+        import auto_live
+        result = {}
+        for mode in ("demo", "real"):
+            state = auto_live.get_state(mode)
+            last_error = str(state.get("lifecycle_last_error", "")).strip()
+            result[mode] = {
+                "status": str(state.get("lifecycle_status", "not_checked")),
+                "last_check_at": str(state.get("lifecycle_last_check_at", "")),
+                "open_positions_observed": max(0, int(state.get("lifecycle_positions_count", "0"))),
+                "last_error_present": bool(last_error),
+                "last_error_type": last_error.split(":", 1)[0][:80] if last_error else "",
+            }
+        return result
+    except Exception as exc:
+        return {mode: {"status": "unavailable", "last_check_at": "",
+                       "open_positions_observed": 0, "last_error_present": True,
+                       "last_error_type": type(exc).__name__}
+                for mode in ("demo", "real")}
+
+
 def health():
     return {
         "status": "ok",
@@ -49,5 +72,5 @@ def health():
         "started_at": _STARTED_AT.isoformat(),
         "uptime_seconds": max(0, int(time.monotonic() - _STARTED_MONOTONIC)),
         "journal": _journal_health(),
-        "last_reconciliation": {"demo": "not_reported", "real": "not_reported"},
+        "last_reconciliation": _reconciliation_health(),
     }
