@@ -466,6 +466,12 @@ object TradeApiClient {
         return getJson(baseUrl, "/exness/live/journal?account_mode=$accountMode&limit=${limit.coerceIn(1, 100)}")
     }
 
+    fun exnessLiveOperationStatus(baseUrl: String, operationId: String, accountMode: String): JSONObject {
+        require(accountMode in setOf("demo", "real")) { "اختر حساب Exness الصحيح لمصالحة العملية." }
+        require(operationId.matches(Regex("[0-9]{1,20}"))) { "معرف عملية Exness غير صالح." }
+        return getJson(baseUrl, "/exness/live/operations/$operationId?account_mode=$accountMode")
+    }
+
     fun autoLiveApprove(baseUrl: String, confirmToken: String, candidateId: String): JSONObject {
         val payload = JSONObject().put("candidate_id", candidateId)
         val req = request(baseUrl, "/exness/live/auto/approve")
