@@ -276,6 +276,7 @@ private fun TradeDashboard() {
     var showAccountSettings by remember { mutableStateOf(false) }
     var showLiveTradingSettings by remember { mutableStateOf(false) }
     var showLiveActivationConfirm by remember { mutableStateOf(false) }
+    var showAutoExecutionConfirm by remember { mutableStateOf(false) }
     var liveAccountMode by remember { mutableStateOf(prefs.getString("live_account_mode", "demo") ?: "demo") }
     var liveConfirmToken by remember { mutableStateOf(SecureTokenStore.readTradeConfirmation(context)) }
     var activeScreen by remember {
@@ -304,6 +305,26 @@ private fun TradeDashboard() {
     }
     var liveInstrument by remember { mutableStateOf("EURUSD") }
     var liveTimeframe by remember { mutableStateOf("5m") }
+    fun setAutomaticApproval(enabled: Boolean) {
+        val previous = realAutoExecuteWithoutApproval
+        realAutoExecuteWithoutApproval = enabled
+        prefs.edit().putBoolean("real_auto_execute_without_approval", enabled).apply()
+        if (liveArmed) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { runCatching {
+                    TradeApiClient.setApiToken(backendApiToken)
+                    TradeApiClient.autoLiveSetApprovalMode(baseUrl, liveConfirmToken, requireTradeApproval = !enabled)
+                } }
+                result.onFailure {
+                    realAutoExecuteWithoutApproval = previous
+                    prefs.edit().putBoolean("real_auto_execute_without_approval", previous).apply()
+                    liveStatusText = "تعذر تحديث طريقة تنفيذ الصفقات: ${it.message ?: "خطأ اتصال"}"
+                }.onSuccess {
+                    liveStatusText = if (enabled) "تم تفعيل التنفيذ التلقائي لحساب ${liveAccountMode.uppercase()} بعد التأكيد." else "تم تفعيل طلب الموافقة قبل كل صفقة جديدة."
+                }
+            }
+        }
+    }
     var statsConfigScope by remember { mutableStateOf("") }
 
     // Keep the read-only Exness live feeds tied to the visible dashboard lifecycle.
@@ -1914,7 +1935,15 @@ private fun TradeDashboard() {
                                 Text("عند ظهور فرصة مؤهلة ستظهر هنا تفاصيل الدخول ووقف الخسارة والهدف، مع زري الموافقة والرفض.",
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else {
-                                val candidateMode = candidate.optString("account_mode", "real").lowercase()
+                                val candidateMode = candidate.optString("account_mode").lowercase()
+                                val approvalDisabledReason = when {
+                                    candidateMode !in setOf("demo", "real") -> "لا يمكن تحديد حساب الفرصة؛ الموافقة متوقفة لحمايتك."
+                                    candidateMode != liveAccountMode -> "الفرصة تخص ${candidateMode.uppercase()} بينما الحساب المحدد ${liveAccountMode.uppercase()}. بدّل الحساب صراحةً قبل القرار."
+                                    !serverConnected -> "الموافقة متوقفة لأن الخادم غير متصل."
+                                    backendApiToken.isBlank() -> "أدخل TSL_API_TOKEN في إعدادات الاتصال."
+                                    liveConfirmToken.length < 32 -> "أدخل رمز تأكيد التداول لتمكين الموافقة."
+                                    else -> ""
+                                }
                                 val entry = candidate.optString("entry", "—")
                                 val stop = candidate.optString("stop_loss", "—")
                                 val target = candidate.optString("take_profit", "—")
@@ -1933,7 +1962,7 @@ private fun TradeDashboard() {
                                 Text("تنتهي صلاحية الفرصة: ${candidate.optString("expires_at", "حسب الخادم")}. سيعيد الخادم فحص الشمعة والسعر والحماية قبل التنفيذ.",
                                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(enabled = !tradeDecisionBusy && candidateMode in setOf("demo", "real") && liveConfirmToken.length >= 32,
+                                    Button(enabled = !tradeDecisionBusy && approvalDisabledReason.isBlank(),
                                         onClick = {
                                             tradeDecisionBusy = true
                                             scope.launch {
@@ -1950,7 +1979,7 @@ private fun TradeDashboard() {
                                                 tradeDecisionBusy = false
                                             }
                                         }, modifier = Modifier.weight(1f)) { Text("موافقة وتنفيذ") }
-                                    OutlinedButton(enabled = !tradeDecisionBusy,
+                                    OutlinedButton(enabled = !tradeDecisionBusy && approvalDisabledReason.isBlank(),
                                         onClick = {
                                             tradeDecisionBusy = true
                                             scope.launch {
@@ -1965,6 +1994,12 @@ private fun TradeDashboard() {
                                                 tradeDecisionBusy = false
                                             }
                                         }, modifier = Modifier.weight(1f)) { Text("رفض الفرصة") }
+                                }
+                                if (approvalDisabledReason.isNotBlank()) {
+                                    Text(approvalDisabledReason, style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFC36B))
+                                    if (approvalDisabledReason.contains("TSL_API_TOKEN") || approvalDisabledReason.contains("رمز تأكيد")) {
+                                        TextButton(onClick = { activeScreen = "settings" }) { Text("فتح إعدادات الاتصال والرموز") }
+                                    }
                                 }
                             }
                         }
@@ -3488,27 +3523,7 @@ private fun TradeDashboard() {
                             Text("طريقة تنفيذ الصفقات", fontWeight = FontWeight.SemiBold)
                             Text(if (realAutoExecuteWithoutApproval) "تنفيذ تلقائي للفرص المؤهلة." else "يتطلب موافقتك على كل صفقة.", style = MaterialTheme.typography.bodySmall)
                         }
-                        Switch(checked = realAutoExecuteWithoutApproval, onCheckedChange = { enabled ->
-                            val previous = realAutoExecuteWithoutApproval
-                            realAutoExecuteWithoutApproval = enabled
-                            prefs.edit().putBoolean("real_auto_execute_without_approval", enabled).apply()
-                            if (liveArmed) {
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) { runCatching {
-                                        TradeApiClient.setApiToken(backendApiToken)
-                                        TradeApiClient.autoLiveSetApprovalMode(baseUrl, liveConfirmToken,
-                                            requireTradeApproval = !enabled)
-                                    } }
-                                    result.onFailure {
-                                        realAutoExecuteWithoutApproval = previous
-                                        prefs.edit().putBoolean("real_auto_execute_without_approval", previous).apply()
-                                        liveStatusText = "تعذر تحديث طريقة تنفيذ الصفقات: ${it.message ?: "خطأ اتصال"}"
-                                    }.onSuccess {
-                                        liveStatusText = if (enabled) "تم تفعيل الدخول التلقائي للفرص الجديدة بعد اجتياز الحماية." else "تم تفعيل طلب الموافقة قبل كل صفقة جديدة."
-                                    }
-                                }
-                            }
-                        })
+                        Switch(checked = realAutoExecuteWithoutApproval, onCheckedChange = { enabled -> if (enabled) showAutoExecutionConfirm = true else setAutomaticApproval(false) })
                     }
                     Text(if (liveAccountMode == "real") "Real محمي بفحوص الخادم والمخاطر." else "Demo يخضع لفحوص الخادم والمخاطر.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     Surface(shape = MaterialTheme.shapes.large, color = Color(0xFF082A2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF12C995))) {
@@ -3610,6 +3625,15 @@ private fun TradeDashboard() {
         )
     }
 
+    if (showAutoExecutionConfirm) {
+        AlertDialog(
+            onDismissRequest = { showAutoExecutionConfirm = false },
+            title = { Text("تأكيد التنفيذ التلقائي") },
+            text = { Text("أنت على وشك إلغاء الموافقة اليدوية للفرص الجديدة على حساب Exness ${liveAccountMode.uppercase()}. لن يتجاوز ذلك بوابات الخادم والمخاطر، لكنه يسمح بإرسال الأوامر المؤهلة دون مراجعة كل فرصة. هل تؤكد؟") },
+            confirmButton = { Button(onClick = { showAutoExecutionConfirm = false; setAutomaticApproval(true) }) { Text("أؤكد تفعيل التنفيذ التلقائي") } },
+            dismissButton = { TextButton(onClick = { showAutoExecutionConfirm = false }) { Text("إبقاء الموافقة اليدوية") } }
+        )
+    }
     if (showLiveActivationConfirm) {
         AlertDialog(
             onDismissRequest = { if (!liveBusy) showLiveActivationConfirm = false },
