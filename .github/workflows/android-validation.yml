@@ -25,6 +25,8 @@ concurrency:
 jobs:
   android-debug:
     runs-on: ubuntu-latest
+    env:
+      TSL_PUBLIC_EDGE_URL: https://bakar.prod.page
     timeout-minutes: 35
     steps:
       - name: Checkout
