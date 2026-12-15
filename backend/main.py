@@ -3217,7 +3217,8 @@ def _auto_live_cycle_for_active_account() -> dict:
         from strategy_forward_monitor import record_and_resolve as record_strategy_forward
         strategy_forward_journal = record_strategy_forward(
             account_mode=mode, symbol=instrument, timeframe=timeframe,
-            candles=candles[-512:], strategy_report=strategy_report)
+            candles=candles[-512:], strategy_report=strategy_report,
+            evidence_source="exness_live_market")
         strategy_report["forward_learning_journal"] = strategy_forward_journal
         strategy_report["strategy_config_revision"] = int(saved_strategy_config["revision"])
         engine_report = run_eight_engine_ensemble(
@@ -3238,7 +3239,7 @@ def _auto_live_cycle_for_active_account() -> dict:
         # are not comparable to full ensembles and must never pollute the journal.
         calibration_journal = record_engine_ensemble_forecasts(
             symbol=instrument, timeframe=timeframe, candles=candles[-512:], ensemble=engine_report,
-            account_mode=mode)
+            account_mode=mode, evidence_source="exness_live_market")
         consensus = fuse_research_decisions(engine_report, strategy_report)
         try:
             exit_result = _auto_live_close_opposite_position(
@@ -5025,7 +5026,8 @@ def strategy_ensemble_endpoint(req: AnalyzeRequest):
         from strategy_forward_monitor import record_and_resolve as record_strategy_forward
         report["forward_learning_journal"] = record_strategy_forward(
             account_mode=req.account_mode, symbol=req.symbol, timeframe=req.timeframe,
-            candles=req.candles, strategy_report=report)
+            candles=req.candles, strategy_report=report,
+            evidence_source="user_supplied_market_window")
         return {"symbol": req.symbol, "timeframe": req.timeframe, "account_mode": req.account_mode, "market": market,
                 "market_classification_source": category_source,
                 "strategy_config_revision": saved_config["revision"],
@@ -6614,7 +6616,8 @@ def eight_engine_ensemble_endpoint(
         from forecast_monitor import record_engine_ensemble_forecasts
         calibration_journal = record_engine_ensemble_forecasts(
             symbol=req.symbol, timeframe=req.timeframe, candles=req.candles,
-            ensemble=report, account_mode=req.account_mode)
+            ensemble=report, account_mode=req.account_mode,
+            evidence_source="user_supplied_market_window")
         return {"symbol": req.symbol, "timeframe": req.timeframe,
                 "account_mode": req.account_mode,
                 "execution": "research_only_no_orders_sent", "ensemble": report,
