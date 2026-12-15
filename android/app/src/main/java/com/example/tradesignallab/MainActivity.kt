@@ -410,6 +410,8 @@ private fun TradeDashboard() {
     var historyAccountMode by remember { mutableStateOf(prefs.getString("history_account_mode", "demo") ?: "demo") }
     var liveBusy by remember { mutableStateOf(false) }
     var liveArmed by remember { mutableStateOf(false) }
+    var liveResearchOnly by remember { mutableStateOf(false) }
+    var liveExecutionBlocker by remember { mutableStateOf("") }
     var accountSaveBusy by remember { mutableStateOf(false) }
     var accountSaveStatus by remember { mutableStateOf("بيانات الحساب تُحفظ على الخادم المشفر.") }
     var realAccountSummary by remember { mutableStateOf("لم يتم تحميل رصيد الحساب الحقيقي بعد.") }
@@ -1941,6 +1943,7 @@ private fun TradeDashboard() {
                                 val approvalDisabledReason = when {
                                     candidateMode !in setOf("demo", "real") -> "لا يمكن تحديد حساب الفرصة؛ الموافقة متوقفة لحمايتك."
                                     candidateMode != liveAccountMode -> "الفرصة تخص ${candidateMode.uppercase()} بينما الحساب المحدد ${liveAccountMode.uppercase()}. بدّل الحساب صراحةً قبل القرار."
+                                    liveResearchOnly -> "المحرك في وضع البحث فقط؛ لا توجد موافقات أو أوامر تداول. السبب: ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}"
                                     !liveArmed -> "المحرك غير مفعّل؛ لا يمكن الموافقة على فرصة غير مسموح بها من الخادم."
                                     !serverConnected -> "الموافقة متوقفة لأن الخادم غير متصل."
                                     backendApiToken.isBlank() -> "أدخل TSL_API_TOKEN في إعدادات الاتصال."
@@ -3595,17 +3598,22 @@ private fun TradeDashboard() {
                                 )
                             } }
                             result.onSuccess { status ->
-                                liveArmed = status.optBoolean("armed", false)
-                                liveStatusText = if (liveArmed) {
-                                    "تم تشغيل ${liveAccountMode.uppercase()}. ${if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة" else "كل صفقة تنتظر موافقتك قبل الإرسال"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص المحدد مفعّل"}."
-                                } else "لم يؤكد الخادم تفعيل المحرك."
-                                if (liveArmed) {
-                                    SecureTokenStore.saveTradeConfirmation(context, liveConfirmToken)
-                                    prefs.edit().putBoolean("live_auto_monitor_enabled", true).putBoolean("live_scan_all_assets", scanAllAssets).apply()
-                                    TradeOpportunityService.start(context)
-                                    postLiveTradingNotification(context, "تم تشغيل محرك ${liveAccountMode.uppercase()}", if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة بعد اجتياز جميع فحوص الخادم." else "كل صفقة تنتظر موافقتك قبل إرسالها.")
-                                }
-                            }.onFailure { liveStatusText = "لم يتم التفعيل: ${it.message ?: "راجع إعدادات الخادم"}. لم نرسل أمر صفقة من شاشة الإعداد." }
+    liveArmed = status.optBoolean("armed", false)
+    liveResearchOnly = status.optBoolean("research_only", false)
+    liveExecutionBlocker = status.optString("execution_blocker").ifBlank { status.optString("start_notice").ifBlank { status.optString("halted_reason") } }
+    liveStatusText = when {
+        liveResearchOnly -> "تم تشغيل ${liveAccountMode.uppercase()} للبحث فقط؛ لا توجد صفقات أو أوامر تداول. ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}",
+        liveArmed -> "تم تشغيل ${liveAccountMode.uppercase()}. ${if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة" else "كل صفقة تنتظر موافقتك قبل الإرسال"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص المحدد مفعّل"}.",
+        else -> "لم يؤكد الخادم تفعيل المحرك."
+    }
+    if (liveArmed) {
+        SecureTokenStore.saveTradeConfirmation(context, liveConfirmToken)
+        prefs.edit().putBoolean("live_auto_monitor_enabled", true).putBoolean("live_scan_all_assets", scanAllAssets).apply()
+        TradeOpportunityService.start(context)
+        val notificationBody = if (liveResearchOnly) "وضع بحث فقط؛ لا توجد أوامر تداول. السبب: ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}" else if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة بعد اجتياز جميع فحوص الخادم." else "كل صفقة تنتظر موافقتك قبل إرسالها."
+        postLiveTradingNotification(context, "حالة محرك ${liveAccountMode.uppercase()}", notificationBody)
+    }
+}.onFailure { liveStatusText = "لم يتم التفعيل: ${it.message ?: "راجع إعدادات الخادم"}. لم نرسل أمر صفقة من شاشة الإعداد." }
                             liveBusy = false
                         }
                         }
@@ -3732,15 +3740,22 @@ private fun TradeDashboard() {
                                 )
                             } }
                             result.onSuccess { status ->
-                                liveArmed = status.optBoolean("armed", false)
-                                liveStatusText = if (liveArmed) "تم تشغيل ${liveAccountMode.uppercase()}. ${if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة" else "كل صفقة تنتظر موافقتك قبل الإرسال"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص المحدد مفعّل"}." else "لم يؤكد الخادم تفعيل المحرك."
-                                if (liveArmed) {
-                                    SecureTokenStore.saveTradeConfirmation(context, liveConfirmToken)
-                                    prefs.edit().putBoolean("live_auto_monitor_enabled", true).putBoolean("live_scan_all_assets", scanAllAssets).apply()
-                                    TradeOpportunityService.start(context)
-                                    postLiveTradingNotification(context, if (liveAccountMode == "demo") "بدأت دورة Demo البحثية" else "تم تفعيل محرك Real", if (liveAccountMode == "demo") "وضع قراءة فقط للتعلم؛ لا يتم إرسال أوامر تداول." else "تم تفعيل جلسة الحساب الحقيقي بعد اجتياز موافقات الخادم.")
-                                }
-                            }.onFailure { liveStatusText = "لم يتم التفعيل: ${it.message ?: "راجع إعدادات الخادم"}. لم نرسل أمر صفقة من شاشة الإعداد." }
+    liveArmed = status.optBoolean("armed", false)
+    liveResearchOnly = status.optBoolean("research_only", false)
+    liveExecutionBlocker = status.optString("execution_blocker").ifBlank { status.optString("start_notice").ifBlank { status.optString("halted_reason") } }
+    liveStatusText = when {
+        liveResearchOnly -> "تم تشغيل ${liveAccountMode.uppercase()} للبحث فقط؛ لا توجد صفقات أو أوامر تداول. ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}",
+        liveArmed -> "تم تشغيل ${liveAccountMode.uppercase()}. ${if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة" else "كل صفقة تنتظر موافقتك قبل الإرسال"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص المحدد مفعّل"}.",
+        else -> "لم يؤكد الخادم تفعيل المحرك."
+    }
+    if (liveArmed) {
+        SecureTokenStore.saveTradeConfirmation(context, liveConfirmToken)
+        prefs.edit().putBoolean("live_auto_monitor_enabled", true).putBoolean("live_scan_all_assets", scanAllAssets).apply()
+        TradeOpportunityService.start(context)
+        val notificationBody = if (liveResearchOnly) "وضع بحث فقط؛ لا توجد أوامر تداول. السبب: ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}" else if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة بعد اجتياز جميع فحوص الخادم." else "كل صفقة تنتظر موافقتك قبل إرسالها."
+        postLiveTradingNotification(context, "حالة محرك ${liveAccountMode.uppercase()}", notificationBody)
+    }
+}.onFailure { liveStatusText = "لم يتم التفعيل: ${it.message ?: "راجع إعدادات الخادم"}. لم نرسل أمر صفقة من شاشة الإعداد." }
                             liveBusy = false
                         }
 
