@@ -1004,17 +1004,8 @@ private fun TradeDashboard() {
                     else demoCurrency ?: prefs.getString("demo_account_currency", "—") ?: "—"
                     prefs.edit().putString("live_account_currency", liveAccountCurrency).apply()
                     live?.let {
-                        val serverMode = it.optString("account_mode")
-                        if (serverMode in setOf("demo", "real")) {
-                            liveAccountMode = serverMode
-                            prefs.edit().putString("live_account_mode", serverMode).apply()
-                            liveAccountCurrency = if (serverMode == "real") {
-                                realCurrency ?: prefs.getString("real_account_currency", "—") ?: "—"
-                            } else {
-                                demoCurrency ?: prefs.getString("demo_account_currency", "—") ?: "—"
-                            }
-                            prefs.edit().putString("live_account_currency", liveAccountCurrency).apply()
-                        }
+                        // The server's active engine profile is not user consent to switch the UI account.
+                        // Keep the explicitly selected profile local; server mode is diagnostic only.
                         liveArmed = it.optBoolean("armed", false)
                         realAutoExecuteWithoutApproval = !it.optBoolean("require_trade_approval", true)
                         prefs.edit().putBoolean("real_auto_execute_without_approval", realAutoExecuteWithoutApproval).apply()
@@ -1130,8 +1121,7 @@ private fun TradeDashboard() {
                 val status = cycle.first
                 if (status != null) {
                     val orders = status.optInt("orders_sent", 0)
-                    val mode = status.optString("account_mode", liveAccountMode)
-                        .takeIf { it in setOf("demo", "real") } ?: liveAccountMode
+                    val mode = liveAccountMode
                     val orderCounterKey = if (mode == "demo") {
                         "last_live_orders_sent_demo"
                     } else {
@@ -1140,11 +1130,6 @@ private fun TradeDashboard() {
                     val previous = prefs.getInt(orderCounterKey, -1)
 
                     liveArmed = status.optBoolean("armed", false)
-                    if (mode in setOf("demo", "real")) {
-                        liveAccountMode = mode
-                        prefs.edit().putString("live_account_mode", liveAccountMode).apply()
-                    }
-
                     if (liveArmed) {
                         realAutoExecuteWithoutApproval =
                             !status.optBoolean("require_trade_approval", true)
@@ -1340,9 +1325,7 @@ private fun TradeDashboard() {
                                     } }
                                     result.onSuccess { status ->
                                         liveArmed = status.optBoolean("armed", false)
-                                        liveAccountMode = status.optString("account_mode", liveAccountMode)
-                                            .takeIf { it in setOf("demo", "real") } ?: liveAccountMode
-                                        prefs.edit().putString("live_account_mode", liveAccountMode).apply()
+                                        // Status is observational; it must never change the user's selected account.
                                         liveStatusText = "الحالة: " + (if (liveArmed) "مفعّل" else "متوقف") + " • الحساب: " + (if (liveAccountMode == "real") "حقيقي" else "تجريبي") + " • آخر قرار: " + status.optString("last_decision", "—")
                                     }.onFailure { liveStatusText = "تعذر جلب الحالة: " + (it.message ?: "خطأ اتصال") }
                                     liveBusy = false
