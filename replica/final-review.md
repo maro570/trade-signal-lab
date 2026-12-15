@@ -10,6 +10,12 @@ Updated: 2026-12-15
 - **Blitz server build and deployment are the final delivery stage**, triggered separately by Blitz. A green CI run is not proof that Blitz deployed the same commit.
 - Changes remain on `main`; no feature branch or pull request is part of this work.
 
+## Replica coverage
+
+- Weighted feature coverage: **64.7%** (75/116 points).
+- Fully verified must-have items: **15/32**.
+- The Replica research, design, architecture, test and parity documentation set is complete; product/runtime parity is not complete while the blockers below remain.
+
 ## Completed and evidenced
 
 - [x] Clean-room recon, source inventory, screen map and core flows.
