@@ -183,10 +183,20 @@ jobs:
         if: env.ANDROID_KEYSTORE_BASE64 != ''
         shell: bash
         run: |
-          VERSION_CODE="$(sed -n 's/^[[:space:]]*versionCode = \([0-9][0-9]*\).*/\1/p' android/app/build.gradle.kts | head -n 1)"
-          VERSION_NAME="$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' android/app/build.gradle.kts | head -n 1)"
+          VERSION_CODE="$(sed -n 's/^ANDROID_VERSION_CODE=//p' backend/version.properties | head -n 1)"
+          VERSION_NAME="$(sed -n 's/^ANDROID_VERSION_NAME=//p' backend/version.properties | head -n 1)"
           test -n "$VERSION_CODE"
           test -n "$VERSION_NAME"
+          [[ "$VERSION_CODE" =~ ^[0-9]+$ ]]
+          LATEST_RELEASE_BODY="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .body 2>/dev/null || true)"
+          LAST_VERSION_CODE="$(printf '%s\\n' "$LATEST_RELEASE_BODY" | sed -n 's/^TSL_VERSION_CODE=//p' | head -n 1)"
+          if [[ -n "$LAST_VERSION_CODE" ]]; then
+            [[ "$LAST_VERSION_CODE" =~ ^[0-9]+$ ]]
+            if (( VERSION_CODE <= LAST_VERSION_CODE )); then
+              echo "ANDROID_VERSION_CODE ($VERSION_CODE) must exceed latest release code ($LAST_VERSION_CODE)" >&2
+              exit 1
+            fi
+          fi
           echo "TSL_VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
           echo "TSL_VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
       - name: Upload signed release APK artifact
