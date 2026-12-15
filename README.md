@@ -65,7 +65,7 @@
 
 ## حالة التحقق والنشر — 2026-12-15
 - آخر HEAD موثق قبل هذه المراجعة: `3ad41ec55abee6edef87928fbc6eab989f93f679`.
-- Backend regression (666 اختبارًا) وPython quality وCloudflare Worker security وGitleaks وAndroid unit tests/lint/assembleDebug اجتازت على commits الكود المشار إليها في سجل Replica؛ لا تُنسب النتائج تلقائيًا إلى أي commit أحدث.
+- Backend regression (673 اختبارًا) وRuff critical gate وMypy الموجّه وCloudflare Worker security وGitleaks اجتازت على commits الكود المسجلة في Replica. كما اجتازت اختبارات البحث المعزول وPromptfoo؛ فحص تثبيت كل اعتماديات البحث كان لا يزال جاريًا وقت تحديث هذا السجل.
 - فهرس Graphify كان على نفس commit عند آخر فحص، لكنه أداة تحليل ساكن وليست بديلًا عن الاختبارات التشغيلية.
 - لا يعني نجاح CI أن أحدث نسخة منشورة على Blitz؛ سير عمل Blitz لا يبدأ إلا عندما يطلب Blitz بناءً جديدًا.
 - Cloudflare Worker الإنتاجي لم يُنشر من آخر كود بعد؛ قائمة الأسرار المعروفة حاليًا لا تتضمن `TSL_CONTROL_TOKEN`.
