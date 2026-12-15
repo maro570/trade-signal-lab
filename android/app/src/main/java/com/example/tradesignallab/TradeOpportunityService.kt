@@ -32,10 +32,12 @@ class TradeOpportunityService : Service() {
         )
         prefs.edit().putBoolean("live_auto_monitor_enabled", monitorEnabled).apply()
         createChannels()
+        val researchOnly = prefs.getBoolean("live_research_only", false)
+        val researchBlocker = prefs.getString("live_execution_blocker", "").orEmpty().take(120)
         startForeground(8801, NotificationCompat.Builder(this, CHANNEL_SERVICE)
             .setSmallIcon(R.drawable.ic_trade_notification)
-            .setContentTitle("Trade Signal Lab")
-            .setContentText("مراقبة الصفقات")
+            .setContentTitle(if (researchOnly) "Trade Signal Lab • بحث فقط" else "Trade Signal Lab")
+            .setContentText(if (researchOnly) "لا توجد أوامر تداول. ${researchBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}" else "مراقبة الصفقات")
             .setOngoing(true).setOnlyAlertOnce(true).build())
         if (!monitorEnabled) {
             stopSelf()
@@ -224,11 +226,14 @@ class TradeOpportunityService : Service() {
         }
         val volume = c.optString("volume", "—")
         val expiry = c.optString("expiry", c.optString("expires_at", "—"))
+        val accountMode = c.optString("account_mode").lowercase()
+        val validAccountMode = accountMode in setOf("demo", "real")
+        val selectedAccountMode = getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE).getString("live_account_mode", "").orEmpty().lowercase()
         val body = "الحساب: $account • ${c.optString("instrument")} • $side\nالإطار: ${c.optString("timeframe")} • التقييم: ${c.optInt("score")}/100\nالحجم: $volume • الدخول: ${c.optString("entry")}\nوقف الخسارة: ${c.optString("stop_loss")} • الهدف: ${c.optString("take_profit")}\nانتهاء الفرصة: $expiry"
         val yes = PendingIntent.getBroadcast(this, id.hashCode(), Intent(this, TradeOpportunityActionReceiver::class.java)
-            .setAction(ACTION_APPROVE).putExtra(EXTRA_CANDIDATE_ID, id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            .setAction(ACTION_APPROVE).putExtra(EXTRA_CANDIDATE_ID, id).putExtra("account_mode", accountMode), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val no = PendingIntent.getBroadcast(this, id.hashCode() xor 0x55aa, Intent(this, TradeOpportunityActionReceiver::class.java)
-            .setAction(ACTION_REJECT).putExtra(EXTRA_CANDIDATE_ID, id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            .setAction(ACTION_REJECT).putExtra(EXTRA_CANDIDATE_ID, id).putExtra("account_mode", accountMode), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val open = PendingIntent.getActivity(this, 8802, Intent(this, MainActivity::class.java)
             .putExtra("open_screen", "trades")
             .putExtra("candidate_id", id)
@@ -237,11 +242,15 @@ class TradeOpportunityService : Service() {
             .setSmallIcon(android.R.drawable.stat_notify_more).setContentTitle(title).setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText("$body\nالعائد المحتمل ${"%.2f".format(upside)}% • المخاطرة ${"%.2f".format(downside)}%\nتأكد من الحساب والتفاصيل قبل الموافقة."))
             .setContentIntent(open).setAutoCancel(false).setOnlyAlertOnce(true)
-            .setTimeoutAfter(120_000L).setPriority(NotificationCompat.PRIORITY_MAX)
+            .setTimeoutAfter(10 * 60_000L).setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM).setColor(0xFF20C997.toInt())
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .addAction(android.R.drawable.checkbox_on_background, "موافقة على الصفقة", yes)
-            .addAction(android.R.drawable.ic_delete, "رفض الصفقة", no).build()
+            .apply {
+                if (validAccountMode && accountMode == "demo" && selectedAccountMode == accountMode) {
+                    addAction(android.R.drawable.checkbox_on_background, "موافقة على الصفقة", yes)
+                    addAction(android.R.drawable.ic_delete, "رفض الصفقة", no)
+                }
+            }.build()
         getSystemService(NotificationManager::class.java).notify(id.hashCode(), n)
     }
 
@@ -284,6 +293,11 @@ class TradeOpportunityActionReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 val id = intent.getStringExtra(TradeOpportunityService.EXTRA_CANDIDATE_ID).orEmpty()
+                val accountMode = intent.getStringExtra("account_mode").orEmpty().lowercase()
+                if (accountMode !in setOf("demo", "real")) throw IllegalStateException("حساب الفرصة غير محدد؛ افتح التطبيق للمراجعة")
+                if (accountMode != "demo") {
+                    throw IllegalStateException("قرارات الإشعار والويدجت متاحة لحساب Demo فقط؛ افتح التطبيق للمراجعة")
+                }
                 val prefs = context.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE)
                 val base = prefs.getString("backend_url", "").orEmpty()
                 TradeApiClient.setApiToken(SecureTokenStore.readApiToken(context))
@@ -293,14 +307,14 @@ class TradeOpportunityActionReceiver : BroadcastReceiver() {
                     TradeOpportunityService.ACTION_APPROVE -> {
                         val confirmation = SecureTokenStore.readTradeConfirmation(context)
                         if (base.isBlank() || confirmation.length < 32) throw IllegalStateException("بيانات الموافقة غير متاحة؛ افتح التطبيق")
-                        val result = TradeApiClient.autoLiveApprove(base, confirmation, id)
+                        val result = TradeApiClient.autoLiveApprove(base, confirmation, id, accountMode)
                         manager.cancel(id.hashCode())
                         prefs.edit().remove("widget_pending_candidate").apply()
                         TradeDashboardWidget.updateAll(context)
                         postLiveTradingNotification(context, "تم إرسال طلب الصفقة بعد موافقتك", "${result.optString("decision")} • تحقق من حالة التنفيذ النهائية في Exness")
                     }
                     TradeOpportunityService.ACTION_REJECT -> {
-                        if (base.isNotBlank()) TradeApiClient.autoLiveReject(base, id)
+                        if (base.isNotBlank()) TradeApiClient.autoLiveReject(base, id, accountMode)
                         manager.cancel(id.hashCode())
                         prefs.edit().remove("widget_pending_candidate").apply()
                         TradeDashboardWidget.updateAll(context)
