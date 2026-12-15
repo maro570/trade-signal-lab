@@ -293,3 +293,22 @@ test("proxy overwrites client supplied edge secret with configured secret", asyn
     assert.equal(observed, "s".repeat(40));
   } finally { globalThis.fetch = originalFetch; }
 });
+
+
+test("edge health reports an unconfigured backend without throwing", async () => {
+  const originalFetch = globalThis.fetch;
+  let called = false;
+  globalThis.fetch = async () => { called = true; throw new Error("must not probe without an origin"); };
+  try {
+    const response = await worker.fetch(request("/__tsl/edge-health"), {});
+    const payload = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(payload.proxy_origin_configured, false);
+    assert.equal(payload.upstream_application_probed, false);
+    assert.equal(payload.upstream_ok, false);
+    assert.equal(payload.upstream_status, 0);
+    assert.equal(called, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
