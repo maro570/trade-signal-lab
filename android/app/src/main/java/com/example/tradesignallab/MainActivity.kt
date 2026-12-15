@@ -252,6 +252,11 @@ private fun TradeDashboard() {
     var unifiedComparisonText by remember { mutableStateOf("المقارنة الموحدة تفصل نماذج تصنيف الاتجاه عن نماذج توقع السعر، ولا تخلط مقاييسهما.") }
     var forecastEvaluationText by remember { mutableStateOf("تقييم rolling-origin يقارن التوقع بالسعر الذي تحقق لاحقًا باستخدام MAE وsMAPE ودقة الاتجاه.") }
     var exnessApiStatusText by remember { mutableStateOf("لم يتم فحص Exness Trading API بعد.") }
+    var serverHealthPayload by remember { mutableStateOf<JSONObject?>(null) }
+    var exnessLiveStatusPayload by remember { mutableStateOf<JSONObject?>(null) }
+    var autoLiveStatusPayload by remember { mutableStateOf<JSONObject?>(null) }
+    var monitorStatusMessage by remember { mutableStateOf("في انتظار أول تحديث من الخادم.") }
+    var monitorUpdatedAt by remember { mutableLongStateOf(0L) }
     var exnessUniverseAuditText by remember { mutableStateOf("احفظ بيانات حساب Exness أولاً، ثم افحص الأدوات المتاحة عبر API.") }
     var exnessUniverseNextCursor by remember { mutableIntStateOf(prefs.getInt("exness_universe_cursor_demo", 0)) }
     var exnessUniverseAuditTrigger by remember { mutableIntStateOf(0) }
@@ -918,6 +923,36 @@ private fun TradeDashboard() {
         }
     }
 
+    LaunchedEffect(activeScreen, serverConnected, baseUrl, backendApiToken, liveAccountMode) {
+        if (activeScreen != "home" || !serverConnected || baseUrl.isBlank() || backendApiToken.isBlank()) {
+            monitorStatusMessage = "مركز المتابعة يحتاج اتصال الخادم ورمز TSL_API_TOKEN."
+            return@LaunchedEffect
+        }
+        while (true) {
+            val result = withContext(Dispatchers.IO) { runCatching {
+                TradeApiClient.setApiToken(backendApiToken)
+                val health = TradeApiClient.serverHealth(baseUrl)
+                val execution = TradeApiClient.exnessLiveStatus(baseUrl)
+                val automatic = TradeApiClient.autoLiveStatus(baseUrl)
+                Triple(health, execution, automatic)
+            } }
+            result.onSuccess { (health, execution, automatic) ->
+                serverHealthPayload = health
+                exnessLiveStatusPayload = execution
+                autoLiveStatusPayload = automatic
+                liveArmed = automatic.optBoolean("armed", false)
+                liveResearchOnly = automatic.optBoolean("research_only", false)
+                liveExecutionBlocker = automatic.optString("execution_blocker").ifBlank { automatic.optString("halted_reason").ifBlank { automatic.optString("last_reason") } }
+                prefs.edit().putBoolean("live_research_only", liveResearchOnly).putString("live_execution_blocker", liveExecutionBlocker).apply()
+                TradeDashboardWidget.updateAll(context)
+                monitorUpdatedAt = System.currentTimeMillis()
+                monitorStatusMessage = "تم تحديث بيانات الخادم وExness والحساب المحدد."
+            }.onFailure { error ->
+                monitorStatusMessage = "تعذر تحديث مركز المتابعة: ${error.message ?: "خطأ اتصال"}"
+            }
+            delay(60_000L)
+        }
+    }
     LaunchedEffect(serverConnected, baseUrl, backendApiToken, exnessAccountMode, exnessUniverseAuditTrigger) {
         if (!serverConnected || backendApiToken.isBlank()) return@LaunchedEffect
         TradeApiClient.setApiToken(backendApiToken)
