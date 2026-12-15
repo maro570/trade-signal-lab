@@ -23,12 +23,14 @@ for (const required of [
   "TSL_CONTROL_TOKEN",
   "/__tsl/edge-health",
   "upstream_ok",
-  "https://trade-signal-lab.maroahmed570.workers.dev/blitz-mcp",
+  "TSL_PUBLIC_EDGE_URL",
+  "TSL_PUBLIC_EDGE_ALLOWED_HOSTS",
   "tsl_health",
   "tsl_supervisor_status",
   "tsl_local_ai_status",
   "tsl_recent_events"
 ]) assert.ok(check.includes(required), "Missing server diagnostic contract: " + required);
+assert.ok(check.includes("NOT VERIFIED"));
 assert.ok(!check.toLowerCase().includes("circleci"));
 assert.ok(!check.includes("BLITZ_MCP_API_KEY"));
 assert.ok(!check.includes("mcp.blitz.cloud"));

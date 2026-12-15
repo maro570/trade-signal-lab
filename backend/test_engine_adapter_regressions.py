@@ -4,7 +4,8 @@ import types
 from types import SimpleNamespace
 
 import pytest
-import torch
+
+torch = pytest.importorskip("torch", reason="optional engine inference dependency")
 
 
 def _candles(count=512):

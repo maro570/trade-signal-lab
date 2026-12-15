@@ -489,8 +489,9 @@ def test_api_security_fails_closed_if_token_missing(monkeypatch):
 
 def _synthetic_chart_b64(count=60):
     import base64
-    import cv2
+    import pytest
     import numpy as np
+    cv2 = pytest.importorskip("cv2", reason="optional OpenCV chart reconstruction dependency")
     image = np.zeros((240, 800, 3), dtype=np.uint8)
     image[:] = (25, 25, 25)
     for i in range(count):
@@ -542,6 +543,7 @@ def test_candle_vision_requires_explicit_capture_consent():
 
 def test_candle_vision_rejects_unvalidated_or_too_small_charts():
     import pytest
+    pytest.importorskip("cv2", reason="optional OpenCV chart reconstruction dependency")
     from candle_vision import reconstruct_candles
     with pytest.raises(ValueError, match="at least 60"):
         reconstruct_candles(_synthetic_chart_b64(20), {"x": 0, "y": 0, "width": 1, "height": 1},

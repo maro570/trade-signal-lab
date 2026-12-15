@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import re
 import ipaddress
@@ -42,62 +43,70 @@ TOOL_DEFINITIONS = [
     {"type": "function", "function": {"name": "inspect_project_source", "description": "Read a small fixed allowlist of project source files for code review. No arbitrary paths, secrets are redacted, and no writes or command execution are possible.", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
 ]
 
-CLOUDFLARE_EDGE_HEALTH_URL = "https://trade-signal-lab.maroahmed570.workers.dev/__tsl/edge-health"
+def _public_edge_health_url() -> str | None:
+    """Return a configured HTTPS edge health URL only for an explicitly allowlisted host."""
+    configured = os.getenv("TSL_PUBLIC_EDGE_URL", "").strip()
+    allowed_hosts = {item.strip().lower() for item in
+                     os.getenv("TSL_PUBLIC_EDGE_ALLOWED_HOSTS", "").split(",") if item.strip()}
+    if not configured or not allowed_hosts:
+        return None
+    try:
+        parsed = urlparse(configured)
+        host = (parsed.hostname or "").lower()
+        port = parsed.port
+    except ValueError:
+        return None
+    if (parsed.scheme.lower() != "https" or not host or host not in allowed_hosts
+            or parsed.username or parsed.password or port not in (None, 443)
+            or parsed.path not in ("", "/") or parsed.query or parsed.fragment):
+        return None
+    return f"https://{host}/__tsl/edge-health"
 
 
 def _cloudflare_edge_health() -> dict[str, Any]:
-    """Probe only the fixed public Worker health endpoint; never follow redirects."""
+    """Probe only the configured, allowlisted public edge; never follow redirects."""
+    health_url = _public_edge_health_url()
+    if health_url is None:
+        configured = bool(os.getenv("TSL_PUBLIC_EDGE_URL", "").strip())
+        return {"ok": False, "status": "invalid_configuration" if configured else "not_configured",
+                "read_only": True}
     started = time.monotonic()
     try:
-        response = httpx.get(
-            CLOUDFLARE_EDGE_HEALTH_URL,
-            timeout=httpx.Timeout(2.5, connect=1.0),
-            follow_redirects=False,
-            trust_env=False,
-        )
+        response = httpx.get(health_url, timeout=httpx.Timeout(2.5, connect=1.0),
+                             follow_redirects=False, trust_env=False)
         latency_ms = round((time.monotonic() - started) * 1000, 2)
         if response.status_code != 200:
             return {"ok": False, "status": "unhealthy", "http_status": response.status_code,
                     "latency_ms": latency_ms, "read_only": True}
         payload = response.json()
-        valid = (isinstance(payload, dict)
-                 and payload.get("component") == "cloudflare_worker"
-                 and payload.get("worker") == "trade-signal-lab"
-                 and payload.get("status") == "ok")
+        valid = (isinstance(payload, dict) and payload.get("component") == "cloudflare_worker"
+                 and payload.get("worker") == "trade-signal-lab" and payload.get("status") == "ok")
         if not valid:
             return {"ok": False, "status": "invalid_health_response",
-                    "http_status": response.status_code, "latency_ms": latency_ms,
-                    "read_only": True}
+                    "http_status": response.status_code, "latency_ms": latency_ms, "read_only": True}
         upstream_probed = payload.get("upstream_application_probed") is True
         upstream_ok = payload.get("upstream_ok") is True
         upstream_status = payload.get("upstream_status")
         if not upstream_probed or not upstream_ok:
-            return {
-                "ok": False,
-                "status": "upstream_unhealthy" if upstream_probed else "upstream_not_probed",
-                "http_status": response.status_code,
-                "upstream_http_status": upstream_status if isinstance(upstream_status, int) else None,
+            return {"ok": False,
+                    "status": "upstream_unhealthy" if upstream_probed else "upstream_not_probed",
+                    "http_status": response.status_code,
+                    "upstream_http_status": upstream_status if isinstance(upstream_status, int) else None,
+                    "latency_ms": latency_ms,
+                    "request_id": str(response.headers.get("x-tsl-request-id", ""))[:100],
+                    "proxy_origin_configured": bool(payload.get("proxy_origin_configured")),
+                    "upstream_application_probed": upstream_probed, "read_only": True}
+        return {"ok": True, "status": "healthy", "http_status": response.status_code,
                 "latency_ms": latency_ms,
                 "request_id": str(response.headers.get("x-tsl-request-id", ""))[:100],
+                "observed_at": str(payload.get("observed_at", ""))[:40],
                 "proxy_origin_configured": bool(payload.get("proxy_origin_configured")),
-                "upstream_application_probed": upstream_probed,
-                "read_only": True,
-            }
-        return {
-            "ok": True, "status": "healthy", "http_status": response.status_code,
-            "latency_ms": latency_ms,
-            "request_id": str(response.headers.get("x-tsl-request-id", ""))[:100],
-            "observed_at": str(payload.get("observed_at", ""))[:40],
-            "proxy_origin_configured": bool(payload.get("proxy_origin_configured")),
-            "upstream_application_probed": True,
-            "upstream_ok": True,
-            "upstream_http_status": upstream_status if isinstance(upstream_status, int) else None,
-            "read_only": True,
-        }
+                "upstream_application_probed": True, "upstream_ok": True,
+                "upstream_http_status": upstream_status if isinstance(upstream_status, int) else None,
+                "read_only": True}
     except (httpx.HTTPError, ValueError, TypeError):
         return {"ok": False, "status": "unreachable",
-                "latency_ms": round((time.monotonic() - started) * 1000, 2),
-                "read_only": True}
+                "latency_ms": round((time.monotonic() - started) * 1000, 2), "read_only": True}
 
 
 # These keys are intentionally narrower than the journal's storage allowlist.

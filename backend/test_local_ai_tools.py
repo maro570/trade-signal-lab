@@ -186,7 +186,13 @@ def test_source_inspection_unknown_tool_arguments_rejected():
         "ok": False, "error": "tool_takes_no_arguments"}
 
 
+def _configure_public_edge(monkeypatch):
+    monkeypatch.setenv("TSL_PUBLIC_EDGE_URL", "https://edge.example.test")
+    monkeypatch.setenv("TSL_PUBLIC_EDGE_ALLOWED_HOSTS", "edge.example.test")
+
+
 def test_cloudflare_edge_health_probe_is_read_only_and_validates_worker_identity(monkeypatch):
+    _configure_public_edge(monkeypatch)
     class FakeResponse:
         status_code = 200
         headers = {"x-tsl-request-id": "edge-test-123"}
@@ -210,6 +216,7 @@ def test_cloudflare_edge_health_probe_is_read_only_and_validates_worker_identity
 
 
 def test_cloudflare_edge_health_rejects_wrong_worker_identity(monkeypatch):
+    _configure_public_edge(monkeypatch)
     class FakeResponse:
         status_code = 200
         headers = {}
@@ -223,6 +230,7 @@ def test_cloudflare_edge_health_rejects_wrong_worker_identity(monkeypatch):
 
 
 def test_cloudflare_edge_health_handles_network_failure(monkeypatch):
+    _configure_public_edge(monkeypatch)
     def fail(*args, **kwargs):
         raise local_ai_tools.httpx.ConnectError("offline")
     monkeypatch.setattr(local_ai_tools.httpx, "get", fail)
@@ -260,6 +268,7 @@ def test_central_controller_tool_is_read_only(monkeypatch):
 
 
 def test_cloudflare_edge_health_does_not_claim_healthy_when_backend_probe_fails(monkeypatch):
+    _configure_public_edge(monkeypatch)
     class FakeResponse:
         status_code = 200
         headers = {"x-tsl-request-id": "edge-upstream-fail"}
@@ -273,3 +282,22 @@ def test_cloudflare_edge_health_does_not_claim_healthy_when_backend_probe_fails(
     assert result["status"] == "upstream_unhealthy"
     assert result["upstream_application_probed"] is True
     assert result["upstream_http_status"] == 503
+
+
+def test_cloudflare_edge_health_does_not_claim_connectivity_without_configuration(monkeypatch):
+    monkeypatch.delenv("TSL_PUBLIC_EDGE_URL", raising=False)
+    monkeypatch.delenv("TSL_PUBLIC_EDGE_ALLOWED_HOSTS", raising=False)
+    monkeypatch.setattr(local_ai_tools.httpx, "get",
+                        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("network probe must not run")))
+    result = local_ai_tools.dispatch_tool("get_cloudflare_edge_health", {})
+    assert result["ok"] is False and result["status"] == "not_configured"
+    assert result["read_only"] is True
+
+
+def test_cloudflare_edge_health_rejects_non_allowlisted_host(monkeypatch):
+    monkeypatch.setenv("TSL_PUBLIC_EDGE_URL", "https://untrusted.example.test")
+    monkeypatch.setenv("TSL_PUBLIC_EDGE_ALLOWED_HOSTS", "edge.example.test")
+    monkeypatch.setattr(local_ai_tools.httpx, "get",
+                        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("network probe must not run")))
+    result = local_ai_tools.dispatch_tool("get_cloudflare_edge_health", {})
+    assert result["ok"] is False and result["status"] == "invalid_configuration"

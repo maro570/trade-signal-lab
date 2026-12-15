@@ -52,8 +52,20 @@ from live_execution_store import (reserve_request, update_request, recent_reques
 from exness_profiles import save_profile as save_exness_profile, get_profile as get_exness_profile, profile_status as exness_profile_status
 import auto_live
 import control_bridge
+import instance_guard
 
 app = FastAPI(title="Trade Signal Lab API", version=API_VERSION)
+
+@app.on_event("startup")
+async def _acquire_backend_instance_lock():
+    """Prevent duplicate backend processes from racing on shared journals and workers."""
+    instance_guard.acquire_instance_lock()
+
+
+@app.on_event("shutdown")
+async def _release_backend_instance_lock():
+    instance_guard.release_instance_lock()
+
 # Compress larger JSON responses (candles, research reports) to cut mobile data use and latency.
 from starlette.middleware.gzip import GZipMiddleware
 app.add_middleware(GZipMiddleware, minimum_size=1024)

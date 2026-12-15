@@ -77,7 +77,10 @@ class ExnessLiveClient(ExnessReadOnlyClient):
             with httpx.Client(timeout=self.timeout, follow_redirects=False) as client:
                 response = client.request(method, access_point + path, content=body, headers=headers)
         except httpx.HTTPError as exc:
-            raise ExnessAPIError(f"Exness mutation outcome is unknown after {type(exc).__name__}; reconcile before retry") from None
+            raise ExnessAPIError(
+                f"Exness mutation outcome is unknown after {type(exc).__name__}; "
+                "outcome_not_confirmed_reconcile_before_retry"
+            ) from None
         if response.is_redirect:
             raise ExnessAPIError("Exness returned a redirect; mutation was not followed")
         if response.status_code != 202:

@@ -134,7 +134,7 @@ object TradeApiClient {
     }
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
-    private fun normalizedBase(baseUrl: String): String {
+    internal fun normalizedBase(baseUrl: String): String {
         val base = baseUrl.trim().trimEnd('/')
         val uri = java.net.URI(base)
         val isHttps = uri.scheme.equals("https", ignoreCase = true)
@@ -149,7 +149,7 @@ object TradeApiClient {
         return base
     }
 
-    private fun request(baseUrl: String, path: String): Request.Builder {
+    internal fun request(baseUrl: String, path: String): Request.Builder {
         val builder = Request.Builder().url(normalizedBase(baseUrl) + path)
         val token = apiToken
         require(token.isNotBlank()) {
@@ -157,6 +157,11 @@ object TradeApiClient {
         }
         builder.header("Authorization", "Bearer $token")
         return builder
+    }
+
+    internal fun adminRequest(baseUrl: String, path: String, adminToken: String): Request.Builder {
+        require(adminToken.isNotBlank()) { "Admin token is required." }
+        return request(baseUrl, path).header("X-Admin-Token", adminToken.trim())
     }
 
     /** Fail closed: no market analysis, status mutation, or trade command is sent unless /health is ready. */
@@ -209,7 +214,7 @@ object TradeApiClient {
     fun getAppUpdateInfo(baseUrl: String, adminToken: String): JSONObject {
         require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لفحص تحديثات التطبيق." }
         requireServerReady(baseUrl)
-        val req = request(baseUrl, "/app-update/latest").header("X-Admin-Token", adminToken.trim()).get().build()
+        val req = adminRequest(baseUrl, "/app-update/latest", adminToken).get().build()
         http.newCall(req).execute().use { response ->
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(300)}")
@@ -220,7 +225,7 @@ object TradeApiClient {
     fun downloadAppUpdate(baseUrl: String, adminToken: String): ByteArray {
         require(adminToken.isNotBlank()) { "أدخل رمز إدارة الخادم لتنزيل تحديث التطبيق." }
         requireServerReady(baseUrl)
-        val req = request(baseUrl, "/app-update/download").header("X-Admin-Token", adminToken.trim()).get().build()
+        val req = adminRequest(baseUrl, "/app-update/download", adminToken).get().build()
         http.newCall(req).execute().use { response ->
             if (!response.isSuccessful) {
                 val body = response.body?.string().orEmpty()
