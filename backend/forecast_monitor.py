@@ -68,7 +68,9 @@ def research_snapshot(limit: int = 10000) -> dict[str, Any]:
                       AND timeframe IN ('1m','5m','15m','30m','1h','4h')
                     ORDER BY COALESCE(target_timestamp,resolved_at,created_at) DESC
                     LIMIT ?"""
-        rows = [dict(row) for row in conn.execute(query, (limit,))]
+        rows = [dict(row) for row in conn.execute(query, (limit + 1,))]
+        truncated = len(rows) > limit
+        rows = rows[:limit]
         rows.reverse()
         return {
             "schema_version": 1,
@@ -77,7 +79,7 @@ def research_snapshot(limit: int = 10000) -> dict[str, Any]:
             "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "row_count": len(rows),
             "limit": limit,
-            "truncated": len(rows) == limit,
+            "truncated": truncated,
             "rows": rows,
         }
     finally:
