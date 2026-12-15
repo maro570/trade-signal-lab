@@ -22,6 +22,7 @@ Updated 15 December 2026. The goal is to reuse product and engineering patterns,
 | [Infinity Signal](https://github.com/ModernOps888/infinity-signal) | Confluence score, regime and visible no-trade state | Keep visible WAIT/no-edge state and explain evidence disagreement. |
 | [FX Signal Desk](https://github.com/luciferalive/FX-Signal-Desk) | Strategy-family confluence and higher-timeframe authority | Count one vote per independent family; lower frames refine entries but cannot reverse the higher-frame plan. |
 | [Forex Research](https://github.com/st3fansrb/forex-research) | Walk-forward, no-lookahead, bootstrap confidence intervals and ablation | Add these to research validation before model/strategy tuning. |
+| [AlphaFX](https://github.com/amin-sharifi-github/alphafx-trading-system) | Multi-timeframe forex signals, GMM regime detection, Kelly risk, Monte Carlo and walk-forward analysis; uses OANDA v20 | Reuse research and risk-measurement ideas only. Do not import OANDA adapter or Kelly sizing into TSL's fixed Exness risk caps. |
 | [Forex Trading Bot](https://github.com/Abdrakib/forex-trading-bot) | Session/news context, risk gates and journaling | Session/news filters deferred until a reliable source, freshness and fail-safe rules are defined. |
 | [Exness Python SDK](https://github.com/angru/exness-python) | Typed request/response contracts and structured broker errors | Unofficial reference only; official Exness docs and TSL's tested adapter remain authoritative. |
 
