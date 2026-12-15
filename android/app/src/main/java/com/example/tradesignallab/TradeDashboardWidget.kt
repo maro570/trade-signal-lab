@@ -36,7 +36,7 @@ class TradeDashboardWidget : AppWidgetProvider() {
             val account = prefs.getString("live_account_mode", "demo")?.uppercase() ?: "DEMO"
             val running = prefs.getBoolean("live_auto_monitor_enabled", false)
             val researchOnly = prefs.getBoolean("live_research_only", false)
-            val executionBlocker = prefs.getString("live_execution_blocker", "").orEmpty()
+            val executionBlocker = prefs.getString("live_execution_blocker", "").orEmpty().take(120)
             val candidate = runCatching { JSONObject(prefs.getString("widget_pending_candidate", "{}") ?: "{}") }.getOrDefault(JSONObject())
             val candidateId = candidate.optString("candidate_id")
             val candidateMode = candidate.optString("account_mode").lowercase()
