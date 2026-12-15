@@ -1400,7 +1400,11 @@ def ai_supervisor_research_snapshot(
     """Expose only bounded, matured, identifier-free forecast rows to the isolated worker."""
     _require_research_worker_token(x_research_worker_token)
     import forecast_monitor
-    return forecast_monitor.research_snapshot(limit=10000)
+    try:
+        max_age_days = int(os.getenv("TSL_RESEARCH_MAX_AGE_DAYS", "365").strip())
+    except ValueError:
+        raise HTTPException(status_code=503, detail="Research snapshot freshness policy is invalid") from None
+    return forecast_monitor.research_snapshot(limit=10000, max_age_days=max_age_days)
 
 
 @app.post("/ai/supervisor/research-evidence")
