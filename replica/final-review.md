@@ -34,7 +34,8 @@ Updated: 2026-12-15
 - [x] Empty Demo history is represented as a normal state; upstream 502/429 remains an error.
 - [x] Exness history-limit parsing is shared by Demo and Real modules with compatibility exports; its regression coverage is included in the 673-test Backend pass.
 - [x] Request-body limits now enforce both declared `Content-Length` and actual streamed ASGI bytes; regression test covers chunked/unknown-length payloads.
-- [x] GitHub Actions replaces CircleCI as the sole retained CI provider.
+- [x] Research CI has no remaining code-only blocker: tests, Promptfoo safety checks, dependency installation and `pip check` all passed in run `49428465220`.
+- [x] GitHub Actions is the sole retained CI provider.
 - [x] Exness remains the only broker; Demo/Real learning evidence is account-scoped; Real/unattended execution remains fail-closed.
 
 ## Still open — cannot be marked complete from repository-only evidence
@@ -44,10 +45,9 @@ Updated: 2026-12-15
 3. **Demo/Real production migration:** verify the independent encrypted profile files and key rotation on the actual persistent volume with a backup and rollback plan.
 4. **Cloudflare trust chain:** verify the configured origin/control secrets and forwarded-header behavior against the deployed Worker and backend.
 5. **Research evidence:** complete chronological no-lookahead walk-forward evaluation, family ablation, regime calibration and forecast confidence intervals on sufficient real historical samples.
-6. **Backend structure/security:** continue safe extraction from the large `backend/main.py`; replace process-local rate limiting for multi-instance deployment and enforce streamed request-body limits.
+6. **Backend structure/security:** continue safe extraction from the large `backend/main.py`; replace process-local rate limiting if multiple backend replicas are deployed. Streamed request-body enforcement is implemented and tested.
 7. **Android release continuity:** build with the original signing key and verify an in-place update on the installed package. The unsigned/debug CI APK is test-only.
 8. **Provider readiness:** configure and probe each intended provider on the server; optional FreeLLMAPI remains disabled until its own key/base URL/model allowlist are configured.
-9. No remaining code-only research CI blocker: both research tests and isolated dependency resolution passed in run `49428465220`.
 
 ## Safety and evidence rules
 
