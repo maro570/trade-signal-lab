@@ -1,4 +1,6 @@
 from datetime import datetime, timezone
+import sqlite3
+import time
 
 from fastapi.testclient import TestClient
 
@@ -30,7 +32,13 @@ def test_research_snapshot_is_scoped_read_only_and_contains_no_identifiers(tmp_p
     forecast_monitor.initialize_store()
     _record("demo", source_key="demo:one")
     _record("real", source_key="real:one")
+    stale = _record("demo", source_key="demo:stale")
     _record("demo", complete=False, source_key="demo:legacy")
+    with sqlite3.connect(tmp_path / "forecast.sqlite3") as connection:
+        connection.execute(
+            "UPDATE forecast_observations SET resolved_at=? WHERE id=?",
+            (int(time.time()) - 400 * 86400, stale["id"]),
+        )
 
     with TestClient(main.app) as client:
         headers = {
@@ -44,6 +52,10 @@ def test_research_snapshot_is_scoped_read_only_and_contains_no_identifiers(tmp_p
         assert {row["account_mode"] for row in payload["rows"]} == {"demo", "real"}
         assert all(row["ensemble_complete"] == 1 for row in payload["rows"])
         assert all("id" not in row and "source_key" not in row for row in payload["rows"])
+        bounded = forecast_monitor.research_snapshot(limit=1, max_age_days=365)
+        assert bounded["truncated"] is True
+        assert bounded["max_age_days"] == 365
+        assert bounded["window_start_utc"].endswith("Z")
 
         admin_only = client.get(
             "/ai/supervisor/research-snapshot",
