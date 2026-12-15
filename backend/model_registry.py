@@ -1,7 +1,8 @@
-"""Honest capability registry for optional AI/quant research components.
+"""Honest capability registry plus read-only, account-scoped execution evidence.
 
-Detection is metadata-only: optional packages are not imported or downloaded.
-A catalog entry is never represented as integrated merely because its name is known.
+Optional packages are never imported or downloaded. Live readiness is calculated
+from persisted Exness forward evidence, broker reconciliation, cost observations,
+and runtime stability; it is not an execution authorization.
 """
 from __future__ import annotations
 import importlib.util
@@ -72,7 +73,7 @@ def model_registry(ai_providers: dict[str, Any] | None = None, account_mode: str
             "readiness_account_mode":account_mode,
             "readiness":readiness,
             "blocking_reason":"; ".join(readiness["blockers"]) if readiness["blockers"] else None,
-            "policy":"The pipeline can run research forecasts and build non-executable candidates only. It never enables live trading or sends broker requests; all eight forecasts must succeed before a consensus summary is emitted.",
+            "policy":"The registry never enables execution. Even when the evidence gate passes, independent account flags, explicit user approval, and all risk controls remain required; all eight forecasts must succeed before a consensus summary is emitted.",
         },
         "ai_review_providers":ai_providers or {},
         "counts":{
@@ -80,6 +81,6 @@ def model_registry(ai_providers: dict[str, Any] | None = None, account_mode: str
             "research_only":sum(x["status"]=="research_catalog_only" for x in components),
             "optional_packages_detected":sum(x["package_available"] for x in components),
         },
-        "policy":"No model downloads or network calls occur during registry inspection. Adapter integration does not imply checkpoint presence or successful inference.",
+        "policy":"No model downloads or network calls occur during registry inspection. Readiness checks read persisted evidence only; adapter integration does not imply checkpoint presence or successful inference.",
         "execution":"research_only_no_orders_sent",
     }
