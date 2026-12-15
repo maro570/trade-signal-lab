@@ -25,6 +25,65 @@ def _db_path() -> Path:
     return Path(data_dir).expanduser() / "forecast_monitor.sqlite3" if data_dir else DEFAULT_DB
 
 
+def research_snapshot(limit: int = 10000) -> dict[str, Any]:
+    """Export a bounded, read-only, identifier-free snapshot for the isolated research worker."""
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10000:
+        raise ValueError("research_snapshot_limit_must_be_between_1_and_10000")
+    path = _db_path()
+    if not path.is_file():
+        return {
+            "schema_version": 1, "source": "forecast_monitor_read_only",
+            "status": "not_provided", "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "row_count": 0, "limit": limit, "truncated": False, "rows": [],
+        }
+    uri = path.resolve().as_uri() + "?mode=ro"
+    conn = sqlite3.connect(uri, uri=True, timeout=5)
+    conn.row_factory = sqlite3.Row
+    try:
+        tables = {row["name"] for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'")}
+        if "forecast_observations" not in tables:
+            return {
+                "schema_version": 1, "source": "forecast_monitor_read_only",
+                "status": "not_provided", "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "row_count": 0, "limit": limit, "truncated": False, "rows": [],
+            }
+        columns = {row["name"] for row in conn.execute(
+            "PRAGMA table_info(forecast_observations)")}
+        required = {
+            "symbol", "timeframe", "model", "horizon_candles", "origin_close",
+            "forecast_close", "actual_close", "created_at", "resolved_at",
+            "account_mode", "ensemble_complete",
+        }
+        if not required.issubset(columns):
+            raise RuntimeError("forecast_journal_schema_not_ready")
+        regime_expr = "market_regime" if "market_regime" in columns else "'unknown' AS market_regime"
+        target_expr = "target_timestamp" if "target_timestamp" in columns else "NULL AS target_timestamp"
+        query = f"""SELECT symbol,timeframe,model,horizon_candles,origin_close,
+                           forecast_close,actual_close,created_at,resolved_at,
+                           account_mode,ensemble_complete,{target_expr},{regime_expr}
+                    FROM forecast_observations
+                    WHERE actual_close IS NOT NULL AND ensemble_complete=1
+                      AND account_mode IN ('demo','real')
+                      AND timeframe IN ('1m','5m','15m','30m','1h','4h')
+                    ORDER BY COALESCE(target_timestamp,resolved_at,created_at) DESC
+                    LIMIT ?"""
+        rows = [dict(row) for row in conn.execute(query, (limit,))]
+        rows.reverse()
+        return {
+            "schema_version": 1,
+            "source": "forecast_monitor_read_only",
+            "status": "available" if rows else "no_verified_rows",
+            "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "row_count": len(rows),
+            "limit": limit,
+            "truncated": len(rows) == limit,
+            "rows": rows,
+        }
+    finally:
+        conn.close()
+
+
 def _migrate_legacy_database_if_needed(target: Path) -> None:
     """Copy the old backend-local journal into the configured durable data directory once."""
     if os.getenv("TSL_RESEARCH_DB", "").strip() or target.exists():
