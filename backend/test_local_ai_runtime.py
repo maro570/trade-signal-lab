@@ -466,6 +466,15 @@ def test_new_exception_diagnosis_uses_server_rules_and_records_notification_even
 
     monkeypatch.setenv("APP_CONFIG_TOKEN", "d" * 40)
     events = []
+    monkeypatch.setattr(
+        main.ai_supervisor, "recent_events",
+        lambda limit=100: [{
+            "event_id": "test-http-5xx", "account_mode": "system",
+            "event_type": "exception",
+            "payload": {"component": "test_backend", "reason": "server_returned_http_5xx",
+                        "http_status": 503, "error_type": "UpstreamError"},
+        }],
+    )
     monkeypatch.setattr(main.ai_supervisor, "record_event",
                         lambda **kwargs: events.append(kwargs) or True)
 
