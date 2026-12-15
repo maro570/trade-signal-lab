@@ -37,6 +37,10 @@ Reviewed 15 December 2026 using public repository documentation and Exness publi
 
 These are listing-level observations, not hands-on app tests. Store descriptions and third-party install/rating estimates can be stale or developer-supplied; they are not evidence of signal accuracy or profitability.
 
+## Additional Forex-engineering reference
+
+- [AlphaFX trading system](https://github.com/amin-sharifi-github/alphafx-trading-system): a small OANDA v20-based research system with multi-timeframe signals, GMM regime detection, Kelly risk management, Monte Carlo and walk-forward analysis. TSL reuses only the research/risk-measurement ideas; its OANDA adapter and position-sizing policy are not imported because TSL is Exness-only and has fixed server-side risk limits.
+
 ### Direct links
 - TradeLens: https://play.google.com/store/apps/details?id=com.forex.chart.analysis.ai
 - Forex AI: https://play.google.com/store/apps/details?id=com.aination.forexai
