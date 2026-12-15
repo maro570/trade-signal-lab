@@ -43,9 +43,9 @@ Demo and Real use separate history ledgers, account-scoped configs, proposals, f
 
 ## Delivery order
 
-1. Validate backend regression and secret/security gates.
-2. Validate research no-lookahead/walk-forward gates.
-3. Validate Android unit tests, lint and debug build.
-4. Verify release signing continuity separately using the original signing key.
-5. Deploy the exact tested commit to Blitz and verify health, deployment status and persistent storage.
+1. Run GitHub Actions backend regression, Python/Worker security, secret scan and research validation.
+2. Run Android unit tests, lint and debug build; verify release signing continuity separately with the original signing key.
+3. Resolve every blocking failure and freeze the exact validated commit.
+4. **Final stage: trigger the Blitz server build/deployment for that exact commit only after validation is green.**
+5. Verify deployed commit identity, health, provider/broker probes and persistent storage; record the evidence.
 6. Keep Real trading disabled until the user explicitly authorizes it after Demo validation.
