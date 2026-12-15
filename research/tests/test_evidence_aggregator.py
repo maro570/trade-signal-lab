@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import urllib.request
 
 from research.evidence_aggregator import build_bundle, post_bundle
 
@@ -34,6 +35,49 @@ def test_upload_requires_https_or_loopback(tmp_path):
     else:
         raise AssertionError("remote HTTP endpoint must be rejected")
 
+
+
+def test_upload_uses_only_allowlisted_worker_host_and_scoped_header(tmp_path, monkeypatch):
+    bundle = build_bundle(tmp_path)
+    monkeypatch.setenv("TSL_PUBLIC_EDGE_ALLOWED_HOSTS", "edge.example.test")
+    seen = {}
+
+    class Response:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *_args): return None
+
+    class Opener:
+        def open(self, request, timeout):
+            seen["url"] = request.full_url
+            seen["token"] = request.get_header("X-research-worker-token")
+            seen["timeout"] = timeout
+            return Response()
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *_args: Opener())
+    post_bundle(
+        bundle,
+        "https://edge.example.test/ai/supervisor/research-evidence",
+        "test-research-worker-" + "w" * 40,
+    )
+    assert seen["url"].endswith("/ai/supervisor/research-evidence")
+    assert seen["token"] == "test-research-worker-" + "w" * 40
+    assert seen["timeout"] == 20
+
+
+def test_upload_rejects_hosts_outside_the_edge_allowlist(tmp_path, monkeypatch):
+    bundle = build_bundle(tmp_path)
+    monkeypatch.setenv("TSL_PUBLIC_EDGE_ALLOWED_HOSTS", "trusted.example.test")
+    try:
+        post_bundle(
+            bundle,
+            "https://untrusted.example.test/ai/supervisor/research-evidence",
+            "test-research-worker-" + "w" * 40,
+        )
+    except ValueError as exc:
+        assert "allowlisted" in str(exc)
+    else:
+        raise AssertionError("untrusted upload host must be rejected")
 
 
 def test_bundle_preserves_account_mode_but_still_removes_account_identifiers(tmp_path):
