@@ -320,7 +320,9 @@ _TIMEFRAME_SECONDS = TIMEFRAME_SECONDS
 def _candle_value(candle: Any, key: str) -> Any:
     return candle.get(key) if isinstance(candle, dict) else getattr(candle, key)
 
-def resolve_due_engine_forecasts(*, symbol: str, timeframe: str, candles: list[Any]) -> int:
+def resolve_due_engine_forecasts(*, symbol: str, timeframe: str, candles: list[Any],
+                                 account_mode: str | None = None,
+                                 evidence_source: str | None = None) -> int:
     """Resolve only forecasts whose exact target candle has subsequently arrived."""
     if timeframe not in _TIMEFRAME_SECONDS:
         raise ValueError("Unsupported timeframe")
@@ -341,11 +343,18 @@ def resolve_due_engine_forecasts(*, symbol: str, timeframe: str, candles: list[A
     resolved = 0
     with _connect() as conn:
         placeholders = ",".join("?" for _ in actuals)
+        clauses = ["symbol=?", "timeframe=?", "actual_close IS NULL", "ensemble_complete=1",
+                   f"target_timestamp IN ({placeholders})"]
+        params: list[Any] = [symbol.strip().upper(), timeframe, *actuals.keys()]
+        if account_mode is not None:
+            clauses.append("account_mode=?")
+            params.append(account_mode)
+        if evidence_source is not None:
+            clauses.append("evidence_source=?")
+            params.append(evidence_source.strip().lower())
         rows = conn.execute(
-            f"SELECT id,target_timestamp FROM forecast_observations "
-            f"WHERE symbol=? AND timeframe=? AND actual_close IS NULL "
-            f"AND ensemble_complete=1 AND target_timestamp IN ({placeholders})",
-            [symbol.strip().upper(), timeframe, *actuals.keys()]).fetchall()
+            "SELECT id,target_timestamp FROM forecast_observations WHERE " + " AND ".join(clauses),
+            params).fetchall()
         now = int(time.time())
         for row in rows:
             cur = conn.execute(
@@ -373,7 +382,7 @@ def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
     origin_close = float(_candle_value(origin, "close"))
     if origin_timestamp <= 0 or not math.isfinite(origin_close) or origin_close <= 0:
         raise ValueError("Invalid forecast origin candle")
-    resolved = resolve_due_engine_forecasts(symbol=symbol, timeframe=timeframe, candles=candles)
+    resolved = resolve_due_engine_forecasts(symbol=symbol, timeframe=timeframe, candles=candles, account_mode=account_mode, evidence_source=evidence_source)
     rows = ensemble.get("engines", []) if isinstance(ensemble, dict) else []
     if not isinstance(rows, list):
         rows = []
