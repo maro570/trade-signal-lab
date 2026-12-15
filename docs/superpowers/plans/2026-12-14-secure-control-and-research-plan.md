@@ -41,7 +41,7 @@
 - [x] Add backend and Worker regression tests before implementation.
 - [x] Add dedicated-token FastAPI router and mount it.
 - [x] Replace general MCP forwarding with the fixed allowlist.
-- [ ] Run backend and Worker CI; repair failures.
+- [x] Run Backend regression and Worker security checks; Backend suite passed 673 tests and Worker tests passed in GitHub Actions.
 - [x] Review sanitized output and verify no proxy path remains.
 
 ### Task 2: Observability and deployment readiness
@@ -65,7 +65,7 @@
 - [x] Add expanding rolling-origin folds with strict chronological boundaries.
 - [x] Add one-sided Page-Hinkley monitoring over matured forecast sMAPE.
 - [x] Keep the output advisory-only and separate by account/cohort.
-- [ ] Run the isolated research test suite.
+- [x] Run the isolated research test suite; rolling-origin, drift and Promptfoo safety tests passed in GitHub Actions. Dependency-resolution job is tracked separately.
 
 ### Task 4: Architecture documentation and integration boundaries
 
@@ -80,9 +80,9 @@
 
 ### Task 5: Final review
 
-- [ ] Run backend regression suite.
-- [ ] Run Worker syntax/tests and Wrangler dry-run.
-- [ ] Run research regression suite.
-- [ ] Graphify review and security checklist.
-- [ ] Merge only after required checks pass.
-- [ ] Deploy only after the separate control token exists in both environments.
+- [x] Run Backend regression suite: 673 passed.
+- [x] Run Worker syntax/tests, deployment guard and Wrangler dry-run.
+- [x] Run research regression tests and Promptfoo safety assertions; separate dependency-resolution job remains pending.
+- [x] Graphify review and security checklist completed on indexed revision `e47dcfa`; Graphify index has not yet refreshed to include the latest streamed-body change.
+- [x] Commit directly to `main` only, per the user's explicit instruction; no feature branches or PR merge.
+- [ ] Deploy only after the separate control token exists in both environments and Blitz final-stage validation is available.
