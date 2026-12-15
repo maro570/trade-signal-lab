@@ -126,6 +126,17 @@ def test_profile_configure_stops_when_saved_gateway_is_missing(monkeypatch, tmp_
     assert response.json()["detail"] == "عنوان بوابة Exness غير محفوظ لهذا الحساب. أضِفه من إعدادات الخادم أولاً."
 
 
+def test_client_refuses_profile_without_saved_gateway(monkeypatch, tmp_path):
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "n" * 40)
+    monkeypatch.delenv("EXN_PROFILES_ENCRYPTED", raising=False)
+    monkeypatch.setenv("TSL_EXNESS_PROFILES_ENV_PATH", str(tmp_path / ".env"))
+    from exness_profiles import save_profile
+    from exness_api import ExnessReadOnlyClient, ExnessConfigError
+    save_profile("demo", "exnsk-demo-key", private_key_hex(), "111111", "")
+    with pytest.raises(ExnessConfigError, match="عنوان بوابة Exness غير محفوظ"):
+        ExnessReadOnlyClient.from_profile("demo")
+
+
 def test_discovered_access_point_is_persisted_in_encrypted_profile(monkeypatch, tmp_path):
     monkeypatch.setenv("APP_CONFIG_TOKEN", "p" * 40)
     monkeypatch.delenv("EXN_PROFILES_ENCRYPTED", raising=False)
