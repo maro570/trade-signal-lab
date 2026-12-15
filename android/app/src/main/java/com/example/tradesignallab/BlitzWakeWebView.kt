@@ -36,6 +36,8 @@ object BlitzWakeWebView {
                 val root = activity.findViewById<ViewGroup>(android.R.id.content)
                 val container = FrameLayout(activity).apply {
                     setBackgroundColor(Color.rgb(7, 17, 31))
+                    isClickable = true
+                    isFocusable = true
                 }
                 val webView = WebView(activity).apply {
                     setBackgroundColor(Color.rgb(7, 17, 31))
@@ -84,6 +86,7 @@ object BlitzWakeWebView {
                 val message = TextView(activity).apply {
                     text = BlitzSleepGate.USER_MESSAGE
                     setTextColor(Color.WHITE)
+                    setBackgroundColor(Color.argb(245, 7, 17, 31))
                     textSize = 18f
                     gravity = Gravity.CENTER
                 }
