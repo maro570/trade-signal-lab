@@ -430,3 +430,28 @@ def test_mutation_upstream_5xx_exposes_only_safe_diagnostics_without_retry(monke
     assert calls["count"] == 1
     assert "outcome_not_confirmed_reconcile_before_retry" in message
 
+
+
+@pytest.mark.parametrize("account_mode", ["demo", "real"])
+def test_live_journal_requires_and_filters_selected_account_profile(monkeypatch, tmp_path, account_mode):
+    import main
+    from fastapi.testclient import TestClient
+    from live_execution_store import reserve_request
+
+    monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "journal-scope.sqlite3"))
+    for mode in ("demo", "real"):
+        reserve_request(
+            f"{mode}:journal-scope-{mode}",
+            {"instrument": "EURUSD", "side": "buy", "volume": "0.01"},
+            3,
+        )
+
+    client = TestClient(main.app)
+    missing = client.get("/exness/live/journal")
+    assert missing.status_code == 422
+    response = client.get("/exness/live/journal", params={"account_mode": account_mode})
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["account_mode"] == account_mode
+    assert payload["requests"]
+    assert all(row["idempotency_key"].startswith(f"{account_mode}:") for row in payload["requests"])
