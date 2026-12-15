@@ -28,7 +28,7 @@ Updated: 2026-12-15
 - [x] Python quality (Ruff critical gate, targeted Mypy, Worker security tests) passed on code commit `2e77790` (run `49428337465`).
 - [x] Cloudflare Worker syntax, security/allowlist checks, deploy guard and Wrangler dry-run passed (run `49428471860`).
 - [x] Gitleaks passed on the current documentation/workflow commit `0aa79b3` (run `49428470879`).
-- [x] Research rolling-origin, drift, Promptfoo and safety tests passed (run `49428465220`); isolated dependency-resolution job was still running at the time of this review.
+- [x] Research rolling-origin, drift, Promptfoo and safety tests passed, and the isolated dependency installation plus `pip check` passed (run `49428465220`).
 - [x] Android unit tests, `lintDebug` and `assembleDebug` passed on commit `5a4b8df` (GitHub Actions run `49424676736`).
 - [x] Gitleaks passed on the validated Android/UI commit.
 - [x] Empty Demo history is represented as a normal state; upstream 502/429 remains an error.
@@ -47,7 +47,7 @@ Updated: 2026-12-15
 6. **Backend structure/security:** continue safe extraction from the large `backend/main.py`; replace process-local rate limiting for multi-instance deployment and enforce streamed request-body limits.
 7. **Android release continuity:** build with the original signing key and verify an in-place update on the installed package. The unsigned/debug CI APK is test-only.
 8. **Provider readiness:** configure and probe each intended provider on the server; optional FreeLLMAPI remains disabled until its own key/base URL/model allowlist are configured.
-9. **Research dependency resolution:** the research tests passed in run `49428465220`; its separate full dependency installation and `pip check` job was still in progress at review time.
+9. No remaining code-only research CI blocker: both research tests and isolated dependency resolution passed in run `49428465220`.
 
 ## Safety and evidence rules
 
