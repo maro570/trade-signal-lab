@@ -27,7 +27,7 @@ Updated: 2026-12-15
 - [x] Backend regression: **673 tests passed** on code commit `2e77790` (GitHub Actions run `49428337327`).
 - [x] Python quality (Ruff critical gate, targeted Mypy, Worker security tests) passed on code commit `2e77790` (run `49428337465`).
 - [x] Cloudflare Worker syntax, security/allowlist checks, deploy guard and Wrangler dry-run passed (run `49428471860`).
-- [x] Gitleaks passed on the current documentation/workflow commit `0aa79b3` (run `49428470879`).
+- [x] Gitleaks passed on the current `main` commit `63986f7` (run `49429107337`).
 - [x] Research rolling-origin, drift, Promptfoo and safety tests passed, and the isolated dependency installation plus `pip check` passed (run `49428465220`).
 - [x] Android unit tests, `lintDebug` and `assembleDebug` passed on commit `5a4b8df` (GitHub Actions run `49424676736`).
 - [x] Gitleaks passed on the validated Android/UI commit.
