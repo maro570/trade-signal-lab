@@ -56,7 +56,17 @@ jobs:
           from pathlib import Path
           bundle = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
           reports = bundle.get("reports", {})
+          snapshot = bundle.get("snapshot", {})
+          snapshot_summary = snapshot.get("summary", {}) if isinstance(snapshot, dict) else {}
           lines = ["## Isolated research cycle", ""]
+          lines.append(f"- Snapshot: {snapshot.get('status', 'unknown')}")
+          if snapshot_summary:
+              lines.append(
+                  f"- Rows: {snapshot_summary.get('row_count', 0)}; "
+                  f"max age: {snapshot_summary.get('max_age_days', 'unknown')} days; "
+                  f"truncated: {snapshot_summary.get('truncated', 'unknown')}"
+              )
+              lines.append(f"- Window starts: {snapshot_summary.get('window_start_utc', 'unknown')}")
           for name, report in sorted(reports.items()):
               lines.append(f"- {name}: {report.get('status', 'unknown')}")
           lines.extend(["", "Read-only forecast snapshot; sanitized aggregate evidence uploaded.",
