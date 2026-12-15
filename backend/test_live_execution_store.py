@@ -117,7 +117,7 @@ def test_execution_cost_observations_include_broker_commission_and_fees(monkeypa
         action="open", bid=1.1, ask=1.1001, quote_timestamp="2026-01-01T00:00:00Z", point_digits=5
     )
     record_execution_fill(
-        account_mode="demo", client_request_id="cost-request", deal_id="cost-deal",
+        account_mode="demo", client_request_id="cost-request", deal_id="123456789",
         position_id="cost-position", instrument="EURUSD", direction="buy",
         fill_price=1.1002, fill_timestamp="2026-01-01T00:00:01Z", volume="0.01",
         commission=0.12, swap=0.01, fee=0.02
