@@ -92,7 +92,7 @@ def test_snapshot_rejects_identifiers_and_untrusted_account_provenance():
 
 def test_snapshot_requires_https_and_bounded_worker_token(tmp_path):
     row = snapshot_payload()["rows"]
-    with pytest.raises(ValueError, match="HTTPS"):
+    with pytest.raises(ValueError, match="https"):
         fetch_forecast_snapshot("http://edge.example.test/snapshot", "r" * 64, tmp_path / "bad.sqlite3")
     with pytest.raises(ValueError, match="32_to_128"):
         fetch_forecast_snapshot("https://edge.example.test/snapshot", "short", tmp_path / "bad.sqlite3")
