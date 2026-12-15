@@ -98,6 +98,8 @@ object TradeApiClient {
         .build()
 
     /** Returns the health-check round-trip time in milliseconds or throws on an unhealthy response. */
+    fun serverHealth(baseUrl: String): JSONObject = getJson(baseUrl, "/health")
+
     fun checkServerHealth(baseUrl: String): Long {
         val startedAt = System.nanoTime()
         val req = Request.Builder().url(normalizedBase(baseUrl) + "/health").get().build()
