@@ -6,7 +6,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val publicEdgeUrl = providers.gradleProperty("TSL_PUBLIC_EDGE_URL").orElse("").get().trim()
+val publicEdgeUrl = providers.gradleProperty("TSL_PUBLIC_EDGE_URL")
+    .orElse(providers.environmentVariable("TSL_PUBLIC_EDGE_URL"))
+    .orElse("https://bakar.prod.page")
+    .get().trim()
 require(publicEdgeUrl.isEmpty() || publicEdgeUrl.startsWith("https://", ignoreCase = true)) {
     "TSL_PUBLIC_EDGE_URL must be HTTPS when configured"
 }
