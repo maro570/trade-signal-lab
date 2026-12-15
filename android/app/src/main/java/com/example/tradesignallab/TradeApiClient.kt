@@ -237,7 +237,7 @@ object TradeApiClient {
         }
     }
 
-    private fun exnessErrorMessage(statusCode: Int, body: String): String {
+    internal fun exnessErrorMessage(statusCode: Int, body: String): String {
         val detail = runCatching { JSONObject(body).optString("detail") }.getOrDefault("")
             .ifBlank { runCatching { JSONObject(body).optString("message") }.getOrDefault("") }
             .lowercase()
