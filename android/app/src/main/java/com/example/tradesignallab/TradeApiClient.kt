@@ -461,8 +461,10 @@ object TradeApiClient {
 
     fun autoLivePending(baseUrl: String): JSONObject = getJson(baseUrl, "/exness/live/auto/pending")
 
-    fun exnessLiveJournal(baseUrl: String, limit: Int = 100): JSONObject =
-        getJson(baseUrl, "/exness/live/journal?limit=${limit.coerceIn(1, 100)}")
+    fun exnessLiveJournal(baseUrl: String, accountMode: String, limit: Int = 100): JSONObject {
+        require(accountMode in setOf("demo", "real")) { "اختر حساب Exness قبل قراءة سجل العمليات." }
+        return getJson(baseUrl, "/exness/live/journal?account_mode=$accountMode&limit=${limit.coerceIn(1, 100)}")
+    }
 
     fun autoLiveApprove(baseUrl: String, confirmToken: String, candidateId: String): JSONObject {
         val payload = JSONObject().put("candidate_id", candidateId)
