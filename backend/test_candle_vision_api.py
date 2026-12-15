@@ -59,8 +59,9 @@ def test_screen_analysis_labels_reconstructed_candles_as_unverified_and_non_live
 
 def test_synthetic_calibrated_chart_reconstructs_candidate_candles():
     import base64
-    import cv2
+    import pytest
     import numpy as np
+    cv2 = pytest.importorskip("cv2", reason="optional OpenCV chart reconstruction dependency")
     from candle_vision import reconstruct_candles
 
     image = np.full((320, 1000, 3), (24, 24, 24), dtype=np.uint8)
