@@ -25,10 +25,9 @@ class BackendKeepAliveWorker(
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val prefs = applicationContext.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE)
         val savedBase = prefs.getString("backend_url", null)?.trim().orEmpty()
-        val savedHost = runCatching { java.net.URI(savedBase).host?.lowercase().orEmpty() }.getOrDefault("")
         val configuredEdge = BuildConfig.TSL_PUBLIC_EDGE_URL.trim()
-        val base = if (savedBase.isBlank() || savedHost == "bakar.prod.page" || savedHost.endsWith(".bakar.prod.page")) configuredEdge else savedBase
-        if (savedBase != base) prefs.edit().putString("backend_url", base).apply()
+        val base = TradeApiClient.resolveBackendBaseUrl(savedBase, configuredEdge)
+        if (savedBase != base && base.isNotBlank()) prefs.edit().putString("backend_url", base).apply()
         if (base.isBlank()) return@withContext Result.success()
         prefs.edit().putLong("backend_keepalive_last_attempt", System.currentTimeMillis()).apply()
         try {
