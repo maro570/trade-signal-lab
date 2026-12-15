@@ -129,10 +129,13 @@ def test_forward_forecast_resolution_isolated_by_account_and_evidence_source(tmp
         account_mode="demo", evidence_source="exness_live_market"
     )
     assert resolved == 1
-    with _connect() as db:
+    db = _connect()
+    try:
         rows = {row["source_key"]: row["actual_close"] for row in db.execute(
             "SELECT source_key,actual_close FROM forecast_observations"
         ).fetchall()}
+    finally:
+        db.close()
     assert rows["demo-live"] == pytest.approx(1.15)
     assert rows["real-live"] is None
     assert rows["demo-supplied"] is None
