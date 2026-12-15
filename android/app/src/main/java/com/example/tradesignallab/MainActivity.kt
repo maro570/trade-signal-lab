@@ -257,6 +257,7 @@ private fun TradeDashboard() {
     var autoLiveStatusPayload by remember { mutableStateOf<JSONObject?>(null) }
     var monitorStatusMessage by remember { mutableStateOf("في انتظار أول تحديث من الخادم.") }
     var monitorUpdatedAt by remember { mutableLongStateOf(0L) }
+    var monitorRefreshTrigger by remember { mutableIntStateOf(0) }
     var exnessUniverseAuditText by remember { mutableStateOf("احفظ بيانات حساب Exness أولاً، ثم افحص الأدوات المتاحة عبر API.") }
     var exnessUniverseNextCursor by remember { mutableIntStateOf(prefs.getInt("exness_universe_cursor_demo", 0)) }
     var exnessUniverseAuditTrigger by remember { mutableIntStateOf(0) }
@@ -923,7 +924,7 @@ private fun TradeDashboard() {
         }
     }
 
-    LaunchedEffect(activeScreen, serverConnected, baseUrl, backendApiToken, liveAccountMode) {
+    LaunchedEffect(activeScreen, serverConnected, baseUrl, backendApiToken, liveAccountMode, monitorRefreshTrigger) {
         if (activeScreen != "home" || !serverConnected || baseUrl.isBlank() || backendApiToken.isBlank()) {
             monitorStatusMessage = "مركز المتابعة يحتاج اتصال الخادم ورمز TSL_API_TOKEN."
             return@LaunchedEffect
@@ -1485,7 +1486,12 @@ private fun TradeDashboard() {
                                     Text("مركز المتابعة المباشر", color = Color(0xFFEAF6F3), fontWeight = FontWeight.Bold)
                                     Text("حالة الخادم والحساب وضوابط التنفيذ • ${liveAccountMode.uppercase()}", color = Color(0xFF91B5B0), style = MaterialTheme.typography.labelSmall)
                                 }
-                                Text(if (health.optString("status") == "ok") "API سليم" else "غير متحقق", color = if (health.optString("status") == "ok") Color(0xFF57E6B4) else Color(0xFFFFC36B), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Text(if (health.optString("status") == "ok") "API سليم" else "غير متحقق", color = if (health.optString("status") == "ok") Color(0xFF57E6B4) else Color(0xFFFFC36B), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                                    TextButton(onClick = { monitorRefreshTrigger++ }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)) {
+                                        Text("تحديث", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
                             }
                             Text("الإصدار ${health.optString("version", "—")} • Commit $commitLabel • مدة التشغيل $uptimeLabel", color = Color(0xFFB8CBD6), style = MaterialTheme.typography.bodySmall)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
