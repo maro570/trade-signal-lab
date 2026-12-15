@@ -1,4 +1,4 @@
-name: Legacy Android release (manual only; CI runs in CircleCI)
+name: Legacy Android release (manual only; validation runs in GitHub Actions)
 permissions:
   contents: read
 
@@ -6,7 +6,7 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
-# Automated CI runs in CircleCI. Keep this manual workflow only for the legacy signing-key release path.
+# Automated validation runs in GitHub Actions. This manual workflow is only for the legacy signing-key release path.
 on:
   workflow_dispatch:
     inputs:
