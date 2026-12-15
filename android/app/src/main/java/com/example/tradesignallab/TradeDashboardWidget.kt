@@ -39,7 +39,7 @@ class TradeDashboardWidget : AppWidgetProvider() {
             val candidateId = candidate.optString("candidate_id")
             val candidateMode = candidate.optString("account_mode").lowercase()
             val hasCandidate = candidateId.isNotBlank()
-            val canDecideFromWidget = hasCandidate && candidateMode == "demo"
+            val canDecideFromWidget = hasCandidate && candidateMode == "demo" && candidateMode == account.lowercase()
 
             views.setTextViewText(R.id.widget_connection, if (connected) "● متصل" else "● غير متصل")
             views.setTextColor(R.id.widget_connection, if (connected) 0xFF46DDB0.toInt() else 0xFFFF7888.toInt())
