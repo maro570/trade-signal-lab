@@ -91,7 +91,7 @@ def test_snapshot_rejects_identifiers_and_untrusted_account_provenance():
         _validate_snapshot(value)
 
 
-def test_snapshot_requires_https_and_bounded_worker_token(tmp_path):
+def test_snapshot_requires_https_and_bounded_worker_token(tmp_path, monkeypatch):
     row = snapshot_payload()["rows"]
     with pytest.raises(ValueError, match="https"):
         fetch_forecast_snapshot("http://edge.example.test/snapshot", "r" * 64, tmp_path / "bad.sqlite3")
