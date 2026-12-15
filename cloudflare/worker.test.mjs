@@ -200,6 +200,23 @@ test("legacy proxy path never forwards arbitrary payloads to mcp.blitz.cloud", a
   }
 });
 
+test("edge health reports not_configured when the backend origin is missing", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls += 1; return Response.json({ status: "ok" }); };
+  try {
+    const response = await worker.fetch(request("/__tsl/edge-health"), {});
+    const payload = await response.json();
+    assert.equal(response.status, 503);
+    assert.equal(payload.status, "not_configured");
+    assert.equal(payload.proxy_origin_configured, false);
+    assert.equal(payload.upstream_application_probed, false);
+    assert.equal(calls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("edge health performs a bounded read-only probe of the backend /health route", async () => {
   const originalFetch = globalThis.fetch;
   let requestedUrl = "";
@@ -226,7 +243,8 @@ test("edge health reports backend failure without claiming upstream health", asy
   try {
     const response = await worker.fetch(request("/__tsl/edge-health"), { TSL_BACKEND_ORIGIN: "https://api.example.test", TSL_BACKEND_ALLOWED_HOSTS: "api.example.test" });
     const payload = await response.json();
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 503);
+    assert.equal(payload.status, "degraded");
     assert.equal(payload.upstream_application_probed, true);
     assert.equal(payload.upstream_ok, false);
     assert.equal(payload.upstream_status, 503);
