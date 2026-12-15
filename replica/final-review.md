@@ -42,6 +42,7 @@ Updated: 2026-12-15
 6. **Backend structure/security:** continue safe extraction from the large `backend/main.py`; replace process-local rate limiting for multi-instance deployment and enforce streamed request-body limits.
 7. **Android release continuity:** build with the original signing key and verify an in-place update on the installed package. The unsigned/debug CI APK is test-only.
 8. **Provider readiness:** configure and probe each intended provider on the server; FreeLLMAPI remains inactive until its own key/base URL/model allowlist are configured.
+9. **Latest history parser refactor:** shared Demo/Real limit parsing was extracted and regression tests were added on commit `ce230c1`; the corresponding Backend regression run `49427071217` is still pending with no job assigned, so this change is not yet marked CI-verified.
 
 ## Safety and evidence rules
 
