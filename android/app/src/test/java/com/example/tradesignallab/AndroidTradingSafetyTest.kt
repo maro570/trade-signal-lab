@@ -7,6 +7,34 @@ import org.junit.Test
 
 class AndroidTradingSafetyTest {
     @Test
+    fun exnessErrorsMaskOnlyServerFailuresAndTranslateClientRejectionsAccurately() {
+        assertEquals(
+            "تعذر الاتصال بخدمة Exness الآن. حاول مرة أخرى لاحقًا.",
+            TradeApiClient.exnessErrorMessage(503, """{"detail":"upstream unavailable"}""")
+        )
+        assertEquals(
+            "عنوان بوابة Exness غير محفوظ لهذا الحساب على الخادم. أضِفه في إعدادات الخادم.",
+            TradeApiClient.exnessErrorMessage(409, """{"detail":"gateway_missing"}""")
+        )
+        assertEquals(
+            "هذا الطلب مكرر بالفعل؛ لم يتم إرسال عملية جديدة.",
+            TradeApiClient.exnessErrorMessage(409, """{"detail":"duplicate_order"}""")
+        )
+        assertEquals(
+            "لا توجد موافقة معلّقة صالحة لهذا الطلب. حدّث قائمة الموافقات.",
+            TradeApiClient.exnessErrorMessage(409, """{"detail":"approval_not_pending"}""")
+        )
+        assertEquals(
+            "رفضت Exness التوقيع الرقمي للطلب. راجع المفتاح الخاص المرتبط بمفتاح API.",
+            TradeApiClient.exnessErrorMessage(401, """{"detail":"AUTH_INVALID_SIGNATURE"}""")
+        )
+        assertEquals(
+            "بيانات الطلب غير صالحة أو لا تستوفي شروط التنفيذ.",
+            TradeApiClient.exnessErrorMessage(422, """{"detail":"invalid_volume"}""")
+        )
+    }
+
+    @Test
     fun authenticatedAdminRequestsCarryBothBearerAndAdminHeaders() {
         TradeApiClient.setApiToken("test-api-token")
         try {

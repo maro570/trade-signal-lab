@@ -833,9 +833,13 @@ async def exness_api_configure(request: Request, x_admin_token: str = Header(def
         raise HTTPException(400, "Invalid configuration request")
     if not isinstance(data, dict): raise HTTPException(422, "Invalid Exness configuration")
     api_key = data.get("api_key"); private_key = data.get("private_key")
-    account_id = data.get("account_id"); gateway = data.get("gateway")
-    if not all(isinstance(v, str) for v in (api_key, private_key, account_id, gateway)):
-        raise HTTPException(422, "Provide API key, private key, account ID and Gateway URL")
+    account_id = data.get("account_id")
+    # Gateway is server-owned; never accept a client-supplied host.
+    gateway = os.getenv("EXN_DISCOVERY_BASE_URL", "").strip()
+    if not gateway:
+        raise HTTPException(409, detail="gateway_missing")
+    if not all(isinstance(v, str) for v in (api_key, private_key, account_id)):
+        raise HTTPException(422, "Provide API key, private key and account ID")
     if not 8 <= len(api_key) <= 512 or api_key != api_key.strip():
         raise HTTPException(422, "Exness API key format is invalid")
     if not 1 <= len(private_key) <= 4096:
@@ -869,40 +873,6 @@ def exness_accounts_status():
             "secrets_returned": False, "execution": "not_changed"}
 
 
-@app.get("/exness/accounts/{account_mode}/gateway")
-def exness_account_gateway(account_mode: str, request: Request,
-        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    """Return only the saved DNS-widget Gateway to the authenticated app; never return credentials."""
-    if account_mode not in {"demo", "real"}:
-        raise HTTPException(422, detail="account_mode must be demo or real")
-    if not _admin_token_configured():
-        raise HTTPException(503, detail="Admin token is not configured on the backend")
-    if not _admin_token_matches(x_admin_token):
-        raise HTTPException(403, detail="Invalid app configuration token")
-    if not _request_uses_https(request) and (request.client.host if request.client else "") not in {"127.0.0.1", "::1", "testclient"}:
-        raise HTTPException(400, detail="Exness Gateway may only be read over HTTPS")
-    profile_state = exness_profile_status().get(account_mode, {})
-    if not profile_state.get("configured", False):
-        return {"broker": "Exness", "account_mode": account_mode,
-                "configured": False, "gateway_valid": False, "gateway": None,
-                "credentials_returned": False}
-    if not profile_state.get("gateway_valid", False):
-        return {"broker": "Exness", "account_mode": account_mode,
-                "configured": True, "gateway_valid": False, "gateway": None,
-                "credentials_returned": False}
-    try:
-        from exness_api import _discovery_gateway_url
-        profile = get_exness_profile(account_mode)
-        gateway = _discovery_gateway_url(profile.get("gateway", ""))
-    except (ValueError, KeyError):
-        return {"broker": "Exness", "account_mode": account_mode,
-                "configured": True, "gateway_valid": False, "gateway": None,
-                "credentials_returned": False}
-    return {"broker": "Exness", "account_mode": account_mode,
-            "configured": True, "gateway_valid": True, "gateway": gateway,
-            "credentials_returned": False}
-
-
 @app.post("/exness/accounts/{account_mode}/configure")
 async def exness_account_profile_configure(account_mode: str, request: Request,
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
@@ -922,9 +892,9 @@ async def exness_account_profile_configure(account_mode: str, request: Request,
     if not isinstance(data, dict):
         raise HTTPException(422, detail="Invalid Exness profile")
     api_key, private_key = data.get("api_key"), data.get("private_key")
-    account_id, gateway = data.get("account_id"), data.get("gateway")
-    if not all(isinstance(v, str) for v in (api_key, private_key, account_id, gateway)):
-        raise HTTPException(422, detail="Provide API key, private key, account ID and Gateway URL")
+    account_id = data.get("account_id")
+    if not all(isinstance(v, str) for v in (api_key, private_key, account_id)):
+        raise HTTPException(422, detail="أكمل مفتاح API والمفتاح الخاص ورقم الحساب.")
     if not 8 <= len(api_key) <= 512 or api_key != api_key.strip() or any(c.isspace() for c in api_key):
         raise HTTPException(422, detail="Exness API key format is invalid")
     if not 1 <= len(private_key) <= 4096:
@@ -934,14 +904,28 @@ async def exness_account_profile_configure(account_mode: str, request: Request,
     try:
         from exness_api import _load_private_key, _discovery_gateway_url
         _load_private_key(private_key)
+        try:
+            existing_profile = get_exness_profile(account_mode)
+        except ValueError:
+            existing_profile = {}
+        gateway = str(existing_profile.get("gateway", "")).strip()
+        if not gateway:
+            raise HTTPException(
+                409,
+                detail="عنوان بوابة Exness غير محفوظ لهذا الحساب. أضِفه من إعدادات الخادم أولاً.",
+            )
         gateway = _discovery_gateway_url(gateway)
         save_exness_profile(account_mode, api_key, private_key, account_id, gateway)
-    except ValueError as exc:
-        # Validation messages are deliberately sanitized (never include credential values).
-        raise HTTPException(422, detail=str(exc)) from None
+    except HTTPException:
+        raise
+    except ValueError:
+        raise HTTPException(
+            422, detail="تعذر التحقق من بيانات حساب Exness. راجع إعدادات الحساب وحاول مرة أخرى."
+        ) from None
     except OSError:
-        raise HTTPException(500,
-                            "Exness profile was not saved because backend storage is unavailable.") from None
+        raise HTTPException(
+            500, detail="تعذر حفظ إعدادات حساب Exness على الخادم. حاول مرة أخرى."
+        ) from None
     return {"broker": "Exness", "account_mode": account_mode, "configured": True,
             "account_id_suffix": account_id[-4:], "credentials_returned": False,
             "storage": "encrypted backend environment profile", "execution": "unchanged"}
@@ -1016,12 +1000,21 @@ def exness_account_profile_snapshot(account_mode: str):
 @app.post("/exness/accounts/{account_mode}/test-connection")
 def exness_account_profile_test(account_mode: str):
     if account_mode not in {"demo", "real"}:
-        raise HTTPException(422, detail="account_mode must be demo or real")
+        raise HTTPException(422, detail="اختر حساب Exness Demo أو Real.")
     if not exness_profile_status().get(account_mode, {}).get("configured", False):
         return {"broker": "Exness", "account_mode": account_mode,
                 "configured": False, "status": "not_configured",
-                "connection_verified": False, "execution": "read_only_test_no_orders_sent"}
+                "connection_verified": False,
+                "message": "بيانات حساب Exness غير محفوظة لهذا الحساب. احفظها على الخادم أولاً.",
+                "execution": "read_only_test_no_orders_sent"}
     try:
+        profile = get_exness_profile(account_mode)
+        if not str(profile.get("gateway", "")).strip():
+            return {"broker": "Exness", "account_mode": account_mode,
+                    "configured": True, "status": "gateway_missing",
+                    "connection_verified": False,
+                    "message": "عنوان بوابة Exness غير محفوظ لهذا الحساب. أضِفه من إعدادات الخادم أولاً.",
+                    "execution": "read_only_test_no_orders_sent"}
         client = ExnessReadOnlyClient.from_profile(account_mode)
         access_point = client.discover_access_point()
         account = client.read_account()
@@ -1033,11 +1026,16 @@ def exness_account_profile_test(account_mode: str):
                 "account_id_suffix": client.account_id[-4:], "account_name": account.get("account_name"),
                 "currency": settings.get("currency"), "leverage": settings.get("leverage"),
                 "access_point_host": httpx.URL(access_point).host,
-                "profile_label_is_user_selected": True, "execution": "read_only_test_no_orders_sent"}
-    except ExnessConfigError as exc:
-        raise HTTPException(503, detail=str(exc)) from None
-    except (ExnessAPIError, ValueError) as exc:
-        _raise_exness_api_http_error(exc)
+                "profile_label_is_user_selected": True,
+                "message": "اتصال Exness ناجح وتم حفظ نقطة الوصول لهذا الحساب.",
+                "execution": "read_only_test_no_orders_sent"}
+    except (ExnessConfigError, ExnessAPIError, ValueError, OSError):
+        return {"broker": "Exness", "account_mode": account_mode,
+                "configured": True, "status": "connection_unavailable",
+                "connection_verified": False,
+                "message": "تعذر الاتصال بحساب Exness الآن. تحقق من إعدادات الحساب وحاول مرة أخرى.",
+                "retry_attempted": True,
+                "execution": "read_only_test_no_orders_sent"}
 
 
 @app.get("/exness/accounts/{account_mode}/preflight")

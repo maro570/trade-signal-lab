@@ -27,7 +27,7 @@ internal fun localizedHistoryStatus(
         "skipped_no_demo_profile", "skipped_no_real_profile" ->
             "حساب $account غير مربوط بعد."
         "blocked_gateway_update_required" ->
-            "مزامنة $account متوقفة حتى تحديث Exness Gateway."
+            "مزامنة سجل $account متوقفة بسبب تعذر الاتصال بحساب Exness. تحقق من إعدادات الحساب على الخادم."
         "rate_limited" ->
             "تم تأجيل مزامنة $account بسبب حد طلبات Exness. أعد المحاولة لاحقًا."
         "unavailable_or_limits_not_published" ->

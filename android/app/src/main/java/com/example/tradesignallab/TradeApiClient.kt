@@ -237,14 +237,77 @@ object TradeApiClient {
         }
     }
 
+    internal fun exnessErrorMessage(statusCode: Int, body: String): String {
+        // Parse the error envelope without Android's org.json implementation so this
+        // formatter behaves identically in local JVM tests and on-device.
+        val detail = Regex("""["'](?:detail|message)["']\s*:\s*["']([^"']*)["']""", RegexOption.IGNORE_CASE)
+            .find(body)?.groupValues?.getOrNull(1).orEmpty().lowercase()
+        if (detail.contains("gateway_missing") || detail.contains("gateway") && detail.contains("missing") ||
+            body.contains("بوابة Exness غير محفوظ")) {
+            return "عنوان بوابة Exness غير محفوظ لهذا الحساب على الخادم. أضِفه في إعدادات الخادم."
+        }
+        if (statusCode >= 500) return "تعذر الاتصال بخدمة Exness الآن. حاول مرة أخرى لاحقًا."
+        return when {
+            detail.contains("auth_invalid_signature") || detail.contains("invalid signature") ->
+                "رفضت Exness التوقيع الرقمي للطلب. راجع المفتاح الخاص المرتبط بمفتاح API."
+            detail.contains("approval") && (detail.contains("missing") || detail.contains("not found") || detail.contains("pending")) ||
+                detail.contains("no pending candidate") || detail.contains("no pending approval") ||
+                detail.contains("explicit trade approval") ->
+                "لا توجد موافقة معلّقة صالحة لهذا الطلب. حدّث قائمة الموافقات."
+            detail.contains("duplicate") ->
+                "هذا الطلب مكرر بالفعل؛ لم يتم إرسال عملية جديدة."
+            detail.contains("candidate changed") || detail.contains("opportunity expired") ->
+                "انتهت صلاحية فرصة التداول أو تغيرت. حدّث الفرص قبل اتخاذ القرار."
+            detail.contains("requested account does not match") || detail.contains("candidate account does not match") ->
+                "الحساب المحدد لا يطابق الحساب المرتبط بهذه الفرصة. اختر الحساب الصحيح وحدّث القائمة."
+            detail.contains("trading is stopped") || detail.contains("trading blocked") || detail.contains("research-only") ->
+                "التداول متوقف أو محظور لهذا الحساب؛ لم يتم إرسال أي أمر."
+            detail.contains("insufficient") || detail.contains("not enough") ->
+                "الرصيد أو الهامش المتاح غير كافٍ لتنفيذ الطلب."
+            detail.contains("risk") || detail.contains("limit") || detail.contains("blocked") ->
+                "تم رفض الطلب بسبب أحد حدود أو ضوابط المخاطر. راجع تفاصيل التنبيه."
+            detail.contains("account") && (detail.contains("mismatch") || detail.contains("invalid") || detail.contains("not configured")) ->
+                "بيانات حساب Exness لا تطابق الحساب المحدد. راجع الحساب المختار وإعداداته."
+            statusCode == 401 || statusCode == 403 ->
+                "رفض الخادم الطلب بسبب صلاحيات أو بيانات اعتماد غير صالحة."
+            statusCode == 404 ->
+                "العملية أو الموافقة المطلوبة غير موجودة، أو انتهت صلاحيتها."
+            statusCode == 409 ->
+                "تعذر تنفيذ الطلب بسبب تعارض أو تغيّر حالته. حدّث البيانات ثم أعد المحاولة."
+            statusCode == 422 ->
+                "بيانات الطلب غير صالحة أو لا تستوفي شروط التنفيذ."
+            statusCode == 400 ->
+                "بيانات الطلب غير مكتملة أو غير صحيحة."
+            else -> "رفض الخادم طلب Exness. راجع تفاصيل الطلب ثم حاول مرة أخرى."
+        }
+    }
+
+    private fun exnessJsonResponse(response: okhttp3.Response, path: String): JSONObject {
+        val body = response.body?.string().orEmpty()
+        if (!response.isSuccessful) {
+            if (path.startsWith("/exness/")) {
+                throw IllegalStateException(exnessErrorMessage(response.code, body))
+            }
+            throw IllegalStateException("HTTP ${response.code}: ${body.take(500)}")
+        }
+        return JSONObject(body)
+    }
+
+    private fun executeJsonRequest(request: Request, path: String): JSONObject {
+        return try {
+            http.newCall(request).execute().use { response -> exnessJsonResponse(response, path) }
+        } catch (error: java.io.IOException) {
+            if (path.startsWith("/exness/")) {
+                throw IllegalStateException("تعذر الاتصال بخدمة Exness الآن. تحقق من اتصال الإنترنت وحاول مرة أخرى.")
+            }
+            throw error
+        }
+    }
+
     fun getJson(baseUrl: String, path: String): JSONObject {
         requireServerReady(baseUrl)
         val req = request(baseUrl, path).get().build()
-        http.newCall(req).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(300)}")
-            return JSONObject(body)
-        }
+        return executeJsonRequest(req, path)
     }
 
     fun getBytes(baseUrl: String, path: String): ByteArray {
@@ -263,11 +326,7 @@ object TradeApiClient {
         requireServerReady(baseUrl)
         val req = request(baseUrl, path)
             .post(payload.toString().toRequestBody(jsonType)).build()
-        http.newCall(req).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(500)}")
-            return JSONObject(body)
-        }
+        return executeJsonRequest(req, path)
     }
 
     fun analyze(baseUrl: String, symbol: String, timeframe: String, mode: String, candlesJson: String): JSONObject {
@@ -385,37 +444,24 @@ object TradeApiClient {
         return postJson(baseUrl, "/research/forecast-evaluation", payload)
     }
 
-    fun configureExnessApi(baseUrl: String, adminToken: String, apiKey: String,
-                           privateKey: String, accountId: String, gateway: String): JSONObject {
-        require(adminToken.isNotBlank() && apiKey.isNotBlank() && privateKey.isNotBlank() &&
-            accountId.isNotBlank() && gateway.isNotBlank()) { "أكمل بيانات Exness ورمز إدارة الخادم." }
-        val payload = JSONObject().put("api_key", apiKey.trim())
-            .put("private_key", privateKey.trim()).put("account_id", accountId.trim())
-            .put("gateway", gateway.trim())
-        val req = request(baseUrl, "/exness/api/configure")
-            .header("X-Admin-Token", adminToken.trim())
-            .post(payload.toString().toRequestBody(jsonType)).build()
-        http.newCall(req).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(300)}")
-            return JSONObject(body)
-        }
-    }
-
     fun configureExnessAccountProfile(baseUrl: String, adminToken: String, accountMode: String,
-                                      apiKey: String, privateKey: String, accountId: String, gateway: String): JSONObject {
+                                      apiKey: String, privateKey: String, accountId: String): JSONObject {
         require(accountMode in setOf("demo", "real")) { "اختر حساب Exness Demo أو Real." }
         require(adminToken.isNotBlank() && apiKey.isNotBlank() && privateKey.isNotBlank() &&
-            accountId.isNotBlank() && gateway.isNotBlank()) { "أكمل بيانات الحساب ورمز إدارة الخادم." }
+            accountId.isNotBlank()) { "أكمل بيانات الحساب ورمز إدارة الخادم." }
         val payload = JSONObject().put("api_key", apiKey.trim())
             .put("private_key", privateKey.trim()).put("account_id", accountId.trim())
-            .put("gateway", gateway.trim())
         val req = request(baseUrl, "/exness/accounts/$accountMode/configure")
             .header("X-Admin-Token", adminToken.trim())
             .post(payload.toString().toRequestBody(jsonType)).build()
         http.newCall(req).execute().use { response ->
             val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(300)}")
+            if (!response.isSuccessful) {
+                if (response.code == 409) {
+                    throw IllegalStateException("عنوان بوابة Exness غير محفوظ لهذا الحساب. أضِفه من إعدادات الخادم أولاً.")
+                }
+                throw IllegalStateException("تعذر حفظ إعدادات حساب Exness. تحقق من البيانات وحاول مرة أخرى.")
+            }
             return JSONObject(body)
         }
     }
@@ -437,18 +483,6 @@ object TradeApiClient {
     fun exnessAccountConnectivity(baseUrl: String, accountMode: String): JSONObject {
         require(accountMode in setOf("demo", "real")) { "اختر حساب Exness Demo أو Real." }
         return getJson(baseUrl, "/exness/accounts/$accountMode/connectivity")
-    }
-
-    fun exnessAccountGateway(baseUrl: String, adminToken: String, accountMode: String): JSONObject {
-        require(accountMode in setOf("demo", "real")) { "اختر حساب Exness Demo أو Real." }
-        require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لاسترجاع Gateway المحفوظ." }
-        val req = request(baseUrl, "/exness/accounts/$accountMode/gateway")
-            .header("X-Admin-Token", adminToken.trim()).get().build()
-        http.newCall(req).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(300)}")
-            return JSONObject(body)
-        }
     }
 
     fun exnessAccountProfilesStatus(baseUrl: String): JSONObject = getJson(baseUrl, "/exness/accounts/status")
@@ -483,11 +517,7 @@ object TradeApiClient {
         val req = request(baseUrl, "/exness/live/auto/approve")
             .header("X-Live-Trade-Confirm", confirmToken.trim())
             .post(payload.toString().toRequestBody(jsonType)).build()
-        http.newCall(req).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(400)}")
-            return JSONObject(body)
-        }
+        return executeJsonRequest(req, "/exness/live/auto/approve")
     }
 
     fun autoLiveReject(baseUrl: String, candidateId: String, accountMode: String): JSONObject {

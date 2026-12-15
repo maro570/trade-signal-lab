@@ -269,7 +269,6 @@ private fun TradeDashboard() {
     var exnessApiKeyInput by remember { mutableStateOf("") }
     var exnessPrivateKeyInput by remember { mutableStateOf("") }
     var exnessAccountIdInput by remember { mutableStateOf("") }
-    var exnessGatewayInput by remember { mutableStateOf(prefs.getString("exness_gateway_$exnessAccountMode", "") ?: "") }
     var exnessCredentialSaveText by remember { mutableStateOf("أدخل بيانات API من Exness لحفظها على الخادم.") }
     var autoLiveStatusText by remember { mutableStateOf("التداول التلقائي الحي متوقف.") }
     var autoLiveRealAck by remember { mutableStateOf(false) }
@@ -821,7 +820,7 @@ private fun TradeDashboard() {
                 realHistorySnapshot?.let { snapshot ->
                     realHistoryStatusText = when (snapshot.optString("status")) {
                         "skipped_no_real_profile" -> "حساب Real غير مربوط بعد."
-                        "blocked_gateway_update_required" -> "مزامنة سجل Real متوقفة: يلزم تحديث Exness Gateway المحفوظ."
+                        "blocked_gateway_update_required" -> "عنوان بوابة Exness غير محفوظ أو غير صالح لهذا الحساب. أضِفه من إعدادات الخادم."
                         "disabled" -> "مزامنة سجل Real معطلة من إعدادات الخادم."
                         else -> "تم تحميل حالة سجل Real المنفصل؛ المزامنة للقراءة فقط."
                     }
@@ -921,20 +920,6 @@ private fun TradeDashboard() {
                 delay(60_000L)
                 statsRefreshTrigger++
             }
-        }
-    }
-
-    LaunchedEffect(serverConnected, baseUrl, adminToken, exnessAccountMode) {
-        if (!serverConnected || adminToken.isBlank()) return@LaunchedEffect
-        if (exnessGatewayInput.isNotBlank()) return@LaunchedEffect
-        val savedGateway = withContext(Dispatchers.IO) {
-            runCatching { TradeApiClient.exnessAccountGateway(baseUrl, adminToken, exnessAccountMode) }
-        }.getOrNull()
-        val gateway = savedGateway?.takeIf { it.optBoolean("gateway_valid") }
-            ?.optString("gateway").orEmpty().trim()
-        if (gateway.isNotBlank() && exnessGatewayInput.isBlank()) {
-            exnessGatewayInput = gateway
-            prefs.edit().putString("exness_gateway_$exnessAccountMode", gateway).apply()
         }
     }
 
@@ -3459,8 +3444,8 @@ private fun TradeDashboard() {
                     }
                     Text("بيانات الاتصال وحساب Exness.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = exnessAccountMode == "demo", onClick = { exnessAccountMode = "demo"; exnessGatewayInput = prefs.getString("exness_gateway_demo", "") ?: ""; exnessUniverseNextCursor = prefs.getInt("exness_universe_cursor_demo", 0); exnessUniverseAuditTrigger++ }, label = { Text("Demo") })
-                        FilterChip(selected = exnessAccountMode == "real", onClick = { exnessAccountMode = "real"; exnessGatewayInput = prefs.getString("exness_gateway_real", "") ?: ""; exnessUniverseNextCursor = prefs.getInt("exness_universe_cursor_real", 0); exnessUniverseAuditTrigger++ }, label = { Text("حقيقي") })
+                        FilterChip(selected = exnessAccountMode == "demo", onClick = { exnessAccountMode = "demo"; exnessUniverseNextCursor = prefs.getInt("exness_universe_cursor_demo", 0); exnessUniverseAuditTrigger++ }, label = { Text("Demo") })
+                        FilterChip(selected = exnessAccountMode == "real", onClick = { exnessAccountMode = "real"; exnessUniverseNextCursor = prefs.getInt("exness_universe_cursor_real", 0); exnessUniverseAuditTrigger++ }, label = { Text("حقيقي") })
                     }
                     Text("الخادم الافتراضي: Cloudflare Worker", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it; prefs.edit().putString("backend_url", it.trim()).apply() }, label = { Text("رابط خادم API") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -3470,16 +3455,11 @@ private fun TradeDashboard() {
                     OutlinedTextField(value = exnessApiKeyInput, onValueChange = { exnessApiKeyInput = it }, label = { Text("API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = exnessPrivateKeyInput, onValueChange = { exnessPrivateKeyInput = it }, label = { Text("Private Key (الصق المفتاح كاملًا)") }, minLines = 3, maxLines = 6, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = exnessAccountIdInput, onValueChange = { exnessAccountIdInput = it }, label = { Text("Account ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = exnessGatewayInput, onValueChange = { exnessGatewayInput = it; prefs.edit().putString("exness_gateway_$exnessAccountMode", it.trim()).apply() }, label = { Text("Exness Gateway من DNS widget") },
-                        placeholder = { Text("الصق عنوان Gateway من Exness Key Management") },
-                        singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Text("يُسترجع Gateway المحفوظ لهذا الحساب تلقائيًا. عند الإعداد لأول مرة فقط، انسخ عنوان Gateway الظاهر حرفيًا لمفتاحك من Exness Key Management → DNS widget، سواء كان api.exness.com أو api.exness-api.com أو عنوانًا آخر يعرضه Exness. لا تخمّن عنوانًا من أمثلة التوثيق.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(exnessUniverseAuditText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(value = adminToken, onValueChange = { adminToken = it; SecureTokenStore.saveAdminToken(context, it) }, label = { Text("TSL_ADMIN_TOKEN (مختلف عن TSL_API_TOKEN)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     Button(
                         enabled = !accountSaveBusy && adminToken.isNotBlank() && exnessApiKeyInput.isNotBlank() &&
-                            exnessPrivateKeyInput.isNotBlank() && exnessAccountIdInput.isNotBlank() && exnessGatewayInput.isNotBlank(),
+                            exnessPrivateKeyInput.isNotBlank() && exnessAccountIdInput.isNotBlank(),
                         onClick = {
                             accountSaveBusy = true
                             accountSaveStatus = "جارٍ حفظ ملف Exness ${exnessAccountMode.uppercase()} على الخادم..."
@@ -3488,7 +3468,7 @@ private fun TradeDashboard() {
                                     runCatching {
                                         TradeApiClient.configureExnessAccountProfile(
                                             baseUrl, adminToken, exnessAccountMode,
-                                            exnessApiKeyInput, exnessPrivateKeyInput, exnessAccountIdInput, exnessGatewayInput
+                                            exnessApiKeyInput, exnessPrivateKeyInput, exnessAccountIdInput
                                         )
                                     }
                                 }
@@ -3520,8 +3500,16 @@ private fun TradeDashboard() {
                                     }
                                 }
                                 accountSaveStatus = result.fold(
-                                    onSuccess = { "اتصال Exness ${exnessAccountMode.uppercase()} ناجح. قراءة الحساب تمت دون إرسال أوامر." },
-                                    onFailure = { "الملف المحفوظ لم يتغير. فشل اختبار الاتصال فقط: ${it.message ?: "تحقق من الخادم وGateway وبيانات Exness"}" }
+                                    onSuccess = { response ->
+                                        if (response.optBoolean("connection_verified")) {
+                                            "اتصال Exness ${exnessAccountMode.uppercase()} ناجح. قراءة الحساب تمت دون إرسال أوامر."
+                                        } else {
+                                            response.optString("message").ifBlank {
+                                                "تعذر الاتصال بحساب Exness الآن. تحقق من إعدادات الحساب وحاول مرة أخرى."
+                                            }
+                                        }
+                                    },
+                                    onFailure = { it.message ?: "تعذر الاتصال بحساب Exness الآن. تحقق من إعدادات الحساب وحاول مرة أخرى." }
                                 )
                                 accountSaveBusy = false
                             }
