@@ -259,8 +259,24 @@ def main() -> int:
             from fetch_forecast_snapshot import fetch_forecast_snapshot
         snapshot = fetch_forecast_snapshot(
             args.snapshot_url, token, args.output_dir / "forecast-snapshot.sqlite3")
-        print(json.dumps({"snapshot_status": snapshot["status"], "snapshot_rows": snapshot["row_count"]},
-                         sort_keys=True))
+        snapshot_metadata = {
+            "status": snapshot["status"],
+            "row_count": snapshot["row_count"],
+            "truncated": snapshot["truncated"],
+            "max_age_days": snapshot["max_age_days"],
+            "window_start_utc": snapshot["window_start_utc"],
+            "snapshot_generated_at_utc": snapshot["snapshot_generated_at_utc"],
+        }
+        (args.output_dir / "forecast-snapshot-metadata.json").write_text(
+            json.dumps(snapshot_metadata, ensure_ascii=False, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        print(json.dumps({
+            "snapshot_status": snapshot["status"],
+            "snapshot_rows": snapshot["row_count"],
+            "snapshot_truncated": snapshot["truncated"],
+            "snapshot_max_age_days": snapshot["max_age_days"],
+        }, sort_keys=True))
         args.forecast_db = args.output_dir / "forecast-snapshot.sqlite3"
     if not args.forecast_db:
         parser.error("provide --forecast-db or --snapshot-url")
