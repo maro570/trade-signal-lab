@@ -11,3 +11,7 @@
 - 2026-12-15 — Refreshed parity evidence: Android unit tests, lintDebug and assembleDebug passed in GitHub Actions run 49424676736; production Blitz deployment and connected Exness Demo lifecycle remain unverified.
 
 - 2026-12-15 — Graphify review found duplicate Exness history-limit parsers in Demo/Real sync. Extracted the two pure parsers into `backend/history_sync_common.py`, preserved module-level compatibility exports, and added regression tests; GitHub Actions validation is running for the resulting `main` commit.
+
+- 2026-12-15 — Backend regression run `49428337327` passed **673 tests** after the shared history parser and streamed-body perimeter changes; Ruff/Mypy advisory and Cloudflare Worker security checks passed in run `49428337465`.
+- 2026-12-15 — Added an ASGI receive-layer request-body byte counter; streamed payloads over `TSL_MAX_REQUEST_BYTES` return 413 even without a Content-Length header. The failing regression test was observed first, then passed in the 673-test suite.
+- 2026-12-15 — Cloudflare Worker validation including Wrangler dry-run passed in run `49428471860`; isolated research tests and Promptfoo safety assertions passed in run `49428465220` (dependency-resolution job pending at review time).
