@@ -35,7 +35,7 @@ existing `X-Admin-Token` check.
 
 - **LangGraph:** lightweight state-machine/checkpoint pattern, not the LangGraph package.
 - **MCP:** the existing Local AI function-tool boundary remains the first tool surface;
-  the CircleCI/Blitz bridge remains read-only discovery in this phase.
+  hosting and deployment remain outside the analysis workflow and are handled as a final delivery stage.
 - **AG-UI:** progress event shape is adopted for client integration; this phase does not
   claim a live AG-UI SSE/WebSocket transport.
 - **OpenBot:** approval and audit principles only; the full multi-service stack is not
@@ -44,7 +44,7 @@ existing `X-Admin-Token` check.
 
 ## Verification
 
-CircleCI backend tests discover the state-machine and authenticated API tests in
+GitHub Actions backend regression discovers the state-machine and authenticated API tests in
 `backend/test_agent_orchestrator.py` and `backend/test_agent_orchestrator_api.py`. No new Python
 runtime dependency is required. Android now shows a six-stage progress rail based on the
 actual analysis operations. The durable workflow graph and that visual rail remain separate
