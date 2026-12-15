@@ -91,8 +91,8 @@ object TradeApiClient {
     }
 
     internal fun isBlitzSleepResponse(gate: String?, body: String): Boolean {
-        val bodySignalsSleep = Regex("""["']status["']\\s*:\\s*["']asleep["']""", RegexOption.IGNORE_CASE)
-            .containsMatchIn(body)
+        val compactBody = body.filterNot { it.isWhitespace() }
+        val bodySignalsSleep = compactBody.contains("\"status\":\"asleep\"", ignoreCase = true)
         return gate.equals("asleep", ignoreCase = true) || bodySignalsSleep
     }
 
