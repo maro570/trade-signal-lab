@@ -97,3 +97,17 @@ def test_live_execution_readiness_rejects_invalid_account_mode():
     result = live_execution_readiness.evaluate_live_execution_readiness("both")
     assert result["ready"] is False
     assert result["blockers"] == ["account_mode_invalid"]
+
+
+def test_model_registry_ready_field_uses_selected_account_evidence(monkeypatch):
+    import model_registry
+    monkeypatch.setattr(model_registry, "evaluate_live_execution_readiness", lambda mode: {
+        "account_mode": mode, "ready": mode == "demo", "blockers": [] if mode == "demo" else ["real_profile_not_ready"],
+        "criteria": {}, "policy": "read_only_fail_closed",
+    })
+    demo = model_registry.model_registry(account_mode="demo")["active_eight_engine_ensemble"]
+    real = model_registry.model_registry(account_mode="real")["active_eight_engine_ensemble"]
+    assert demo["ready_for_live_execution"] is True
+    assert demo["readiness_account_mode"] == "demo"
+    assert real["ready_for_live_execution"] is False
+    assert real["blocking_reason"] == "real_profile_not_ready"
