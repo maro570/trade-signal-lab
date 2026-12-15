@@ -262,7 +262,7 @@ def test_verified_batch_does_not_collide_with_legacy_partial_source_keys(monkeyp
         ).fetchall()
     assert [row["ensemble_complete"] for row in rows] == [0, 1]
     assert rows[0]["source_key"] == legacy["source_key"]
-    assert rows[1]["source_key"].startswith("eight-engine-complete-v1:")
+    assert rows[1]["source_key"].startswith("eight-engine-complete-v2:unverified:demo:")
 
 
 
