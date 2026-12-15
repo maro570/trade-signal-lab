@@ -163,10 +163,22 @@ limits, or place orders. Real-account promotion remains a separate approval gate
 
 ## One-command research cycle and evidence bundle
 
-Use `research/run_research_cycle.py` inside the isolated worker after mounting a
-read-only copy of the forecast journal. It always runs the chronological forecast
-benchmark and writes a complete bundle with explicit statuses. Optional tools run
-only when their matching source files are supplied.
+Use `research/run_research_cycle.py` inside the isolated worker with either a
+read-only mounted journal or the scoped HTTPS snapshot endpoint. The endpoint returns
+only matured, complete eight-engine forecast rows, preserves Demo/Real provenance,
+and omits database IDs, source keys, account IDs, credentials, and order data. The
+runner writes a temporary local SQLite copy and never receives broker or admin
+credentials. It always runs the chronological forecast benchmark and writes a
+complete bundle with explicit statuses. Optional tools run only when their matching
+source files are supplied.
+
+For the Cloudflare-routed snapshot, run:
+
+```bash
+export TSL_RESEARCH_SNAPSHOT_API_URL="$TSL_PUBLIC_EDGE_URL/ai/supervisor/research-snapshot"
+python research/run_research_cycle.py --snapshot-url "$TSL_RESEARCH_SNAPSHOT_API_URL" \
+  --output-dir research-output
+```
 
 ```bash
 python research/run_research_cycle.py \
@@ -200,6 +212,26 @@ evidence prerequisites are met. It does not optimize parameters, construct a fak
 equity curve, or fill missing reports with fabricated metrics. Evidently drift is
 reported as an HTML artifact plus sample metadata; the metadata is not a numeric
 drift score. DuckDB emits only aggregate row/column/null counts, not raw rows.
+
+### Automated Cloudflare research cycle
+
+`.github/workflows/research-cycle.yml` runs daily in an ephemeral GitHub-hosted
+runner and can also be started manually. It reads the non-secret
+`TSL_PUBLIC_EDGE_URL` repository variable and the scoped
+`TSL_RESEARCH_WORKER_TOKEN` secret. The Worker injects its server-side
+`TSL_API_TOKEN` only for the two fixed research routes; the runner never receives
+that API token. The backend accepts the worker token only for GET
+`/ai/supervisor/research-snapshot` and POST `/ai/supervisor/research-evidence`.
+If either runner setting is absent, the scheduled job records that it skipped and
+does not fetch or upload data.
+
+The research worker has no Exness credentials, admin token, live-confirmation token,
+order endpoints, or production-settings write path. Its only write is a bounded,
+sanitized evidence bundle that enters the AI review queue; approval remains a
+separate human-controlled action. The snapshot endpoint opens the forecast journal
+in SQLite read-only mode and exports only matured rows with
+`ensemble_complete=1`, supported timeframes, and explicit `demo` or `real`
+provenance.
 
 ### Strategy parameter optimizer (research worker only)
 
