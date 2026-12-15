@@ -3686,6 +3686,7 @@ def exness_live_auto_research_start(
 
 class AutoLiveCandidateDecision(BaseModel):
     candidate_id: str = Field(min_length=8, max_length=160)
+    account_mode: str = Field(min_length=4, max_length=4)
 
 
 class AutoLiveApprovalModeRequest(BaseModel):
@@ -3784,6 +3785,8 @@ def _exness_live_auto_approve_locked(req: AutoLiveCandidateDecision,
         auto_live.set_state(pending_candidate="", pending_expires_at="0", pending_candidate_id="")
         raise HTTPException(410, "Opportunity expired; no order was sent")
     mode = candidate.get("account_mode")
+    if req.account_mode not in {"demo", "real"} or req.account_mode != mode:
+        raise HTTPException(409, "Requested account does not match the candidate account; no order was sent")
     if mode not in {"demo", "real"} or mode != st.get("account_mode") or mode != auto_live.active_account():
         raise HTTPException(
             409,
@@ -3836,6 +3839,9 @@ def _exness_live_auto_reject_locked(req: AutoLiveCandidateDecision):
         return {"decision": "NO_PENDING_CANDIDATE"}
     if candidate.get("candidate_id") != req.candidate_id:
         raise HTTPException(409, "Candidate changed")
+    mode = candidate.get("account_mode")
+    if req.account_mode not in {"demo", "real"} or req.account_mode != mode or mode != auto_live.active_account() or mode != st.get("account_mode"):
+        raise HTTPException(409, "Requested account does not match the selected candidate account")
     auto_live.set_state(pending_candidate="", pending_expires_at="0", pending_candidate_id="",
                         last_decision="USER_REJECTED", last_reason="user_rejected_candidate")
     return {"decision": "REJECTED", "candidate_id": req.candidate_id}
