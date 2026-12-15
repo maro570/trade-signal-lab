@@ -1,5 +1,5 @@
 # Time-MoE 50M runtime; PyTorch is inherited from the protected base environment.
-# Official project specifies transformers==4.40.1; no flash-attn or CUDA build.
-transformers==4.40.1
+# Official project specifies transformers==4.57.6; no flash-attn or CUDA build.
+transformers==4.57.6
 huggingface_hub>=0.23,<1.0
 safetensors>=0.4.3
