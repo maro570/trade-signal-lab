@@ -1957,7 +1957,7 @@ private fun TradeDashboard() {
                                 val stop = candidate.optString("stop_loss", "—")
                                 val target = candidate.optString("take_profit", "—")
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    UiMetricCard("الحساب", candidateMode.uppercase(), "Exness", if (candidateMode == "real") Color(0xFFFFC36B) else Color(0xFF6BBEFF), Modifier.weight(1f))
+                                    UiMetricCard("الحساب", if (candidateMode in setOf("demo", "real")) candidateMode.uppercase() else "غير محدد", "Exness", if (candidateMode == "real") Color(0xFFFFC36B) else Color(0xFF6BBEFF), Modifier.weight(1f))
                                     UiMetricCard("الاتجاه", candidate.optString("side", "—").uppercase(), candidate.optString("timeframe", "—"), Color(0xFF42DDAA), Modifier.weight(1f))
                                     UiMetricCard("قوة الإشارة", "${candidate.optInt("score", 0)}/100", "تقييم المحرك", Color(0xFF9DADFF), Modifier.weight(1f))
                                 }
@@ -1995,7 +1995,7 @@ private fun TradeDashboard() {
                                 if (approvalDisabledReason.isNotBlank()) {
                                     Text(approvalDisabledReason, style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFC36B))
                                     if (approvalDisabledReason.contains("TSL_API_TOKEN") || approvalDisabledReason.contains("رمز تأكيد")) {
-                                        TextButton(onClick = { activeScreen = "settings" }) { Text("فتح إعدادات الاتصال والرموز") }
+                                        TextButton(onClick = { if (approvalDisabledReason.contains("TSL_API_TOKEN")) showAccountSettings = true else showLiveTradingSettings = true }) { Text("فتح مكان إدخال الرمز المطلوب") }
                                     }
                                 }
                             }
