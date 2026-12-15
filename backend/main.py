@@ -833,9 +833,13 @@ async def exness_api_configure(request: Request, x_admin_token: str = Header(def
         raise HTTPException(400, "Invalid configuration request")
     if not isinstance(data, dict): raise HTTPException(422, "Invalid Exness configuration")
     api_key = data.get("api_key"); private_key = data.get("private_key")
-    account_id = data.get("account_id"); gateway = data.get("gateway")
-    if not all(isinstance(v, str) for v in (api_key, private_key, account_id, gateway)):
-        raise HTTPException(422, "Provide API key, private key, account ID and Gateway URL")
+    account_id = data.get("account_id")
+    # Gateway is server-owned; never accept a client-supplied host.
+    gateway = os.getenv("EXN_DISCOVERY_BASE_URL", "").strip()
+    if not gateway:
+        raise HTTPException(409, detail="gateway_missing")
+    if not all(isinstance(v, str) for v in (api_key, private_key, account_id)):
+        raise HTTPException(422, "Provide API key, private key and account ID")
     if not 8 <= len(api_key) <= 512 or api_key != api_key.strip():
         raise HTTPException(422, "Exness API key format is invalid")
     if not 1 <= len(private_key) <= 4096:
