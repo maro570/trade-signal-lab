@@ -7,6 +7,7 @@ import math
 import os
 import sqlite3
 import urllib.request
+import urllib.error
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -65,18 +66,35 @@ def _validate_snapshot(payload: Any) -> list[dict[str, Any]]:
 
 def fetch_forecast_snapshot(endpoint: str, token: str, output_db: Path, timeout: int = 30) -> dict[str, Any]:
     parsed = urlparse(endpoint)
-    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
-        raise ValueError("research_snapshot_url_must_be_https_origin_path")
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.port not in (None, 443)
+            or parsed.username or parsed.password or parsed.query or parsed.fragment
+            or parsed.path.rstrip("/") != "/ai/supervisor/research-snapshot"):
+        raise ValueError("research_snapshot_url_must_be_https_snapshot_path")
+    allowed_hosts = {
+        item.strip().lower() for item in os.getenv("TSL_PUBLIC_EDGE_ALLOWED_HOSTS", "").split(",")
+        if item.strip()
+    }
+    if not allowed_hosts or parsed.hostname.lower() not in allowed_hosts:
+        raise ValueError("research_snapshot_host_not_allowlisted")
     if not token or not 32 <= len(token) <= 128:
         raise ValueError("TSL_RESEARCH_WORKER_TOKEN_must_be_32_to_128_characters")
     request = urllib.request.Request(endpoint, headers={
         "Accept": "application/json",
         "X-Research-Worker-Token": token,
     }, method="GET")
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        if response.status != 200:
-            raise RuntimeError("research_snapshot_download_failed")
-        raw = response.read(8 * 1024 * 1024 + 1)
+
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+
+    try:
+        opener = urllib.request.build_opener(_NoRedirect)
+        with opener.open(request, timeout=timeout) as response:
+            if response.status != 200:
+                raise RuntimeError("research_snapshot_download_failed")
+            raw = response.read(8 * 1024 * 1024 + 1)
+    except Exception:
+        raise RuntimeError("research_snapshot_request_failed") from None
     if len(raw) > 8 * 1024 * 1024:
         raise ValueError("research_snapshot_exceeds_8_mib")
     try:
