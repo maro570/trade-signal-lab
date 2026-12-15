@@ -256,17 +256,6 @@ def get_profile(mode: str) -> dict:
     profile = _read_profile(mode)
     if profile is None:
         raise ValueError(f"Exness {mode} profile is not configured")
-    if not str(profile.get("gateway", "")).strip():
-        env_name = f"EXN_{mode.upper()}_DISCOVERY_BASE_URL"
-        server_gateway = os.getenv(env_name, "").strip()
-        if server_gateway:
-            if not _is_official_gateway_url(server_gateway):
-                raise ValueError(f"{env_name} is not a valid HTTPS Exness Gateway URL")
-            profile["gateway"] = server_gateway.rstrip("/")
-            profiles = _read_profiles()
-            profiles[mode] = profile
-            _write_profile(mode, profile)
-            _write_legacy_bundle(profiles)
     return profile
 
 
@@ -279,9 +268,7 @@ def profile_status() -> dict:
             result[mode] = {"configured": False, "error": "decrypt_failed"}
             continue
         configured = isinstance(profile, dict)
-        gateway = (
-            str(profile.get("gateway", "")).strip() or os.getenv(f"EXN_{mode.upper()}_DISCOVERY_BASE_URL", "").strip()
-        ) if configured else ""
+        gateway = str(profile.get("gateway", "")).strip() if configured else ""
         official_host = _is_official_gateway_url(gateway) if gateway else False
         result[mode] = {
             "configured": configured,
