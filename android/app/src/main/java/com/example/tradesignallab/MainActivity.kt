@@ -820,7 +820,7 @@ private fun TradeDashboard() {
                 realHistorySnapshot?.let { snapshot ->
                     realHistoryStatusText = when (snapshot.optString("status")) {
                         "skipped_no_real_profile" -> "حساب Real غير مربوط بعد."
-                        "blocked_gateway_update_required" -> "مزامنة سجل Real متوقفة: يلزم تحديث Exness Gateway المحفوظ."
+                        "blocked_gateway_update_required" -> "عنوان بوابة Exness غير محفوظ أو غير صالح لهذا الحساب. أضِفه من إعدادات الخادم."
                         "disabled" -> "مزامنة سجل Real معطلة من إعدادات الخادم."
                         else -> "تم تحميل حالة سجل Real المنفصل؛ المزامنة للقراءة فقط."
                     }
