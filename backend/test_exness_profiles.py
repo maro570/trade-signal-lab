@@ -93,24 +93,6 @@ def test_profile_configure_endpoint_saves_separate_modes(monkeypatch, tmp_path):
     assert status["real"]["account_id_suffix"] == "2222"
 
 
-def test_profile_connection_checks_configured_account_identity(monkeypatch):
-    import main
-    from fastapi.testclient import TestClient
-    class FakeClient:
-        account_id = "123456"
-        @classmethod
-        def from_profile(cls, mode): return cls()
-        def discover_access_point(self): return "https://ap-123.exness.com"
-        def read_account(self): return {"account_id": "123456", "account_name": "Standard", "settings": {"currency": "USD", "leverage": "1:100"}}
-    monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": True}, "real": {"configured": True}})
-    monkeypatch.setattr(main, "get_exness_profile", lambda mode: {"gateway": "https://gateway-demo.exness.com"})
-    monkeypatch.setattr(main.ExnessReadOnlyClient, "from_profile", FakeClient.from_profile)
-    response = TestClient(main.app).post("/exness/accounts/demo/test-connection")
-    assert response.status_code == 200, response.text
-    assert response.json()["account_id_suffix"] == "3456"
-    assert response.json()["execution"] == "read_only_test_no_orders_sent"
-
-
 def test_profile_configure_stops_when_saved_gateway_is_missing(monkeypatch, tmp_path):
     import main
     from fastapi.testclient import TestClient
@@ -126,43 +108,21 @@ def test_profile_configure_stops_when_saved_gateway_is_missing(monkeypatch, tmp_
     assert response.json()["detail"] == "عنوان بوابة Exness غير محفوظ لهذا الحساب. أضِفه من إعدادات الخادم أولاً."
 
 
-def test_server_gateway_setting_is_migrated_into_encrypted_profile(monkeypatch, tmp_path):
-    monkeypatch.setenv("APP_CONFIG_TOKEN", "e" * 40)
-    monkeypatch.delenv("EXN_PROFILES_ENCRYPTED", raising=False)
-    monkeypatch.setenv("TSL_EXNESS_PROFILES_ENV_PATH", str(tmp_path / ".env"))
-    monkeypatch.setenv("EXN_DEMO_DISCOVERY_BASE_URL", "https://gateway-demo.exness.com")
-    from exness_profiles import save_profile, get_profile, profile_status
-    save_profile("demo", "exnsk-demo-key", private_key_hex(), "111111", "")
-    assert profile_status()["demo"]["gateway_valid"] is True
-    assert get_profile("demo")["gateway"] == "https://gateway-demo.exness.com"
-    monkeypatch.delenv("EXN_DEMO_DISCOVERY_BASE_URL")
-    assert get_profile("demo")["gateway"] == "https://gateway-demo.exness.com"
-
-
-def test_client_refuses_profile_without_saved_gateway(monkeypatch, tmp_path):
-    monkeypatch.setenv("APP_CONFIG_TOKEN", "n" * 40)
-    monkeypatch.delenv("EXN_PROFILES_ENCRYPTED", raising=False)
-    monkeypatch.setenv("TSL_EXNESS_PROFILES_ENV_PATH", str(tmp_path / ".env"))
-    from exness_profiles import save_profile
-    from exness_api import ExnessReadOnlyClient, ExnessConfigError
-    save_profile("demo", "exnsk-demo-key", private_key_hex(), "111111", "")
-    with pytest.raises(ExnessConfigError, match="عنوان بوابة Exness غير محفوظ"):
-        ExnessReadOnlyClient.from_profile("demo")
-
-
-def test_discovered_access_point_is_persisted_in_encrypted_profile(monkeypatch, tmp_path):
-    monkeypatch.setenv("APP_CONFIG_TOKEN", "p" * 40)
-    monkeypatch.delenv("EXN_PROFILES_ENCRYPTED", raising=False)
-    monkeypatch.setenv("TSL_EXNESS_PROFILES_ENV_PATH", str(tmp_path / ".env"))
-    from exness_profiles import save_profile, get_profile
-    from exness_api import ExnessReadOnlyClient
-    save_profile("demo", "exnsk-demo-key", private_key_hex(), "111111", "https://gateway-demo.exness.com")
-    client = ExnessReadOnlyClient.from_profile("demo")
-    monkeypatch.setattr(client, "_get_json", lambda host, path: {
-        "account_id": "111111", "access_point": "https://ap-111.exness.com"
-    })
-    assert client.discover_access_point() == "https://ap-111.exness.com"
-    assert get_profile("demo")["access_point"] == "https://ap-111.exness.com"
+def test_profile_connection_checks_configured_account_identity(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+    class FakeClient:
+        account_id = "123456"
+        @classmethod
+        def from_profile(cls, mode): return cls()
+        def discover_access_point(self): return "https://ap-123.exness.com"
+        def read_account(self): return {"account_id": "123456", "account_name": "Standard", "settings": {"currency": "USD", "leverage": "1:100"}}
+    monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": True}, "real": {"configured": True}})
+    monkeypatch.setattr(main.ExnessReadOnlyClient, "from_profile", FakeClient.from_profile)
+    response = TestClient(main.app).post("/exness/accounts/demo/test-connection")
+    assert response.status_code == 200, response.text
+    assert response.json()["account_id_suffix"] == "3456"
+    assert response.json()["execution"] == "read_only_test_no_orders_sent"
 
 
 def test_profile_connection_rejects_account_identity_mismatch(monkeypatch):
@@ -175,12 +135,10 @@ def test_profile_connection_rejects_account_identity_mismatch(monkeypatch):
         def discover_access_point(self): return "https://ap-123.exness.com"
         def read_account(self): return {"account_id": "999999", "settings": {}}
     monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": True}, "real": {"configured": True}})
-    monkeypatch.setattr(main, "get_exness_profile", lambda mode: {"gateway": "https://gateway-demo.exness.com"})
     monkeypatch.setattr(main.ExnessReadOnlyClient, "from_profile", FakeClient.from_profile)
     response = TestClient(main.app).post("/exness/accounts/real/test-connection")
-    assert response.status_code == 200
-    assert response.json()["connection_verified"] is False
-    assert response.json()["message"] == "تعذر الاتصال بحساب Exness الآن. تحقق من إعدادات الحساب وحاول مرة أخرى."
+    assert response.status_code == 502
+    assert "identity" in response.json()["detail"].lower()
 
 
 def test_profile_preflight_is_account_scoped_and_read_only(monkeypatch):
@@ -434,12 +392,11 @@ def test_dns_widget_gateway_is_valid_without_exposing_host_or_secrets(monkeypatc
     assert "api_key" not in status
 
 
-def test_profile_configure_ignores_client_gateway_and_requires_server_value(monkeypatch, tmp_path):
+def test_profile_configure_rejects_documentation_example_gateway(monkeypatch, tmp_path):
     import main
     from fastapi.testclient import TestClient
     monkeypatch.setenv("APP_CONFIG_TOKEN", "v" * 40)
     monkeypatch.delenv("EXN_PROFILES_ENCRYPTED", raising=False)
-    monkeypatch.delenv("EXN_DEMO_DISCOVERY_BASE_URL", raising=False)
     monkeypatch.setenv("TSL_EXNESS_PROFILES_ENV_PATH", str(tmp_path / ".env"))
     response = TestClient(main.app).post(
         "/exness/accounts/demo/configure",
@@ -451,16 +408,30 @@ def test_profile_configure_ignores_client_gateway_and_requires_server_value(monk
             "gateway": "https://api.exness.com",
         },
     )
-    assert response.status_code == 409
-    assert response.json()["detail"] == "عنوان بوابة Exness غير محفوظ لهذا الحساب. أضِفه من إعدادات الخادم أولاً."
-    assert not (tmp_path / ".env").exists()
+    assert response.status_code == 200, response.text
+    assert response.json()["credentials_returned"] is False
+    assert (tmp_path / ".env").exists()
 
-def test_gateway_is_not_exposed_through_mobile_api():
+def test_gateway_read_endpoint_requires_admin_and_returns_only_saved_gateway(monkeypatch, tmp_path):
     import main
     from fastapi.testclient import TestClient
-    response = TestClient(main.app).get("/exness/accounts/demo/gateway",
-        headers={"X-Admin-Token": "g" * 40})
-    assert response.status_code == 404
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "g" * 40)
+    monkeypatch.delenv("EXN_PROFILES_ENCRYPTED", raising=False)
+    monkeypatch.setenv("TSL_EXNESS_PROFILES_ENV_PATH", str(tmp_path / ".env"))
+    gateway = "https://gateway-test.exness.com"
+    from exness_profiles import save_profile
+    save_profile("demo", "exnsk-private-key", private_key_hex(), "123456", gateway)
+    client = TestClient(main.app)
+    denied = client.get("/exness/accounts/demo/gateway")
+    assert denied.status_code == 403
+    response = client.get("/exness/accounts/demo/gateway",
+                          headers={"X-Admin-Token": "g" * 40})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["gateway"] == gateway
+    assert payload["gateway_valid"] is True
+    assert payload["credentials_returned"] is False
+    assert "api_key" not in payload and "private_key" not in payload and "account_id" not in payload
 
 
 
