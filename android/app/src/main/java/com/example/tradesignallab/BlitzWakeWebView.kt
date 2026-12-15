@@ -87,6 +87,8 @@ object BlitzWakeWebView {
                     text = BlitzSleepGate.USER_MESSAGE
                     setTextColor(Color.WHITE)
                     setBackgroundColor(Color.argb(245, 7, 17, 31))
+                    isClickable = true
+                    isFocusable = true
                     textSize = 18f
                     gravity = Gravity.CENTER
                 }
