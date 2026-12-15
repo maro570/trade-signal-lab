@@ -222,6 +222,7 @@ private fun verifyUpdatePackageIdentity(context: Context, apk: File) {
 @Composable
 private fun TradeDashboard() {
     val context = LocalContext.current
+    TradeApiClient.setWakeContext(context)
     val activity = context as? MainActivity
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE) }
@@ -235,6 +236,14 @@ private fun TradeDashboard() {
     var backendStatus by remember { mutableStateOf("لم يتم الاتصال بالمحرك بعد") }
     var serverStatusTitle by remember { mutableStateOf("لم يتم فحص الخادم") }
     var serverStatusDetail by remember { mutableStateOf("سيبدأ فحص الاتصال تلقائيًا.") }
+    TradeApiClient.setWakeStatusListener { waking ->
+        if (waking) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                serverStatusTitle = "جارٍ تجهيز الخادم"
+                serverStatusDetail = "بجهز السيرفر، ثانية"
+            }
+        }
+    }
     var serverLatencyMs by remember { mutableStateOf<Long?>(null) }
     var serverLastCheck by remember { mutableStateOf("") }
     var serverConnected by remember { mutableStateOf(false) }
@@ -1117,13 +1126,9 @@ private fun TradeDashboard() {
                 if (serverConnected) wakeStartedAt = System.currentTimeMillis()
                 val isBlitzAsleep = error is BlitzServerAsleepException || (error.message?.contains("Blitz.cloud نائم", ignoreCase = true) == true)
                 if (isBlitzAsleep) {
-                    serverStatusTitle = "خادم Blitz نائم"
-                    serverStatusDetail = "نحاول إيقاظه بفتح صفحة الصحة في المتصفح. لا يمكن إيقاظه بطلب API على الخطة الحالية."
-                    if (!browserWakeAttempted) {
-                        browserWakeAttempted = true
-                        val opened = runCatching { TradeApiClient.openBlitzWakePage(context, baseUrl) }.isSuccess
-                        if (!opened) postServerWakeRequiredNotification(context, baseUrl)
-                    }
+                    serverStatusTitle = "جارٍ تجهيز الخادم"
+                    serverStatusDetail = "بجهز السيرفر، ثانية"
+                    browserWakeAttempted = true
                 }
                 if (prefs.getBoolean("last_server_connected", false)) postConnectionNotification(context, false)
                 prefs.edit().putBoolean("last_server_connected", false).apply()
@@ -1133,11 +1138,7 @@ private fun TradeDashboard() {
                 val waking = System.currentTimeMillis() - wakeStartedAt < 90_000L
                 if (!isBlitzAsleep) {
                     serverStatusTitle = if (waking) "الخادم يستيقظ، يرجى الانتظار" else "الخادم غير متصل"
-                    serverStatusDetail = if (waking) {
-                        "نحاول الاتصال تلقائيًا. قد يستغرق تشغيل الاستضافة المجانية قرابة دقيقة. (${error.message ?: "لا توجد استجابة"})"
-                    } else {
-                        "تعذر الوصول إلى الخادم. تحقق من عنوان Backend والإنترنت، أو اضغط إعادة الفحص."
-                    }
+                    serverStatusDetail = if (waking) "بجهز السيرفر، ثانية" else "تعذر الاتصال بالخادم الآن. حاول مرة أخرى."
                 }
                 retryDelayMs = if (waking) 5_000L else 30_000L
             }
