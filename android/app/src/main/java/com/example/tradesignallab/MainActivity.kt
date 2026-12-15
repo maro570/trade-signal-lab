@@ -1089,7 +1089,7 @@ private fun TradeDashboard() {
                     }.getOrNull()
 
                     val journal = runCatching {
-                        TradeApiClient.exnessLiveJournal(baseUrl, 100)
+                        TradeApiClient.exnessLiveJournal(baseUrl, liveAccountMode, 100)
                     }
 
                     val accounts = if (pollCount % 2 == 0) {
