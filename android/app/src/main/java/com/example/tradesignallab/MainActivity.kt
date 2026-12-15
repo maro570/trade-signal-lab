@@ -1939,6 +1939,7 @@ private fun TradeDashboard() {
                                 val approvalDisabledReason = when {
                                     candidateMode !in setOf("demo", "real") -> "لا يمكن تحديد حساب الفرصة؛ الموافقة متوقفة لحمايتك."
                                     candidateMode != liveAccountMode -> "الفرصة تخص ${candidateMode.uppercase()} بينما الحساب المحدد ${liveAccountMode.uppercase()}. بدّل الحساب صراحةً قبل القرار."
+                                    !liveArmed -> "المحرك غير مفعّل؛ لا يمكن الموافقة على فرصة غير مسموح بها من الخادم."
                                     !serverConnected -> "الموافقة متوقفة لأن الخادم غير متصل."
                                     backendApiToken.isBlank() -> "أدخل TSL_API_TOKEN في إعدادات الاتصال."
                                     liveConfirmToken.length < 32 -> "أدخل رمز تأكيد التداول لتمكين الموافقة."
@@ -1979,7 +1980,7 @@ private fun TradeDashboard() {
                                                 tradeDecisionBusy = false
                                             }
                                         }, modifier = Modifier.weight(1f)) { Text("موافقة وتنفيذ") }
-                                    OutlinedButton(enabled = !tradeDecisionBusy && approvalDisabledReason.isBlank(),
+                                    OutlinedButton(enabled = !tradeDecisionBusy && candidateMode in setOf("demo", "real") && candidateMode == liveAccountMode && serverConnected && backendApiToken.isNotBlank(),
                                         onClick = {
                                             tradeDecisionBusy = true
                                             scope.launch {
