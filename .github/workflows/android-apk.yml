@@ -55,6 +55,8 @@ jobs:
             exit 1
           fi
   android-kotlin-compile:
+    env:
+      TSL_PUBLIC_EDGE_URL: https://bakar.prod.page
     if: github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -105,6 +107,8 @@ jobs:
         run: ./gradlew --no-daemon --stacktrace --build-cache :app:assembleRelease
 
   android-release:
+    env:
+      TSL_PUBLIC_EDGE_URL: https://bakar.prod.page
     if: github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true
     runs-on: ubuntu-latest
     env:
@@ -225,6 +229,8 @@ jobs:
             android-apk-sha256.txt
           make_latest: true
   android-apk:
+    env:
+      TSL_PUBLIC_EDGE_URL: https://bakar.prod.page
     # Debug-signed APKs are test-only and must never be presented as upgrade packages.
     if: github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true
     runs-on: ubuntu-latest
