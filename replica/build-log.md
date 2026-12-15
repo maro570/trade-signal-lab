@@ -16,3 +16,5 @@
 - 2026-12-15 — Added an ASGI receive-layer request-body byte counter; streamed payloads over `TSL_MAX_REQUEST_BYTES` return 413 even without a Content-Length header. The failing regression test was observed first, then passed in the 673-test suite.
 - 2026-12-15 — Cloudflare Worker validation including Wrangler dry-run passed in run `49428471860`; isolated research tests and Promptfoo safety assertions passed in run `49428465220` (dependency-resolution job pending at review time).
 - 2026-12-15 — Research stack validation run `49428465220` completed successfully: chronological rolling-origin/drift tests, Promptfoo safety assertions, isolated dependency installation and `pip check` all passed.
+
+- 2026-12-15 — Last observed Blitz build `49425065131` (commit `708906c`) was cancelled during Docker image construction; the report callback received HTTP 409 after cancellation. It is not evidence of a code failure or a successful deployment. A new Blitz-triggered build is still required for current `main`.
