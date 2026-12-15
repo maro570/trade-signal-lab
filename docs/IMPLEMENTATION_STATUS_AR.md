@@ -11,7 +11,7 @@
 - عنوان Cloudflare Worker لم يعد ثابتًا داخل التطبيق أو الخادم أو workflow. مصدره `TSL_PUBLIC_EDGE_URL`، ويتطلب `TSL_PUBLIC_EDGE_ALLOWED_HOSTS` وقيمة HTTPS على مضيف مسموح.
 - Android يقرأ عنوان الحافة من Gradle property `TSL_PUBLIC_EDGE_URL`، وقيمته الافتراضية فارغة. اختبارات Android تتحقق من Bearer/Admin headers ورفض HTTP الخارجي وسلامة إعادة تشغيل العملية.
 - عند بدء عملية Android جديدة تُمسح حالة `live_auto_monitor_enabled`، وخدمة المراقبة لا تعود إلى وضع sticky إذا كانت الحالة معطلة. التنفيذ التلقائي دون موافقة معطل افتراضيًا.
-- GitHub Actions على الكود HEAD `a2f65523a0a39d7d32281916dd7fba7eb23b07e1` أظهر: 681 اختبار Backend ناجحًا و11 تحذيرًا؛ كما نجحت بوابات Python quality وSecret Scan وCloudflare Worker validation وملفات lock وAndroid unit tests وlint وبناء APK Debug للاختبار.
+- GitHub Actions على الكود HEAD `9cdf1a38e50222033de97a466f31f147e316171c` أظهر: 681 اختبار Backend ناجحًا و11 تحذيرًا؛ كما نجحت بوابات Python quality وSecret Scan وCloudflare Worker validation وملفات lock وAndroid unit tests. اجتاز Android lint وبناء APK Debug على HEAD السابق `a2f65523a0a39d7d32281916dd7fba7eb23b07e1`، ولم تتغير ملفات Android بعده في commit الاختبارات الاختياري.
 
 ## ما لم يتم إثباته في العالم الحقيقي
 

@@ -68,9 +68,9 @@
 - لا توجد إعدادات تضمن الربح، ولا يجوز تجاوز أقفال الجاهزية.
 
 ## حالة التحقق والنشر — 2026-12-15
-- آخر HEAD للكود الذي اجتاز مجموعة الاختبارات الكاملة قبل تحديث التوثيق: `a2f65523a0a39d7d32281916dd7fba7eb23b07e1`. هذا الفرع يحتوي ست مهام hardening منفذة؛ تحديث README ووثيقة الحالة في commit توثيقي لاحق.
+- آخر HEAD للكود الذي اجتاز مجموعة الاختبارات الكاملة قبل تحديث التوثيق: `9cdf1a38e50222033de97a466f31f147e316171c`. هذا الفرع يحتوي ست مهام hardening منفذة؛ تحديث README ووثيقة الحالة في commit توثيقي لاحق.
 - Backend regression: **681 اختبارًا ناجحًا، و11 تحذيرًا** في GitHub Actions على هذا HEAD. الرقم السابق 670 (663 نجاحًا و7 تخطٍّ) لم يعد يعكس أحدث تشغيل.
-- اجتازت كذلك بوابات Python quality وSecret Scan وCloudflare Worker validation وPython lock consistency وAndroid unit tests وAndroid lint وبناء APK Debug للاختبار.
+- اجتازت كذلك بوابات Backend وPython quality وSecret Scan وCloudflare Worker validation وPython lock consistency وAndroid unit tests على هذا HEAD. اجتاز Android lint وبناء APK Debug على HEAD السابق `a2f65523a0a39d7d32281916dd7fba7eb23b07e1`؛ ولم تتغير ملفات Android بعده في commit الاختبارات الاختياري.
 - نجاح CI يثبت الكود والاختبارات فقط. لا يثبت أن الفرع الحالي نُشر على Blitz أو أن Cloudflare Worker متصل فعليًا أو أن Exness نفّذ صفقة.
 - آخر نجاح بناء Blitz تم الإبلاغ عنه: commit `11538f8` (PR #120)، بتاريخ 2026-12-15 الساعة 02:31 بتوقيت القاهرة. لا تخلط هذا البناء مع فرع hardening الحالي.
 - فحص Cloudflare أصبح يعتمد على `TSL_PUBLIC_EDGE_URL` و`TSL_PUBLIC_EDGE_ALLOWED_HOSTS`. عند غياب الإعداد تكون النتيجة `not_configured` أو `NOT VERIFIED`؛ لا يوجد ادعاء باتصال إنتاجي ناجح.
