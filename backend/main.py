@@ -41,7 +41,7 @@ from app_version import API_VERSION
 from health_routes import router as health_router
 from model_routes import router as model_router
 from security import install_security
-from auth_tokens import admin_token_matches as _admin_token_matches, live_confirmation_matches as _live_confirmation_matches, admin_token_configured as _admin_token_configured, live_confirmation_configured as _live_confirmation_configured, admin_token_value as _admin_token_value, live_confirmation_value as _live_confirmation_value
+from auth_tokens import admin_authorized as _admin_authorized, admin_token_matches as _admin_token_matches, live_confirmation_matches as _live_confirmation_matches, admin_token_configured as _admin_token_configured, live_confirmation_configured as _live_confirmation_configured, admin_token_value as _admin_token_value, live_confirmation_value as _live_confirmation_value
 from exness_api import ExnessReadOnlyClient, ExnessConfigError, ExnessAPIError, configuration_status
 from exness_universe import classify_instrument
 from timeframe_catalog import TIMEFRAMES, TIMEFRAME_SECONDS, EXNESS_CANDLE_TIMEFRAMES
@@ -744,7 +744,7 @@ def app_config_endpoint():
 
 @app.get("/app-update/latest")
 def app_update_latest(x_admin_token: str = Header(default="")):
-    if not _admin_token_matches(x_admin_token):
+    if not _admin_authorized(x_admin_token):
         raise HTTPException(403, detail="رمز إدارة الخادم غير صحيح.")
     latest = _get_latest_android_release()
     return {"version_code": latest["version_code"], "version_name": latest["version_name"],
@@ -754,7 +754,7 @@ def app_update_latest(x_admin_token: str = Header(default="")):
 
 @app.get("/app-update/download")
 def app_update_download(x_admin_token: str = Header(default="")):
-    if not _admin_token_matches(x_admin_token):
+    if not _admin_authorized(x_admin_token):
         raise HTTPException(403, detail="رمز إدارة الخادم غير صحيح.")
     latest = _get_latest_android_release()
     if int(latest["asset"].get("size") or 0) > 180 * 1024 * 1024:
@@ -849,7 +849,7 @@ async def exness_api_configure(request: Request, x_admin_token: str = Header(def
     """Save/change Exness API credentials; never echo secrets. Requires HTTPS and a configured admin token."""
     if not _admin_token_configured():
         raise HTTPException(503, "In-app Exness setup is disabled. Configure TSL_ADMIN_TOKEN (or the legacy APP_CONFIG_TOKEN) on the backend.")
-    if not _admin_token_matches(x_admin_token):
+    if not _admin_authorized(x_admin_token):
         raise HTTPException(403, "Invalid app configuration token")
     if not _request_uses_https(request) and (request.client.host if request.client else "") not in {"127.0.0.1", "::1", "testclient"}:
         raise HTTPException(400, "Exness credentials may only be submitted over HTTPS")
@@ -907,7 +907,7 @@ async def exness_account_profile_configure(account_mode: str, request: Request,
         raise HTTPException(422, detail="account_mode must be demo or real")
     if not _admin_token_configured():
         raise HTTPException(503, detail="Admin token is not configured on the backend")
-    if not _admin_token_matches(x_admin_token):
+    if not _admin_authorized(x_admin_token):
         raise HTTPException(403, detail="Invalid app configuration token")
     if not _request_uses_https(request) and (request.client.host if request.client else "") not in {"127.0.0.1", "::1", "testclient"}:
         raise HTTPException(400, detail="Exness credentials may only be submitted over HTTPS")
@@ -1113,7 +1113,7 @@ def exness_execution_cost_diagnostics(
     x_admin_token: str = Header(default="", alias="X-Admin-Token"),
 ):
     """Read-only observed spread/commission audit; never estimates missing slippage."""
-    if not _admin_token_matches(x_admin_token):
+    if not _admin_authorized(x_admin_token):
         raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required for execution-cost diagnostics")
     if account_mode not in {"demo", "real"}:
         raise HTTPException(status_code=422, detail="account_mode must be demo or real")
@@ -3692,7 +3692,7 @@ def exness_live_auto_research_start(
     x_admin_token: str = Header(default="", alias="X-Admin-Token"),
 ):
     """Arm a read-only research cycle; this mode can never create or approve orders."""
-    if not _admin_token_matches(x_admin_token):
+    if not _admin_authorized(x_admin_token):
         raise HTTPException(403, "Valid X-Admin-Token is required")
     if req.account_mode not in {"demo", "real"}:
         raise HTTPException(422, "Select the saved Exness Demo or Real profile")
@@ -5201,7 +5201,7 @@ def _ai_supervisor_interval_seconds() -> int:
 
 
 def _require_supervisor_admin(token: str) -> None:
-    if not _admin_token_matches(token):
+    if not _admin_authorized(token):
         raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required")
 
 
@@ -6433,7 +6433,7 @@ async def ai_configure_endpoint(request: Request, x_admin_token: str = Header(de
     """
     if not _admin_token_configured():
         raise HTTPException(503, "In-app key setup is disabled. Set TSL_ADMIN_TOKEN (or keep APP_CONFIG_TOKEN during client migration) in backend secrets.")
-    if not _admin_token_matches(x_admin_token):
+    if not _admin_authorized(x_admin_token):
         raise HTTPException(403, "Invalid app configuration token")
     try:
         payload = await request.json()
@@ -6627,7 +6627,7 @@ def eight_engine_ensemble_endpoint(
     x_admin_token: str = Header(default="", alias="X-Admin-Token"),
 ):
     """Run the configured subset of local engines in isolated processes; research only."""
-    if not _admin_token_matches(x_admin_token):
+    if not _admin_authorized(x_admin_token):
         raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required for eight-engine inference")
     if len(req.candles) < 512:
         raise HTTPException(status_code=422, detail="Eight-engine inference requires at least 512 chronological candles")
@@ -6657,7 +6657,7 @@ def eight_engine_strategy_consensus_endpoint(
     x_admin_token: str = Header(default="", alias="X-Admin-Token"),
 ):
     """Run the eight local models and six OHLC strategies as one research-only decision."""
-    if not _admin_token_matches(x_admin_token):
+    if not _admin_authorized(x_admin_token):
         raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required for ensemble inference")
     if len(req.candles) < 512:
         raise HTTPException(status_code=422, detail="Consensus requires at least 512 chronological candles")
