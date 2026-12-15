@@ -1891,17 +1891,18 @@ def exness_live_status():
     real_enabled = os.getenv("LIVE_TRADING_REAL_ENABLED", "false").strip().lower() == "true"
     profiles = exness_profile_status()
     configured = {mode: bool(profiles.get(mode, {}).get("configured")) for mode in ("demo", "real")}
-    auto_real_enabled = _auto_live_flags("real") is None
+    auto_demo_blocker = _auto_live_flags("demo")
     auto_blocker = _auto_live_flags("real")
+    auto_real_enabled = auto_blocker is None
     return {"broker": "Exness", "live_trading_enabled": enabled,
             "account_execution": {"demo": demo_enabled, "real": real_enabled},
             "account_profiles_configured": configured,
             "credentials_configured": any(configured.values()) or configuration_status().get("configured", False),
-            "execution": "auto_ready" if (_auto_live_flags("demo") is None or auto_real_enabled) else "disabled",
-            "automatic_execution": bool(_auto_live_flags("demo") is None or auto_real_enabled),
-            "automatic_execution_by_account": {"demo": _auto_live_flags("demo") is None, "real": auto_real_enabled},
+            "execution": "auto_ready" if (auto_demo_blocker is None or auto_real_enabled) else "disabled",
+            "automatic_execution": bool(auto_demo_blocker is None or auto_real_enabled),
+            "automatic_execution_by_account": {"demo": auto_demo_blocker is None, "real": auto_real_enabled},
             "automatic_execution_blocker": auto_blocker,
-            "automatic_execution_blocker_by_account": {"demo": _auto_live_flags("demo"), "real": auto_blocker},
+            "automatic_execution_blocker_by_account": {"demo": auto_demo_blocker, "real": auto_blocker},
             "required_api_scope": "Trading Full for the selected Exness profile; Demo and Real credentials remain separate",
             "limits": {"max_daily_loss_pct": _live_daily_loss_limit()},
             "live_controls": {"max_volume_hard_cap": "0.01", "max_open_positions_default": 1,
