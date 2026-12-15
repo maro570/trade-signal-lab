@@ -3710,8 +3710,8 @@ private fun TradeDashboard() {
     prefs.edit().putBoolean("live_research_only", liveResearchOnly).putString("live_execution_blocker", liveExecutionBlocker).apply()
     TradeDashboardWidget.updateAll(context)
     liveStatusText = when {
-        liveResearchOnly -> "تم تشغيل ${liveAccountMode.uppercase()} للبحث فقط؛ لا توجد صفقات أو أوامر تداول. ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}",
-        liveArmed -> "تم تشغيل ${liveAccountMode.uppercase()}. ${if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة" else "كل صفقة تنتظر موافقتك قبل الإرسال"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص المحدد مفعّل"}.",
+        liveResearchOnly -> "تم تشغيل ${liveAccountMode.uppercase()} للبحث فقط؛ لا توجد صفقات أو أوامر تداول. ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}"
+        liveArmed -> "تم تشغيل ${liveAccountMode.uppercase()}. ${if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة" else "كل صفقة تنتظر موافقتك قبل الإرسال"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص المحدد مفعّل"}."
         else -> "لم يؤكد الخادم تفعيل المحرك."
     }
     if (liveArmed) {
@@ -3854,8 +3854,8 @@ private fun TradeDashboard() {
     prefs.edit().putBoolean("live_research_only", liveResearchOnly).putString("live_execution_blocker", liveExecutionBlocker).apply()
     TradeDashboardWidget.updateAll(context)
     liveStatusText = when {
-        liveResearchOnly -> "تم تشغيل ${liveAccountMode.uppercase()} للبحث فقط؛ لا توجد صفقات أو أوامر تداول. ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}",
-        liveArmed -> "تم تشغيل ${liveAccountMode.uppercase()}. ${if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة" else "كل صفقة تنتظر موافقتك قبل الإرسال"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص المحدد مفعّل"}.",
+        liveResearchOnly -> "تم تشغيل ${liveAccountMode.uppercase()} للبحث فقط؛ لا توجد صفقات أو أوامر تداول. ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}"
+        liveArmed -> "تم تشغيل ${liveAccountMode.uppercase()}. ${if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة" else "كل صفقة تنتظر موافقتك قبل الإرسال"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص المحدد مفعّل"}."
         else -> "لم يؤكد الخادم تفعيل المحرك."
     }
     if (liveArmed) {
