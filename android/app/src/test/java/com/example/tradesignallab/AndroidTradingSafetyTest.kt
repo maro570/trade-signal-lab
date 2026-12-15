@@ -38,6 +38,22 @@ class AndroidTradingSafetyTest {
     }
 
     @Test
+    fun blitzSleepGateIsDetectedFromItsDedicatedHeaderOrBodyStatus() {
+        assertTrue(TradeApiClient.isBlitzSleepResponse("asleep", ""))
+        assertTrue(TradeApiClient.isBlitzSleepResponse(null, """{"status":"asleep"}"""))
+        assertFalse(TradeApiClient.isBlitzSleepResponse(null, """{"status":"ok"}"""))
+        assertFalse(TradeApiClient.isBlitzSleepResponse("awake", """{"status":"ok"}"""))
+    }
+
+    @Test
+    fun blitzRetryAfterIsParsedAndBounded() {
+        assertEquals(900L, TradeApiClient.parseBlitzRetryAfter("900"))
+        assertEquals(1L, TradeApiClient.parseBlitzRetryAfter("0"))
+        assertEquals(1800L, TradeApiClient.parseBlitzRetryAfter("99999"))
+        assertEquals(900L, TradeApiClient.parseBlitzRetryAfter("invalid"))
+    }
+
+    @Test
     fun persistedLiveMonitorIsClearedOnNewProcessButPreservedWithinSameProcess() {
         ProcessRestartSafety.resetForTests()
         assertFalse(ProcessRestartSafety.liveMonitorEnabledAfterProcessStart(true))
