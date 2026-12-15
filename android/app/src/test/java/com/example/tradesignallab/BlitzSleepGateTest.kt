@@ -77,6 +77,7 @@ class BlitzSleepGateTest {
         assertEquals(15L, BlitzSleepGate.retryAfterSeconds(null))
         assertEquals(12L, BlitzSleepGate.retryAfterSeconds("12"))
         assertEquals(1L, BlitzSleepGate.retryAfterSeconds("0"))
+        assertEquals(60L, BlitzSleepGate.retryAfterSeconds("900"))
         assertEquals(60L, BlitzSleepGate.retryAfterSeconds("1200"))
         assertTrue(BlitzSleepGate.isAsleep("ASLEEP"))
     }
