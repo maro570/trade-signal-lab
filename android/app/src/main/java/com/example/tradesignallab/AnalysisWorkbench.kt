@@ -97,7 +97,7 @@ fun AnalysisWorkbench(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf("1m", "5m", "15m", "30m", "1h", "4h").forEach { tf ->
+                    listOf("1m", "5m", "15m", "1h").forEach { tf ->
                         FilterChip(
                             selected = timeframe == tf,
                             onClick = { timeframe = tf },

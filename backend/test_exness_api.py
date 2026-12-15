@@ -212,7 +212,7 @@ def test_exness_candle_client_accepts_only_the_six_selected_intraday_frames(monk
         {"http_method": "GET", "path": "/v1/market-data/accounts/:account_id/candles",
          "limits": {"max_candles_per_request": 1000}}
     ]}}}
-    for frame in ("M1", "M5", "M15", "M30", "H1", "H4"):
+    for frame in ("M1", "M5", "M15", "H1"):
         client.read_candles("EURUSD", frame, "2026-01-01T00:00:00Z", 60, "bid")
     for frame in ("D1", "W1", "MN", "M3", "H2"):
         try:

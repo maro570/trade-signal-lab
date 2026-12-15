@@ -58,7 +58,7 @@ def _valid_row(row: dict[str, Any]) -> bool:
         horizon = int(row["horizon_candles"])
         return (all(math.isfinite(v) and v > 0 for v in values)
                 and 1 <= horizon <= 12
-                and row.get("timeframe") in {"1m", "5m", "15m", "30m", "1h", "4h"}
+                and row.get("timeframe") in {"1m", "5m", "15m", "1h"}
                 and all(str(row.get(k, "")).strip() for k in ("symbol", "timeframe", "model")))
     except (KeyError, TypeError, ValueError, OverflowError):
         return False

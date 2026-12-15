@@ -4,7 +4,7 @@ import main
 from main import Candle, MultiTimeframeRequest, multi_timeframe_endpoint
 
 
-_STEPS = {"1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "4h": 14400}
+_STEPS = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600}
 
 
 def _candles(timeframe: str):
@@ -30,10 +30,11 @@ def _request(primary: str):
     )
 
 
-def test_multi_timeframe_endpoint_accepts_all_six_project_timeframes(monkeypatch):
+def test_multi_timeframe_endpoint_accepts_all_project_timeframes(monkeypatch):
+    # Primary 15m agrees with the only higher frame; the two lower frames disagree
+    # and must be recorded as ignored rather than allowed to veto.
     directions = {
-        "1m": "SELL", "5m": "SELL", "15m": "SELL",
-        "30m": "BUY", "1h": "BUY", "4h": "BUY",
+        "1m": "SELL", "5m": "SELL", "15m": "BUY", "1h": "BUY",
     }
 
     def fake_analyze(request, source, live):
@@ -43,18 +44,17 @@ def test_multi_timeframe_endpoint_accepts_all_six_project_timeframes(monkeypatch
         })
 
     monkeypatch.setattr(main, "analyze", fake_analyze)
-    result = multi_timeframe_endpoint(_request("30m"))
+    result = multi_timeframe_endpoint(_request("15m"))
 
     assert result["direction"] == "BUY"
     assert result["decision"] == "RESEARCH_SIGNAL"
-    assert {item["timeframe"] for item in result["ignored_lower_timeframes"]} == {"1m", "5m", "15m"}
-    assert {item["timeframe"] for item in result["higher_timeframe_evidence"]} == {"1h", "4h"}
+    assert {item["timeframe"] for item in result["ignored_lower_timeframes"]} == {"1m", "5m"}
+    assert {item["timeframe"] for item in result["higher_timeframe_evidence"]} == {"1h"}
 
 
-def test_multi_timeframe_endpoint_blocks_when_30m_opposes_1h(monkeypatch):
+def test_multi_timeframe_endpoint_blocks_when_15m_opposes_1h(monkeypatch):
     directions = {
-        "1m": "BUY", "5m": "BUY", "15m": "BUY",
-        "30m": "BUY", "1h": "SELL", "4h": "SELL",
+        "1m": "BUY", "5m": "BUY", "15m": "BUY", "1h": "SELL",
     }
 
     def fake_analyze(request, source, live):
@@ -64,7 +64,7 @@ def test_multi_timeframe_endpoint_blocks_when_30m_opposes_1h(monkeypatch):
         })
 
     monkeypatch.setattr(main, "analyze", fake_analyze)
-    result = multi_timeframe_endpoint(_request("30m"))
+    result = multi_timeframe_endpoint(_request("15m"))
 
     assert result["direction"] == "WAIT"
     assert result["decision"] == "NO_TRADE"

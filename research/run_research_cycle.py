@@ -236,7 +236,7 @@ def main() -> int:
     parser.add_argument("--strategy-candles", type=Path)
     parser.add_argument("--strategy-config", type=Path)
     parser.add_argument("--strategy-symbol")
-    parser.add_argument("--strategy-timeframe", choices=("1m", "5m", "15m", "30m", "1h", "4h"))
+    parser.add_argument("--strategy-timeframe", choices=("1m", "5m", "15m", "1h"))
     parser.add_argument("--strategy-market", choices=("forex", "metals", "energies", "indices", "crypto"))
     parser.add_argument("--strategy-cost-bps", type=float)
     parser.add_argument("--mlflow", action="store_true")

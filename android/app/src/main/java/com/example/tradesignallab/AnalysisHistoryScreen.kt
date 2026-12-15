@@ -110,7 +110,7 @@ fun AnalysisHistoryScreen(
         }
         Text("الإطار الزمني", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
         Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("all" to "كل الأطر", "1m" to "1m", "5m" to "5m", "15m" to "15m", "30m" to "30m", "1h" to "1h", "4h" to "4h").forEach { (key, label) ->
+            listOf("all" to "كل الأطر", "1m" to "1m", "5m" to "5m", "15m" to "15m", "1h" to "1h").forEach { (key, label) ->
                 FilterChip(selected = timeframeFilter == key, onClick = { timeframeFilter = key }, label = { Text(label) })
             }
         }

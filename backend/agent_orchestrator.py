@@ -15,7 +15,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-_ALLOWED_TIMEFRAMES = {"1m", "5m", "15m", "30m", "1h", "4h"}
+from timeframe_catalog import TIMEFRAMES
+
+_ALLOWED_TIMEFRAMES = set(TIMEFRAMES)
 _ALLOWED_MODES = {"demo", "real"}
 _STAGES = (
     "data_fetch",

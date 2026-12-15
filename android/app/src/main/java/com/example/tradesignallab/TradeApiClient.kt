@@ -632,8 +632,7 @@ object TradeApiClient {
     private fun recentExnessStart(appTimeframe: String, candleCount: Int = 300): String {
         require(candleCount in 60..1000) { "عدد الشموع المطلوب خارج حدود Exness." }
         val seconds = mapOf(
-            "1m" to 60L, "5m" to 300L, "15m" to 900L,
-            "30m" to 1800L, "1h" to 3600L, "4h" to 14400L
+            "1m" to 60L, "5m" to 300L, "15m" to 900L, "1h" to 3600L
         )[appTimeframe] ?: throw IllegalArgumentException("الفريم غير مدعوم من Exness API")
         return Instant.now().minusSeconds(seconds * (candleCount + 2L)).toString()
     }
@@ -664,9 +663,7 @@ object TradeApiClient {
             "1m" -> "M1" to 60L
             "5m" -> "M5" to 300L
             "15m" -> "M15" to 900L
-            "30m" -> "M30" to 1800L
             "1h" -> "H1" to 3600L
-            "4h" -> "H4" to 14400L
             else -> throw IllegalArgumentException("الفريم غير مدعوم من Exness API")
         }
         val start = recentExnessStart(appTimeframe, count)
@@ -1122,7 +1119,7 @@ object TradeApiClient {
         timeframe: String,
         candles: JSONArray
     ): JSONObject {
-        require(timeframe in setOf("1m", "5m", "15m", "30m", "1h", "4h")) {
+        require(timeframe in setOf("1m", "5m", "15m", "1h")) {
             "الفريم غير مدعوم."
         }
         require(symbol.matches(Regex("[A-Za-z0-9._-]{1,11}"))) { "رمز الأداة غير صالح." }
@@ -1142,7 +1139,7 @@ object TradeApiClient {
     ): JSONObject {
         require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لتشغيل المحركات والاستراتيجيات." }
         require(candles.length() == 512) { "يجب إرسال 512 شمعة مكتملة بالضبط إلى طبقة الدمج." }
-        require(timeframe in setOf("1m", "5m", "15m", "30m", "1h", "4h")) { "الفريم غير مدعوم." }
+        require(timeframe in setOf("1m", "5m", "15m", "1h")) { "الفريم غير مدعوم." }
         require(symbol.matches(Regex("[A-Za-z0-9._-]{1,11}"))) { "رمز الأداة غير صالح." }
         requireServerReady(baseUrl)
         val body = JSONObject().put("symbol", symbol).put("timeframe", timeframe)
@@ -1170,7 +1167,7 @@ object TradeApiClient {
     ): JSONObject {
         require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لتقييم Walk-forward." }
         require(symbol.matches(Regex("[A-Za-z0-9._-]{1,32}"))) { "رمز الأداة غير صالح." }
-        require(timeframe in setOf("1m", "5m", "15m", "30m", "1h", "4h")) { "الفريم غير مدعوم." }
+        require(timeframe in setOf("1m", "5m", "15m", "1h")) { "الفريم غير مدعوم." }
         require(market in setOf("forex", "metals", "energies", "indices", "crypto")) { "تصنيف السوق غير صالح." }
         require(candles.length() in 120..2000) { "Walk-forward يحتاج 120 إلى 2000 شمعة مؤرخة." }
         require(splitRatio in 0.5..0.85) { "نسبة التدريب خارج النطاق المسموح." }
@@ -1251,7 +1248,7 @@ object TradeApiClient {
     ): JSONObject {
         require(adminToken.isNotBlank()) { "رمز إدارة الخادم مطلوب لمتابعة مراحل التحليل." }
         require(instrument.matches(Regex("[A-Za-z0-9._-]{3,20}"))) { "رمز الأداة غير صالح." }
-        require(timeframe in setOf("1m", "5m", "15m", "30m", "1h", "4h")) { "الإطار الزمني غير مدعوم." }
+        require(timeframe in setOf("1m", "5m", "15m", "1h")) { "الإطار الزمني غير مدعوم." }
         requireServerReady(baseUrl)
         val body = JSONObject()
             .put("account_mode", "demo")

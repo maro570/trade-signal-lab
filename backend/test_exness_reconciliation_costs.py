@@ -43,7 +43,7 @@ def test_demo_reconciler_rejects_partial_or_cost_incomplete_close(
 
 @pytest.mark.parametrize("timeframe,expected_broker_frame", [
     ("1m", "M1"), ("5m", "M5"), ("15m", "M15"),
-    ("30m", "M30"), ("1h", "H1"), ("4h", "H4"),
+    ("1h", "H1"),
 ])
 def test_execution_cost_diagnostics_accepts_all_supported_timeframes(
         monkeypatch, timeframe, expected_broker_frame):

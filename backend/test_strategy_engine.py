@@ -80,7 +80,7 @@ def test_disabled_strategy_keeps_its_family_visible_without_voting():
         "strategies": {
             name: {"enabled": name != "macd_roc_momentum", "weight": 1.0,
                    "markets": ["forex"], "regimes": ["trend", "range", "transition"],
-                   "timeframes": ["1m", "5m", "15m", "30m", "1h", "4h"],
+                   "timeframes": ["1m", "5m", "15m", "1h"],
                    "minimum_strength": 1}
             for name in (
                 "ema_directional_efficiency_trend", "donchian_atr_breakout",
