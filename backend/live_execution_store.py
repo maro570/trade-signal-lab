@@ -236,7 +236,8 @@ def execution_cost_observations(account_mode: str, instrument: str | None = None
     db = _connect()
     try:
         sql = """SELECT q.instrument,q.action,q.bid,q.ask,q.quote_timestamp,q.point_digits,
-                        f.deal_id,f.position_id,f.direction,f.fill_price,f.fill_timestamp,f.volume
+                        f.deal_id,f.position_id,f.direction,f.fill_price,f.fill_timestamp,f.volume,
+                        f.commission,f.swap,f.fee
                  FROM execution_quotes q JOIN execution_fills f
                    ON f.account_mode=q.account_mode AND f.client_request_id=q.client_request_id
                  WHERE q.account_mode=? AND q.instrument=f.instrument"""
