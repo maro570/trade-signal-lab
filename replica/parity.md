@@ -42,7 +42,7 @@ Updated 15 December 2026 after backend, Worker, research and Android validation.
 
 - Backend regression suite: **673 passed** on code commit `2e77790` (run `49428337327`).
 - Cloudflare Worker syntax, allowlist/security contracts, deploy guard and Wrangler dry-run passed (run `49428471860`).
-- Research rolling-origin/drift/Promptfoo tests passed (run `49428465220`); its separate dependency-resolution job was pending at the time of this update.
+- Research rolling-origin/drift/Promptfoo tests, isolated dependency installation and `pip check` all passed (run `49428465220`).
 - Python quality: **Ruff critical gate, targeted Mypy, and Cloudflare Worker security tests passed** on code commit `2e77790` (run `49428337465`).
 - Secret scan: **passed** on the Android/UI code commit `5a4b8df`.
 - Android: **unit tests, lintDebug and assembleDebug passed** on app code commit `5a4b8df`; an unsigned debug APK was uploaded as a test artifact. It is not a release APK and cannot safely update the installed signed app.
