@@ -114,7 +114,13 @@ object BlitzWakeWebView {
                 attached.countDown()
             }
         }
-        if (!attached.await(2, TimeUnit.SECONDS)) {
+        val didAttach = try {
+            attached.await(5, TimeUnit.SECONDS)
+        } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+        if (!didAttach) {
             session?.close()
             return null
         }
@@ -131,8 +137,12 @@ object BlitzWakeWebView {
     ) : AutoCloseable {
         private val closed = AtomicBoolean(false)
 
-        fun awaitPageLoad(timeoutMs: Long): Boolean =
+        fun awaitPageLoad(timeoutMs: Long): Boolean = try {
             pageFinished.await(timeoutMs.coerceAtLeast(1L), TimeUnit.MILLISECONDS) && !failed.get()
+        } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
 
         override fun close() {
             if (!closed.compareAndSet(false, true)) return
