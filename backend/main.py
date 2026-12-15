@@ -968,6 +968,16 @@ def exness_account_profile_snapshot(account_mode: str):
         required = ("balance", "equity", "used_margin")
         if any(state.get(key) is None for key in required):
             raise ValueError("Exness account snapshot is missing balance/equity/margin fields")
+        free_margin = state.get("free_margin")
+        if free_margin is None:
+            from decimal import Decimal, InvalidOperation
+            try:
+                free_margin = format(
+                    Decimal(str(state["equity"])) - Decimal(str(state["used_margin"])),
+                    "f",
+                )
+            except (InvalidOperation, TypeError, ValueError):
+                raise ValueError("Exness account snapshot has no valid free margin or derivable equity/margin values") from None
         if not isinstance(positions, list):
             raise ValueError("Exness account snapshot positions are invalid")
         open_positions = []
@@ -994,7 +1004,7 @@ def exness_account_profile_snapshot(account_mode: str):
                 "account_id_suffix": client.account_id[-4:],
                 "currency": settings.get("currency"), "leverage": settings.get("leverage"),
                 "balance": state.get("balance"), "equity": state.get("equity"),
-                "used_margin": state.get("used_margin"), "free_margin": state.get("free_margin"),
+                "used_margin": state.get("used_margin"), "free_margin": free_margin,
                 "open_positions_count": len(open_positions), "open_positions": open_positions,
                 "connection_verified": True, "read_only": True}
     except ExnessConfigError as exc:
@@ -2074,12 +2084,12 @@ def exness_live_preflight(instrument: str, account_mode: Optional[str] = None):
 
 
 @app.get("/exness/live/operations/{operation_id}")
-def exness_live_operation_status(operation_id: str, account_mode: Optional[str] = None):
-    """Read the final status of an asynchronous Exness trading operation."""
+def exness_live_operation_status(operation_id: str, account_mode: str):
+    """Read the final status using the explicitly selected saved account profile."""
     try:
-        if account_mode not in {None, "demo", "real"}:
+        if account_mode not in {"demo", "real"}:
             raise ValueError("account_mode must be demo or real")
-        client = ExnessReadOnlyClient.from_profile(account_mode) if account_mode else ExnessReadOnlyClient.from_env()
+        client = ExnessReadOnlyClient.from_profile(account_mode)
         result = client.read_operation_status(operation_id)
         request_id = str(result.get("client_request_id", ""))
         if request_id and result.get("status") in {"pending", "confirmed", "rejected", "failed"}:
