@@ -117,9 +117,11 @@ class TradeOpportunityService : Service() {
     }
 
     private fun pollJournal(base: String, prefs: android.content.SharedPreferences) {
-        val response = TradeApiClient.exnessLiveJournal(base, 100)
+        val accountMode = prefs.getString("live_account_mode", "demo")?.takeIf { it in setOf("demo", "real") } ?: "demo"
+        val response = TradeApiClient.exnessLiveJournal(base, accountMode, 100)
         val requests = response.optJSONArray("requests") ?: JSONArray()
-        val baselineReady = prefs.getBoolean("journal_baseline_initialized", false)
+        val baselineKey = "journal_baseline_initialized_$accountMode"
+        val baselineReady = prefs.getBoolean(baselineKey, false)
         val editor = prefs.edit()
 
         for (i in 0 until requests.length()) {
@@ -130,7 +132,7 @@ class TradeOpportunityService : Service() {
             if (key.isBlank()) continue
 
             val status = item.optString("status", "unknown").lowercase()
-            val prefKey = "journal_status_" + key.hashCode()
+            val prefKey = "journal_status_" + accountMode + "_" + key.hashCode()
             val previous = prefs.getString(prefKey, null)
 
             if (baselineReady && previous != null && previous != status) {
@@ -141,7 +143,7 @@ class TradeOpportunityService : Service() {
             }
             editor.putString(prefKey, status)
         }
-        editor.putBoolean("journal_baseline_initialized", true).apply()
+        editor.putBoolean(baselineKey, true).apply()
     }
 
     private fun showJournalStatusNotification(item: JSONObject, status: String, key: String) {
