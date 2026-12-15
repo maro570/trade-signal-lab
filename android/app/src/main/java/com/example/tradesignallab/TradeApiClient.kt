@@ -242,7 +242,12 @@ object TradeApiClient {
         val req = request(baseUrl, path).get().build()
         http.newCall(req).execute().use { response ->
             val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(300)}")
+            if (!response.isSuccessful) {
+                if (path.startsWith("/exness/")) {
+                    throw IllegalStateException("تعذر الاتصال بحساب Exness الآن. تحقق من إعدادات الحساب وحاول مرة أخرى.")
+                }
+                throw IllegalStateException("HTTP ${response.code}: ${body.take(300)}")
+            }
             return JSONObject(body)
         }
     }
@@ -265,7 +270,12 @@ object TradeApiClient {
             .post(payload.toString().toRequestBody(jsonType)).build()
         http.newCall(req).execute().use { response ->
             val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${body.take(500)}")
+            if (!response.isSuccessful) {
+                if (path.startsWith("/exness/")) {
+                    throw IllegalStateException("تعذر الاتصال بحساب Exness الآن. تحقق من إعدادات الحساب وحاول مرة أخرى.")
+                }
+                throw IllegalStateException("HTTP ${response.code}: ${body.take(500)}")
+            }
             return JSONObject(body)
         }
     }
