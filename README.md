@@ -80,4 +80,5 @@
 - نظام التصميم والحالات: [replica/design/components.md](replica/design/components.md)
 - خطة الاختبار: [replica/test-plan.md](replica/test-plan.md)
 - مصفوفة الفجوات والتقييم: [replica/features.csv](replica/features.csv) و[replica/parity.md](replica/parity.md)
+- المراجعة النهائية وحدود الإغلاق: [replica/final-review.md](replica/final-review.md)
 - التحقق الآلي: GitHub Actions يشغّل فحوص Backend وPython/Cloudflare وAndroid والبحث عن الأسرار وفق ملفات workflow. بناء الخادم على Blitz هو آخر مرحلة منفصلة؛ لا يبدأ لمجرد نجاح الاختبارات، ويجب التحقق من صحة النشر والتخزين الدائم بعده.
