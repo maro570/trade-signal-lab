@@ -248,7 +248,8 @@ def execution_cost_observations(account_mode: str, instrument: str | None = None
         sql += " ORDER BY f.fill_timestamp ASC"
         rows = db.execute(sql, params).fetchall()
         keys = ("instrument","action","bid","ask","quote_timestamp","point_digits",
-                "deal_id","position_id","direction","fill_price","fill_timestamp","volume")
+                "deal_id","position_id","direction","fill_price","fill_timestamp","volume",
+                "commission","swap","fee")
         return [dict(zip(keys, row)) for row in rows]
     finally:
         db.close()
