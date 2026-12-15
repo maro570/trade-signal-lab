@@ -63,9 +63,9 @@
 - الإغلاق الآلي المعاكس مغلق افتراضيًا؛ لا تفعّل `LIVE_AUTO_EXIT_ON_OPPOSITE_SIGNAL` قبل اجتياز معايرة السوق واختبار دورة Demo.
 - لا توجد إعدادات تضمن الربح، ولا يجوز تجاوز أقفال الجاهزية.
 
-## حالة التحقق والنشر — 2026-12-15 (تحديثات main قيد التحقق)
-- آخر دمج أساسي: `4feeabebdd0358a1b07375daf768df13e497c802`.
-- اختبارات Backend وResearch وAndroid على هذا الدمج اكتملت بنجاح في GitHub Actions.
+## حالة التحقق والنشر — 2026-12-15
+- آخر HEAD موثق قبل هذه المراجعة: `3ad41ec55abee6edef87928fbc6eab989f93f679`.
+- Backend regression (666 اختبارًا) وPython quality وCloudflare Worker security وGitleaks وAndroid unit tests/lint/assembleDebug اجتازت على commits الكود المشار إليها في سجل Replica؛ لا تُنسب النتائج تلقائيًا إلى أي commit أحدث.
 - فهرس Graphify كان على نفس commit عند آخر فحص، لكنه أداة تحليل ساكن وليست بديلًا عن الاختبارات التشغيلية.
 - لا يعني نجاح CI أن أحدث نسخة منشورة على Blitz؛ سير عمل Blitz لا يبدأ إلا عندما يطلب Blitz بناءً جديدًا.
 - Cloudflare Worker الإنتاجي لم يُنشر من آخر كود بعد؛ قائمة الأسرار المعروفة حاليًا لا تتضمن `TSL_CONTROL_TOKEN`.
@@ -80,4 +80,4 @@
 - نظام التصميم والحالات: [replica/design/components.md](replica/design/components.md)
 - خطة الاختبار: [replica/test-plan.md](replica/test-plan.md)
 - مصفوفة الفجوات والتقييم: [replica/features.csv](replica/features.csv) و[replica/parity.md](replica/parity.md)
-- إعداد CircleCI البديل لفحوص Backend وWorker وAndroid: [docs/CIRCLECI_SETUP_AR.md](docs/CIRCLECI_SETUP_AR.md). لا يُعد مفعّلًا حتى ربط المستودع في حساب CircleCI وظهور Pipeline ناجح.
+- التحقق الآلي: GitHub Actions يشغّل فحوص Backend وPython/Cloudflare وAndroid والبحث عن الأسرار وفق ملفات workflow. بناء الخادم على Blitz هو آخر مرحلة منفصلة؛ لا يبدأ لمجرد نجاح الاختبارات، ويجب التحقق من صحة النشر والتخزين الدائم بعده.
