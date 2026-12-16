@@ -102,7 +102,7 @@ def test_demo_research_start_is_read_only_and_accepts_4h_without_live_gates(tmp_
     response = TestClient(main.app).post(
         "/exness/live/auto/research/start",
         headers={"X-Admin-Token": "r" * 40},
-        json={"account_mode": "demo", "instrument": "EURUSD", "timeframe": "1h"},
+        json={"account_mode": "demo", "instrument": "EURUSD", "timeframe": "1h", "confirm": True},
     )
     assert response.status_code == 200
     state = al.get_state()
@@ -119,7 +119,7 @@ def test_demo_research_start_is_read_only_and_accepts_4h_without_live_gates(tmp_
     approval = client.post(
         "/exness/live/auto/approve",
         headers={"X-Live-Trade-Confirm": "r" * 40},
-        json={"candidate_id": "research-candidate-0001", "account_mode": "demo"},
+        json={"candidate_id": "research-candidate-0001", "account_mode": "demo", "confirm": True},
     )
     assert approval.status_code == 423
     assert "Research-only" in approval.json()["detail"]
@@ -134,7 +134,7 @@ def test_auto_live_start_demo_falls_back_to_read_only_when_ensemble_is_not_appro
     monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
     monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": True}, "real": {"configured": False}})
     client = TestClient(main.app)
-    response = client.post("/exness/live/auto/start", json={"account_mode": "demo"},
+    response = client.post("/exness/live/auto/start", json={"account_mode": "demo", "confirm": True},
                            headers={"X-Live-Trade-Confirm": "z" * 40})
     assert response.status_code == 200
     assert response.json()["armed"] is True
@@ -144,7 +144,7 @@ def test_auto_live_start_demo_falls_back_to_read_only_when_ensemble_is_not_appro
     assert pending.json()["pending"] is False
     approval = client.post("/exness/live/auto/approve",
         headers={"X-Live-Trade-Confirm": "z" * 40},
-        json={"candidate_id": "demo-research-candidate", "account_mode": "demo"})
+        json={"candidate_id": "demo-research-candidate", "account_mode": "demo", "confirm": True})
     assert approval.status_code == 423
     assert al.get_state()["orders_sent"] == "0"
 
@@ -159,7 +159,7 @@ def test_auto_live_start_demo_falls_back_to_research_when_ensemble_is_not_ready(
     monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": True}, "real": {"configured": False}})
     response = TestClient(main.app).post("/exness/live/auto/start",
         headers={"X-Live-Trade-Confirm": "d" * 40},
-        json={"account_mode": "demo", "instrument": "EURUSD", "timeframe": "5m"})
+        json={"account_mode": "demo", "instrument": "EURUSD", "timeframe": "5m", "confirm": True})
     assert response.status_code == 200
     assert response.json()["research_only"] is True
     assert response.json()["armed"] is True
@@ -173,7 +173,7 @@ def test_auto_live_real_start_is_blocked_until_ensemble_is_approved(tmp_path, mo
     monkeypatch.setenv("LIVE_AUTO_REAL_ENABLED", "true")
     monkeypatch.setenv("LIVE_AUTO_ENGINE_ENSEMBLE_READY", "false")
     monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": False}, "real": {"configured": True}})
-    response = TestClient(main.app).post("/exness/live/auto/start", json={"account_mode": "real"},
+    response = TestClient(main.app).post("/exness/live/auto/start", json={"account_mode": "real", "confirm": True},
                            headers={"X-Live-Trade-Confirm": "z" * 40})
     assert response.status_code == 423
     assert "Eight-engine" in response.json()["detail"]
@@ -218,7 +218,7 @@ def test_approval_mode_cannot_disable_confirmation_before_live_lifecycle_is_read
                  pending_candidate_id="real-EURUSD-5m-123-buy")
     response = TestClient(main.app).post("/exness/live/auto/approval-mode",
         headers={"X-Live-Trade-Confirm": "a" * 40},
-        json={"require_trade_approval": False})
+        json={"require_trade_approval": False, "account_mode": "demo", "confirm": True})
     assert response.status_code == 423
     assert "healthy account lifecycle reconciliation first" in response.json()["detail"]
     state = al.get_state()
@@ -358,7 +358,7 @@ def test_automatic_mode_can_be_enabled_after_fresh_healthy_demo_lifecycle(tmp_pa
                  require_trade_approval="1")
     response = TestClient(main.app).post("/exness/live/auto/approval-mode",
         headers={"X-Live-Trade-Confirm": "m" * 40},
-        json={"require_trade_approval": False})
+        json={"require_trade_approval": False, "account_mode": "demo", "confirm": True})
     assert response.status_code == 200, response.text
     assert response.json()["next_opportunity_policy"] == "automatic_execution"
     assert al.get_state()["require_trade_approval"] == "0"

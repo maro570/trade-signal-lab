@@ -78,6 +78,16 @@ def app_admin_delegation_enabled() -> bool:
     return _truthy("TSL_APP_DELEGATED_ADMIN")
 
 
+def demo_arming_requires_confirmation_token() -> bool:
+    """Whether arming the Demo account still needs the live-confirmation token.
+
+    Off by default: a Demo session runs on its own encrypted profile and cannot reach
+    a real account, so the app key plus an explicit confirm is enough. Set it to true
+    to restore the old behaviour where every arming needed the token.
+    """
+    return _truthy("TSL_DEMO_ARMING_REQUIRES_CONFIRMATION_TOKEN")
+
+
 def capabilities() -> dict[str, Any]:
     """What the app may do without holding a privileged secret."""
     return {

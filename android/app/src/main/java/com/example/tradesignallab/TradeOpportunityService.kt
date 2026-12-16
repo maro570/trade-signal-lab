@@ -212,24 +212,46 @@ class TradeOpportunityService : Service() {
 
     private fun showOpportunity(c: JSONObject) {
         val id = c.optString("candidate_id")
-        val side = c.optString("side").uppercase()
-        val title = "فرصة تداول قوية • ${c.optString("instrument")}"
-        val entry = c.optDouble("entry", 0.0)
-        val sl = c.optDouble("stop_loss", 0.0)
-        val tp = c.optDouble("take_profit", 0.0)
-        val upside = if (entry > 0.0) kotlin.math.abs(tp - entry) / entry * 100.0 else 0.0
-        val downside = if (entry > 0.0) kotlin.math.abs(entry - sl) / entry * 100.0 else 0.0
-        val account = when (c.optString("account_mode").lowercase()) {
-            "demo" -> "DEMO"
-            "real" -> "REAL"
-            else -> "غير محدد"
+        val side = when (c.optString("direction").ifBlank { c.optString("side") }.uppercase()) {
+            "BUY" -> "شراء"
+            "SELL" -> "بيع"
+            else -> ""
         }
-        val volume = c.optString("volume", "—")
-        val expiry = c.optString("expiry", c.optString("expires_at", "—"))
+        val instrument = c.optString("instrument").ifBlank { "زوج" }
         val accountMode = c.optString("account_mode").lowercase()
         val validAccountMode = accountMode in setOf("demo", "real")
-        val selectedAccountMode = getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE).getString("live_account_mode", "").orEmpty().lowercase()
-        val body = "الحساب: $account • ${c.optString("instrument")} • $side\nالإطار: ${c.optString("timeframe")} • التقييم: ${c.optInt("score")}/100\nالحجم: $volume • الدخول: ${c.optString("entry")}\nوقف الخسارة: ${c.optString("stop_loss")} • الهدف: ${c.optString("take_profit")}\nانتهاء الفرصة: $expiry"
+        val selectedAccountMode = getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE)
+            .getString("live_account_mode", "").orEmpty().lowercase()
+        val accountLabel = if (accountMode == "real") "حقيقي" else "تجريبي"
+        val title = "$instrument $side · $accountLabel"
+        val lines = mutableListOf<String>()
+        val volume = c.optString("volume").takeIf { it.isNotBlank() }
+        val entry = c.optString("entry").takeIf { it.isNotBlank() }
+        if (volume != null || entry != null) {
+            lines += listOfNotNull(volume?.let { "الحجم $it" }, entry?.let { "الدخول $it" }).joinToString(" · ")
+        }
+        val stop = c.optString("stop_loss").takeIf { it.isNotBlank() }
+        val target = c.optString("take_profit").takeIf { it.isNotBlank() }
+        if (stop != null || target != null) {
+            lines += listOfNotNull(stop?.let { "وقف $it" }, target?.let { "هدف $it" }).joinToString(" · ")
+        }
+        // The candidate carries agreement rather than a probability, so that is what it says.
+        val agreement = c.optDouble("strategy_agreement_ratio", Double.NaN)
+        if (!agreement.isNaN()) {
+            lines += "اتفاق الاستراتيجيات ${"%.2f".format(agreement)}"
+        }
+        val votes = c.optJSONObject("strategy_votes")
+        if (votes != null) {
+            val buy = votes.optInt("BUY", 0)
+            val sell = votes.optInt("SELL", 0)
+            if (buy + sell > 0) lines += "$buy شراء و$sell بيع من العائلات"
+        }
+        val expiresAt = c.optLong("expires_at", 0L)
+        if (expiresAt > 0L) {
+            val minutes = ((expiresAt - System.currentTimeMillis() / 1000L) / 60L).coerceAtLeast(0L)
+            lines += if (minutes > 0) "ينتهي بعد $minutes دقيقة" else "بينتهي دلوقتي"
+        }
+        val body = lines.joinToString("\n")
         val yes = PendingIntent.getBroadcast(this, id.hashCode(), Intent(this, TradeOpportunityActionReceiver::class.java)
             .setAction(ACTION_APPROVE).putExtra(EXTRA_CANDIDATE_ID, id).putExtra("account_mode", accountMode), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val no = PendingIntent.getBroadcast(this, id.hashCode() xor 0x55aa, Intent(this, TradeOpportunityActionReceiver::class.java)
@@ -240,7 +262,7 @@ class TradeOpportunityService : Service() {
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(this, CHANNEL_OPPORTUNITY)
             .setSmallIcon(android.R.drawable.stat_notify_more).setContentTitle(title).setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$body\nالعائد المحتمل ${"%.2f".format(upside)}% • المخاطرة ${"%.2f".format(downside)}%\nتأكد من الحساب والتفاصيل قبل الموافقة."))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(open).setAutoCancel(false).setOnlyAlertOnce(true)
             .setTimeoutAfter(10 * 60_000L).setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM).setColor(0xFF20C997.toInt())

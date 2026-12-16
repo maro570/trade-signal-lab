@@ -456,7 +456,7 @@ def test_approval_rejects_candidate_from_a_different_account(monkeypatch, tmp_pa
 
     response = TestClient(main.app).post(
         "/exness/live/auto/approve",
-        json={"candidate_id": candidate["candidate_id"], "account_mode": "real"},
+        json={"candidate_id": candidate["candidate_id"], "account_mode": "real", "confirm": True},
         headers={"X-Live-Trade-Confirm": token},
     )
 

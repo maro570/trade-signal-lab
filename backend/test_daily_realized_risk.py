@@ -456,7 +456,7 @@ def test_auto_live_start_refuses_to_arm_when_daily_loss_is_already_breached(
     response = TestClient(main.app).post(
         "/exness/live/auto/start",
         headers={"X-Live-Trade-Confirm": "s" * 40},
-        json={"account_mode": "demo", "instrument": "EURUSD", "timeframe": "5m"},
+        json={"account_mode": "demo", "instrument": "EURUSD", "timeframe": "5m", "confirm": True},
     )
     assert response.status_code == 423
     assert "Daily realized-loss limit" in response.json()["detail"]
@@ -498,7 +498,7 @@ def test_auto_live_start_returns_daily_pnl_preflight_when_risk_is_clear(
     response = TestClient(main.app).post(
         "/exness/live/auto/start",
         headers={"X-Live-Trade-Confirm": "t" * 40},
-        json={"account_mode": "demo", "instrument": "EURUSD", "timeframe": "5m"},
+        json={"account_mode": "demo", "instrument": "EURUSD", "timeframe": "5m", "confirm": True},
     )
     assert response.status_code == 200, response.text
     assert response.json()["armed"] is True

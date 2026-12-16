@@ -60,32 +60,37 @@ object TslColors {
 }
 
 object TslValue {
-    /** The design rule: an unreported figure is words, never a zero or a guess. */
-    const val Missing = "مفيش رقم"
+    /**
+     * The design rule: a value the server has not reported hides its row. Nothing is
+     * written in its place, so there is no phrase, no dash and never a zero.
+     */
+    fun figure(source: JSONObject?, key: String): String? = figureOrNull(source, key)
 
-    fun figure(source: JSONObject?, key: String): String {
+    fun money(amount: String?, currency: String?): String? = moneyOrNull(amount, currency)
+
+    fun figureOrNull(source: JSONObject?, key: String): String? {
         val raw = source?.optString(key, "").orEmpty().trim()
-        return if (raw.isEmpty() || raw == "null" || raw == "—" || raw == "-") Missing else raw
+        return raw.takeIf { it.isNotEmpty() && it != "null" && it != "—" && it != "-" }
     }
 
-    fun text(source: JSONObject?, key: String): String? =
-        source?.optString(key, "").orEmpty().trim().takeIf { it.isNotEmpty() && it != "null" }
+    fun orNull(value: String?): String? =
+        value?.trim()?.takeIf { it.isNotEmpty() && it != "null" && it != "—" && it != "-" }
 
-    fun orMissing(value: String?): String =
-        value?.trim()?.takeIf { it.isNotEmpty() && it != "null" && it != "—" && it != "-" } ?: Missing
-
-    fun yesNo(value: Boolean?): String = when (value) {
-        true -> "نعم"
-        false -> "لا"
-        null -> Missing
-    }
-
-    fun money(amount: String?, currency: String?): String {
-        val value = orMissing(amount)
-        if (value == Missing) return Missing
+    fun moneyOrNull(amount: String?, currency: String?): String? {
+        val value = orNull(amount) ?: return null
         val unit = currency?.trim().orEmpty()
         return if (unit.isEmpty()) value else "$value $unit"
     }
+
+    /** A state the server reported, not a stand-in for a missing number. */
+    fun yesNo(value: Boolean?): String? = when (value) {
+        true -> "نعم"
+        false -> "لا"
+        null -> null
+    }
+
+    fun fraction(value: Double?): Float? =
+        value?.takeIf { !it.isNaN() && it.isFinite() }?.let { it.coerceIn(0.0, 1.0).toFloat() }
 }
 
 fun accountModeLabel(mode: String): String = if (mode == "real") "حقيقي" else "تجريبي"
@@ -99,6 +104,178 @@ fun signedMoneyColor(value: String?): Color {
         text.startsWith("-") || text.startsWith("−") -> TslColors.Danger
         text.startsWith("+") -> TslColors.Accent
         else -> TslColors.TextPrimary
+    }
+}
+
+
+@Composable
+fun TslNothingYet(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
+        color = TslColors.TextSecondary,
+        fontSize = 12.sp,
+        lineHeight = 18.sp,
+    )
+}
+
+/** An empty chart area: dashed frame and one sentence. Never a flat line at zero. */
+@Composable
+fun TslEmptyChart(text: String, modifier: Modifier = Modifier, height: Int = 150) {
+    Surface(
+        modifier = modifier.fillMaxWidth().height(height.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = TslColors.SurfaceLow,
+        border = BorderStroke(1.dp, TslColors.BorderSoft),
+    ) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Text(
+                text,
+                modifier = Modifier.padding(horizontal = 24.dp),
+                color = TslColors.TextMuted,
+                fontSize = 12.sp,
+                lineHeight = 19.sp,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+/** Equity curve. [points] is empty when the server has no closed trades to plot. */
+@Composable
+fun TslEquityCurve(points: List<Float>, modifier: Modifier = Modifier, height: Int = 160) {
+    Box(modifier.fillMaxWidth().height(height.dp)) {
+        if (points.size < 2) {
+            TslEmptyChart("مفيش منحنى لسه\nأول صفقة مغلقة تتطابق مع سجل الوسيط بتبدأ المنحنى", height = height)
+        } else {
+            val accent = TslColors.Accent
+            androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(height.dp)) {
+                val minimum = points.min()
+                val maximum = points.max()
+                val span = (maximum - minimum).takeIf { it > 0f } ?: 1f
+                val stepX = size.width / (points.size - 1).toFloat()
+                val path = androidx.compose.ui.graphics.Path()
+                points.forEachIndexed { index, value ->
+                    val x = size.width - index * stepX
+                    val y = size.height - ((value - minimum) / span) * (size.height * 0.86f) - size.height * 0.07f
+                    if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                drawPath(path, accent, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.4f))
+            }
+        }
+    }
+}
+
+/** Win-rate ring. A null [progress] draws an empty ring with nothing written inside it. */
+@Composable
+fun TslWinRateRing(progress: Float?, modifier: Modifier = Modifier, size: Int = 108) {
+    androidx.compose.foundation.Canvas(modifier.size(size.dp)) {
+        val stroke = 12f
+        val inset = stroke / 2f
+        val arcSize = androidx.compose.ui.geometry.Size(this.size.width - stroke, this.size.height - stroke)
+        if (progress == null) {
+            drawArc(
+                color = TslColors.Border,
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                size = arcSize,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = stroke,
+                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4f, 9f)),
+                ),
+            )
+        } else {
+            drawArc(
+                color = TslColors.Border,
+                startAngle = 0f, sweepAngle = 360f, useCenter = false,
+                topLeft = androidx.compose.ui.geometry.Offset(inset, inset), size = arcSize,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke),
+            )
+            drawArc(
+                color = TslColors.Accent,
+                startAngle = -90f, sweepAngle = 360f * progress, useCenter = false,
+                topLeft = androidx.compose.ui.geometry.Offset(inset, inset), size = arcSize,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke),
+            )
+        }
+    }
+}
+
+/** Readiness gauge. A null [progress] draws an empty dashed arc with no text. */
+@Composable
+fun TslGauge(progress: Float?, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Canvas(modifier.fillMaxWidth().height(104.dp)) {
+        val stroke = 14f
+        val arcWidth = this.size.width * 0.62f
+        val topLeft = androidx.compose.ui.geometry.Offset((this.size.width - arcWidth) / 2f, this.size.height * 0.12f)
+        val arcSize = androidx.compose.ui.geometry.Size(arcWidth, this.size.height * 0.9f)
+        if (progress == null) {
+            drawArc(
+                color = TslColors.Border, startAngle = 180f, sweepAngle = 180f, useCenter = false,
+                topLeft = topLeft, size = arcSize,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = stroke,
+                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4f, 9f)),
+                ),
+            )
+        } else {
+            drawArc(
+                color = TslColors.Border, startAngle = 180f, sweepAngle = 180f, useCenter = false,
+                topLeft = topLeft, size = arcSize,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke),
+            )
+            drawArc(
+                color = TslColors.Accent, startAngle = 180f, sweepAngle = 180f * progress, useCenter = false,
+                topLeft = topLeft, size = arcSize,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke),
+            )
+        }
+    }
+}
+
+/**
+ * One horizontal bar. [fraction] null draws the empty track only; the row's status word,
+ * when the server reported one, still shows because it is a fact rather than a value.
+ */
+@Composable
+fun TslBarRow(
+    name: String,
+    fraction: Float?,
+    valueLabel: String? = null,
+    status: String? = null,
+    statusColor: Color = TslColors.TextMuted,
+) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(name, color = TslColors.TextSecondary, fontSize = 11.sp, modifier = Modifier.width(150.dp))
+        Box(
+            Modifier.weight(1f).height(9.dp).clip(RoundedCornerShape(6.dp))
+                .border(1.dp, TslColors.BorderSoft, RoundedCornerShape(6.dp))
+        ) {
+            if (fraction != null && fraction > 0f) {
+                Box(
+                    Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(9.dp)
+                        .background(TslColors.Accent, RoundedCornerShape(6.dp))
+                )
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.width(62.dp), horizontalAlignment = Alignment.End) {
+            valueLabel?.let { Text(it, color = TslColors.TextSecondary, fontSize = 10.sp) }
+            status?.let { Text(it, color = statusColor, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+        }
+    }
+}
+
+/** A row that only exists when the value does. */
+@Composable
+fun TslValueRow(label: String, value: String?) {
+    if (value == null) return
+    Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(value, color = TslColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.weight(1f))
+        Text(label, color = TslColors.TextSecondary, fontSize = 13.sp)
     }
 }
 
@@ -158,11 +335,12 @@ fun TslLabel(text: String, modifier: Modifier = Modifier, color: Color = TslColo
 @Composable
 fun TslStat(
     label: String,
-    value: String,
+    value: String?,
     modifier: Modifier = Modifier,
     valueColor: Color = TslColors.TextPrimary,
     alignment: Alignment.Horizontal = Alignment.Start,
 ) {
+    if (value == null) return
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp), horizontalAlignment = alignment) {
         TslLabel(label)
         Text(value, color = valueColor, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -477,3 +655,29 @@ fun TslSpacer(height: Int = 12) {
 fun JSONObject?.row(key: String): JSONObject? = this?.optJSONObject(key)
 
 fun String?.clean(): String = this?.trim().orEmpty()
+
+/** Two-option control. [selectedIndex] null means the server has not reported a choice. */
+@Composable
+fun TslChoiceRow(options: List<String>, selectedIndex: Int?, onSelect: (Int) -> Unit, enabled: Boolean = true) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEachIndexed { index, option ->
+            val active = index == selectedIndex
+            Surface(
+                modifier = Modifier.weight(1f).height(44.dp),
+                shape = RoundedCornerShape(13.dp),
+                color = if (active) TslColors.Accent.copy(alpha = 0.14f) else TslColors.SurfaceLow,
+                border = BorderStroke(1.dp, if (active) TslColors.Accent.copy(alpha = 0.65f) else TslColors.BorderSoft),
+                onClick = { if (enabled) onSelect(index) },
+            ) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text(
+                        option,
+                        color = if (active) TslColors.Accent else if (enabled) TslColors.TextSecondary else TslColors.TextMuted,
+                        fontSize = 12.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                    )
+                }
+            }
+        }
+    }
+}
