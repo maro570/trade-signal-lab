@@ -414,7 +414,12 @@ private fun TradeDashboard() {
     }
     var scanAllAssets by remember { mutableStateOf(true) }
     var liveMinScore by remember { mutableStateOf("90") }
-    var liveVolume by remember { mutableStateOf("100.00") }
+    // The demo sizes for a real sweep; the funded account stays small enough that a wrong
+    // lot is a lesson rather than a loss. Each mode remembers its own value.
+    fun positionValueKey(mode: String) = "live_position_value_" + mode
+    fun storedPositionValue(mode: String): String = prefs.getString(positionValueKey(mode), "")?.takeIf { it.isNotBlank() }
+        ?: if (mode == "real") "10.00" else "5000.00"
+    var liveVolume by remember { mutableStateOf(storedPositionValue(prefs.getString("live_account_mode", "demo") ?: "demo")) }
     var liveAccountCurrency by remember { mutableStateOf(prefs.getString("live_account_currency", "—") ?: "—") }
     var realAutoExecuteWithoutApproval by remember { mutableStateOf(prefs.getBoolean("real_auto_execute_without_approval", TradeSafetyDefaults.REAL_AUTO_EXECUTE_WITHOUT_APPROVAL_DEFAULT)) }
     var liveStatusText by remember { mutableStateOf("لم يتم فحص حالة التداول الحقيقي بعد.") }
@@ -536,6 +541,8 @@ private fun TradeDashboard() {
     // server owns the switch: it stops both sessions and keeps their separate progress.
     fun selectAccountMode(target: String) {
         if (target == liveAccountMode || liveBusy) return
+        prefs.edit().putString(positionValueKey(liveAccountMode), liveVolume.trim()).apply()
+        liveVolume = storedPositionValue(target)
         if (!serverConnected || backendApiToken.isBlank()) {
             liveAccountMode = target
             prefs.edit().putString("live_account_mode", target).apply()
@@ -2001,7 +2008,22 @@ private fun TradeDashboard() {
                 Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("حساب Exness: ${candidate.optString("account_mode").uppercase()}", fontWeight = FontWeight.Bold, color = Color(0xFFFFC36B))
                     Text("الأداة: ${candidate.optString("instrument")} • الاتجاه: ${candidate.optString("side").uppercase()}")
-                    Text("الحجم: ${candidate.optString("volume", "—")} • الدخول: ${candidate.optString("entry", "—")}")
+                    Text("الحجم: ${candidate.optString("volume", "—")} لوت • الدخول: ${candidate.optString("entry", "—")}")
+                    Text(
+                        "القيمة الفعلية: ${candidate.optString("notional", "—")} ${candidate.optString("account_currency")}" +
+                            candidate.optString("margin").takeIf { it.isNotBlank() }
+                                ?.let { " • الهامش المحجوز: $it ${candidate.optString("account_currency")}" }
+                                .orEmpty()
+                    )
+                    candidate.optString("volume_clamped").takeIf { it == "minimum" || it == "cap" }?.let { clamped ->
+                        Text(
+                            "طلبت ${candidate.optString("requested_notional")} ${candidate.optString("account_currency")}، " +
+                                "والأداة تقبل من ${candidate.optString("volume_min")} إلى ${candidate.optString("volume_cap")} لوت، " +
+                                "فالطلب اتحسب على ${candidate.optString("volume")} لوت (الحد ${if (clamped == "minimum") "الأدنى" else "الأقصى"}).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFFFC36B),
+                        )
+                    }
                     Text("وقف الخسارة: ${candidate.optString("stop_loss", "—")} • الهدف: ${candidate.optString("take_profit", "—")}")
                     Text("انتهاء الفرصة: ${candidate.optString("expires_at", "غير محدد")}")
                     Text("مهم: الوصول إلى سعر الهدف لا يعني إغلاق المركز تلقائيًا؛ راقب إدارة المركز من Exness.", color = Color(0xFFFFC36B), style = MaterialTheme.typography.bodySmall)

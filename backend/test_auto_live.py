@@ -68,7 +68,7 @@ def test_notional_conversion_uses_contract_size_and_rounds_down():
     assert notional == "1100.00"
 
 
-def test_notional_conversion_fails_closed_for_currency_or_minimum():
+def test_notional_conversion_still_fails_closed_on_the_currency_gate():
     conditions = {
         "quote_currency": "JPY", "contract_size": "100000",
         "volume_min": "0.01", "volume_max": "200", "volume_step": "0.01",
@@ -76,11 +76,58 @@ def test_notional_conversion_fails_closed_for_currency_or_minimum():
     import pytest
     with pytest.raises(ValueError, match="currency_conversion"):
         al.volume_for_notional("1000", "150", conditions, "USD")
-    conditions["quote_currency"] = "USD"
-    with pytest.raises(ValueError, match="below_instrument_minimum"):
-        al.volume_for_notional("10", "1.1", conditions, "USD")
-    with pytest.raises(ValueError, match="safety_cap"):
-        al.volume_for_notional("1200", "1.1", conditions, "USD")
+
+
+def _usd_conditions(volume_min="0.01", volume_max="200"):
+    return {
+        "quote_currency": "USD", "contract_size": "100000",
+        "volume_min": volume_min, "volume_max": volume_max, "volume_step": "0.01",
+    }
+
+
+def test_position_value_below_the_minimum_is_clamped_up_and_reports_the_real_notional():
+    sized = al.size_position("10", "1.1", _usd_conditions(), "USD", hard_cap="0.10")
+    assert sized["volume"] == "0.01"
+    assert sized["notional"] == "1100.00"
+    assert sized["requested_notional"] == "10.00"
+    assert sized["clamped"] == "minimum"
+
+
+def test_position_value_inside_the_band_is_used_as_asked():
+    sized = al.size_position("1100", "1.10000", _usd_conditions(), "USD", hard_cap="0.10")
+    assert sized["volume"] == "0.01"
+    assert sized["clamped"] == "none"
+
+
+def test_position_value_above_the_cap_is_clamped_down_to_the_cap():
+    sized = al.size_position("50000", "1.1", _usd_conditions(), "USD", hard_cap="0.10")
+    assert sized["volume"] == "0.1"
+    assert sized["clamped"] == "cap"
+    assert sized["volume_cap"] == "0.1"
+
+
+def test_one_global_value_reaches_every_usd_symbol_once_the_cap_allows_it():
+    """The reason for the clamp: one target value has to work across the curated list."""
+    symbols = {
+        "EURUSD": ("1.1000", "100000"),
+        "NZDUSD": ("0.5900", "100000"),
+        "XAUUSD": ("4000", "100"),
+        "XAGUSD": ("50", "5000"),
+    }
+    for name, (price, contract) in symbols.items():
+        conditions = {"quote_currency": "USD", "contract_size": contract,
+                      "volume_min": "0.01", "volume_max": "200", "volume_step": "0.01"}
+        sized = al.size_position("5000", price, conditions, "USD", hard_cap="0.10")
+        assert float(sized["volume"]) >= 0.01, name
+        assert float(sized["volume"]) <= 0.10, name
+        assert sized["clamped"] in {"none", "minimum", "cap"}, name
+
+
+def test_a_symbol_whose_minimum_lot_exceeds_the_cap_is_still_refused():
+    import pytest
+    conditions = _usd_conditions(volume_min="0.50")
+    with pytest.raises(ValueError, match="minimum_volume_exceeds_configured_cap"):
+        al.size_position("5000", "1.1", conditions, "USD", hard_cap="0.10")
 
 
 def test_trade_approval_defaults_to_on(tmp_path, monkeypatch):
@@ -680,13 +727,33 @@ def test_configured_live_volume_cap_rejects_malformed_or_nonpositive_values(monk
     import main
     import pytest
 
-    for raw in ("abc", "", "NaN", "Infinity", "0", "-0.01"):
+    for raw in ("abc", "NaN", "Infinity", "0", "-0.01"):
         monkeypatch.setenv("LIVE_TRADING_MAX_VOLUME", raw)
         with pytest.raises(ValueError, match="configured_volume_cap_invalid"):
-            main._configured_live_volume_cap()
+            main._configured_live_volume_cap("demo")
 
+    # A shared value can only lower a mode's cap, never raise it.
     monkeypatch.setenv("LIVE_TRADING_MAX_VOLUME", "0.02")
-    assert str(main._configured_live_volume_cap()) == "0.02"
+    assert str(main._configured_live_volume_cap("demo")) == "0.02"
+    assert str(main._configured_live_volume_cap("real")) == "0.01"
+
+
+def test_the_caps_are_separate_per_account(monkeypatch):
+    import main
+
+    monkeypatch.delenv("LIVE_TRADING_MAX_VOLUME", raising=False)
+    monkeypatch.delenv("LIVE_TRADING_MAX_VOLUME_DEMO", raising=False)
+    monkeypatch.delenv("LIVE_TRADING_MAX_VOLUME_REAL", raising=False)
+    assert str(main._configured_live_volume_cap("demo")) == "0.10"
+    assert str(main._configured_live_volume_cap("real")) == "0.01"
+
+    # Raising the demo cap leaves the real cap where it was.
+    monkeypatch.setenv("LIVE_TRADING_MAX_VOLUME_DEMO", "0.20")
+    assert str(main._configured_live_volume_cap("demo")) == "0.20"
+    assert str(main._configured_live_volume_cap("real")) == "0.01"
+
+    # An unknown mode is treated as real.
+    assert str(main._configured_live_volume_cap("nonsense")) == "0.01"
 
 def test_multiple_positions_refusal_does_not_pin_all_assets_scanner(tmp_path, monkeypatch):
     import main

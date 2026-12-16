@@ -182,13 +182,19 @@ def compute_levels(direction: str, candles: list[dict[str, float]], digits: int)
 
 
 
-def volume_for_notional(position_value: str, entry_price: str | float, conditions: dict[str, Any],
-                        account_currency: str, hard_cap: str = "0.01") -> tuple[str, str]:
-    """Convert requested account-currency notional into a valid lot size.
+def size_position(position_value: str, entry_price: str | float, conditions: dict[str, Any],
+                  account_currency: str, hard_cap: str = "0.10") -> dict[str, str]:
+    """Turn a target notional into the lot the broker will accept.
 
-    Fail closed unless quote currency equals account currency and contract_size is
-    provided by Exness. Rounds DOWN to the broker volume step so exposure never
-    exceeds the requested notional. Returns (lots, calculated_notional).
+    The position value is a target, not a demand: the volume is clamped into the band the
+    instrument allows and the actual notional is reported back. Refusing instead of clamping
+    meant a single global value could only ever satisfy one symbol, because every symbol's
+    minimum lot equalled the cap, so every other candidate died on the minimum or the cap
+    after the engines had already agreed.
+
+    Still fails closed on the genuine impossibilities: a quote currency that is not the
+    account currency, missing conversion metadata, and an instrument whose minimum lot is
+    already above the configured cap.
     """
     from decimal import Decimal, InvalidOperation, ROUND_FLOOR
     try:
@@ -208,18 +214,40 @@ def volume_for_notional(position_value: str, entry_price: str | float, condition
         raise ValueError("notional_conversion_values_invalid")
     if not quote or quote != currency:
         raise ValueError("notional_currency_conversion_not_supported_for_this_instrument")
+
+    allowed_max = min(maximum, cap)
+    if minimum > allowed_max:
+        # Even one step cannot fit under the cap, so no clamp exists for this instrument.
+        raise ValueError("instrument_minimum_volume_exceeds_configured_cap")
+
     target_volume = amount / (contract * price)
     if target_volume < minimum:
-        raise ValueError("requested_position_value_below_instrument_minimum")
-    allowed_max = min(maximum, cap)
-    if target_volume > allowed_max:
-        raise ValueError("requested_position_value_exceeds_configured_volume_safety_cap")
-    steps = ((target_volume - minimum) / step).to_integral_value(rounding=ROUND_FLOOR)
-    lots = minimum + steps * step
-    notional = lots * contract * price
-    if lots < minimum or lots > allowed_max or notional > amount:
-        raise ValueError("notional_volume_rounding_would_exceed_requested_value")
-    return (format(lots.normalize(), "f"), format(notional.quantize(Decimal("0.01")), "f"))
+        volume, clamped = minimum, "minimum"
+    elif target_volume > allowed_max:
+        volume, clamped = allowed_max, "cap"
+    else:
+        steps = ((target_volume - minimum) / step).to_integral_value(rounding=ROUND_FLOOR)
+        volume, clamped = minimum + steps * step, "none"
+        if volume > allowed_max:
+            volume, clamped = allowed_max, "cap"
+    notional = volume * contract * price
+    return {
+        "volume": format(volume.normalize(), "f"),
+        "notional": format(notional.quantize(Decimal("0.01")), "f"),
+        "requested_notional": format(amount.quantize(Decimal("0.01")), "f"),
+        "clamped": clamped,
+        "volume_min": format(minimum.normalize(), "f"),
+        "volume_max": format(maximum.normalize(), "f"),
+        "volume_cap": format(cap.normalize(), "f"),
+    }
+
+
+def volume_for_notional(position_value: str, entry_price: str | float, conditions: dict[str, Any],
+                        account_currency: str, hard_cap: str = "0.10") -> tuple[str, str]:
+    """The (lots, notional) pair from size_position, for callers that only need those two."""
+    sized = size_position(position_value, entry_price, conditions, account_currency, hard_cap=hard_cap)
+    return sized["volume"], sized["notional"]
+
 
 def signal_blockers(analysis: dict[str, Any], min_score: int) -> list[str]:
     out = []
