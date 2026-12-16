@@ -6,7 +6,7 @@ Last updated: 2026-12-15
 
 - Canonical repository: https://github.com/maro570/trade-signal-lab
 - Default branch: `main`
-- Current main commit: `982bc49978bcf8bfa91dadef89f9da595558601c` (PR #146; Exness operation status/free-margin fix).
+- Current main commit: `d9f2b1f3c35c70f4b8fd296a8a5ca105aa7cbe97` (merge commit for PR #151; server-owned Exness gateway and accurate Android error handling). PR #151 was reported deployed by Instinct on 2026-12-15; `/health` was reported HTTP 200 with no server errors or tracebacks.
 - The seven-task hardening pull request #141 is merged.
 - This file is the shared handoff point for ChatGPT and Instinct. Both agents should read it before proposing or changing code.
 
@@ -53,6 +53,19 @@ Last updated: 2026-12-15
 - Repository design documentation identifies the intended backend origin as `https://bakar.prod.page`, but production reachability still needs a real health probe.
 - The Worker control gateway also needs a dedicated `TSL_CONTROL_TOKEN` configured on both sides. Do not reuse `TSL_API_TOKEN`; do not invent or expose secrets. The current Worker settings snapshot did not show a `TSL_CONTROL_TOKEN` binding.
 - Before declaring the edge connected, set the origin and host allowlist, provision a distinct control token securely on Blitz and Cloudflare, deploy, then verify `/__tsl/edge-health` and authenticated read-only MCP tools.
+
+## Current integration state (2026-12-15)
+
+### Cloudflare Worker
+- Deployed Worker: `https://trade-signal-lab.maroahmed570.workers.dev`.
+- Cloudflare account inspection found the Worker deployed with `TSL_BACKEND_ORIGIN` and `TSL_BACKEND_ALLOWED_HOSTS` empty; `TSL_CONTROL_TOKEN` and `TSL_EDGE_ORIGIN_SECRET` were absent from the Worker secret-name list. Existing `TSL_API_TOKEN` and `BLITZ_API_TOKEN` secrets were not read or changed. Backend now has an opt-in `TSL_REQUIRE_EDGE_PROXY` gate (default false). Direct-origin enforcement is not active: Instinct confirmed `TSL_EDGE_ORIGIN_SECRET` is absent from the 34 Blitz settings and Cloudflare's Worker secret list. `TSL_TRUST_PROXY_HEADERS=true` on Blitz does not establish trust without that shared secret; the Worker sends `x-tsl-edge-secret` only when its secret is configured. Do not enable the gate until the same secret is installed on both sides.
+- Intended origin is `https://bakar.prod.page`, but it still requires a live `/health` probe before claiming the Worker is connected.
+- PR #154 handles the Android Blitz sleep gate and is independent of this edge work.
+- The edge-preparation PR sets the Worker origin/allowlist in `wrangler.jsonc` and adds an opt-in backend edge gate. Android `TSL_PUBLIC_EDGE_URL` and backend edge-probe variables remain blank until the Worker is deployed and `/__tsl/edge-health` reports `upstream_ok=true`; do not switch the app before that check. The PR does not deploy or change production secrets.
+
+### Isolated research
+- `research/` already contains the offline benchmark, cycle runner, evidence aggregator, and Dockerfile; backend stores sanitized bundles and Demo AI review can read them.
+- The remaining missing link is a least-privilege read-only snapshot feed and a separate runner credential. Do not give the research worker `APP_CONFIG_TOKEN`, broker credentials, order endpoints, or production write permissions.
 
 ## Recommended next work
 

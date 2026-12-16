@@ -117,6 +117,26 @@ def test_docs_and_openapi_are_not_public_by_default(monkeypatch):
     assert client.get("/openapi.json").status_code == 401
 
 
+def test_trusted_edge_gate_is_opt_in_and_fails_closed(monkeypatch):
+    monkeypatch.setenv("TSL_ALLOW_INSECURE_LOCAL_DEV", "true")
+    monkeypatch.delenv("TSL_REQUIRE_AUTH", raising=False)
+    monkeypatch.setenv("TSL_REQUIRE_EDGE_PROXY", "false")
+    client = make_client(monkeypatch)
+    assert client.post("/protected").status_code == 200
+
+    monkeypatch.setenv("TSL_REQUIRE_EDGE_PROXY", "true")
+    monkeypatch.delenv("TSL_EDGE_ORIGIN_SECRET", raising=False)
+    assert client.get("/health").status_code == 200
+    assert client.post("/protected").status_code == 503
+
+    secret = "edge-test-secret-" + "e" * 40
+    monkeypatch.setenv("TSL_EDGE_ORIGIN_SECRET", secret)
+    assert client.post("/protected").status_code == 403
+    assert client.post("/protected", headers={"x-tsl-edge-secret": "wrong"}).status_code == 403
+    allowed = client.post("/protected", headers={"x-tsl-edge-secret": secret})
+    assert allowed.status_code == 200
+
+
 def test_forwarded_https_requires_shared_edge_secret(monkeypatch):
     import main
     from starlette.requests import Request

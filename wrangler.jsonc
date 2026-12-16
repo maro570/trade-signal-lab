@@ -5,8 +5,8 @@
   "compatibility_date": "2026-12-14",
   "workers_dev": true,
   "vars": {
-    "TSL_BACKEND_ORIGIN": "",
-    "TSL_BACKEND_ALLOWED_HOSTS": ""
+    "TSL_BACKEND_ORIGIN": "https://bakar.prod.page",
+    "TSL_BACKEND_ALLOWED_HOSTS": "bakar.prod.page"
   },
   "observability": {
     "enabled": true,

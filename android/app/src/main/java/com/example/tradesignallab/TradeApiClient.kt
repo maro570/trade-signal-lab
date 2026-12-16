@@ -113,6 +113,18 @@ internal class BlitzSleepGateInterceptor(
 }
 
 object TradeApiClient {
+    /**
+     * Prefer the public edge only after it is configured. An empty edge setting must
+     * preserve an existing Blitz origin instead of blanking the installed app's URL.
+     */
+    fun resolveBackendBaseUrl(savedBaseUrl: String, configuredEdgeUrl: String): String {
+        val saved = savedBaseUrl.trim()
+        val edge = configuredEdgeUrl.trim()
+        if (edge.isBlank()) return saved
+        if (saved.isBlank()) return edge
+        val savedHost = runCatching { java.net.URI(saved).host?.lowercase().orEmpty() }.getOrDefault("")
+        return if (savedHost == "bakar.prod.page" || savedHost.endsWith(".bakar.prod.page")) edge else saved
+    }
     @Volatile private var apiToken: String = ""
 
     fun setApiToken(token: String?) {
