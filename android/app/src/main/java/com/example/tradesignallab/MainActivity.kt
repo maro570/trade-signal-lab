@@ -1579,10 +1579,12 @@ private fun TradeDashboard() {
                     realAvailable = true,
                     analysis = analysisHistoryItems.optJSONObject(0),
                     analysisNote = analysisHistoryStatus,
-                    performance = null,
+                    closedItems = brokerDealItems,
                     performanceNote = statsLoadText,
-                    strategyFamilies = emptyList(),
+                    strategyFamilies = familyRows(strategyConfig),
                     engines = engineRows(engineConfig),
+                    readiness = null,
+                    readinessNote = "مفيش درجة جاهزية من الخادم لسه · الخادم بيبعت الدرجة لما فحوص الجاهزية تخلص",
                     onSelectMode = { selectAccountMode(it) },
                     onOpenChat = { activeScreen = "ai" },
                     startOnPerformance = activeScreen == "stats",
@@ -2109,6 +2111,18 @@ private fun engineRows(config: JSONObject?): List<JSONObject> {
         JSONObject()
             .put("name", key)
             .put("verdict", if (row.optBoolean("enabled", true)) "سليم" else "متوقف")
+    }.toList()
+}
+
+private fun familyRows(config: JSONObject?): List<JSONObject> {
+    val families = config?.optJSONObject("strategies") ?: return emptyList()
+    return families.keys().asSequence().map { key ->
+        val row = families.optJSONObject(key) ?: JSONObject()
+        JSONObject()
+            .put("name", key)
+            .put("weight", row.optDouble("weight", 1.0))
+            .put("enabled", row.optBoolean("enabled", true))
+            .put("reason", row.optString("reason"))
     }.toList()
 }
 

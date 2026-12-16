@@ -54,7 +54,7 @@ private fun JSONArray?.objects(): List<JSONObject> =
 private fun directionLabel(direction: String?): String = when (direction?.uppercase()) {
     "BUY" -> "شراء"
     "SELL" -> "بيع"
-    else -> direction.orEmpty().ifBlank { TslValue.Missing }
+    else -> direction.orEmpty()
 }
 
 private fun directionArrow(direction: String?): String = when (direction?.uppercase()) {
@@ -110,29 +110,23 @@ fun TslHomeScreen(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                 Column(horizontalAlignment = Alignment.End, modifier = Modifier.weight(1f)) {
                     TslLabel("الرصيد")
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            TslValue.orMissing(snapshot?.optString("equity")),
-                            color = TslColors.TextPrimary,
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(currency?.takeIf { it.isNotBlank() } ?: "", color = TslColors.TextSecondary, fontSize = 12.sp)
+                    TslValue.orNull(snapshot?.optString("equity"))?.let { equity ->
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(equity, color = TslColors.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.width(6.dp))
+                            Text(currency?.takeIf { it.isNotBlank() } ?: "", color = TslColors.TextSecondary, fontSize = 12.sp)
+                        }
                     }
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                    TslLabel("هامش حر")
-                    Text(
-                        TslValue.orMissing(snapshot?.optString("free_margin")),
-                        color = TslColors.TextPrimary,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    TslValue.orNull(snapshot?.optString("free_margin"))?.let { freeMargin ->
+                        TslLabel("هامش حر")
+                        Text(freeMargin, color = TslColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
                 Column(horizontalAlignment = Alignment.Start, modifier = Modifier.weight(1f)) {
                     TslLabel("آخر تحديث")
-                    Text(lastUpdate.ifBlank { TslValue.Missing }, color = TslColors.TextSecondary, fontSize = 12.sp)
+                    Text(lastUpdate.orEmpty(), color = TslColors.TextSecondary, fontSize = 12.sp)
                 }
             }
         }
@@ -207,7 +201,7 @@ fun TslHomeScreen(
                     )
                     Spacer(Modifier.weight(1f))
                     Text(
-                        candidate.optString("instrument").ifBlank { TslValue.Missing },
+                        candidate.optString("instrument").orEmpty(),
                         color = TslColors.TextPrimary,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
@@ -243,7 +237,7 @@ fun TslHomeScreen(
             TslBanner("مفيش صفقة مستنية موافقتك", candidateNotice, TslColors.Info)
         }
 
-        TslCard {
+        if ((readinessTotal ?: 0) > 0) TslCard {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("الجاهزية", color = TslColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
@@ -266,8 +260,6 @@ fun TslHomeScreen(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                         )
-                    } else {
-                        Text(TslValue.Missing, color = TslColors.TextMuted, fontSize = 12.sp)
                     }
                 }
             }
@@ -276,7 +268,7 @@ fun TslHomeScreen(
         if (bestSignal != null) {
             TslCard {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TslPill(bestSignal.optString("timeframe").ifBlank { TslValue.Missing }, TslColors.TextSecondary)
+                    TslPill(bestSignal.optString("timeframe").orEmpty(), TslColors.TextSecondary)
                     Spacer(Modifier.width(8.dp))
                     Text(
                         "${directionLabel(bestSignal.optString("direction"))} ${directionArrow(bestSignal.optString("direction"))}",
@@ -286,7 +278,7 @@ fun TslHomeScreen(
                     )
                     Spacer(Modifier.weight(1f))
                     Text(
-                        bestSignal.optString("instrument").ifBlank { TslValue.Missing },
+                        bestSignal.optString("instrument").orEmpty(),
                         color = TslColors.TextPrimary,
                         fontSize = 19.sp,
                         fontWeight = FontWeight.Bold,
@@ -300,7 +292,7 @@ fun TslHomeScreen(
         TslCard {
             TslChevronRow(
                 "الأداء",
-                TslValue.orMissing(todayPnl),
+                TslValue.orNull(todayPnl) ?: "",
                 Icons.Filled.QueryStats,
                 valueColor = signedMoneyColor(todayPnl),
                 onClick = onOpenPerformance,
@@ -308,7 +300,7 @@ fun TslHomeScreen(
             TslDivider()
             TslChevronRow(
                 "سجل التنفيذ",
-                tradesCount?.let { "$it عمليات" } ?: TslValue.Missing,
+                tradesCount?.let { "$it عمليات" } ?: "",
                 Icons.Filled.ShowChart,
                 onClick = onOpenTrades,
             )
@@ -447,10 +439,10 @@ fun TslTradesScreen(
 private fun SummaryStrip(summary: JSONObject?, note: String, lastSync: String) {
     TslCard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TslStat("صافي اليوم", TslValue.orMissing(summary?.optString("net_pnl")), valueColor = signedMoneyColor(summary?.optString("net_pnl")))
-            TslStat("صفقات", TslValue.orMissing(summary?.optString("trades")), alignment = Alignment.CenterHorizontally)
-            TslStat("معدل الفوز", TslValue.orMissing(summary?.optString("win_rate")), alignment = Alignment.CenterHorizontally)
-            TslStat("آخر مزامنة", lastSync.ifBlank { TslValue.Missing }, alignment = Alignment.End)
+            TslStat("صافي اليوم", TslValue.orNull(summary?.optString("net_pnl")), valueColor = signedMoneyColor(summary?.optString("net_pnl")))
+            TslValue.orNull(summary?.optString("trades"))?.let { TslStat("صفقات", it, alignment = Alignment.CenterHorizontally) }
+            TslValue.orNull(summary?.optString("win_rate"))?.let { TslStat("معدل الفوز", it, alignment = Alignment.CenterHorizontally) }
+            TslValue.orNull(lastSync)?.let { TslStat("آخر مزامنة", it, alignment = Alignment.End) }
         }
         TslSpacer(8)
         TslLabel(note)
@@ -471,7 +463,7 @@ private fun OpenPositionCard(position: JSONObject, accountMode: String) {
             )
             Spacer(Modifier.weight(1f))
             Text(
-                position.optString("instrument").ifBlank { TslValue.Missing },
+                position.optString("instrument").orEmpty(),
                 color = TslColors.TextPrimary,
                 fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
@@ -487,7 +479,7 @@ private fun OpenPositionCard(position: JSONObject, accountMode: String) {
             }
         }
         TslSpacer(8)
-        TslLabel("#${position.optString("position_id").ifBlank { TslValue.Missing }}")
+        TslLabel("#${position.optString("position_id").orEmpty()}")
     }
 }
 
@@ -496,15 +488,12 @@ private fun ClosedTradeCard(item: JSONObject) {
     val pnl = item.optString("pnl").ifBlank { item.optString("profit") }
     TslCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                TslValue.orMissing(pnl),
-                color = signedMoneyColor(pnl),
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Bold,
-            )
+            TslValue.orNull(pnl)?.let { value ->
+                Text(value, color = signedMoneyColor(value), fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            }
             Spacer(Modifier.weight(1f))
             Text(
-                item.optString("instrument").ifBlank { TslValue.Missing },
+                item.optString("instrument").orEmpty(),
                 color = TslColors.TextPrimary,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
@@ -532,10 +521,12 @@ fun TslAnalysisScreen(
     realAvailable: Boolean,
     analysis: JSONObject?,
     analysisNote: String,
-    performance: JSONObject?,
+    closedItems: List<JSONObject>,
     performanceNote: String,
     strategyFamilies: List<JSONObject>,
     engines: List<JSONObject>,
+    readiness: Float?,
+    readinessNote: String,
     onSelectMode: (String) -> Unit,
     onOpenChat: () -> Unit,
     startOnPerformance: Boolean = false,
@@ -554,16 +545,16 @@ fun TslAnalysisScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (tab == 0) {
-                AnalysisTab(analysis, analysisNote, onOpenChat)
+                AnalysisTab(analysis, analysisNote, engines, strategyFamilies, readiness, readinessNote, onOpenChat)
             } else {
                 PerformanceTab(
                     accountMode = accountMode,
                     demoAvailable = demoAvailable,
                     realAvailable = realAvailable,
-                    performance = performance,
-                    performanceNote = performanceNote,
-                    strategyFamilies = strategyFamilies,
+                    closedItems = closedItems,
                     engines = engines,
+                    families = strategyFamilies,
+                    performanceNote = performanceNote,
                     onSelectMode = onSelectMode,
                 )
             }
@@ -572,68 +563,109 @@ fun TslAnalysisScreen(
 }
 
 @Composable
-private fun AnalysisTab(analysis: JSONObject?, note: String, onOpenChat: () -> Unit) {
+private fun AnalysisTab(
+    analysis: JSONObject?,
+    note: String,
+    engines: List<JSONObject>,
+    families: List<JSONObject>,
+    readiness: Float?,
+    readinessNote: String,
+    onOpenChat: () -> Unit,
+) {
+    if (analysis != null) {
+        TslCard {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TslPill(analysis.optString("timeframe").ifBlank { TslValue.orNull(analysis.optString("instrument")) ?: "" }, TslColors.TextSecondary)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "${directionLabel(analysis.optString("direction"))} ${directionArrow(analysis.optString("direction"))}",
+                    color = directionColor(analysis.optString("direction")),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    analysis.optString("instrument"),
+                    color = TslColors.TextPrimary,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            TslSpacer(8)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TslValue.figureOrNull(analysis, "confidence")?.let { TslStat("الثقة", it) }
+                Spacer(Modifier.weight(1f))
+                TslBody("${engines.size} محرك · ${families.size} عائلة")
+            }
+            TslSpacer(10)
+            TslDivider()
+            TslSpacer(10)
+            TslLabel("ليه؟")
+            analysis.array("reasons").objects().forEach { row ->
+                val text = row.optString("text").ifBlank { row.optString("reason") }
+                if (text.isNotBlank()) TslBullet(text)
+            }
+            TslSpacer(10)
+            TslLabel("بيتغلق لو")
+            analysis.array("invalidations").objects().forEach { row ->
+                val text = row.optString("text")
+                if (text.isNotBlank()) TslBullet(text, TslColors.Warn)
+            }
+            TslSpacer(8)
+            TslLabel("التحليل مش توصية تنفيذ · التنفيذ يحتاج موافقتك")
+        }
+    }
+
+    TslCard {
+        TslCardTitle("أوزان المحركات")
+        TslSpacer(6)
+        if (engines.isEmpty()) {
+            TslNothingYet("مفيش أوزان محركات من الخادم لسه · الخادم بيبعت الأوزان لما إعدادات المحركات تتحمّل")
+        } else {
+            engines.forEach { engine ->
+                val enabled = engine.optBoolean("enabled", true)
+                TslBarRow(
+                    name = engine.optString("name"),
+                    fraction = if (enabled) TslValue.fraction(engine.optDouble("weight", 1.0)) else null,
+                    valueLabel = if (enabled) engine.optString("weight").takeIf { it.isNotBlank() }?.let { "×$it" } else null,
+                    status = if (enabled) null else "مرفوض",
+                    statusColor = TslColors.Danger,
+                )
+                if (!enabled) {
+                    TslValue.orNull(engine.optString("reason"))?.let { TslNothingYet(it) }
+                }
+            }
+        }
+    }
+
+    TslCard {
+        TslCardTitle("أوزان العائلات")
+        TslSpacer(6)
+        if (families.isEmpty()) {
+            TslNothingYet("مفيش أوزان عائلات من الخادم لسه · الخادم بيبعت الأوزان لما إعدادات الاستراتيجيات تتحمّل")
+        } else {
+            families.forEach { family ->
+                TslBarRow(
+                    name = family.optString("name"),
+                    fraction = TslValue.fraction(family.optDouble("weight", 1.0)),
+                    valueLabel = family.optString("weight").takeIf { it.isNotBlank() }?.let { "×$it" },
+                )
+            }
+        }
+    }
+
+    TslCard {
+        TslCardTitle("الجاهزية")
+        TslSpacer(6)
+        TslGauge(readiness)
+        if (readiness == null) {
+            TslNothingYet(readinessNote.ifBlank { "مفيش درجة جاهزية من الخادم لسه" })
+        }
+    }
+
     if (analysis == null) {
-        TslEmptyCard(
-            "مفيش تحليل محفوظ لسه",
-            note.ifBlank { "لما الخادم ينشر تحليل بإشارة كاملة، التفاصيل تظهر هنا." },
-            action = { TslOutlineButton("اسأل المحادثة", onClick = onOpenChat) },
-        )
-        return
-    }
-    TslCard {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TslPill(analysis.optString("timeframe").ifBlank { TslValue.Missing }, TslColors.TextSecondary)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                "${directionLabel(analysis.optString("direction"))} ${directionArrow(analysis.optString("direction"))}",
-                color = directionColor(analysis.optString("direction")),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                analysis.optString("instrument").ifBlank { TslValue.Missing },
-                color = TslColors.TextPrimary,
-                fontSize = 21.sp,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        TslSpacer(8)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TslStat("الثقة", TslValue.figure(analysis, "confidence"))
-            Spacer(Modifier.weight(1f))
-            TslBody("${analysis.optString("engines_reported").ifBlank { TslValue.Missing }} محرك · ${analysis.optString("families_agreed").ifBlank { TslValue.Missing }} عائلة")
-        }
-        TslSpacer(10)
-        TslDivider()
-        TslSpacer(10)
-        TslLabel("ليه؟")
-        (analysis.array("reasons").objects()).ifEmpty {
-            listOf(JSONObject().put("text", analysis.optString("reason")))
-        }.forEach { row ->
-            val text = row.optString("text").ifBlank { row.optString("reason") }
-            if (text.isNotBlank()) TslBullet(text)
-        }
-        TslSpacer(10)
-        TslLabel("بيتغلق لو")
-        (analysis.array("invalidations").objects()).forEach { row ->
-            val text = row.optString("text")
-            if (text.isNotBlank()) TslBullet(text, TslColors.Warn)
-        }
-        TslSpacer(8)
-        TslLabel("التحليل مش توصية تنفيذ · التنفيذ يحتاج موافقتك")
-    }
-    TslCard {
-        TslCardTitle("الأدلة وعمرها")
-        TslSpacer(10)
-        AnalysisEvidenceRow("سعر الوسيط", TslValue.figure(analysis, "broker_price"), analysis.optString("price_age_note"))
-        TslDivider()
-        AnalysisEvidenceRow("شموع", TslValue.figure(analysis, "candles"), analysis.optString("candle_age_note"))
-        TslDivider()
-        AnalysisEvidenceRow("مؤشرات", TslValue.figure(analysis, "indicators"), analysis.optString("indicators_note"))
-        TslDivider()
-        AnalysisEvidenceRow("السبريد والعمق", TslValue.orMissing(analysis.optString("spread")), "مش راجعين من الوسيط")
+        TslFootnote(note.ifBlank { "مفيش تحليل محفوظ لسه · التحليل بيتسجل لما المحركات الثمانية وعائلات الاستراتيجيات تتفق" })
+        TslOutlineButton("اسأل المحادثة", onClick = onOpenChat)
     }
 }
 
@@ -654,78 +686,97 @@ private fun PerformanceTab(
     accountMode: String,
     demoAvailable: Boolean,
     realAvailable: Boolean,
-    performance: JSONObject?,
-    performanceNote: String,
-    strategyFamilies: List<JSONObject>,
+    closedItems: List<JSONObject>,
     engines: List<JSONObject>,
+    families: List<JSONObject>,
+    performanceNote: String,
     onSelectMode: (String) -> Unit,
 ) {
     var expanded by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+
+    val scored = closedItems.mapNotNull { row ->
+        val raw = row.optString("pnl").ifBlank { row.optString("profit") }
+        TslValue.orNull(raw)?.replace(",", "")?.toDoubleOrNull()
+    }
+    val wins = scored.count { it > 0 }
+    val netPnl = if (scored.isEmpty()) null else scored.sum()
+    val winRate = if (scored.isEmpty()) null else wins.toFloat() / scored.size.toFloat()
+
     TslModeSwitch(selected = accountMode, demoEnabled = demoAvailable, realEnabled = realAvailable, onSelect = onSelectMode)
+
     TslCard {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TslStat("صفقات مغلقة", TslValue.orMissing(performance?.optString("closed_trades")))
-            TslStat("معدل الفوز", TslValue.orMissing(performance?.optString("win_rate")), alignment = Alignment.CenterHorizontally)
-            TslStat("صافي الربح", TslValue.orMissing(performance?.optString("net_pnl")), alignment = Alignment.CenterHorizontally, valueColor = signedMoneyColor(performance?.optString("net_pnl")))
-            TslStat("آخر إشارة", TslValue.orMissing(performance?.optString("last_signal")), alignment = Alignment.End)
-        }
+        TslCardTitle("منحنى العائد")
         TslSpacer(8)
-        TslLabel(performanceNote.ifBlank { "من السجل المحلي · مزامنة مع الحساب ${accountModeLabel(accountMode)}" })
-    }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("عائلات الاستراتيجيات ${strategyFamilies.size}", color = TslColors.TextSecondary, fontSize = 12.sp)
-        Spacer(Modifier.weight(1f))
-        Text("المحركات ${engines.size}", color = TslColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-    }
-    val visible = if (expanded) engines else engines.take(4)
-    visible.forEach { engine -> EnginePerformanceCard(engine) }
-    if (engines.size > 4) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            color = Color.Transparent,
-            border = BorderStroke(1.dp, TslColors.Border),
-            onClick = { expanded = !expanded },
-        ) {
-            Text(
-                if (expanded) "اقفل القائمة" else "عرض باقي ${engines.size - 4} محركات",
-                modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
-                color = TslColors.TextPrimary,
-                fontSize = 13.sp,
-                textAlign = TextAlign.Center,
-            )
+        TslEquityCurve(points = if (scored.size < 2) emptyList() else runningTotals(scored))
+        if (scored.size >= 2) {
+            TslSpacer(8)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TslValue.orNull(netPnl?.let { "%.2f".format(it) })?.let { TslStat("صافي الربح", it, valueColor = signedMoneyColor(it)) }
+                TslValue.orNull(scored.maxOrNull()?.let { "%.2f".format(it) })?.let { TslStat("أفضل صفقة", it, alignment = Alignment.End) }
+            }
         }
     }
-    TslFootnote("الصفقة بتتعد على أكتر من محرك · الأرقام للتجريبي بس")
+
+    TslCard {
+        TslCardTitle("معدل الفوز")
+        TslSpacer(8)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TslWinRateRing(winRate)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                if (winRate == null) {
+                    TslNothingYet("مفيش صفقات مغلقة لسه · أول صفقة مغلقة تتطابق مع سجل الوسيط بتحسب النسبة وتملّي الحلقة. الحلقة الفاضية دي معناها إن مفيش بيانات، مش صفر.")
+                } else {
+                    Text("${(winRate * 100).toInt()}%", color = TslColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    TslNothingYet("من ${scored.size} صفقة مغلقة في السجل")
+                }
+            }
+        }
+    }
+
+    TslCard {
+        TslCardTitle("مساهمة المحركات")
+        TslSpacer(6)
+        if (engines.isEmpty()) {
+            TslNothingYet("مفيش محركات من الخادم لسه")
+        } else {
+            if (scored.isEmpty()) TslNothingYet("مفيش عينات لسه · أول صفقة مغلقة بتتسجل باسم المحرك اللي أنتجها وبتفتح الشريط بتاعه")
+            val visible = if (expanded) engines else engines.take(4)
+            visible.forEach { engine ->
+                val enabled = engine.optBoolean("enabled", true)
+                TslBarRow(
+                    name = engine.optString("name"),
+                    fraction = null,
+                    status = if (enabled) "متاح" else "مرفوض",
+                    statusColor = if (enabled) TslColors.Accent else TslColors.Danger,
+                )
+            }
+            if (engines.size > 4) {
+                TslSpacer(6)
+                TslOutlineButton(if (expanded) "اقفل القائمة" else "عرض باقي ${engines.size - 4} محركات", onClick = { expanded = !expanded })
+            }
+        }
+    }
+
+    TslCard {
+        TslCardTitle("مساهمة العائلات")
+        TslSpacer(6)
+        if (families.isEmpty()) {
+            TslNothingYet("مفيش عائلات من الخادم لسه")
+        } else {
+            if (scored.isEmpty()) TslNothingYet("مفيش عينات لسه · نفس القاعدة للعائلات الست")
+            families.forEach { family ->
+                TslBarRow(name = family.optString("name"), fraction = null, status = "متاح", statusColor = TslColors.Accent)
+            }
+        }
+    }
+
+    if (performanceNote.isNotBlank()) TslFootnote(performanceNote)
 }
 
-@Composable
-private fun EnginePerformanceCard(engine: JSONObject) {
-    val verdict = engine.optString("verdict").ifBlank { TslValue.Missing }
-    val verdictColor = when (verdict) {
-        "سليم" -> TslColors.Accent
-        "مش سليم" -> TslColors.Danger
-        else -> TslColors.TextMuted
-    }
-    TslCard {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TslPill(verdict, verdictColor, filled = true)
-            Spacer(Modifier.weight(1f))
-            Text(
-                engine.optString("name").ifBlank { engine.optString("engine_id").ifBlank { TslValue.Missing } },
-                color = TslColors.TextPrimary,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        TslSpacer(8)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TslLabel("${TslValue.orMissing(engine.optString("trades"))} صفقات")
-            TslLabel("فوز ${TslValue.orMissing(engine.optString("win_rate"))}")
-            TslLabel("صافي ${TslValue.orMissing(engine.optString("net_pnl"))}")
-            TslLabel("آخر إشارة ${TslValue.orMissing(engine.optString("last_signal"))}")
-        }
-    }
+private fun runningTotals(values: List<Double>): List<Float> {
+    var total = 0.0
+    return values.map { value -> total += value; total.toFloat() }
 }
 
 @Composable
@@ -852,15 +903,15 @@ fun TslSettingsScreen(
                 TslPill("من الخادم", TslColors.TextSecondary)
             }
             TslSpacer(10)
-            LimitRow("أقصى حجم للصفقة", TslValue.orMissing(limits?.optString("max_volume_hard_cap")))
+            TslValue.orNull(limits?.optString("max_volume_hard_cap"))?.let { LimitRow("أقصى حجم للصفقة", it) }
             TslDivider()
-            LimitRow("أقصى صفقات مفتوحة", TslValue.orMissing(limits?.optString("max_open_positions_default")))
+            TslValue.orNull(limits?.optString("max_open_positions_default"))?.let { LimitRow("أقصى صفقات مفتوحة", it) }
             TslDivider()
-            LimitRow("حد الخسارة اليومي", TslValue.orMissing(limits?.optString("max_daily_loss_pct")))
+            TslValue.orNull(limits?.optString("max_daily_loss_pct"))?.let { LimitRow("حد الخسارة اليومي", it) }
             TslDivider()
-            LimitRow("وقف الخسارة مطلوب", TslValue.yesNo(limits?.optBoolean("stop_loss_required")))
+            TslValue.yesNo(limits?.optBoolean("stop_loss_required"))?.let { LimitRow("وقف الخسارة مطلوب", it) }
             TslDivider()
-            LimitRow("أخذ الربح مطلوب", TslValue.yesNo(limits?.optBoolean("take_profit_required")))
+            TslValue.yesNo(limits?.optBoolean("take_profit_required"))?.let { LimitRow("أخذ الربح مطلوب", it) }
             if (limitsNote.isNotBlank()) {
                 TslSpacer(8)
                 TslLabel(limitsNote)
@@ -927,7 +978,7 @@ private fun AccountCard(
             TslPill(if (state.configured) "مربوط" else "مش مربوط", if (state.configured) TslColors.Accent else TslColors.TextMuted)
         }
         TslSpacer(10)
-        LimitRow("رقم الحساب", state.suffix ?: TslValue.Missing)
+        state.suffix?.let { LimitRow("رقم الحساب", it) }
         TslDivider()
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("تغيير", color = TslColors.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onEdit(mode) })
