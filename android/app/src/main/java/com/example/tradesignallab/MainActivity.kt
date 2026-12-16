@@ -1890,7 +1890,7 @@ private fun TradeDashboard() {
                             liveBusy = false
                         }
                     }) { Text("إيقاف التداول") }
-                    Button(enabled = !liveBusy && !liveArmed && liveConfirmToken.length >= 32 && (scanAllAssets || (liveInstrument.isNotBlank() && liveTimeframe in setOf("1m", "5m", "15m", "1h"))), onClick = {
+                    Button(enabled = LiveArmingGate.canArm(liveAccountMode, liveConfirmToken, liveBusy, liveArmed, scanAllAssets, liveInstrument, liveTimeframe), onClick = {
                         if (liveAccountMode == "real") {
                             showLiveActivationConfirm = true
                         } else {
