@@ -432,6 +432,9 @@ private fun TradeDashboard() {
     var liveArmed by remember { mutableStateOf(false) }
     var liveStateLoading by remember { mutableStateOf(false) }
 
+    var liveResearchOnly by remember { mutableStateOf(false) }
+    var liveExecutionBlocker by remember { mutableStateOf("") }
+
     fun armLiveSession() {
         // One path for both accounts: the card arms Demo on the tap, and the Real dialog
         // calls the same function once the token is in place.
@@ -501,8 +504,6 @@ private fun TradeDashboard() {
         }
     }
 
-    var liveResearchOnly by remember { mutableStateOf(false) }
-    var liveExecutionBlocker by remember { mutableStateOf("") }
     var accountSaveBusy by remember { mutableStateOf(false) }
     var accountSaveStatus by remember { mutableStateOf("بيانات الحساب تُحفظ على الخادم المشفر.") }
     var realAccountSummary by remember { mutableStateOf("لم يتم تحميل رصيد الحساب الحقيقي بعد.") }
