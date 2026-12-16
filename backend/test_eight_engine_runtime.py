@@ -54,7 +54,7 @@ def test_single_engine_uses_its_own_process_and_local_checkpoint(tmp_path, monke
     assert result["engine_id"] == "chronos_bolt_tiny"
     assert result["return_pct"] > 0
     assert result["memory_budget"]["headroom_before_mb"] == 4096
-    assert result["memory_budget"]["required_headroom_mb"] == 1021
+    assert result["memory_budget"]["required_headroom_mb"] == 1011
     assert captured["command"][0] == str(python)
     assert captured["env"]["HF_HUB_OFFLINE"] == "1"
     assert captured["env"]["TSL_ENGINE_CHECKPOINT"] == str(checkpoint)
@@ -171,20 +171,27 @@ def test_engine_controls_reject_disabling_an_engine_or_lowering_minimum(tmp_path
     assert "minimum_active_engine_count_not_met" in result["live_blockers"]
 
 
-def test_each_engine_requires_its_measured_peak_plus_reserved_headroom(monkeypatch):
+def test_engine_below_its_measured_peak_is_allowed_and_only_the_floor_refuses(tmp_path, monkeypatch):
     calls = []
+    monkeypatch.setenv("TSL_ENGINE_MEMORY_RECORD_PATH", str(tmp_path / "memory.jsonl"))
+    # 1400 MB is above the floor but below chronos_2's measured peak plus reserve.
+    # The run may over-commit reclaimable page cache; missing local paths are the
+    # next check, so the resource gate is passed rather than refused.
     monkeypatch.setattr(runtime, "memory_headroom_mb", lambda: 1400)
     monkeypatch.setattr(runtime.subprocess, "run", lambda *a, **k: calls.append(a))
-    with pytest.raises(RuntimeError, match="chronos_2: memory_budget_blocked"):
-        runtime.run_engine_forecast("chronos_2", candles(), "1m")
-    assert calls == []
-
-    monkeypatch.setattr(runtime, "memory_headroom_mb", lambda: 1452)
-    monkeypatch.setattr(runtime.subprocess, "run", lambda *a, **k: calls.append(a))
-    # Resource gate passes; missing local paths are checked next, before model loading.
     with pytest.raises(RuntimeError, match="dedicated_model_python_missing"):
         runtime.run_engine_forecast("chronos_2", candles(), "1m")
     assert calls == []
+
+    # Under the floor the engine never starts, and the refusal is recorded.
+    monkeypatch.setenv("TSL_ENGINE_MIN_FREE_FLOOR_MB", "64")
+    monkeypatch.setattr(runtime, "memory_headroom_mb", lambda: 63)
+    with pytest.raises(RuntimeError, match="chronos_2: memory_floor_blocked:63MB_available:64MB_floor"):
+        runtime.run_engine_forecast("chronos_2", candles(), "1m")
+    assert calls == []
+    events = [json.loads(line) for line in (tmp_path / "memory.jsonl").read_text().splitlines()]
+    assert events[-1]["event"] == "blocked_at_floor"
+    assert events[-1]["available_mb"] == 63
 
 def test_engine_batch_pauses_and_resumes_local_ai_server(monkeypatch, tmp_path):
     stopped = {"value": False}

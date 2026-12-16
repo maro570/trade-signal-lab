@@ -5,7 +5,7 @@ Runs in the model's dedicated virtualenv and exits after one inference so memory
 released before the next engine starts. It never downloads weights or places orders.
 """
 from __future__ import annotations
-import json, math, os, sys, time
+import json, math, os, resource, sys, time
 from pathlib import Path
 from types import SimpleNamespace
 from timeframe_catalog import TIMEFRAMES
@@ -91,6 +91,7 @@ def run(payload):
         raise ValueError("forecast_return_not_finite")
     return {"engine_id":engine,"forecast_close":values,"last_close":last,
         "return_pct":change_pct,"latency_seconds":round(time.monotonic()-started,3),
+        "peak_rss_mb":int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss) // 1024,
         "device":"cpu","checkpoint":str(checkpoint),"execution":"research_only"}
 
 if __name__ == "__main__":

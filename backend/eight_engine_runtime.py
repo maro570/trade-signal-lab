@@ -28,18 +28,23 @@ ENGINE_SPECS = (
     ("sundial_base_128m", "sundial", "sundial-base-128m"),
 )
 ENGINE_IDS = tuple(row[0] for row in ENGINE_SPECS)
-# Peak RSS observed in the user's isolated inference validation. Unknown engines
-# inherit the largest observed peak until measured. The reserve protects the API,
-# SQLite journals and the OS inside the same cgroup.
+# Peak RSS per engine, measured 2026-12-16 inside the deployed 1.5 GiB container by
+# running each engine through run_engine_forecast and reading ru_maxrss of the
+# worker process (the worker now reports it as peak_rss_mb on every run). Baseline
+# before each run was 1444-1451 MB MemAvailable with the API idle. RSS includes
+# file-backed weight pages the kernel can reclaim, so a run can finish with
+# MemAvailable near zero; the reserve is what keeps the API, the SQLite journals
+# and the OS alive inside the same cgroup. Re-measure rather than guess: an engine
+# whose reported peak_rss_mb exceeds this entry means the table has drifted.
 ENGINE_PEAK_RSS_MB = {
-    "chronos_bolt_tiny": 821,
-    "chronos_2": 1252,
-    "granite_ttm_r2": 920,
-    "kronos_mini": 635,
-    "toto_2_22m": 995,
-    "toto_2_4m": 842,
-    "tirex": 1252,
-    "sundial_base_128m": 1252,
+    "chronos_bolt_tiny": 811,
+    "chronos_2": 1242,
+    "granite_ttm_r2": 911,
+    "kronos_mini": 607,
+    "toto_2_22m": 991,
+    "toto_2_4m": 836,
+    "tirex": 930,
+    "sundial_base_128m": 1626,
 }
 _ENSEMBLE_LOCK = threading.Lock()
 
@@ -70,6 +75,54 @@ def _validated_candles(candles: list[Any]) -> list[dict[str, Any]]:
         rows.append(row)
     return rows
 
+def engine_memory_reserve_mb() -> int:
+    """Memory the same cgroup must still hold for the API, journals and the OS."""
+    return max(128, int(os.getenv("TSL_ENGINE_MEMORY_RESERVE_MB", "200")))
+
+
+def engine_memory_requirement_mb(engine_id: str) -> int:
+    """Measured peak for this engine plus that reserve."""
+    return ENGINE_PEAK_RSS_MB[engine_id] + engine_memory_reserve_mb()
+
+
+def engine_memory_floor_mb() -> int:
+    """Free memory below which an engine may not start at all."""
+    return max(32, int(os.getenv("TSL_ENGINE_MIN_FREE_FLOOR_MB", "64")))
+
+
+def engine_memory_block_reason(engine_id: str, available_mb: int | None) -> str | None:
+    """Refuse only when headroom is unknown or under the floor.
+
+    A measured peak larger than the headroom is not a refusal. Two clean runs of
+    the largest engine finished with MemAvailable at zero and no OOM kill, so an
+    engine may over-commit reclaimable page cache. Every such run is written to
+    the memory record with what was measured, so the decision stays evidence.
+    """
+    if available_mb is None:
+        return engine_id + ": memory_headroom_unavailable_fail_closed"
+    floor_mb = engine_memory_floor_mb()
+    if available_mb < floor_mb:
+        return (f"{engine_id}: memory_floor_blocked:{available_mb}MB_available:"
+                f"{floor_mb}MB_floor")
+    return None
+
+
+def engine_memory_record_path() -> Path:
+    override = os.getenv("TSL_ENGINE_MEMORY_RECORD_PATH", "").strip()
+    return Path(override) if override else DATA_ROOT / "engine_memory_over_commit.jsonl"
+
+
+def record_engine_memory_event(record: dict[str, Any]) -> None:
+    """Append one memory event. A failed write never fails an engine run."""
+    try:
+        path = engine_memory_record_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, separators=(",", ":"), default=str) + "\n")
+    except OSError:
+        pass
+
+
 def run_engine_forecast(engine_id: str, candles: list[Any], timeframe: str,
                         prediction_length: int = 3, timeout_seconds: int = 240) -> dict[str, Any]:
     if engine_id not in ENGINE_IDS:
@@ -77,16 +130,16 @@ def run_engine_forecast(engine_id: str, candles: list[Any], timeframe: str,
     if timeframe not in TIMEFRAMES:
         raise ValueError("unsupported_timeframe")
     rows = _validated_candles(candles)
-    reserve_mb = max(128, int(os.getenv("TSL_ENGINE_MEMORY_RESERVE_MB", "200")))
-    required_mb = ENGINE_PEAK_RSS_MB[engine_id] + reserve_mb
     available_mb = memory_headroom_mb()
-    if available_mb is None:
-        raise RuntimeError(engine_id + ": memory_headroom_unavailable_fail_closed")
-    if available_mb < required_mb:
-        raise RuntimeError(
-            f"{engine_id}: memory_budget_blocked:{available_mb}MB_available:"
-            f"{required_mb}MB_required_including_reserve"
-        )
+    blocked = engine_memory_block_reason(engine_id, available_mb)
+    if blocked is not None:
+        record_engine_memory_event({
+            "event": "blocked_at_floor", "engine_id": engine_id,
+            "available_mb": available_mb, "floor_mb": engine_memory_floor_mb(),
+            "required_mb": engine_memory_requirement_mb(engine_id),
+            "recorded_at": datetime.now(timezone.utc).isoformat(),
+        })
+        raise RuntimeError(blocked)
     spec = next(item for item in ENGINE_SPECS if item[0] == engine_id)
     python = ENV_ROOT / spec[1] / "bin" / "python"
     checkpoint = MODEL_ROOT / spec[2]
@@ -113,45 +166,109 @@ def run_engine_forecast(engine_id: str, candles: list[Any], timeframe: str,
         env["TSL_ENGINE_TOKENIZER_CHECKPOINT"] = str(MODEL_ROOT / "kronos-tokenizer")
     payload = {"engine_id":engine_id,"timeframe":timeframe,
         "prediction_length":prediction_length,"candles":rows}
+    required_mb = engine_memory_requirement_mb(engine_id)
+    over_commit = available_mb < required_mb
     started = time.monotonic()
-    try:
-        proc = subprocess.run([str(python), str(WORKER)], input=json.dumps(payload, separators=(",", ":")),
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout_seconds,
-            env=env, cwd=str(WORKER.parent), check=False)
-    except subprocess.TimeoutExpired:
+    lowest = {"available_mb": available_mb}
+    stop_sampling = threading.Event()
+
+    def sample_memory() -> None:
+        while not stop_sampling.is_set():
+            value = memory_headroom_mb()
+            if value is not None and (lowest["available_mb"] is None or value < lowest["available_mb"]):
+                lowest["available_mb"] = value
+            time.sleep(0.5)
+
+    sampler = threading.Thread(target=sample_memory, daemon=True) if over_commit else None
+    if sampler is not None:
+        sampler.start()
+    box: dict[str, Any] = {}
+
+    def run_worker() -> None:
+        try:
+            box["proc"] = subprocess.run([str(python), str(WORKER)],
+                input=json.dumps(payload, separators=(",", ":")),
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                timeout=timeout_seconds, env=env, cwd=str(WORKER.parent), check=False)
+        except BaseException as exc:  # noqa: BLE001 - re-raised on the caller thread
+            box["error"] = exc
+
+    worker_thread = threading.Thread(target=run_worker, daemon=True)
+    worker_thread.start()
+    worker_thread.join()
+    stop_sampling.set()
+    if sampler is not None:
+        sampler.join(timeout=2)
+    elapsed = round(time.monotonic() - started, 3)
+    error = box.get("error")
+    proc = box.get("proc")
+
+    def finish(outcome: dict[str, Any]) -> None:
+        if not over_commit:
+            return
+        record_engine_memory_event({
+            "event": "over_commit_run", "engine_id": engine_id,
+            "available_before_mb": available_mb, "required_mb": required_mb,
+            "floor_mb": engine_memory_floor_mb(),
+            "min_available_mb": lowest["available_mb"],
+            "elapsed_seconds": elapsed,
+            "recorded_at": datetime.now(timezone.utc).isoformat(),
+            **outcome,
+        })
+
+    if isinstance(error, subprocess.TimeoutExpired):
+        finish({"completed": False, "worker_died": True, "detail": "inference_timeout"})
         raise RuntimeError(engine_id + ": inference_timeout") from None
+    if error is not None:
+        finish({"completed": False, "worker_died": True, "detail": type(error).__name__})
+        raise error
     output = next((line[len("TSL_ENGINE_RESULT="):] for line in reversed(proc.stdout.splitlines())
                    if line.startswith("TSL_ENGINE_RESULT=")), None)
     if output is None:
+        finish({"completed": False, "worker_died": True, "detail": "worker_returned_no_result"})
         raise RuntimeError(engine_id + ": worker_returned_no_result: " + proc.stdout[-1200:])
     try:
         result = json.loads(output)
     except json.JSONDecodeError:
+        finish({"completed": False, "worker_died": True, "detail": "worker_returned_invalid_json"})
         raise RuntimeError(engine_id + ": worker_returned_invalid_json") from None
     if proc.returncode != 0 or result.get("error"):
-        raise RuntimeError(engine_id + ": " + str(result.get("error", "worker_failed"))[:1200])
+        detail = str(result.get("error", "worker_failed"))[:1200]
+        finish({"completed": False, "worker_died": True, "detail": detail[:200]})
+        raise RuntimeError(engine_id + ": " + detail)
     values = result.get("forecast_close")
     if not isinstance(values, list) or len(values) != prediction_length:
+        finish({"completed": False, "worker_died": False, "detail": "invalid_forecast_length"})
         raise RuntimeError(engine_id + ": invalid_forecast_length")
     values = [float(value) for value in values]
     if any(not math.isfinite(value) or value <= 0 for value in values):
+        finish({"completed": False, "worker_died": False, "detail": "invalid_forecast_values"})
         raise RuntimeError(engine_id + ": invalid_forecast_values")
     last = float(rows[-1]["close"])
     change = (values[-1] / last - 1.0) * 100.0
     if not math.isfinite(change):
+        finish({"completed": False, "worker_died": False, "detail": "invalid_forecast_return"})
         raise RuntimeError(engine_id + ": invalid_forecast_return")
+    measured_peak_mb = int(result.get("peak_rss_mb") or 0)
+    finish({"completed": True, "worker_died": False, "peak_rss_mb": measured_peak_mb})
     result.update({
         "return_pct": change,
-        "latency_seconds": round(time.monotonic() - started, 3),
+        "measured_peak_rss_mb": measured_peak_mb,
+        "latency_seconds": elapsed,
         "memory_budget": {
             "headroom_before_mb": available_mb,
+            "min_headroom_during_mb": lowest["available_mb"],
             "observed_peak_rss_mb": ENGINE_PEAK_RSS_MB[engine_id],
-            "reserve_mb": reserve_mb,
+            "measured_peak_rss_mb": measured_peak_mb,
+            "reserve_mb": engine_memory_reserve_mb(),
             "required_headroom_mb": required_mb,
-            "policy": "sequential_isolated_process_fail_closed",
+            "floor_mb": engine_memory_floor_mb(),
+            "over_commit": over_commit,
+            "policy": "sequential_isolated_process_over_commit_recorded",
         },
     })
     return result
+
 
 def _weighted_median(values: list[tuple[float, float]]) -> float | None:
     valid = sorted((value, weight) for value, weight in values if math.isfinite(value) and math.isfinite(weight) and weight > 0)
