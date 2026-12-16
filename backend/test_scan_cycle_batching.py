@@ -1,0 +1,74 @@
+"""The scan scope is applied where the cycle reads it, not only in the settings."""
+import pytest
+
+import main
+
+
+class FakeClient:
+    account_id = "1234567890"
+
+    def __init__(self, symbols):
+        self.symbols = symbols
+
+    def read_instruments(self):
+        return {"instruments": [{"instrument": symbol} for symbol in self.symbols]}
+
+
+FULL = ["EURUSD", "GBPUSD", "USDJPY", "XAUUSD", "XAGUSD", "USOIL", "BTCUSD", "AUDCAD"]
+
+
+@pytest.fixture(autouse=True)
+def _clear_universe_cache():
+    main._AUTO_SCAN_UNIVERSE_CACHE.clear()
+    main._AUTO_SCAN_UNIVERSE_META.clear()
+    yield
+    main._AUTO_SCAN_UNIVERSE_CACHE.clear()
+    main._AUTO_SCAN_UNIVERSE_META.clear()
+
+
+def test_curated_scope_reaches_the_cycle(monkeypatch):
+    monkeypatch.delenv("LIVE_AUTO_SCAN_UNIVERSE", raising=False)
+    universe = main._auto_scan_universe(FakeClient(FULL), "demo")
+    assert "USOIL" not in universe and "BTCUSD" not in universe and "AUDCAD" not in universe
+    assert universe[:2] == ["EURUSD", "GBPUSD"]
+    meta = list(main._AUTO_SCAN_UNIVERSE_META.values())[0]
+    assert meta["scan_universe_mode"] == "curated"
+    assert meta["account_instruments"] == len(FULL)
+    assert meta["scanned_instruments"] == len(universe)
+
+
+def test_full_scope_is_still_available_and_uncut(monkeypatch):
+    monkeypatch.setenv("LIVE_AUTO_SCAN_UNIVERSE", "full")
+    universe = main._auto_scan_universe(FakeClient(FULL), "demo")
+    assert set(universe) == set(FULL)
+
+
+def test_a_curated_list_that_matches_nothing_fails_visibly(monkeypatch):
+    monkeypatch.delenv("LIVE_AUTO_SCAN_UNIVERSE", raising=False)
+    with pytest.raises(ValueError, match="curated_scan_universe_matches_no_account_instrument"):
+        main._auto_scan_universe(FakeClient(["USOIL", "BTCUSD"]), "demo")
+
+
+def test_scan_slots_continue_only_on_a_plain_scan_step():
+    assert main._scan_slot_can_continue({"decision": "WAIT", "reason": "market_data_stale"}) is True
+    assert main._scan_slot_can_continue({"decision": "SKIPPED", "reason": "market_data_unavailable_for_instrument_http_400"}) is True
+    assert main._scan_slot_can_continue({"decision": "WAIT", "reason": "exness_market_data_rate_limited_retry_in_60s"}) is False
+    assert main._scan_slot_can_continue({"decision": "WAIT", "reason": "exness_market_data_cooldown_active"}) is False
+    assert main._scan_slot_can_continue({"decision": "HALTED", "reason": "anything"}) is False
+    assert main._scan_slot_can_continue({"decision": "AWAITING_APPROVAL"}) is False
+    assert main._scan_slot_can_continue(None) is False
+
+
+def test_scan_scope_payload_reports_slots_batch_and_an_estimate():
+    state = {"scan_total": "612", "scan_last_cycle_seconds": "150.0"}
+    payload = main._scan_scope_payload(state)
+    assert payload["scan_slots"] == 612
+    assert payload["scan_slots_per_cycle"] >= 1
+    assert payload["last_cycle_seconds"] == 150.0
+    assert payload["estimated_sweep_minutes"] > 0
+
+
+def test_scan_scope_payload_publishes_no_estimate_without_a_measurement():
+    payload = main._scan_scope_payload({"scan_total": "44", "scan_last_cycle_seconds": ""})
+    assert payload["last_cycle_seconds"] is None
+    assert payload["estimated_sweep_minutes"] is None

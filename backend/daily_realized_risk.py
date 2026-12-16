@@ -8,9 +8,31 @@ from __future__ import annotations
 
 import json
 import re
+import threading
+import time as _time
 from datetime import datetime, time, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
+
+
+class DealHistoryRateLimited(RuntimeError):
+    """The broker throttled deal history; callers must wait, not retry in a loop."""
+
+    def __init__(self, retry_after_seconds: int, message: str) -> None:
+        super().__init__(message)
+        self.retry_after_seconds = max(1, int(retry_after_seconds))
+
+
+_PAGE_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+_PAGE_CACHE_LOCK = threading.Lock()
+
+
+def _rate_limit_retry_seconds(message: str, default: int = 60) -> int | None:
+    """Return the retry delay when [message] reports broker throttling, else None."""
+    if "HTTP 429" not in message and "cooldown active" not in message.lower():
+        return None
+    match = re.search(r"retry_after_seconds=(\d+)", message)
+    return max(1, min(900, int(match.group(1)))) if match else default
 
 
 def _decimal(value: Any, label: str, *, required: bool = True) -> Decimal:
@@ -31,8 +53,15 @@ def _decimal(value: Any, label: str, *, required: bool = True) -> Decimal:
 
 
 def fetch_today_deal_pages(client: Any, now: datetime | None = None,
-                           max_pages: int = 50) -> list[dict[str, Any]]:
-    """Fetch every page of today's UTC deal history, refusing partial results."""
+                           max_pages: int = 50,
+                           page_delay_seconds: float = 0.4) -> list[dict[str, Any]]:
+    """Fetch every page of today's UTC deal history, refusing partial results.
+
+    Pages are paced by [page_delay_seconds] because a burst of deal-history requests is
+    what earns a broker 429, and a 429 here stops the pagination rather than being
+    retried: the caller waits out the cooldown and the day's snapshot cache carries the
+    last good answer in the meantime.
+    """
     current = now or datetime.now(timezone.utc)
     if current.tzinfo is None:
         raise ValueError("daily_history_clock_must_be_timezone_aware")
@@ -42,13 +71,22 @@ def fetch_today_deal_pages(client: Any, now: datetime | None = None,
         return [{"items": [], "has_more": False}]
     if isinstance(max_pages, bool) or not isinstance(max_pages, int) or not 1 <= max_pages <= 100:
         raise ValueError("daily_history_page_limit_invalid")
+    if isinstance(page_delay_seconds, bool) or not isinstance(page_delay_seconds, (int, float)) \
+            or not 0 <= float(page_delay_seconds) <= 5:
+        raise ValueError("daily_history_page_delay_invalid")
 
     # Omit "to" so Exness uses its own current server time; this avoids
     # rejecting a request when the application clock is slightly ahead.
-    first = client.read_deals(
-        from_time=start.isoformat(timespec="seconds").replace("+00:00", "Z"),
-        limit=200,
-    )
+    try:
+        first = client.read_deals(
+            from_time=start.isoformat(timespec="seconds").replace("+00:00", "Z"),
+            limit=200,
+        )
+    except Exception as exc:
+        retry = _rate_limit_retry_seconds(str(exc))
+        if retry is not None:
+            raise DealHistoryRateLimited(retry, str(exc)) from None
+        raise
     if not isinstance(first, dict) or not isinstance(first.get("items"), list):
         raise ValueError("daily_deal_history_response_invalid")
     pages = [first]
@@ -67,10 +105,45 @@ def fetch_today_deal_pages(client: Any, now: datetime | None = None,
         if len(pages) >= max_pages:
             raise ValueError("daily_deal_history_page_limit_reached")
         seen_cursors.add(cursor)
-        page = client.read_deals(cursor=cursor, limit=200)
+        if page_delay_seconds:
+            _time.sleep(float(page_delay_seconds))
+        try:
+            page = client.read_deals(cursor=cursor, limit=200)
+        except Exception as exc:
+            retry = _rate_limit_retry_seconds(str(exc))
+            if retry is not None:
+                raise DealHistoryRateLimited(retry, str(exc)) from None
+            raise
         if not isinstance(page, dict) or not isinstance(page.get("items"), list):
             raise ValueError("daily_deal_history_page_invalid")
         pages.append(page)
+    return pages
+
+
+def fetch_today_deal_pages_cached(client: Any, now: datetime | None = None,
+                                  max_pages: int = 50, ttl_seconds: float = 20.0,
+                                  page_delay_seconds: float = 0.4) -> list[dict[str, Any]]:
+    """Today's deal pages, shared between callers for [ttl_seconds].
+
+    The armed cycle, the arming request and an order preparation all need the same
+    day's history within seconds of each other. Without this they each paginate it,
+    which is how a single account reaches a broker rate limit. A failed fetch is never
+    cached, so a rate limit cannot be remembered as an answer.
+    """
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        raise ValueError("daily_history_clock_must_be_timezone_aware")
+    key = f"{getattr(client, 'account_id', '') or 'legacy'}:{current.astimezone(timezone.utc).date().isoformat()}"
+    if ttl_seconds and ttl_seconds > 0:
+        with _PAGE_CACHE_LOCK:
+            entry = _PAGE_CACHE.get(key)
+        if entry and _time.monotonic() - entry[0] < float(ttl_seconds):
+            return entry[1]
+    pages = fetch_today_deal_pages(client, now=current, max_pages=max_pages,
+                                   page_delay_seconds=page_delay_seconds)
+    if ttl_seconds and ttl_seconds > 0:
+        with _PAGE_CACHE_LOCK:
+            _PAGE_CACHE[key] = (_time.monotonic(), pages)
     return pages
 
 

@@ -738,8 +738,11 @@ def test_live_status_reports_account_scoped_execution_blockers(monkeypatch):
         "demo": "demo-readiness-blocker",
         "real": "real-readiness-blocker",
     }
+    # The status is a measurement now: nothing has run yet on a fresh install, so it
+    # says so and names no reason instead of publishing a fixed placeholder string.
     assert payload["daily_loss_guard_verified"] is False
-    assert payload["daily_loss_guard_status"] == "unverified_incomplete_exness_deal_history_pagination"
+    assert payload["daily_loss_guard_status"] == "never_run"
+    assert payload["daily_loss_guard_detail"]["last_success_at"] == ""
 
 
 def _cycle_candles(last_open, interval, count=512):

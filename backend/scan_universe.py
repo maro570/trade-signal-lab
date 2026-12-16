@@ -1,0 +1,91 @@
+"""Which instruments the automatic scan walks, and how fast it walks them.
+
+The full Exness universe is 153 instruments on the Demo account, and a scan slot is
+one instrument on one timeframe: 612 slots. At the measured cycle time of about 150
+seconds for a full ensemble run, one sweep of the whole universe takes roughly 25
+hours, which is not a scan anyone can act on. The default is therefore a short list
+of the liquid majors and metals the account is actually traded on, with the full
+universe kept as an explicit opt-in.
+
+Nothing here decides whether a signal is tradeable: the scan list only chooses what
+gets looked at, and every candidate still goes through the same gates.
+"""
+from __future__ import annotations
+
+import os
+import re
+from typing import Iterable
+
+SCAN_UNIVERSE_ENV = "LIVE_AUTO_SCAN_UNIVERSE"
+SCAN_BATCH_ENV = "LIVE_AUTO_SCAN_BATCH"
+
+CURATED = "curated"
+FULL = "full"
+
+# Liquid majors, the two yen crosses with the tightest spreads, and the two metals
+# that trade around the clock. Order is deliberate: the scan starts at the top, so a
+# stopped sweep still covered the instruments that matter first.
+CURATED_LIQUID_INSTRUMENTS: tuple[str, ...] = (
+    "EURUSD", "GBPUSD", "USDJPY", "USDCHF", "USDCAD", "AUDUSD", "NZDUSD",
+    "EURJPY", "GBPJPY", "XAUUSD", "XAGUSD",
+)
+
+DEFAULT_SCAN_BATCH = 3
+MAX_SCAN_BATCH = 5
+
+
+def scan_mode() -> str:
+    """The configured scan scope. Anything unrecognised falls back to curated."""
+    raw = os.getenv(SCAN_UNIVERSE_ENV, CURATED).strip().lower()
+    return FULL if raw == FULL else CURATED
+
+
+def scan_batch_per_cycle() -> int:
+    """How many scan slots one scheduled cycle may walk.
+
+    Bounded because each slot is a full engine batch: the point is to stop paying the
+    poll interval between consecutive slots, not to hold the account cycle lock for
+    longer than a stop request can wait.
+    """
+    raw = os.getenv(SCAN_BATCH_ENV, str(DEFAULT_SCAN_BATCH)).strip()
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return DEFAULT_SCAN_BATCH
+    if value < 1:
+        return 1
+    return min(MAX_SCAN_BATCH, value)
+
+
+def select_scan_universe(available: Iterable[str], mode: str) -> tuple[list[str], list[str]]:
+    """The scan list for [mode], plus any curated symbol the account does not offer.
+
+    Curated order is kept and matching is exact after upper-casing, so a symbol the
+    account names differently is reported as missing rather than silently replaced.
+    """
+    symbols = {str(symbol).strip().upper() for symbol in available if str(symbol).strip()}
+    if mode == FULL:
+        return sorted(symbols), []
+    selected = [symbol for symbol in CURATED_LIQUID_INSTRUMENTS if symbol in symbols]
+    missing = [symbol for symbol in CURATED_LIQUID_INSTRUMENTS if symbol not in symbols]
+    return selected, missing
+
+
+def estimate_sweep_minutes(slots: int, seconds_per_slot: float, batch_per_cycle: int,
+                           poll_seconds: float = 30.0) -> float | None:
+    """Wall-clock estimate for one pass over [slots], given a measured cycle time.
+
+    A cycle walking [batch_per_cycle] slots costs batch * seconds_per_slot and pays the
+    poll interval once, instead of once per slot, which is the only saving batching
+    buys. Returns None until a real measurement exists, so the status never publishes
+    a made-up number.
+    """
+    if slots <= 0 or seconds_per_slot <= 0:
+        return None
+    batch = max(1, min(MAX_SCAN_BATCH, int(batch_per_cycle)))
+    gap = max(0.0, float(poll_seconds))
+    return round((slots / batch) * (batch * seconds_per_slot + gap) / 60.0, 1)
+
+
+def is_supported_symbol(symbol: str) -> bool:
+    return bool(re.fullmatch(r"[A-Za-z0-9._-]{1,11}", symbol or ""))
