@@ -87,6 +87,10 @@ dependencies {
 val stageRobolectricSdk by tasks.registering(Copy::class) {
     from(robolectricSdk)
     into(layout.buildDirectory.dir("robolectric-sdk"))
+    doFirst {
+        // Named in the log so a run that stages the wrong set is readable rather than guessed at.
+        robolectricSdk.files.forEach { jar -> println("staging Robolectric runtime ${jar.name}") }
+    }
 }
 
 tasks.withType<Test>().configureEach { dependsOn(stageRobolectricSdk) }
