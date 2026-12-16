@@ -21,6 +21,7 @@ import ai_supervisor
 import engine_config_store
 import strategy_config_store
 import forecast_monitor
+import timeframe_catalog
 import learning_approval_store
 import agent_orchestrator
 from ai_advisors import provider_status
@@ -267,17 +268,19 @@ def _demo_metrics() -> dict[str, Any]:
 
 def _forward_engine_metrics() -> dict[str, Any]:
     """Read resolved forward forecasts only; never initialize or mutate the journal."""
+    frames = tuple(timeframe_catalog.TIMEFRAME_SECONDS)
     rows, storage_status = _read_rows_with_status(
         forecast_monitor._db_path(),
-        """SELECT symbol,timeframe,model,horizon_candles,origin_close,forecast_close,actual_close
+        f"""SELECT symbol,timeframe,model,horizon_candles,origin_close,forecast_close,actual_close
            FROM forecast_observations
            WHERE actual_close IS NOT NULL AND resolved_at IS NOT NULL
              AND ensemble_complete=1
-             AND timeframe IN ('1m','5m','15m','30m','1h','4h')
+             AND timeframe IN ({",".join("?" * len(frames))})
              AND model IN ('chronos_bolt_tiny','chronos_2','granite_ttm_r2','kronos_mini',
                            'toto_2_22m','toto_2_4m','tirex','sundial_base_128m')
              AND account_mode='demo'
            ORDER BY resolved_at DESC LIMIT 3000""",
+        frames,
     )
     grouped: dict[tuple[str, str, str, int], list[tuple[float, float, float]]] = defaultdict(list)
     for row in rows:

@@ -121,3 +121,18 @@ def test_research_worker_token_must_not_reuse_admin_api_or_live_tokens(monkeypat
             assert getattr(exc, "status_code", None) == 503
         else:
             raise AssertionError("privileged token reuse must fail closed")
+
+
+def test_research_snapshot_ignores_frames_the_catalog_dropped(tmp_path, monkeypatch):
+    """Legacy 30m/4h rows stay in the journal; the snapshot must not hand them to the worker."""
+    monkeypatch.setenv("TSL_RESEARCH_DB", str(tmp_path / "forecast.sqlite3"))
+    forecast_monitor.initialize_store()
+    _record("demo", source_key="demo:keep")
+    dropped = _record("demo", source_key="demo:dropped")
+    with sqlite3.connect(tmp_path / "forecast.sqlite3") as connection:
+        connection.execute(
+            "UPDATE forecast_observations SET timeframe='30m' WHERE id=?", (dropped["id"],))
+    snapshot = forecast_monitor.research_snapshot(limit=100, max_age_days=365)
+    frames = {row["timeframe"] for row in snapshot["rows"]}
+    assert "30m" not in frames
+    assert "5m" in frames
