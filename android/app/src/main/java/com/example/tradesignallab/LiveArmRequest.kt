@@ -1,7 +1,5 @@
 package com.example.tradesignallab
 
-import org.json.JSONObject
-
 /**
  * The step between the arm tap and the request that leaves the phone.
  *
@@ -12,11 +10,12 @@ import org.json.JSONObject
  * on the card instead of a refusal.
  *
  * Kept out of the composable so a test can prove the request is posted with the permission
- * denied, which is the case that reached the user.
+ * denied, which is the case that reached the user. Generic in the result so the test needs no
+ * Android JSON implementation.
  */
-internal class ArmAttempt(
+internal class ArmAttempt<T>(
     private val notificationsAllowed: Boolean,
-    private val post: () -> JSONObject,
+    private val post: () -> T,
 ) {
     /** Set when the attempt ran with something worth telling the user, without blocking it. */
     var warning: String? = null
@@ -26,7 +25,7 @@ internal class ArmAttempt(
     var posted: Boolean = false
         private set
 
-    fun run(): JSONObject {
+    fun run(): T {
         if (!notificationsAllowed) warning = NOTIFICATIONS_OFF_WARNING
         posted = true
         return post()

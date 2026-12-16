@@ -1,6 +1,5 @@
 package com.example.tradesignallab
 
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -15,28 +14,29 @@ class LiveArmRequestTest {
 
     @Test
     fun armingPostsTheStartRequestWhenNotificationPermissionIsDenied() {
-        var postedPayload: JSONObject? = null
+        var posted = false
         val attempt = ArmAttempt(notificationsAllowed = false) {
-            JSONObject().put("armed", true).also { postedPayload = it }
+            posted = true
+            "armed"
         }
 
         val result = attempt.run()
 
-        assertTrue("the start request must be posted with notifications denied", attempt.posted)
-        assertEquals(true, postedPayload?.optBoolean("armed"))
-        assertEquals(true, result.optBoolean("armed"))
+        assertTrue("the start request must be posted with notifications denied", posted)
+        assertTrue(attempt.posted)
+        assertEquals("armed", result)
     }
 
     @Test
     fun aDeniedPermissionBecomesAWarningInsteadOfARefusal() {
-        val attempt = ArmAttempt(notificationsAllowed = false) { JSONObject() }
+        val attempt = ArmAttempt(notificationsAllowed = false) { "armed" }
         attempt.run()
         assertEquals(ArmAttempt.NOTIFICATIONS_OFF_WARNING, attempt.warning)
     }
 
     @Test
     fun anAllowedPermissionPostsWithoutAWarning() {
-        val attempt = ArmAttempt(notificationsAllowed = true) { JSONObject().put("armed", true) }
+        val attempt = ArmAttempt(notificationsAllowed = true) { "armed" }
         attempt.run()
         assertTrue(attempt.posted)
         assertNull(attempt.warning)
@@ -44,7 +44,7 @@ class LiveArmRequestTest {
 
     @Test
     fun aServerRefusalStillSurfacesAsAFailureRatherThanBeingSwallowed() {
-        val attempt = ArmAttempt(notificationsAllowed = false) {
+        val attempt = ArmAttempt<String>(notificationsAllowed = false) {
             throw IllegalStateException("الحساب غير جاهز")
         }
         val failure = runCatching { attempt.run() }.exceptionOrNull()
