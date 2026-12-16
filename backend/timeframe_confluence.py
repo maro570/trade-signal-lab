@@ -7,9 +7,7 @@ TIMEFRAME_RANKS = {
     "1m": 1,
     "5m": 2,
     "15m": 3,
-    "30m": 4,
-    "1h": 5,
-    "4h": 6,
+    "1h": 4,
 }
 
 _BULLISH = {"BUY", "CALL"}

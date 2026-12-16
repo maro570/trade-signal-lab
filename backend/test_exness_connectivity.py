@@ -122,7 +122,7 @@ def test_exness_universe_probes_all_six_timeframes_and_resumes_after_rate_limit(
     item = response.json()["instruments"][0]
     assert item["historical_data_supported"] is True
     assert item["historical_data_by_timeframe"] == {
-        "1m": True, "5m": True, "15m": True, "30m": True, "1h": True, "4h": True,
+        "1m": True, "5m": True, "15m": True, "1h": True,
     }
 
 

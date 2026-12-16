@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val TSL_FRAMES = listOf("1m", "5m", "15m", "30m", "1h", "4h")
+private val TSL_FRAMES = listOf("1m", "5m", "15m", "1h")
 private val TSL_MARKETS = listOf("forex", "metals", "indices", "energies", "crypto")
 private val TSL_REGIMES = listOf("trend", "range", "transition", "high_volatility")
 private val TSL_MARKET_LABELS = mapOf(

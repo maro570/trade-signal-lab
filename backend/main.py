@@ -5113,7 +5113,7 @@ def forecast_performance(symbol: Optional[str] = None, timeframe: Optional[str] 
     """Return forecast accuracy, regime breakdowns, and UTC daily/weekly reports."""
     if account_mode not in {"demo", "real"}:
         raise HTTPException(422, "account_mode must be demo or real")
-    if timeframe is not None and timeframe not in {"1m", "5m", "15m", "30m", "1h", "4h"}:
+    if timeframe is not None and timeframe not in TIMEFRAMES:
         raise HTTPException(422, "Unsupported forecast timeframe")
     if market_regime is not None and market_regime.lower() not in {"trend", "range", "high_volatility", "unstable", "unknown"}:
         raise HTTPException(422, "Unsupported market_regime")

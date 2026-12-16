@@ -237,12 +237,10 @@ def test_auto_scan_universe_cache_is_scoped_to_account_identity():
 
 
 
-def test_all_assets_scan_covers_each_instrument_on_exactly_six_frames():
+def test_all_assets_scan_covers_each_instrument_on_exactly_four_frames():
     pairs = _auto_scan_pairs(["EURUSD", "XAUUSD"])
     assert pairs == [
-        ("EURUSD", "1m"), ("EURUSD", "5m"), ("EURUSD", "15m"),
-        ("EURUSD", "30m"), ("EURUSD", "1h"), ("EURUSD", "4h"),
-        ("XAUUSD", "1m"), ("XAUUSD", "5m"), ("XAUUSD", "15m"),
-        ("XAUUSD", "30m"), ("XAUUSD", "1h"), ("XAUUSD", "4h"),
+        ("EURUSD", "1m"), ("EURUSD", "5m"), ("EURUSD", "15m"), ("EURUSD", "1h"),
+        ("XAUUSD", "1m"), ("XAUUSD", "5m"), ("XAUUSD", "15m"), ("XAUUSD", "1h"),
     ]
     assert all(frame not in {"1d", "1w", "1M"} for _, frame in pairs)

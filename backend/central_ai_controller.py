@@ -9,6 +9,7 @@ from typing import Any
 
 import engine_config_store
 import strategy_config_store
+from timeframe_catalog import TIMEFRAMES
 
 
 def status(account_mode: str = "demo") -> dict[str, Any]:
@@ -113,7 +114,7 @@ def run_research_analysis(*, symbol: str, timeframe: str,
     Forward outcomes are journaled by account. Fusion remains fail-closed and this
     function has no broker execution capability.
     """
-    if timeframe not in {"1m", "5m", "15m", "30m", "1h", "4h"}:
+    if timeframe not in TIMEFRAMES:
         raise ValueError("unsupported_timeframe")
     if account_mode not in {"demo", "real"}:
         raise ValueError("account_mode must be demo or real")

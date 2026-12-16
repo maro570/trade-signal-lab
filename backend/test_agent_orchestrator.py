@@ -72,7 +72,7 @@ def test_workflow_rejects_daily_and_invalid_instruments(tmp_path, monkeypatch):
 def test_workflow_terminal_states_cannot_be_advanced(tmp_path, monkeypatch):
     monkeypatch.setenv("TSL_AI_LEARNING_DB_PATH", str(tmp_path / "workflow.sqlite3"))
     started = agent_orchestrator.start_run(
-        account_mode="demo", instrument="EURUSD", timeframe="4h"
+        account_mode="demo", instrument="EURUSD", timeframe="1h"
     )
     blocked = agent_orchestrator.advance_run(started["run"]["run_id"], outcome="blocked")
     assert blocked["run"]["status"] == "blocked"

@@ -316,7 +316,7 @@ def test_supervisor_status_reports_both_provider_configurations(monkeypatch):
 
 def test_demo_trade_learning_accepts_all_supported_timeframes(tmp_path, monkeypatch):
     monkeypatch.setenv("TSL_AI_LEARNING_DB_PATH", str(tmp_path / "journal.sqlite3"))
-    for index, timeframe in enumerate(("1m", "5m", "15m", "30m", "1h", "4h")):
+    for index, timeframe in enumerate(("1m", "5m", "15m", "1h")):
         result = ai_supervisor.record_demo_trade(
             f"frame-deal-{index}", "frame-strategy", "EURUSD", timeframe,
             "buy", 1.0, "USD", f"2026-01-01T00:0{index}:00Z", True

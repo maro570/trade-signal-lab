@@ -3667,7 +3667,7 @@ private fun TradeDashboard() {
                             liveBusy = false
                         }
                     }) { Text("إيقاف التداول") }
-                    Button(enabled = !liveBusy && !liveArmed && liveConfirmToken.length >= 32 && (scanAllAssets || (liveInstrument.isNotBlank() && liveTimeframe in setOf("1m", "5m", "15m", "30m", "1h", "4h"))), onClick = {
+                    Button(enabled = !liveBusy && !liveArmed && liveConfirmToken.length >= 32 && (scanAllAssets || (liveInstrument.isNotBlank() && liveTimeframe in setOf("1m", "5m", "15m", "1h"))), onClick = {
                         if (liveAccountMode == "real") {
                             showLiveActivationConfirm = true
                         } else {

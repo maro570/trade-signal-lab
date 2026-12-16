@@ -17,7 +17,7 @@ def export_samples(rows: Iterable[dict[str, Any]], *, account_mode: str, symbol:
     """Filter one exact Demo/Real cohort and a half-open target-time interval."""
     if account_mode not in {"demo", "real"}:
         raise ValueError("account_mode_must_be_demo_or_real")
-    if timeframe not in {"1m", "5m", "15m", "30m", "1h", "4h"}:
+    if timeframe not in {"1m", "5m", "15m", "1h"}:
         raise ValueError("unsupported_timeframe")
     if isinstance(horizon_candles, bool) or not isinstance(horizon_candles, int) or horizon_candles < 1:
         raise ValueError("horizon_candles_must_be_positive")
@@ -75,7 +75,7 @@ def main() -> int:
     parser.add_argument("--db", type=Path, required=True)
     parser.add_argument("--account-mode", choices=("demo", "real"), required=True)
     parser.add_argument("--symbol", required=True)
-    parser.add_argument("--timeframe", choices=("1m", "5m", "15m", "30m", "1h", "4h"), required=True)
+    parser.add_argument("--timeframe", choices=("1m", "5m", "15m", "1h"), required=True)
     parser.add_argument("--horizon-candles", type=int, required=True)
     parser.add_argument("--market-regime", required=True)
     parser.add_argument("--model", required=True)

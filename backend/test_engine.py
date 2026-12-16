@@ -63,7 +63,7 @@ def test_analysis_request_rejects_partial_or_non_monotonic_timestamps():
 
 
 def test_analysis_accepts_all_six_intraday_timeframes():
-    for frame in ("1m", "5m", "15m", "30m", "1h", "4h"):
+    for frame in ("1m", "5m", "15m", "1h"):
         request = AnalyzeRequest(symbol="EUR/USD", timeframe=frame, mode="forex", candles=make_candles())
         assert request.timeframe == frame
 
@@ -446,7 +446,7 @@ def test_engine_info_reports_current_release_and_modes():
     from main import engine_info
     info = engine_info()
     assert info["version"] == "1.34.30"
-    assert info["timeframes"] == ["1m", "5m", "15m", "30m", "1h", "4h"]
+    assert info["timeframes"] == ["1m", "5m", "15m", "1h"]
     assert info["modes"] == ["forex"]
 
 
