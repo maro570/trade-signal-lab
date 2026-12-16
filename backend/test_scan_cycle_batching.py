@@ -91,3 +91,18 @@ def test_a_cycle_records_its_duration_however_it_ends():
     assert payload["last_cycle_seconds"] == measured
     assert payload["estimated_sweep_minutes"] is not None
     assert payload["estimated_sweep_minutes"] > 0
+
+def test_a_cycle_that_found_no_new_candle_does_not_overwrite_the_measurement():
+    """A no-op cycle takes about half a second and used to replace the timing of real work.
+
+    That made the published sweep estimate collapse from around 19 minutes to under 8 whenever
+    the scan reached a slot with no new closed candle, which is most slots most of the time.
+    """
+    import inspect
+
+    source = inspect.getsource(main._auto_live_cycle_for_active_account)
+    assert "worked: bool = False" in source
+    assert "if worked:" in source
+    assert "advance=bool(scan_context), worked=True" in source
+    assert "eight_engine_ensemble_incomplete:" in source and "worked=True" in source
+    assert "no_new_closed_candle_for_scanned_market" in source
