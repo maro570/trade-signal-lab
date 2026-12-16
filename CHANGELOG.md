@@ -1,3 +1,9 @@
+## Android 1.34.31 / Demo arming without a token the screen cannot collect
+- Let the activate-engine button arm Demo without a live-confirmation token. The button required 32 characters of that token for every account while the field is only rendered for Real, so a fresh install showed a disabled button with nothing on screen able to satisfy it. Real keeps its token rule; the server already accepts Demo on the app key plus the explicit confirm.
+- Move the arming rule into `LiveArmingGate` with unit tests for the fresh-install Demo case, the Real 31/32-character boundary, unknown account modes, busy or already-armed states, and the single-instrument frame check.
+- Bump to 1.34.31 (versionCode 94) so a signed release APK is published for the fix.
+- No trading behaviour changes: nothing is armed by this release, Real stays locked, and the readiness flag stays unset.
+
 ## In progress — seven approved engines (sundial_base_128m excluded)
 - Exclude `sundial_base_128m` from the approved ensemble. It cannot produce a valid forecast from real Exness candles at any memory headroom: standalone on real candles it fails in 16 s with non-finite or non-positive prices, and inside the batch it failed both before and after the ordering change. Its earlier passes were on synthetic monotonic candles.
 - The ensemble, the fusion contract, the engine configuration gate, the calibration journal, the registry, the diagnostics report, the local AI tool descriptions, the Android strings and the tests now all say seven. A stored engine configuration that still lists the retired engine is migrated on read instead of failing validation.
