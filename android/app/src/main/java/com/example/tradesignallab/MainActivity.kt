@@ -1432,7 +1432,8 @@ private fun TradeDashboard() {
                                         TradeApiClient.setApiToken(backendApiToken)
                                         TradeApiClient.autoLiveApprove(
                                             baseUrl, liveConfirmToken,
-                                            candidate.optString("candidate_id"), liveAccountMode,
+                                            candidate.optString("candidate_id"),
+                                            CandidateAccountMode.resolve(candidate.optString("account_mode"), liveAccountMode),
                                         )
                                     } }
                                     result.onSuccess {
@@ -1452,7 +1453,11 @@ private fun TradeDashboard() {
                                 scope.launch {
                                     val result = withContext(Dispatchers.IO) { runCatching {
                                         TradeApiClient.setApiToken(backendApiToken)
-                                        TradeApiClient.autoLiveReject(baseUrl, candidate.optString("candidate_id"), liveAccountMode)
+                                        TradeApiClient.autoLiveReject(
+                                            baseUrl,
+                                            candidate.optString("candidate_id"),
+                                            CandidateAccountMode.resolve(candidate.optString("account_mode"), liveAccountMode),
+                                        )
                                     } }
                                     result.onSuccess {
                                         pendingTradeCandidate = null
@@ -1896,7 +1901,7 @@ private fun TradeDashboard() {
                     scope.launch {
                         val result = withContext(Dispatchers.IO) { runCatching {
                             TradeApiClient.setApiToken(backendApiToken)
-                            TradeApiClient.autoLiveApprove(baseUrl, liveConfirmToken, candidate.optString("candidate_id"), candidate.optString("account_mode"))
+                            TradeApiClient.autoLiveApprove(baseUrl, liveConfirmToken, candidate.optString("candidate_id"), CandidateAccountMode.resolve(candidate.optString("account_mode"), liveAccountMode))
                         } }
                         result.onSuccess { payload ->
                             pendingTradeCandidate = null
