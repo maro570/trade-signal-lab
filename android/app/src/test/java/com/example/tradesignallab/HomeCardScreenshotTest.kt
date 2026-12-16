@@ -58,7 +58,7 @@ class HomeCardScreenshotTest {
                             currency = "USD",
                             snapshot = snapshot(),
                             lastUpdate = "20:31:04",
-                            monitorLine = if (armed) "المراقبة شغالة · Demo" else "المراقبة متوقفة · Demo",
+                            monitorLine = if (armed) "المراقبة شغالة · تحديث صحة الخادم ناجح." else "المراقبة متوقفة · في انتظار التشغيل.",
                             monitorHealthy = true,
                             candidate = null,
                             candidateNotice = "",
@@ -81,7 +81,7 @@ class HomeCardScreenshotTest {
                             armedKnown = true,
                             controlBusy = false,
                             controlNote = if (armed)
-                                "تم تشغيل DEMO. كل صفقة تنتظر موافقتك قبل الإرسال. فحص جميع الأصول مفعّل."
+                                "تم تشغيل الحساب التجريبي. كل صفقة تنتظر موافقتك قبل الإرسال. فحص جميع الأصول مفعّل."
                             else "",
                             onSelectMode = {},
                             onToggleMonitoring = {},
