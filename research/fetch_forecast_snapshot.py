@@ -11,7 +11,10 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-TIMEFRAMES = {"1m", "5m", "15m", "30m", "1h", "4h"}
+# Mirrors backend/timeframe_catalog.py, which is the source of truth. 30m and 4h
+# were cancelled by the owner on 16 December 2026, so a snapshot naming them is
+# refused instead of being written into the research journal.
+TIMEFRAMES = {"1m", "5m", "15m", "1h"}
 FIELDS = {
     "symbol", "timeframe", "model", "horizon_candles", "origin_close",
     "forecast_close", "actual_close", "created_at", "resolved_at",
