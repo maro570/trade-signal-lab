@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var eventsNotificationPermissionLauncher: ActivityResultLauncher<String>
     private var notificationNavigationHandler: ((String, String) -> Unit)? = null
     private var returnedFromBackground = false
+    internal val blitzWakeFallbackVisible = mutableStateOf(false)
 
     fun setNotificationNavigationHandler(handler: ((String, String) -> Unit)?) {
         notificationNavigationHandler = handler
@@ -85,6 +86,11 @@ class MainActivity : ComponentActivity() {
         source.removeExtra("open_screen")
         source.removeExtra("event_id")
         source.removeExtra("candidate_id")
+    }
+
+    override fun onDestroy() {
+        TradeApiClient.setBlitzWakeHandlers(null, null)
+        super.onDestroy()
     }
 
     override fun onPause() {
@@ -111,6 +117,10 @@ class MainActivity : ComponentActivity() {
         // Persistently schedule best-effort health probes even when the dashboard is not open.
         BackendKeepAliveWorker.ensureScheduled(this)
         TradeDashboardWidget.updateAll(this)
+        TradeApiClient.setBlitzWakeHandlers(
+            sessionFactory = { url, timeoutMs -> BlitzWakeWebView.beginVisit(this, url, timeoutMs) },
+            fallbackHandler = { runOnUiThread { blitzWakeFallbackVisible.value = true } },
+        )
         eventsNotificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
         // A process restart clears the persisted monitor flag. Configuration recreation in the
         // same process preserves it; a dead process must never silently resume monitoring/execution.
@@ -228,7 +238,8 @@ private fun TradeDashboard() {
     val savedBackendUrl = prefs.getString("backend_url", null)?.trim().orEmpty()
     val defaultBackendUrl = BuildConfig.TSL_PUBLIC_EDGE_URL.trim()
     val savedBackendHost = runCatching { java.net.URI(savedBackendUrl).host?.lowercase().orEmpty() }.getOrDefault("")
-    val initialBackendUrl = if (savedBackendUrl.isBlank() || savedBackendHost == "bakar.prod.page" || savedBackendHost.endsWith(".bakar.prod.page")) defaultBackendUrl else savedBackendUrl
+    val shouldUseEdge = defaultBackendUrl.isNotBlank() && (savedBackendUrl.isBlank() || savedBackendHost == "bakar.prod.page" || savedBackendHost.endsWith(".bakar.prod.page"))
+    val initialBackendUrl = if (shouldUseEdge) defaultBackendUrl else savedBackendUrl
     if (savedBackendUrl != initialBackendUrl && initialBackendUrl.isNotBlank()) prefs.edit().putString("backend_url", initialBackendUrl).apply()
     var baseUrl by remember { mutableStateOf(initialBackendUrl) }
     var backendApiToken by remember { mutableStateOf(SecureTokenStore.readApiToken(context)) }
@@ -1076,18 +1087,23 @@ private fun TradeDashboard() {
     LaunchedEffect(baseUrl, backendApiToken, serverProbeTrigger) {
         var wakeStartedAt = System.currentTimeMillis()
         var retryDelayMs = 5_000L
-        var browserWakeAttempted = false
         while (true) {
             serverStatusTitle = if (serverConnected) "الخادم متصل" else "جارٍ الاتصال بالخادم"
             serverStatusDetail = if (serverConnected) "يتم التحقق من استمرار الاتصال…" else "قد يكون الخادم نائمًا ويحتاج بعض الوقت للاستيقاظ."
             val result = withContext(Dispatchers.IO) {
-                runCatching { TradeApiClient.checkServerHealth(baseUrl) }
+                runCatching {
+                    TradeApiClient.ensureServerReady(baseUrl) {
+                        scope.launch {
+                            serverStatusTitle = "جارٍ تجهيز الخادم"
+                            serverStatusDetail = "بجهز السيرفر، ثانية"
+                        }
+                    }
+                }
             }
             result.onSuccess { latency ->
                 val hadConnectionState = prefs.contains("last_server_connected")
                 val wasConnected = prefs.getBoolean("last_server_connected", false)
                 serverConnected = true
-                browserWakeAttempted = false
                 prefs.edit().putBoolean("blitz_wake_notification_shown", false).apply()
                 if (!hadConnectionState || !wasConnected) postConnectionNotification(context, true)
                 prefs.edit().putBoolean("last_server_connected", true).apply()
@@ -1100,15 +1116,11 @@ private fun TradeDashboard() {
                 wakeStartedAt = System.currentTimeMillis()
             }.onFailure { error ->
                 if (serverConnected) wakeStartedAt = System.currentTimeMillis()
-                val isBlitzAsleep = error is BlitzServerAsleepException || (error.message?.contains("Blitz.cloud نائم", ignoreCase = true) == true)
+                val isBlitzAsleep = error is BlitzServerAsleepException ||
+                    error.message == BlitzSleepGate.USER_MESSAGE
                 if (isBlitzAsleep) {
-                    serverStatusTitle = "خادم Blitz نائم"
-                    serverStatusDetail = "نحاول إيقاظه بفتح صفحة الصحة في المتصفح. لا يمكن إيقاظه بطلب API على الخطة الحالية."
-                    if (!browserWakeAttempted) {
-                        browserWakeAttempted = true
-                        val opened = runCatching { TradeApiClient.openBlitzWakePage(context, baseUrl) }.isSuccess
-                        if (!opened) postServerWakeRequiredNotification(context, baseUrl)
-                    }
+                    serverStatusTitle = "جارٍ تجهيز الخادم"
+                    serverStatusDetail = BlitzSleepGate.USER_MESSAGE
                 }
                 if (prefs.getBoolean("last_server_connected", false)) postConnectionNotification(context, false)
                 prefs.edit().putBoolean("last_server_connected", false).apply()
@@ -1119,13 +1131,14 @@ private fun TradeDashboard() {
                 if (!isBlitzAsleep) {
                     serverStatusTitle = if (waking) "الخادم يستيقظ، يرجى الانتظار" else "الخادم غير متصل"
                     serverStatusDetail = if (waking) {
-                        "نحاول الاتصال تلقائيًا. قد يستغرق تشغيل الاستضافة المجانية قرابة دقيقة. (${error.message ?: "لا توجد استجابة"})"
+                        "نحاول الاتصال بالخادم تلقائيًا. قد يستغرق تشغيل الاستضافة بعض الوقت."
                     } else {
-                        "تعذر الوصول إلى الخادم. تحقق من عنوان Backend والإنترنت، أو اضغط إعادة الفحص."
+                        "تعذر الاتصال بالخادم الآن. تحقق من الإنترنت وحاول إعادة الفحص."
                     }
                 }
                 retryDelayMs = if (waking) 5_000L else 30_000L
             }
+            if (result.exceptionOrNull()?.message == BlitzSleepGate.USER_MESSAGE || result.exceptionOrNull() is BlitzServerAsleepException) return@LaunchedEffect
             delay(retryDelayMs)
         }
     }
@@ -3662,19 +3675,11 @@ private fun TradeDashboard() {
                         } else {
 
                         liveBusy = true
-                        liveStatusText = "جارٍ فحص جاهزية الحساب قبل التفعيل…"
+                        liveStatusText = BlitzSleepGate.USER_MESSAGE
                         scope.launch {
                             TradeApiClient.setApiToken(backendApiToken)
-                            val serverInitiallyReady = withContext(Dispatchers.IO) {
-                                runCatching { TradeApiClient.checkServerHealth(baseUrl) }.isSuccess
-                            }
-                            if (!serverInitiallyReady) {
-                                liveStatusText = "الخادم لا يستجيب؛ جارٍ فتح عنوان Blitz لإيقاظه ثم انتظار الجاهزية…"
-                                runCatching { TradeApiClient.openBlitzWakePage(context, baseUrl) }
-                            }
                             val result = withContext(Dispatchers.IO) { runCatching {
-                                if (!serverInitiallyReady) TradeApiClient.waitForServerHealth(baseUrl, 120_000L)
-                                else TradeApiClient.checkServerHealth(baseUrl)
+                                TradeApiClient.ensureServerReady(baseUrl)
                                 val score = liveMinScore.toIntOrNull()?.coerceIn(50, 100) ?: error("أدخل حد إشارة بين 50 و100")
                                 val vol = liveVolume.toBigDecimalOrNull() ?: error("أدخل قيمة صفقة صحيحة")
                                 require(vol > java.math.BigDecimal.ZERO) { "قيمة الصفقة يجب أن تكون أكبر من صفر" }
@@ -3710,7 +3715,7 @@ private fun TradeDashboard() {
         val notificationBody = if (liveResearchOnly) "وضع بحث فقط؛ لا توجد أوامر تداول. السبب: ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}" else if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة بعد اجتياز جميع فحوص الخادم." else "كل صفقة تنتظر موافقتك قبل إرسالها."
         postLiveTradingNotification(context, "حالة محرك ${liveAccountMode.uppercase()}", notificationBody)
     }
-}.onFailure { liveStatusText = "لم يتم التفعيل: ${it.message ?: "راجع إعدادات الخادم"}. لم نرسل أمر صفقة من شاشة الإعداد." }
+}.onFailure { liveStatusText = if (it.message == BlitzSleepGate.USER_MESSAGE) BlitzSleepGate.USER_MESSAGE else "لم يتم التفعيل: ${it.message ?: "راجع إعدادات الخادم"}. لم نرسل أمر صفقة من شاشة الإعداد." }
                             liveBusy = false
                         }
                         }
@@ -3769,6 +3774,21 @@ private fun TradeDashboard() {
             dismissButton = { TextButton(onClick = { showAutoExecutionConfirm = false }) { Text("إبقاء الموافقة اليدوية") } }
         )
     }
+    val wakeContext = LocalContext.current
+    val wakeFallbackState = (wakeContext as? MainActivity)?.blitzWakeFallbackVisible
+    if (wakeFallbackState != null && wakeFallbackState.value) {
+        AlertDialog(
+            onDismissRequest = { wakeFallbackState.value = false },
+            title = { Text(BlitzSleepGate.USER_MESSAGE) },
+            confirmButton = {
+                TextButton(onClick = {
+                    wakeFallbackState.value = false
+                    val wakeUrl = baseUrl.trimEnd('/') + "/"
+                    runCatching { wakeContext.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(wakeUrl))) }
+                }) { Text("افتح السيرفر") }
+            }
+        )
+    }
     if (showLiveActivationConfirm) {
         AlertDialog(
             onDismissRequest = { if (!liveBusy) showLiveActivationConfirm = false },
@@ -3806,19 +3826,11 @@ private fun TradeDashboard() {
                     showLiveActivationConfirm = false
 
                         liveBusy = true
-                        liveStatusText = "جارٍ فحص جاهزية الحساب قبل التفعيل…"
+                        liveStatusText = BlitzSleepGate.USER_MESSAGE
                         scope.launch {
                             TradeApiClient.setApiToken(backendApiToken)
-                            val serverInitiallyReady = withContext(Dispatchers.IO) {
-                                runCatching { TradeApiClient.checkServerHealth(baseUrl) }.isSuccess
-                            }
-                            if (!serverInitiallyReady) {
-                                liveStatusText = "الخادم لا يستجيب؛ جارٍ فتح عنوان Blitz لإيقاظه ثم انتظار الجاهزية…"
-                                runCatching { TradeApiClient.openBlitzWakePage(context, baseUrl) }
-                            }
                             val result = withContext(Dispatchers.IO) { runCatching {
-                                if (!serverInitiallyReady) TradeApiClient.waitForServerHealth(baseUrl, 120_000L)
-                                else TradeApiClient.checkServerHealth(baseUrl)
+                                TradeApiClient.ensureServerReady(baseUrl)
                                 val score = liveMinScore.toIntOrNull()?.coerceIn(50, 100) ?: error("أدخل حد إشارة بين 50 و100")
                                 val vol = liveVolume.toBigDecimalOrNull() ?: error("أدخل قيمة صفقة صحيحة")
                                 require(vol > java.math.BigDecimal.ZERO) { "قيمة الصفقة يجب أن تكون أكبر من صفر" }
@@ -3854,7 +3866,7 @@ private fun TradeDashboard() {
         val notificationBody = if (liveResearchOnly) "وضع بحث فقط؛ لا توجد أوامر تداول. السبب: ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}" else "تم تفعيل المحرك بعد اجتياز موافقات الخادم."
         postLiveTradingNotification(context, "حالة محرك ${liveAccountMode.uppercase()}", notificationBody)
     }
-}.onFailure { liveStatusText = "لم يتم التفعيل: ${it.message ?: "راجع إعدادات الخادم"}. لم نرسل أمر صفقة من شاشة الإعداد." }
+}.onFailure { liveStatusText = if (it.message == BlitzSleepGate.USER_MESSAGE) BlitzSleepGate.USER_MESSAGE else "لم يتم التفعيل: ${it.message ?: "راجع إعدادات الخادم"}. لم نرسل أمر صفقة من شاشة الإعداد." }
                             liveBusy = false
                         }
 

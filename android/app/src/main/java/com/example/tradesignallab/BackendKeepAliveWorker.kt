@@ -15,8 +15,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Periodic best-effort health probe while the dashboard is closed.
- * It detects sleep/connectivity changes and retries; Blitz Free does not count
- * programmatic requests as visits, so this worker cannot wake or keep that app awake.
+ * It uses the same bounded HTTP wake-and-health polling as foreground requests;
+ * it never launches a browser from the background.
  */
 class BackendKeepAliveWorker(
     appContext: Context,
@@ -27,12 +27,13 @@ class BackendKeepAliveWorker(
         val savedBase = prefs.getString("backend_url", null)?.trim().orEmpty()
         val savedHost = runCatching { java.net.URI(savedBase).host?.lowercase().orEmpty() }.getOrDefault("")
         val configuredEdge = BuildConfig.TSL_PUBLIC_EDGE_URL.trim()
-        val base = if (savedBase.isBlank() || savedHost == "bakar.prod.page" || savedHost.endsWith(".bakar.prod.page")) configuredEdge else savedBase
-        if (savedBase != base) prefs.edit().putString("backend_url", base).apply()
+        val shouldUseEdge = configuredEdge.isNotBlank() && (savedBase.isBlank() || savedHost == "bakar.prod.page" || savedHost.endsWith(".bakar.prod.page"))
+        val base = if (shouldUseEdge) configuredEdge else savedBase
+        if (savedBase != base && base.isNotBlank()) prefs.edit().putString("backend_url", base).apply()
         if (base.isBlank()) return@withContext Result.success()
         prefs.edit().putLong("backend_keepalive_last_attempt", System.currentTimeMillis()).apply()
         try {
-            TradeApiClient.checkServerHealth(base)
+            TradeApiClient.ensureServerReady(base)
             val hadState = prefs.contains("last_server_connected")
             val wasConnected = prefs.getBoolean("last_server_connected", false)
             prefs.edit()
@@ -40,6 +41,7 @@ class BackendKeepAliveWorker(
                 .putLong("backend_keepalive_last_success_at", System.currentTimeMillis())
                 .putBoolean("last_server_connected", true)
                 .putBoolean("blitz_wake_notification_shown", false)
+                .remove("backend_keepalive_last_error")
                 .apply()
             if (!hadState || !wasConnected) postConnectionNotification(applicationContext, true)
             runCatching { pollSupervisorEvents(base, prefs) }
@@ -52,12 +54,9 @@ class BackendKeepAliveWorker(
                 .putBoolean("last_server_connected", false)
                 .apply()
             if (wasConnected) postConnectionNotification(applicationContext, false)
-            // Blitz Free does not wake from programmatic requests. Notify the user
-            // with a browser link and wait for the next periodic check instead of
-            // retrying futilely every few seconds.
-            if (error is BlitzServerAsleepException) {
-                postServerWakeRequiredNotification(applicationContext, base)
-                Log.i("TSLKeepAlive", "Blitz reports sleeping; browser visit is required")
+            if (error.message == BlitzSleepGate.USER_MESSAGE || error is BlitzServerAsleepException) {
+                prefs.edit().putString("backend_keepalive_last_error", BlitzSleepGate.USER_MESSAGE).apply()
+                Log.i("TSLKeepAlive", "Blitz wake window ended; foreground UI will retry")
                 Result.success()
             } else {
                 Log.w("TSLKeepAlive", "Backend health probe failed; WorkManager will retry", error)
