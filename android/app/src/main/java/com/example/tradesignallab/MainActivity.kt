@@ -358,7 +358,7 @@ private fun TradeDashboard() {
                 baseUrl, liveInstrument, liveAccountMode,
                 object : okhttp3.WebSocketListener() {
                     override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
-                        exnessStreamStatusText = "بث الأسعار متصل عبر Cloudflare وExness (${liveAccountMode.uppercase()})."
+                        exnessStreamStatusText = "بث الأسعار متصل عبر Cloudflare وExness (الحساب ${arabicModeLabel(liveAccountMode)})."
                     }
                     override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {
                         latestExnessTick = text.take(1200)
@@ -379,7 +379,7 @@ private fun TradeDashboard() {
                 baseUrl, liveAccountMode,
                 object : okhttp3.WebSocketListener() {
                     override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
-                        exnessStreamStatusText = "بث Exness للأسعار والأحداث متصل (${liveAccountMode.uppercase()})."
+                        exnessStreamStatusText = "بث Exness للأسعار والأحداث متصل (الحساب ${arabicModeLabel(liveAccountMode)})."
                     }
                     override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {
                         val accountState = runCatching {
@@ -436,6 +436,7 @@ private fun TradeDashboard() {
     var liveExecutionBlocker by remember { mutableStateOf("") }
 
     fun armLiveSession() {
+        val accountLabel = if (liveAccountMode == "real") "الحساب الحقيقي" else "الحساب التجريبي"
         // One path for both accounts: the card arms Demo on the tap, and the Real dialog
         // calls the same function once the token is in place.
         if (liveBusy || liveArmed) return
@@ -447,7 +448,7 @@ private fun TradeDashboard() {
             return
         }
         liveBusy = true
-        liveStatusText = "جارٍ تفعيل محرك ${liveAccountMode.uppercase()}…"
+        liveStatusText = "جارٍ تفعيل $accountLabel…"
         scope.launch {
             TradeApiClient.setApiToken(backendApiToken)
             val result = withContext(Dispatchers.IO) { runCatching {
@@ -477,8 +478,8 @@ private fun TradeDashboard() {
                     .putString("live_execution_blocker", liveExecutionBlocker).apply()
                 TradeDashboardWidget.updateAll(context)
                 liveStatusText = when {
-                    liveResearchOnly -> "تم تشغيل ${liveAccountMode.uppercase()} للبحث فقط؛ لا توجد صفقات أو أوامر تداول. ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}"
-                    liveArmed -> "تم تشغيل ${liveAccountMode.uppercase()}. ${if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة" else "كل صفقة تنتظر موافقتك قبل الإرسال"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص المحدد مفعّل"}."
+                    liveResearchOnly -> "تم تشغيل $accountLabel للبحث فقط؛ لا توجد صفقات أو أوامر تداول. ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}"
+                    liveArmed -> "تم تشغيل $accountLabel. ${if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة" else "كل صفقة تنتظر موافقتك قبل الإرسال"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص المحدد مفعّل"}."
                     else -> "لم يؤكد الخادم تفعيل المحرك."
                 }
                 if (liveArmed) {
@@ -490,7 +491,7 @@ private fun TradeDashboard() {
                         "وضع بحث فقط؛ لا توجد أوامر تداول. السبب: ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}"
                     else if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة بعد اجتياز جميع فحوص الخادم."
                     else "كل صفقة تنتظر موافقتك قبل إرسالها."
-                    postLiveTradingNotification(context, "حالة محرك ${liveAccountMode.uppercase()}", notificationBody)
+                    postLiveTradingNotification(context, "حالة المحرك · $accountLabel", notificationBody)
                 }
             }.onFailure { error ->
                 liveStatusText = when {
@@ -555,10 +556,10 @@ private fun TradeDashboard() {
                 prefs.edit().putString("live_account_mode", target)
                     .putString("live_account_currency", liveAccountCurrency)
                     .putBoolean("real_auto_execute_without_approval", realAutoExecuteWithoutApproval).apply()
-                liveStatusText = "تم اختيار ${target.uppercase()} بأمان. أُوقفت الجلستان وحُفظ التقدم؛ أعد التشغيل يدويًا بعد المراجعة. لم تُرسل أي صفقة."
+                liveStatusText = "تم اختيار الحساب ${arabicModeLabel(target)} بأمان. أُوقفت الجلستان وحُفظ التقدم؛ أعد التشغيل يدويًا بعد المراجعة. لم تُرسل أي صفقة."
                 manualRefreshTrigger++
             }.onFailure {
-                liveStatusText = "تعذر التبديل إلى ${target.uppercase()}: " + (it.message ?: "تحقق من إعداد الحساب")
+                liveStatusText = "تعذر التبديل إلى الحساب ${arabicModeLabel(target)}: " + (it.message ?: "تحقق من إعداد الحساب")
             }
             liveBusy = false
         }
@@ -579,7 +580,7 @@ private fun TradeDashboard() {
                 )
             } }
             result.onSuccess {
-                liveStatusText = if (enabled) "التنفيذ التلقائي مفعّل لحساب ${liveAccountMode.uppercase()}." else "كل صفقة بتستنى موافقتك."
+                liveStatusText = if (enabled) "التنفيذ التلقائي مفعّل للحساب ${arabicModeLabel(liveAccountMode)}." else "كل صفقة بتستنى موافقتك."
             }.onFailure {
                 realAutoExecuteWithoutApproval = previous
                 prefs.edit().putBoolean("real_auto_execute_without_approval", previous).apply()
@@ -597,7 +598,7 @@ private fun TradeDashboard() {
         val margin = accountState.optString("used_margin")
         val freeMargin = accountState.optString("free_margin", "—")
         if (balance.isNotBlank() && equity.isNotBlank()) {
-            val summary = "Exness ${accountMode.uppercase()} • الرصيد $balance $liveAccountCurrency • حقوق الملكية $equity • الهامش المستخدم $margin • الهامش الحر $freeMargin"
+            val summary = "الحساب ${arabicModeLabel(accountMode)} • الرصيد $balance $liveAccountCurrency • حقوق الملكية $equity • الهامش المستخدم $margin • الهامش الحر $freeMargin"
             if (accountMode == "demo") demoAccountSummary = summary
             else if (accountMode == "real") realAccountSummary = summary
         }
@@ -1436,9 +1437,9 @@ private fun TradeDashboard() {
                 "آخر 30 يومًا"
             }
             brokerDealsMessage = if (loaded.isEmpty()) {
-                "لا توجد أحداث تاريخية في الفترة المعروضة لحساب ${mode.uppercase()}."
+                "لا توجد أحداث تاريخية في الفترة المعروضة للحساب ${arabicModeLabel(mode)}."
             } else {
-                "حساب ${mode.uppercase()} • ${loaded.size} حدثًا • $rangeLabel."
+                "الحساب ${arabicModeLabel(mode)} • ${loaded.size} حدثًا • $rangeLabel."
             }
         }.onFailure { error ->
             brokerDealsMessage = when (error) {
@@ -1539,7 +1540,7 @@ private fun TradeDashboard() {
                         readinessConfirmed = null,
                         readinessTotal = null,
                         bestSignal = pendingTradeCandidate,
-                        bestSignalNote = if (pendingTradeCandidate == null) pendingTradeMessage else "إشارة الخادم الأخيرة للحساب ${liveAccountMode.uppercase()}",
+                        bestSignalNote = if (pendingTradeCandidate == null) pendingTradeMessage else "إشارة الخادم الأخيرة للحساب ${arabicModeLabel(liveAccountMode)}",
                         todayPnl = null,
                         tradesCount = brokerDealItems.size.takeIf { it > 0 },
                         chatUnread = 0,
@@ -1719,7 +1720,7 @@ private fun TradeDashboard() {
                 Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(11.dp)) {
                     UiSectionHeading("اتصال آمن", "إدارة ملف Exness والخادم من نافذة واحدة")
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        UiMetricCard("الملف", exnessAccountMode.uppercase(), "ملف الحساب المحدد", Color(0xFF6BBEFF), Modifier.weight(1f))
+                        UiMetricCard("الملف", arabicModeLabel(exnessAccountMode), "ملف الحساب المحدد", Color(0xFF6BBEFF), Modifier.weight(1f))
                         UiMetricCard("الخادم", if (serverConnected) "متصل" else "غير متصل", "اتصال التطبيق", if (serverConnected) Color(0xFF42DDAA) else Color(0xFFFF7187), Modifier.weight(1f))
                     }
                     Text("بيانات الاتصال وحساب Exness.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1741,7 +1742,7 @@ private fun TradeDashboard() {
                             exnessPrivateKeyInput.isNotBlank() && exnessAccountIdInput.isNotBlank(),
                         onClick = {
                             accountSaveBusy = true
-                            accountSaveStatus = "جارٍ حفظ ملف Exness ${exnessAccountMode.uppercase()} على الخادم..."
+                            accountSaveStatus = "جارٍ حفظ ملف Exness للحساب ${arabicModeLabel(exnessAccountMode)} على الخادم..."
                             scope.launch {
                                 val result = withContext(Dispatchers.IO) {
                                     runCatching {
@@ -1850,10 +1851,10 @@ private fun TradeDashboard() {
                 Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     UiSectionHeading("إعداد دورة التداول", "اختر الحساب وطريقة الموافقة وحدود البحث")
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        UiMetricCard("الحساب", liveAccountMode.uppercase(), "Exness", if (liveAccountMode == "demo") Color(0xFF6BBEFF) else Color(0xFFFFC36B), Modifier.weight(1f))
+                        UiMetricCard("الحساب", if (liveAccountMode == "real") "حقيقي" else "تجريبي", "Exness", if (liveAccountMode == "demo") Color(0xFF6BBEFF) else Color(0xFFFFC36B), Modifier.weight(1f))
                         UiMetricCard("الموافقة", if (realAutoExecuteWithoutApproval) "تلقائي" else "يدوي", "قبل التنفيذ", if (realAutoExecuteWithoutApproval) Color(0xFFFFC36B) else Color(0xFF42DDAA), Modifier.weight(1f))
                     }
-                    Text("جلسة واحدة نشطة بالتبادل؛ إعدادات وتقدم Demo وReal محفوظة بشكل مستقل.", style = MaterialTheme.typography.bodySmall)
+                    Text("جلسة واحدة نشطة بالتبادل؛ إعدادات وتقدم الحسابين التجريبي والحقيقي محفوظة بشكل مستقل.", style = MaterialTheme.typography.bodySmall)
                     Surface(shape = MaterialTheme.shapes.large, color = Color(0xFF082A2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF12C995))) {
                         Column(Modifier.fillMaxWidth().padding(12.dp)) {
                             Text("حساب التنفيذ", fontWeight = FontWeight.Bold, color = Color(0xFF35E6A7))
@@ -1918,7 +1919,7 @@ private fun TradeDashboard() {
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text("المسح والتحسين التلقائي", fontWeight = FontWeight.Bold, color = Color(0xFF35E6A7))
                             Text("كل أدوات Exness المدعومة عبر Trader API • 1m، 5m، 15m، 1h", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("تُراجع نتائج Demo ومراجعات AI تلقائيًا. تبقى تغييرات الإعدادات خاضعة لشروط التعلّم والتحقق قبل اعتمادها.",
+                            Text("تُراجع نتائج الحساب التجريبي ومراجعات الذكاء الاصطناعي تلقائيًا. تبقى تغييرات الإعدادات خاضعة لشروط التعلّم والتحقق قبل اعتمادها.",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -1937,7 +1938,7 @@ private fun TradeDashboard() {
                             modifier = Modifier.fillMaxWidth()
                         )
                     } else {
-                        Text("حساب Demo بيشتغل بمفتاح التطبيق والتأكيد، من غير رمز تنفيذ.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF70E8C0))
+                        Text("الحساب التجريبي بيشتغل بمفتاح التطبيق والتأكيد، من غير رمز تنفيذ.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF70E8C0))
                     }
                     Text(
                         "رمز تأكيد التداول منفصل عن TSL_ADMIN_TOKEN وTSL_API_TOKEN، ولا يُستخدم لإدارة إعدادات الخادم.",
@@ -1982,7 +1983,7 @@ private fun TradeDashboard() {
                                 if (liveAccountMode == "real") showLiveActivationConfirm = true
                                 else armLiveSession()
                             },
-                        ) { Text("تفعيل محرك ${if (liveAccountMode == "real") "Real" else "Demo"}") }
+                        ) { Text(if (liveAccountMode == "real") "تفعيل المحرك الحقيقي" else "تفعيل المحرك التجريبي") }
                         OutlinedButton(enabled = false, onClick = { }) { Text("المحرك متوقف") }
                     }
                 }
@@ -2057,7 +2058,7 @@ private fun TradeDashboard() {
     if (showLiveActivationConfirm) {
         AlertDialog(
             onDismissRequest = { if (!liveBusy) showLiveActivationConfirm = false },
-            title = { Text("تأكيد تفعيل حساب Exness ${liveAccountMode.uppercase()}") },
+            title = { Text(if (liveAccountMode == "real") "تأكيد تفعيل الحساب الحقيقي" else "تأكيد تفعيل الحساب التجريبي") },
             text = {
                 Column(
                     Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
@@ -2068,7 +2069,7 @@ private fun TradeDashboard() {
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFFC36B)),
                         modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("حساب Exness ${liveAccountMode.uppercase()}", fontWeight = FontWeight.Bold, color = Color(0xFFFFD27A))
+                            Text(if (liveAccountMode == "real") "حساب Exness الحقيقي" else "حساب Exness التجريبي", fontWeight = FontWeight.Bold, color = Color(0xFFFFD27A))
                             Text(if (liveAccountMode == "demo") "تشغيل حساب Demo الفعلي على وسيط Exness التجريبي مع موافقة قبل كل صفقة." else "تشغيل Real بعد اجتياز جميع بوابات الخادم والمخاطر.",
                                 style = MaterialTheme.typography.bodySmall, color = Color(0xFFD8E5F0))
                         }
@@ -2090,7 +2091,7 @@ private fun TradeDashboard() {
                 Button(enabled = !liveBusy, onClick = {
                     showLiveActivationConfirm = false
                     armLiveSession()
-                }) { Text("أؤكد تفعيل ${liveAccountMode.uppercase()}") }
+                }) { Text(if (liveAccountMode == "real") "أؤكد تفعيل الحساب الحقيقي" else "أؤكد تفعيل الحساب التجريبي") }
             },
             dismissButton = {
                 TextButton(onClick = { showLiveActivationConfirm = false }, enabled = !liveBusy) {
@@ -2103,6 +2104,10 @@ private fun TradeDashboard() {
 
 }
 
+
+/** An account mode written in Arabic, so no status line mixes a Latin label into a sentence. */
+private fun arabicModeLabel(mode: String): String =
+    if (mode.trim().lowercase() == "real") "الحقيقي" else "التجريبي"
 
 private fun tslScreenTitle(route: String): String = when (route) {
     "ai" -> "محادثة الذكاء"

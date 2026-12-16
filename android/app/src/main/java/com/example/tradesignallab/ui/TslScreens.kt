@@ -210,7 +210,7 @@ fun TslHomeScreen(
             TslSpacer(6)
             if (realLocked) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TslPill("Real مقفول من الخادم", TslColors.Warn)
+                    TslPill("الحساب الحقيقي مقفول من الخادم", TslColors.Warn)
                     Spacer(Modifier.width(8.dp))
                     TslBody(realLockNote.ifBlank { "التنفيذ الحقيقي مقفول لحد ما بوابات الجاهزية تتستوفى." }, color = TslColors.TextSecondary)
                 }
@@ -231,7 +231,7 @@ fun TslHomeScreen(
                 )
             }
             TslSpacer(6)
-            TslLabel("Demo بيتفعّل بضغطة واحدة من الكارت، وReal بيفتح شاشة الرمز والفحوص قبل أي صفقة.")
+            TslLabel("الحساب التجريبي بيتفعّل بضغطة واحدة من الكارت، والحساب الحقيقي بيفتح شاشة الرمز والفحوص قبل أي صفقة.")
             if (controlNote.isNotBlank()) {
                 TslSpacer(6)
                 TslBody(controlNote, color = TslColors.Warn)
