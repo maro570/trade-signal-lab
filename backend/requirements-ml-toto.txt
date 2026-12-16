@@ -2,5 +2,5 @@
 # matplotlib, which toto2 imports, needs Pillow; without it the import fails
 # with ModuleNotFoundError: No module named PIL.
 toto-models>=1.0.0
-torch>=2.5
+torch>=2.15.0
 pillow>=10

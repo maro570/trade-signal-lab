@@ -1,2 +1,2 @@
 tirex-ts>=0.1.0
-torch>=2.2
+torch>=2.15.0
