@@ -44,6 +44,9 @@ class HomeCardScreenshotTest {
         .put("open_positions", JSONArray())
 
     private fun render(armed: Boolean, fileName: String) {
+        // The card carries progress animations that never settle, so the test clock is
+        // driven by hand: waitForIdle with an auto-advancing clock never returns.
+        compose.mainClock.autoAdvance = false
         compose.setContent {
             MaterialTheme {
                 Surface(color = Color(0xFF050D17), modifier = Modifier.fillMaxSize()) {
@@ -86,7 +89,8 @@ class HomeCardScreenshotTest {
                 }
             }
         }
-        compose.waitForIdle()
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeBy(500)
         val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
         val dir = File("build/test-results/testDebugUnitTest/screenshots").apply { mkdirs() }
         FileOutputStream(File(dir, fileName)).use {
