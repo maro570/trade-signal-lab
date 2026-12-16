@@ -109,6 +109,7 @@ def get_config() -> dict[str, Any]:
         changed = False
         migrated_minimum = False
         retired_engines = False
+        seeded_engines = False
         global_rules = raw.get("global")
         if isinstance(global_rules, dict) and global_rules.get("minimum_active_engines") != len(ENGINE_IDS):
             # A row written when fewer engines existed can carry a lower gate. The
@@ -128,6 +129,18 @@ def get_config() -> dict[str, Any]:
                 stored_engines.pop(retired, None)
                 changed = True
                 retired_engines = True
+            # The mirror case: an engine approved after this row was written is
+            # absent from it. Seed it with defaults here, because the validator
+            # requires the full inventory, so without this the row can never be
+            # saved again and the app cannot show or edit the new engine.
+            for engine_id in ENGINE_IDS:
+                if engine_id not in stored_engines:
+                    stored_engines[engine_id] = {
+                        "enabled": True, "weight": 1.0,
+                        "timeframes": list(TIMEFRAMES),
+                    }
+                    changed = True
+                    seeded_engines = True
         for engine in raw.get("engines", {}).values():
             frames = engine.get("timeframes", [])
             for frame in TIMEFRAMES:
@@ -147,6 +160,7 @@ def get_config() -> dict[str, Any]:
             reasons = [name for name, happened in (
                 ("minimum_active_engines_migrated_to_eight", migrated_minimum),
                 ("retired_engines_removed_from_config", retired_engines),
+                ("approved_engine_seeded_into_config", seeded_engines),
             ) if happened] or ["timeframe_scope_sync_to_catalog"]
             db.execute("INSERT INTO engine_config_history VALUES(?,?,?,?)",
                        (revision, encoded, now, ",".join(reasons)))

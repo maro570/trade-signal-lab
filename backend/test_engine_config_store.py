@@ -111,3 +111,36 @@ def test_stored_row_naming_the_retired_engine_is_migrated_not_refused(tmp_path, 
     # The migrated row is saveable again instead of failing on an inventory mismatch.
     saved = store.save_config({"global": migrated["global"], "engines": migrated["engines"]}, 8)
     assert saved["revision"] == 9
+
+
+def test_seven_engine_row_gains_the_new_engine_and_stays_saveable(tmp_path, monkeypatch):
+    """A row written when seven were approved must gain the eighth, not stay stuck."""
+    db_path = tmp_path / "engine.sqlite3"
+    monkeypatch.setenv("TSL_ENGINE_CONFIG_DB_PATH", str(db_path))
+    store.get_config()  # creates the schema
+    import json, sqlite3
+    seven = tuple(engine for engine in store.ENGINE_IDS if engine != "flowstate_r1")
+    stored = {
+        "global": {"minimum_active_engines": 7, "maximum_dispersion_pct": 2.0},
+        "engines": {key: {"enabled": True, "weight": 1.0, "timeframes": ["1m", "5m"]}
+                    for key in seven},
+    }
+    db = sqlite3.connect(db_path)
+    db.execute("UPDATE engine_config SET revision=?, config_json=?, updated_at=? WHERE singleton=1",
+               (2, json.dumps(stored, sort_keys=True), "2026-12-16T16:00:00+00:00"))
+    db.commit()
+    db.close()
+
+    migrated = store.get_config()
+
+    assert set(migrated["engines"]) == set(store.ENGINE_IDS)
+    assert migrated["engines"]["flowstate_r1"] == {
+        "enabled": True, "weight": 1.0, "timeframes": ["1m", "5m", "15m", "1h"]}
+    assert migrated["global"]["minimum_active_engines"] == len(store.ENGINE_IDS)
+    assert migrated["revision"] == 3
+    reasons = store.history(3)[0]["reason"]
+    assert "approved_engine_seeded_into_config" in reasons
+    # The settings screen can now save the row it was given.
+    saved = store.save_config({"global": migrated["global"], "engines": migrated["engines"]}, 3)
+    assert saved["revision"] == 4
+    assert "flowstate_r1" in saved["engines"]
