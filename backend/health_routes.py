@@ -73,4 +73,15 @@ def health():
         "uptime_seconds": max(0, int(time.monotonic() - _STARTED_MONOTONIC)),
         "journal": _journal_health(),
         "last_reconciliation": _reconciliation_health(),
+        "engine_memory_record": _engine_memory_record_health(),
     }
+
+
+def _engine_memory_record_health() -> dict:
+    """Written and failed counts, so an empty memory record is not mistaken for health."""
+    try:
+        from eight_engine_runtime import memory_record_status
+        return memory_record_status()
+    except Exception as exc:  # noqa: BLE001 - health must still answer
+        return {"healthy": False, "written": 0, "failed": 0, "path": "",
+                "last_error": type(exc).__name__ + ": " + str(exc)[:120]}

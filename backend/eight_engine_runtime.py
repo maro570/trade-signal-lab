@@ -4,7 +4,7 @@ All model imports and weights stay in their dedicated Blitz virtualenvs. This
 module returns research forecasts only; it cannot authorize or send an order.
 """
 from __future__ import annotations
-import json, math, os, subprocess, time, threading
+import json, logging, math, os, subprocess, time, threading
 from datetime import datetime, timezone
 import engine_config_store
 import local_ai_runtime
@@ -47,6 +47,11 @@ ENGINE_PEAK_RSS_MB = {
     "sundial_base_128m": 1626,
 }
 _ENSEMBLE_LOCK = threading.Lock()
+_LOGGER = logging.getLogger(__name__)
+# Written and failed counts exist so an absent memory record can be told apart
+# from a record that could never be written: the status is readable from /health.
+_MEMORY_RECORD_STATE = {"path": "", "written": 0, "failed": 0,
+                        "last_error": "", "last_failure_at": ""}
 
 def _validated_candles(candles: list[Any]) -> list[dict[str, Any]]:
     if len(candles) < 512:
@@ -113,14 +118,34 @@ def engine_memory_record_path() -> Path:
 
 
 def record_engine_memory_event(record: dict[str, Any]) -> None:
-    """Append one memory event. A failed write never fails an engine run."""
+    """Append one memory event.
+
+    A failed write never fails an engine run, but it is never silent either: the
+    reason goes to the app log and the failure counter that /health reports, so
+    an empty record can be told apart from a record that could not be written.
+    """
+    path = engine_memory_record_path()
+    _MEMORY_RECORD_STATE["path"] = str(path)
     try:
-        path = engine_memory_record_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(record, separators=(",", ":"), default=str) + "\n")
-    except OSError:
-        pass
+    except OSError as exc:
+        _MEMORY_RECORD_STATE["failed"] += 1
+        _MEMORY_RECORD_STATE["last_error"] = type(exc).__name__ + ": " + str(exc)[:200]
+        _MEMORY_RECORD_STATE["last_failure_at"] = datetime.now(timezone.utc).isoformat()
+        _LOGGER.error("engine memory record write failed for %s at %s: %s",
+                      record.get("engine_id", "unknown"), path, _MEMORY_RECORD_STATE["last_error"])
+        return
+    _MEMORY_RECORD_STATE["written"] += 1
+
+
+def memory_record_status() -> dict[str, Any]:
+    """How the memory record is doing, for a status read to expose."""
+    status = dict(_MEMORY_RECORD_STATE)
+    status["path"] = status["path"] or str(engine_memory_record_path())
+    status["healthy"] = status["failed"] == 0
+    return status
 
 
 def run_engine_forecast(engine_id: str, candles: list[Any], timeframe: str,
@@ -490,4 +515,5 @@ def run_eight_engine_ensemble(candles: list[Any], timeframe: str,
         _ENSEMBLE_LOCK.release()
     if isinstance(result, dict):
         result["local_ai_coordination"] = coordination
+        result["memory_record"] = memory_record_status()
     return result
