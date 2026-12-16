@@ -3283,6 +3283,16 @@ def _scan_slot_can_continue(outcome: Any) -> bool:
                    ("rate_limited", "cooldown", "halted", "unavailable_fail_closed"))
 
 
+def _cycle_seconds_field(cycle_started: float) -> dict[str, str]:
+    """The measured duration of one cycle, as the status payload reads it.
+
+    Written on every way a cycle can end. It used to be written only by done(), so an account
+    whose cycles all ended in a consensus wait reported a null estimate forever even though the
+    cycles were taking exactly as long as any other.
+    """
+    return {"scan_last_cycle_seconds": format(time.monotonic() - cycle_started, ".1f")}
+
+
 def _auto_live_cycle() -> dict:
     """Run one serialized account cycle with matching isolated engine and strategy settings."""
     from contextlib import ExitStack
@@ -3343,8 +3353,8 @@ def _auto_live_cycle_for_active_account() -> dict:
 
     def done(decision: str, reason: str, candle_ts: Optional[int] = None,
              advance: bool = False):
-        fields = {"last_decision": decision, "last_reason": reason[:200], "last_run_at": now,
-                  "scan_last_cycle_seconds": format(time.monotonic() - cycle_started, ".1f")}
+        fields = {"last_decision": decision, "last_reason": reason[:200], "last_run_at": now}
+        fields.update(_cycle_seconds_field(cycle_started))
         if candle_ts is not None and not scan_context:
             fields["last_candle_ts"] = candle_ts
         auto_live.set_state(**fields)
@@ -3708,7 +3718,11 @@ def _auto_live_cycle_for_active_account() -> dict:
                 "orders_sent": False,
             }
         reason = "consensus_wait:" + ",".join(consensus.get("blockers", []))
-        auto_live.set_state(last_decision="WAIT", last_reason=reason[:200], last_run_at=now)
+        # The cycle took just as long to decide WAIT as it would to decide anything else, and
+        # done() is the only other place that writes this. Without it here the sweep estimate
+        # stays null forever on an account whose every cycle is a consensus wait.
+        auto_live.set_state(last_decision="WAIT", last_reason=reason[:200], last_run_at=now,
+                            **_cycle_seconds_field(cycle_started))
         return {"decision":"WAIT","reason":reason,"consensus":consensus,
                 "execution":"no_order_submitted","candidate_created":False,
                 "orders_sent":False}
