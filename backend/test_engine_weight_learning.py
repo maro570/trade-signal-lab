@@ -12,7 +12,7 @@ def test_no_engine_weight_changes_without_comparable_forward_evidence():
     current = _config()
     proposed, suggestions = learning.suggest_engine_weights([], current)
     assert proposed == current
-    assert len(suggestions) == 7
+    assert len(suggestions) == 8
     assert all(item["action"] == "hold_insufficient_comparable_forward_samples" for item in suggestions)
 
 

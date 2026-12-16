@@ -3,18 +3,18 @@ import pytest
 from decision_fusion import fuse_research_decisions
 
 
-def _engine(direction="BUY", complete=True, count=7, failures=None):
+def _engine(direction="BUY", complete=True, count=8, failures=None):
     source = {"instrument": "EURUSD", "timeframe": "5m", "candle_timestamp": 1700000000,
               "candle_count": 512, "config_revision": 3, "finished_at": "2026-12-14T18:00:00+00:00"}
     engine_ids = (
         "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
-        "toto_2_22m", "toto_2_4m", "tirex"
+        "toto_2_22m", "toto_2_4m", "tirex", "flowstate_r1"
     )
     return {
         "complete": complete,
-        "engines_expected": 7,
+        "engines_expected": 8,
         "engines_succeeded": count,
-        "minimum_active_engines": 7,
+        "minimum_active_engines": 8,
         "active_engine_ids": list(engine_ids),
         "engines": [{"engine_id": engine_id, "source": dict(source)} for engine_id in engine_ids[:count]],
         "source": source,
@@ -49,7 +49,7 @@ def test_fusion_waits_when_engine_batch_is_incomplete():
         _strategy(),
     )
     assert result["direction"] == "WAIT"
-    assert "seven_engine_batch_incomplete_or_invalid_inventory" in result["blockers"]
+    assert "eight_engine_batch_incomplete_or_invalid_inventory" in result["blockers"]
 
 
 def test_fusion_rejects_duplicate_or_unapproved_engine_inventory():
@@ -75,7 +75,7 @@ def test_fusion_waits_when_directions_disagree():
 
 def test_fusion_waits_for_non_actionable_directions():
     cases = [
-        ("WAIT", "BUY", "trend", "seven_engine_direction_not_actionable"),
+        ("WAIT", "BUY", "trend", "eight_engine_direction_not_actionable"),
         ("BUY", "WAIT", "trend", "strategy_direction_not_actionable"),
     ]
     for engine_direction, strategy_direction, regime, expected_blocker in cases:
@@ -110,7 +110,7 @@ def test_fusion_rejects_five_engine_subset_even_if_report_claims_complete():
     assert result["direction"] == "WAIT"
     assert result["engine_count"] == 5
     assert result["engine_inventory_valid"] is False
-    assert "seven_engine_batch_incomplete_or_invalid_inventory" in result["blockers"]
+    assert "eight_engine_batch_incomplete_or_invalid_inventory" in result["blockers"]
     assert result["live_eligible"] is False
 
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Trade Signal Lab: comprehensive, non-destructive setup audit for 7 engines + 6 strategies.
+"""Trade Signal Lab: comprehensive, non-destructive setup audit for 8 engines + 6 strategies.
 
 Run on Blitz only: python /app/backend/TSL_COMPREHENSIVE_ENGINE_SETUP.py
 No installs, downloads, deletions, model imports, synthetic candles, historical tests,
@@ -31,6 +31,7 @@ ENGINES = (
     ("toto_2_22m","toto","toto-2.0-22m",("toto2",)),
     ("toto_2_4m","toto","toto-2.0-4m",("toto2",)),
     ("tirex","tirex","tirex",("tirex",)),
+    ("flowstate_r1","granite","granite-timeseries-flowstate-v1",("tsfm_public",)),
 )
 STRATEGIES = (
     "ema_directional_efficiency_trend",

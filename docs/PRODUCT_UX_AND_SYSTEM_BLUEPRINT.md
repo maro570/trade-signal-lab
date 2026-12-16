@@ -101,7 +101,7 @@ Unknown provenance is not treated as Demo. A successful Cloudflare edge health p
 ## System integration boundaries
 
 - Exness is the only broker integration in scope.
-- Preserve exactly seven approved engines: chronos_bolt_tiny, chronos_2, granite_ttm_r2, kronos_mini, toto_2_22m, toto_2_4m, tirex. sundial_base_128m is excluded: it cannot produce a valid forecast from real candles at any memory headroom.
+- Preserve exactly eight approved engines: chronos_bolt_tiny, chronos_2, granite_ttm_r2, kronos_mini, toto_2_22m, toto_2_4m, tirex, flowstate_r1. sundial_base_128m is excluded: it cannot produce a valid forecast from real candles at any memory headroom.
 - Preserve exactly six strategy families: bollinger_rsi_mean_reversion, donchian_atr_breakout, ema_directional_efficiency_trend, liquidity_sweep_reversal, macd_roc_momentum, volatility_expansion.
 - Keep inference sequential and CPU-isolated within the existing memory budget; do not download or load additional large models without measured headroom.
 - Keep model weights, journals, research databases, reports, and user data on durable storage.

@@ -21,7 +21,7 @@ def test_engine_forecasts_are_journaled_once_and_resolved_on_future_closed_candl
     monkeypatch.setenv("TSL_RESEARCH_DB", str(tmp_path / "forward.sqlite3"))
     candles = _candles()
     report = {
-        "complete": True, "engines_expected": 7, "engines_succeeded": 7,
+        "complete": True, "engines_expected": 8, "engines_succeeded": 8,
         "engines": [
             {"engine_id": "chronos_bolt_tiny", "forecast_close": [10.6, 10.7, 10.8]},
             {"engine_id": "chronos_2", "forecast_close": [10.6, 10.7, 10.8]},
@@ -30,6 +30,7 @@ def test_engine_forecasts_are_journaled_once_and_resolved_on_future_closed_candl
             {"engine_id": "toto_2_22m", "forecast_close": [10.6, 10.7, 10.8]},
             {"engine_id": "toto_2_4m", "forecast_close": [10.6, 10.7, 10.8]},
             {"engine_id": "tirex", "forecast_close": [10.5, 10.6, 10.7]},
+            {"engine_id": "flowstate_r1", "forecast_close": [10.6, 10.7, 10.8]},
         ],
     }
 
@@ -38,9 +39,9 @@ def test_engine_forecasts_are_journaled_once_and_resolved_on_future_closed_candl
     second = record_engine_ensemble_forecasts(
         symbol="EURUSD", timeframe="1m", candles=candles, ensemble=report, account_mode="demo")
 
-    assert first["recorded"] == 21
+    assert first["recorded"] == 24
     assert second["recorded"] == 0
-    assert second["duplicates_or_existing"] == 21
+    assert second["duplicates_or_existing"] == 24
 
     target_ts = candles[-1]["timestamp"]
     future = [
@@ -56,7 +57,7 @@ def test_engine_forecasts_are_journaled_once_and_resolved_on_future_closed_candl
     resolved = record_engine_ensemble_forecasts(
         symbol="EURUSD", timeframe="1m",
         candles=candles + future, ensemble={"engines": []}, account_mode="demo")
-    assert resolved["resolved"] == 21
+    assert resolved["resolved"] == 24
 
     chronos = performance_report(symbol="EURUSD", timeframe="1m", model="chronos_2",
                                   horizon_candles=3)
@@ -239,10 +240,10 @@ def test_verified_batch_does_not_collide_with_legacy_partial_source_keys(monkeyp
     )
     engine_ids = (
         "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
-        "toto_2_22m", "toto_2_4m", "tirex",
+        "toto_2_22m", "toto_2_4m", "tirex", "flowstate_r1",
     )
     ensemble = {
-        "complete": True, "engines_expected": 7, "engines_succeeded": 7,
+        "complete": True, "engines_expected": 8, "engines_succeeded": 8,
         "engines": [{"engine_id": engine, "forecast_close": [10.2, 10.3, 10.4]}
                     for engine in engine_ids],
     }
@@ -252,7 +253,7 @@ def test_verified_batch_does_not_collide_with_legacy_partial_source_keys(monkeyp
         account_mode="demo",
     )
 
-    assert result["recorded"] == 21
+    assert result["recorded"] == 24
     assert result["duplicates_or_existing"] == 0
     with forecast_monitor._connect() as db:
         rows = db.execute(

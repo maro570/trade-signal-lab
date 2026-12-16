@@ -5,7 +5,7 @@ inference runtime, or provider secrets.
 
 ## Read-only tools
 The local chat gateway advertises a closed allowlist: system overview, engine configuration,
-strategy configuration, forward-only engine accuracy for the seven approved engines on 1m/5m/15m/30m/1h/4h,
+strategy configuration, forward-only engine accuracy for the eight approved engines on 1m/5m/15m/30m/1h/4h,
 Demo learning metrics, sanitized Real activity, and AI provider/quota health. Unknown tools and non-empty arguments are rejected. No credentials, arbitrary files,
 broker clients, order execution, risk-limit changes, or configuration writes are exposed.
 

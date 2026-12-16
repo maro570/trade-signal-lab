@@ -12,6 +12,7 @@
 | toto_2_4m | Datadog Toto 2.0 4M | Apache-2.0 | بطاقة النموذج الرسمية |
 | tirex | NX-AI TiRex | NXAI Community License | راجع شروط الاستخدام التجاري وإعادة التوزيع؛ ليست Apache/MIT |
 | sundial_base_128m | THUML Sundial Base 128M | Apache-2.0 | مستبعد من المجموعة المعتمدة (2026-12-16): لا ينتج توقعًا صالحًا من شموع حقيقية |
+| flowstate_r1 | IBM Granite FlowState r1 | Apache-2.0 | بطاقة النموذج الرسمية |
 
 ## روابط بطاقات النماذج
 

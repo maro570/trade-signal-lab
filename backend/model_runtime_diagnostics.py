@@ -59,7 +59,7 @@ def _row(key: str, spec: dict[str, Any]) -> dict[str, Any]:
         "inference_tested_here":False,"execution":"research_only_no_broker_orders"}
 
 
-ACTIVE_SEVEN_ENGINE_ARTIFACTS = (
+ACTIVE_EIGHT_ENGINE_ARTIFACTS = (
     ("chronos_bolt_tiny", "chronos", "chronos-bolt-tiny"),
     ("chronos_2", "chronos", "chronos-2"),
     ("granite_ttm_r2", "granite", "granite-ttm-r2"),
@@ -67,16 +67,17 @@ ACTIVE_SEVEN_ENGINE_ARTIFACTS = (
     ("toto_2_22m", "toto", "toto-2.0-22m"),
     ("toto_2_4m", "toto", "toto-2.0-4m"),
     ("tirex", "tirex", "tirex"),
+    ("flowstate_r1", "granite", "granite-timeseries-flowstate-v1"),
 )
 
 
-def _active_seven_engine_artifacts() -> list[dict[str, Any]]:
+def _active_eight_engine_artifacts() -> list[dict[str, Any]]:
     """Check the agreed on-disk environments/checkpoints without importing models."""
     app = Path("/app")
     env_root = app / "data" / "tsl-ml-runtime" / "model-envs"
     model_root = app / "data" / "models"
     rows = []
-    for engine_id, environment, checkpoint_name in ACTIVE_SEVEN_ENGINE_ARTIFACTS:
+    for engine_id, environment, checkpoint_name in ACTIVE_EIGHT_ENGINE_ARTIFACTS:
         python = env_root / environment / "bin" / "python"
         checkpoint = model_root / checkpoint_name
         weight_suffixes = {".safetensors", ".bin", ".pt", ".pth", ".ckpt"}
@@ -117,8 +118,8 @@ def _active_seven_engine_artifacts() -> list[dict[str, Any]]:
 def model_runtime_status() -> dict[str, Any]:
     return {"runtime":{"python":platform.python_version(),"platform":platform.platform()},
         "models":[_row(k,v) for k,v in MODELS.items()],
-        "active_seven_engines":_active_seven_engine_artifacts(),
-        "active_seven_engine_policy":"Filesystem readiness only. Artifact presence does not prove inference, forecast quality, ensemble calibration, or Exness execution readiness.",
+        "active_eight_engines":_active_eight_engine_artifacts(),
+        "active_eight_engine_policy":"Filesystem readiness only. Artifact presence does not prove inference, forecast quality, ensemble calibration, or Exness execution readiness.",
         "policy":"Offline preflight only: no package installation, network request, model download, or inference. Checkpoint cache hints are not verification.","execution":"research_only_no_broker_orders"}
 
 def model_preflight(model_id: str, candle_count: int, timeframe: str) -> dict[str, Any]:

@@ -38,7 +38,7 @@ def stub_local_paths(monkeypatch, tmp_path):
 
 
 def test_approved_engine_set_matches_what_the_runtime_can_load():
-    assert len(runtime.ENGINE_IDS) == 7
+    assert len(runtime.ENGINE_IDS) == 8
     assert set(runtime.ENGINE_IDS) == set(decision_fusion.APPROVED_ENGINE_IDS)
     assert set(runtime.ENGINE_PEAK_RSS_MB) == set(runtime.ENGINE_IDS)
 
@@ -46,7 +46,7 @@ def test_approved_engine_set_matches_what_the_runtime_can_load():
 def test_sundial_is_not_an_approved_engine():
     """It cannot forecast real candles at any headroom, so it must not be counted."""
     assert "sundial_base_128m" not in runtime.ENGINE_IDS
-    assert len(runtime.ENGINE_IDS) == 7
+    assert len(runtime.ENGINE_IDS) == 8
 
 
 def test_every_approved_engine_has_a_worker_code_path():
@@ -186,6 +186,20 @@ def test_health_exposes_the_memory_record_status():
     body = TestClient(main.app).get("/health").json()
     assert "engine_memory_record" in body
     assert set(body["engine_memory_record"]) == {"writing", "healthy"}
+
+
+def test_memory_record_says_whether_a_run_came_from_the_app_or_a_harness(tmp_path, monkeypatch):
+    """A hand-run harness must never look like a deployed-app engine failure."""
+    import json as _json
+    path = tmp_path / "memory.jsonl"
+    monkeypatch.setenv("TSL_ENGINE_MEMORY_RECORD_PATH", str(path))
+    monkeypatch.delenv("TSL_ENGINE_RUN_ORIGIN", raising=False)
+    runtime.record_engine_memory_event({"event": "over_commit_run", "engine_id": "chronos_2"})
+    monkeypatch.setenv("TSL_ENGINE_RUN_ORIGIN", "harness")
+    runtime.record_engine_memory_event({"event": "over_commit_run", "engine_id": "chronos_2"})
+    lines = [_json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    assert [line["run_origin"] for line in lines] == ["deployed_app", "harness"]
+    assert all(line["engine_id"] == "chronos_2" for line in lines)
 
 
 def test_batch_runs_the_largest_measured_peak_first():

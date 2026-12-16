@@ -44,9 +44,9 @@ def test_auto_live_start_defaults_to_demo_account():
     assert "account_mode" not in AutoLiveStartRequest(confirm=True).model_fields_set
 
 def test_active_eight_engine_registry_has_explicit_weight_licenses():
-    from model_registry import ACTIVE_SEVEN_ENGINES
+    from model_registry import ACTIVE_EIGHT_ENGINES
 
-    assert len(ACTIVE_SEVEN_ENGINES) == 7
-    assert all(item.get("license") and item.get("license_source") for item in ACTIVE_SEVEN_ENGINES)
-    tirex = next(item for item in ACTIVE_SEVEN_ENGINES if item["id"] == "tirex")
+    assert len(ACTIVE_EIGHT_ENGINES) == 8
+    assert all(item.get("license") and item.get("license_source") for item in ACTIVE_EIGHT_ENGINES)
+    tirex = next(item for item in ACTIVE_EIGHT_ENGINES if item["id"] == "tirex")
     assert "Community" in tirex["license"]

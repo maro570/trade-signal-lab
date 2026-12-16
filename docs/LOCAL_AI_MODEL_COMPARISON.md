@@ -32,7 +32,7 @@ It cannot place, close, or modify orders; access Exness credentials; execute she
 
 ## Deterministic safety rules
 
-- All seven approved engines must succeed on at least 512 recent chronological candles.
+- All eight approved engines must succeed on at least 512 recent chronological candles.
 - Any stale/missing data, engine failure, disagreement, invalid costs, or failed risk check means WAIT.
 - The model may explain or recommend WAIT; it must never upgrade or override a deterministic WAIT.
 - Exness is the only broker scope.
