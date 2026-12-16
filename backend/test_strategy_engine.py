@@ -97,3 +97,59 @@ def test_disabled_strategy_keeps_its_family_visible_without_voting():
         "direction": "WAIT", "weighted_strength": 0.0
     }
     assert result["family_vote_count"] == 6
+
+
+def _bar(open_price, high, low, close):
+    return {"open": open_price, "high": high, "low": low, "close": close}
+
+
+def _quiet_then(wide_bar):
+    """Seventy flat bars, then one bar whose shape is the thing under test."""
+    return [_bar(1.1, 1.1005, 1.0995, 1.1) for _ in range(70)] + [wide_bar]
+
+
+def _signal(result, name):
+    return next(item for item in result["strategy_signals"] if item["strategy"] == name)
+
+
+def test_volatility_expansion_votes_without_a_channel_breakout():
+    """It used to reuse the Donchian result, so it could only echo channel_breakout.
+
+    This bar expands its range well above the recent mean and closes at its high while
+    staying inside the prior 20-candle channel, so the expansion family has a setup and
+    the breakout family does not.
+    """
+    wide = _bar(1.0986, 1.1002, 1.0985, 1.0999)
+    result = evaluate_strategies(_quiet_then(wide), "5m")
+    assert result["market_regime"] == "range"
+    assert _signal(result, "donchian_atr_breakout")["direction"] == "WAIT"
+    expansion = _signal(result, "volatility_expansion")
+    assert expansion["direction"] == "BUY"
+    assert expansion["weighted_strength"] == 2.0
+
+
+def test_volatility_expansion_can_oppose_the_breakout_family():
+    """The two families are independent votes now, so they can disagree.
+
+    The bar closes above the prior 20-candle channel, which the breakout family reads as
+    a BUY, and closes in the bottom quarter of its own range, which the expansion family
+    reads as a SELL. Before the split the expansion family could only repeat the breakout.
+    """
+    rising = [_bar(1.150 + i * 0.001, 1.1505 + i * 0.001, 1.1495 + i * 0.001,
+                   1.150 + i * 0.001) for i in range(70)]
+    result = evaluate_strategies(rising + [_bar(1.2205, 1.2230, 1.2190, 1.2199)], "5m")
+    assert result["market_regime"] == "trend"
+    assert _signal(result, "donchian_atr_breakout")["direction"] == "BUY"
+    assert _signal(result, "volatility_expansion")["direction"] == "SELL"
+
+
+def test_volatility_expansion_needs_a_decisive_close():
+    """An expansion candle that closes mid-range says nothing about direction."""
+    wide = _bar(1.0986, 1.1002, 1.0985, 1.09935)
+    result = evaluate_strategies(_quiet_then(wide), "5m")
+    assert _signal(result, "volatility_expansion")["direction"] == "WAIT"
+
+
+def test_volatility_expansion_needs_an_expansion():
+    result = evaluate_strategies(_quiet_then(_bar(1.1, 1.1005, 1.0995, 1.1)), "5m")
+    assert _signal(result, "volatility_expansion")["direction"] == "WAIT"

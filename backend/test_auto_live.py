@@ -850,3 +850,50 @@ def test_auto_cycle_still_refuses_a_dead_feed(tmp_path, monkeypatch):
     assert result["decision"] == "WAIT"
     assert result["reason"] == "market_data_stale"
     assert calls["engine"] == 0
+
+
+def _patch_scan_slot_cycle(monkeypatch, tmp_path):
+    """Just enough of the cycle to reach the scan slot decision."""
+    import main
+    import eight_engine_runtime
+
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "scan-slot.db"))
+    monkeypatch.setattr(main, "_auto_live_flags", lambda mode: None)
+    monkeypatch.setattr(main, "_verify_daily_loss_when_due", lambda client, mode: None)
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", type("FakeClient", (), {
+        "from_profile": classmethod(lambda cls, mode: cls())}))
+    monkeypatch.setattr(main, "_auto_scan_universe", lambda client, mode: ["EURUSD"])
+    monkeypatch.setattr(eight_engine_runtime, "memory_headroom_mb", lambda: 2048)
+    fetches = []
+    monkeypatch.setattr(main, "_auto_live_candles", lambda *a, **k: fetches.append((a, k)) or [])
+    return main, fetches
+
+
+def test_a_scan_slot_that_cannot_have_a_new_candle_skips_before_the_fetch(tmp_path, monkeypatch):
+    import time
+    from scan_universe import newest_closed_candle_ts
+
+    main, fetches = _patch_scan_slot_cycle(monkeypatch, tmp_path)
+    newest = newest_closed_candle_ts("1h", int(time.time()))
+    al.set_state(armed="1", account_mode="demo", instrument="EURUSD", timeframe="1h",
+                 scan_all="1", scan_cursor="3", scan_total="4",
+                 scan_candle_cursors='{"EURUSD|1h": %d}' % newest)
+    result = main._auto_live_cycle()
+    assert result["reason"] == "no_new_closed_candle_for_scanned_market"
+    assert fetches == []
+    # The slot still advances, so the sweep moves on instead of stalling on one pair.
+    assert al.get_state()["scan_cursor"] == "0"
+
+
+def test_a_scan_slot_that_is_due_fetches_its_candles(tmp_path, monkeypatch):
+    import time
+    from scan_universe import newest_closed_candle_ts
+
+    main, fetches = _patch_scan_slot_cycle(monkeypatch, tmp_path)
+    stale = newest_closed_candle_ts("1h", int(time.time())) - 3600
+    al.set_state(armed="1", account_mode="demo", instrument="EURUSD", timeframe="1h",
+                 scan_all="1", scan_cursor="3", scan_total="4",
+                 scan_candle_cursors='{"EURUSD|1h": %d}' % stale)
+    result = main._auto_live_cycle()
+    assert len(fetches) == 1
+    assert result["reason"] == "insufficient_closed_candles_for_eight_engine_pipeline"

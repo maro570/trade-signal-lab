@@ -1,6 +1,8 @@
 """The scan scope decides what a sweep costs, so its arithmetic is tested directly."""
 import pytest
 
+from timeframe_catalog import TIMEFRAMES
+
 from scan_universe import (
     CURATED_LIQUID_INSTRUMENTS,
     DEFAULT_SCAN_BATCH,
@@ -40,11 +42,11 @@ def test_curated_selection_keeps_its_priority_order():
 
 
 def test_a_symbol_the_account_does_not_offer_is_reported_not_substituted():
-    available = [symbol for symbol in FULL_UNIVERSE if symbol not in {"XAGUSD", "GBPJPY"}]
+    available = [symbol for symbol in FULL_UNIVERSE if symbol not in {"XAGUSD", "AUDUSD"}]
     selected, missing = select_scan_universe(available, "curated")
-    assert "XAGUSD" not in selected and "GBPJPY" not in selected
-    assert missing == ["GBPJPY", "XAGUSD"]
-    assert set(selected) == set(CURATED_LIQUID_INSTRUMENTS) - {"GBPJPY", "XAGUSD"}
+    assert "XAGUSD" not in selected and "AUDUSD" not in selected
+    assert missing == ["AUDUSD", "XAGUSD"]
+    assert set(selected) == set(CURATED_LIQUID_INSTRUMENTS) - {"AUDUSD", "XAGUSD"}
 
 
 def test_full_scope_keeps_every_instrument_the_account_offers():
@@ -77,8 +79,47 @@ def test_batching_only_removes_the_poll_gap_between_slots():
     assert batched < unbatched
 
 
+def test_every_curated_symbol_can_be_sized_on_a_usd_account():
+    """Sizing needs the quote currency to be the account currency.
+
+    auto_live.size_position refuses an instrument whose quote is not the account
+    currency, so a yen or Swiss cross can never reach an order on a USD account and
+    every slot spent on one is a slot not spent on an instrument that can trade.
+    """
+    assert CURATED_LIQUID_INSTRUMENTS == ("EURUSD", "GBPUSD", "AUDUSD", "NZDUSD",
+                                         "XAUUSD", "XAGUSD")
+    assert all(symbol.endswith("USD") for symbol in CURATED_LIQUID_INSTRUMENTS)
+
+
 def test_the_curated_sweep_is_measured_in_minutes_not_hours():
-    # 11 curated instruments across the four supported frames.
-    curated_slots = len(CURATED_LIQUID_INSTRUMENTS) * 4
-    assert curated_slots == 44
-    assert estimate_sweep_minutes(curated_slots, 150, 3, poll_seconds=30) < 180
+    # One slot per curated instrument per supported frame, both derived from the code.
+    curated_slots = len(CURATED_LIQUID_INSTRUMENTS) * len(TIMEFRAMES)
+    assert curated_slots == 24
+    assert estimate_sweep_minutes(curated_slots, 150, 3, poll_seconds=30) < 120
+
+
+def test_a_slot_is_due_only_when_its_frame_can_have_closed_a_candle():
+    from datetime import datetime, timezone
+    from scan_universe import newest_closed_candle_ts, slot_is_due
+
+    # 21:30:00 UTC. The 21:00 hourly candle is still open, so 20:00 is the newest closed.
+    now = int(datetime(2026, 12, 16, 21, 30, tzinfo=timezone.utc).timestamp())
+    assert newest_closed_candle_ts("1h", now) == now - 1800 - 3600
+    assert slot_is_due("1h", now - 1800 - 3600, now) is False
+    assert slot_is_due("1h", now - 1800 - 3600 - 3600, now) is True
+    # The 21:30 five-minute candle is still open; 21:25 is the newest closed one.
+    assert newest_closed_candle_ts("5m", now) == now - 300
+    assert slot_is_due("5m", now - 300, now) is False
+    assert slot_is_due("5m", now - 600, now) is True
+    # A one-minute frame closes every minute, so it is due one minute later.
+    assert slot_is_due("1m", now - 60, now + 60) is True
+
+
+def test_a_slot_never_evaluated_or_on_an_unknown_frame_is_always_due():
+    from datetime import datetime, timezone
+    from scan_universe import newest_closed_candle_ts, slot_is_due
+
+    now = int(datetime(2026, 12, 16, 21, 30, tzinfo=timezone.utc).timestamp())
+    assert slot_is_due("1h", 0, now) is True
+    assert newest_closed_candle_ts("4h", now) is None
+    assert slot_is_due("4h", now, now) is True

@@ -155,12 +155,18 @@ def evaluate_strategies(candles, timeframe: str, min_history: int = 60,
     add("macd_roc_momentum", momentum if regime in {"trend", "transition"} else None,
         "MACD signal agreement with five-candle rate of change", 1)
 
-    # 5. Volatility expansion: range expansion plus channel escape.
+    # 5. Volatility expansion: an expansion candle, judged on its own.
+    # It used to reuse the Donchian result, so it could only ever fire together with
+    # channel_breakout and in the same direction: a stricter copy of that family, not an
+    # independent vote. The direction now comes from where the expansion candle closes
+    # inside its own range, which needs no channel and no other family.
     recent_range = last["high"] - last["low"]
     prior_ranges = [x["high"] - x["low"] for x in rows[-15:-1]]
-    expansion = recent_range > 1.5 * (sum(prior_ranges) / len(prior_ranges)) and breakout is not None
-    add("volatility_expansion", breakout if expansion and atr_pct <= 0.02 else None,
-        "Current candle range expands above recent mean and confirms channel break", 2)
+    expansion = recent_range > 1.5 * (sum(prior_ranges) / len(prior_ranges))
+    close_position = ((last["close"] - last["low"]) / recent_range) if recent_range > 0 else 0.5
+    expansion_side = "BUY" if close_position >= 0.7 else "SELL" if close_position <= 0.3 else None
+    add("volatility_expansion", expansion_side if expansion and atr_pct <= 0.02 else None,
+        "Candle range expands above the recent mean and closes at one extreme of its own range", 2)
 
     # 6. Liquidity sweep: wick through prior swing then close back inside.
     sweep_low = last["low"] < lower and last["close"] > lower and (min(last["open"], last["close"]) - last["low"]) > 0.35 * atr
