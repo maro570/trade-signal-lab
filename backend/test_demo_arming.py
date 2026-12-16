@@ -69,3 +69,41 @@ def test_real_start_without_the_token_is_refused():
 def test_missing_mode_cannot_reach_the_demo_exemption():
     response = _client().post("/exness/live/auto/start", json={"confirm": True})
     assert response.status_code in {403, 422}
+
+
+def _arm_with_candidate(mode: str) -> str:
+    import json
+    import time
+
+    import auto_live
+
+    candidate_id = f"cand-{mode}-0001"
+    candidate = {
+        "candidate_id": candidate_id, "account_mode": mode, "instrument": "EURUSD",
+        "timeframe": "5m", "expires_at": int(time.time()) + 120, "candle_timestamp": 1,
+    }
+    auto_live.set_state(armed="1", account_mode=mode, research_only="0",
+                        pending_candidate=json.dumps(candidate),
+                        pending_expires_at=str(candidate["expires_at"]),
+                        pending_candidate_id=candidate_id)
+    return candidate_id
+
+
+def test_demo_candidate_approval_does_not_need_the_token():
+    candidate_id = _arm_with_candidate("demo")
+    response = _client().post("/exness/live/auto/approve",
+                              json={"candidate_id": candidate_id, "account_mode": "demo", "confirm": True})
+    assert response.status_code != 403
+
+
+def test_demo_candidate_approval_without_confirm_is_refused():
+    candidate_id = _arm_with_candidate("demo")
+    response = _client().post("/exness/live/auto/approve",
+                              json={"candidate_id": candidate_id, "account_mode": "demo"})
+    assert response.status_code in {403, 422}
+
+
+def test_a_real_candidate_can_never_use_the_demo_exemption():
+    """The candidate's own mode is what authorizes, and real never qualifies."""
+    assert auth_tokens.live_arming_authorized("real", "", True) is False
+    assert auth_tokens.live_arming_authorized("real", TOKEN, False) is True

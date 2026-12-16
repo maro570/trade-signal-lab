@@ -119,7 +119,7 @@ def test_demo_research_start_is_read_only_and_accepts_4h_without_live_gates(tmp_
     approval = client.post(
         "/exness/live/auto/approve",
         headers={"X-Live-Trade-Confirm": "r" * 40},
-        json={"candidate_id": "research-candidate-0001", "account_mode": "demo"},
+        json={"candidate_id": "research-candidate-0001", "account_mode": "demo", "confirm": True},
     )
     assert approval.status_code == 423
     assert "Research-only" in approval.json()["detail"]
@@ -144,7 +144,7 @@ def test_auto_live_start_demo_falls_back_to_read_only_when_ensemble_is_not_appro
     assert pending.json()["pending"] is False
     approval = client.post("/exness/live/auto/approve",
         headers={"X-Live-Trade-Confirm": "z" * 40},
-        json={"candidate_id": "demo-research-candidate", "account_mode": "demo"})
+        json={"candidate_id": "demo-research-candidate", "account_mode": "demo", "confirm": True})
     assert approval.status_code == 423
     assert al.get_state()["orders_sent"] == "0"
 

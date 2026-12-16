@@ -3776,6 +3776,10 @@ def exness_live_auto_research_start(
 class AutoLiveCandidateDecision(BaseModel):
     candidate_id: str = Field(min_length=8, max_length=160)
     account_mode: str = Field(min_length=4, max_length=4)
+    # Required, with no default: deciding a candidate never happens by omission. A demo
+    # candidate may be approved with the app key alone when this is true; real still
+    # needs the live-confirmation token.
+    confirm: bool
 
 
 class AutoLiveApprovalModeRequest(BaseModel):
@@ -3858,8 +3862,6 @@ def _exness_live_auto_approve_locked(req: AutoLiveCandidateDecision,
                                      x_live_trade_confirm: str) -> dict[str, Any]:
     """Execute only the exact, unexpired candidate explicitly approved by the user."""
     st = auto_live.get_state()
-    if not _live_confirmation_matches(x_live_trade_confirm):
-        raise HTTPException(403, "Explicit trade approval is required")
     if st.get("armed") != "1":
         raise HTTPException(423, "Auto-trading is stopped; no order was sent")
     if st.get("research_only", "0") == "1":
@@ -3876,6 +3878,11 @@ def _exness_live_auto_approve_locked(req: AutoLiveCandidateDecision,
     mode = candidate.get("account_mode")
     if req.account_mode not in {"demo", "real"} or req.account_mode != mode:
         raise HTTPException(409, "Requested account does not match the candidate account; no order was sent")
+    if not _live_arming_authorized(mode, x_live_trade_confirm, req.confirm):
+        raise HTTPException(403, "Explicit trade approval is required")
+    # A demo approval authorized by the explicit confirm is executed with the server's own
+    # confirmation token, so the order route stays unchanged and real is untouched.
+    effective_confirm = x_live_trade_confirm if _live_confirmation_matches(x_live_trade_confirm) else _live_confirmation_value()
     if mode not in {"demo", "real"} or mode != st.get("account_mode") or mode != auto_live.active_account():
         raise HTTPException(
             409,
@@ -3905,7 +3912,7 @@ def _exness_live_auto_approve_locked(req: AutoLiveCandidateDecision,
         take_profit_price=prepared["take_profit"],
         idempotency_key=candidate["idempotency_key"])
     try:
-        result = exness_live_open_position(order, mode, x_live_trade_confirm)
+        result = exness_live_open_position(order, mode, effective_confirm)
     except HTTPException:
         raise
     auto_live.set_state(pending_candidate="", pending_expires_at="0", pending_candidate_id="",

@@ -655,7 +655,7 @@ object TradeApiClient {
 
     fun autoLiveApprove(baseUrl: String, confirmToken: String, candidateId: String, accountMode: String): JSONObject {
         require(accountMode in setOf("demo", "real")) { "اختر حساب Exness الصحيح قبل الموافقة." }
-        val payload = JSONObject().put("candidate_id", candidateId).put("account_mode", accountMode)
+        val payload = JSONObject().put("confirm", true).put("candidate_id", candidateId).put("account_mode", accountMode)
         val req = request(baseUrl, "/exness/live/auto/approve")
             .header("X-Live-Trade-Confirm", confirmToken.trim())
             .post(payload.toString().toRequestBody(jsonType)).build()
@@ -664,7 +664,7 @@ object TradeApiClient {
 
     fun autoLiveReject(baseUrl: String, candidateId: String, accountMode: String): JSONObject {
         require(accountMode in setOf("demo", "real")) { "اختر حساب Exness الصحيح قبل الرفض." }
-        return postJson(baseUrl, "/exness/live/auto/reject", JSONObject().put("candidate_id", candidateId).put("account_mode", accountMode))
+        return postJson(baseUrl, "/exness/live/auto/reject", JSONObject().put("confirm", true).put("candidate_id", candidateId).put("account_mode", accountMode))
     }
 
     /** Demo learning/research is read-only and must not pass through the live-order readiness gates. */
