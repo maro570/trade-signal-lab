@@ -179,5 +179,38 @@ def test_health_exposes_the_memory_record_status():
 
     body = TestClient(main.app).get("/health").json()
     assert "engine_memory_record" in body
-    assert "written" in body["engine_memory_record"]
-    assert "failed" in body["engine_memory_record"]
+    assert set(body["engine_memory_record"]) == {"writing", "healthy"}
+
+
+def test_batch_runs_the_largest_measured_peak_first():
+    order = runtime.ensemble_execution_order()
+    assert set(order) == set(runtime.ENGINE_IDS)
+    assert order[0] == "sundial_base_128m"
+    peaks = [runtime.ENGINE_PEAK_RSS_MB[engine_id] for engine_id in order]
+    assert peaks == sorted(peaks, reverse=True)
+
+
+def test_public_health_does_not_publish_the_record_path_or_error():
+    from fastapi.testclient import TestClient
+    import main
+
+    body = TestClient(main.app).get("/health").json()
+    record = body["engine_memory_record"]
+    assert set(record) == {"writing", "healthy"}
+    raw = json.dumps(body)
+    assert "engine_memory_over_commit.jsonl" not in raw
+    assert '"last_error":' not in raw
+
+
+def test_admin_route_serves_the_record_detail_behind_the_admin_token(monkeypatch):
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "a" * 40)
+    client = TestClient(main.app)
+    denied = client.get("/admin/engine-memory-record")
+    assert denied.status_code == 403
+    allowed = client.get("/admin/engine-memory-record", headers={"X-Admin-Token": "a" * 40})
+    assert allowed.status_code == 200
+    body = allowed.json()
+    assert {"path", "written", "failed", "healthy", "last_error"} <= set(body)

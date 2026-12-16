@@ -53,6 +53,19 @@ _LOGGER = logging.getLogger(__name__)
 _MEMORY_RECORD_STATE = {"path": "", "written": 0, "failed": 0,
                         "last_error": "", "last_failure_at": ""}
 
+def ensemble_execution_order() -> tuple[str, ...]:
+    """Engines in the order the batch runs them: largest measured peak first.
+
+    The biggest engine gets the freshest container. Running it last left it with
+    about 1300 MB of headroom where it needs closer to 1450, and it then produced
+    non-finite prices instead of a clean refusal. Ordering is by measurement, not
+    preference: the table above decides it, and an engine with no measured peak
+    sorts last so it cannot push a measured one later in the queue.
+    """
+    return tuple(sorted(ENGINE_IDS,
+                        key=lambda engine_id: (-ENGINE_PEAK_RSS_MB.get(engine_id, 0), engine_id)))
+
+
 def _validated_candles(candles: list[Any]) -> list[dict[str, Any]]:
     if len(candles) < 512:
         raise ValueError("eight_engine_requires_512_closed_candles")
@@ -318,7 +331,7 @@ def _run_eight_engine_ensemble_locked(candles: list[Any], timeframe: str,
     config = engine_config or engine_config_store.get_config()
     rules = config.get("engines", {})
     global_rules = config.get("global", {})
-    active = [(engine_id, rules.get(engine_id, {})) for engine_id in ENGINE_IDS
+    active = [(engine_id, rules.get(engine_id, {})) for engine_id in ensemble_execution_order()
               if rules.get(engine_id, {}).get("enabled", True)
               and timeframe in rules.get(engine_id, {}).get("timeframes", list(TIMEFRAMES))
               and float(rules.get(engine_id, {}).get("weight", 1.0)) > 0]

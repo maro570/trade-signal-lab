@@ -71,7 +71,7 @@ def test_ensemble_runs_eight_engines_sequentially_and_never_marks_live_eligible(
 
     monkeypatch.setattr(runtime, "run_engine_forecast", fake_engine)
     result = runtime.run_eight_engine_ensemble(candles(), "5m")
-    assert tuple(calls) == runtime.ENGINE_IDS
+    assert tuple(calls) == runtime.ensemble_execution_order()
     assert result["engines_succeeded"] == 8
     assert result["complete"] is True
     assert result["live_eligible"] is False
@@ -139,11 +139,12 @@ def test_engine_controls_apply_weights_without_disabling_any_engine(tmp_path, mo
     monkeypatch.setattr(runtime, "run_engine_forecast", fake_engine)
     monkeypatch.setattr(runtime, "memory_headroom_mb", lambda: 2048)
     result = runtime.run_eight_engine_ensemble(candles(), "5m")
-    assert tuple(calls) == runtime.ENGINE_IDS
+    assert tuple(calls) == runtime.ensemble_execution_order()
     assert len(calls) == 8
     assert result["complete"] is True
     assert result["engines_expected"] == 8
-    assert result["engines"][0]["decision_weight"] == 3.0
+    weights = {row["engine_id"]: row["decision_weight"] for row in result["engines"]}
+    assert weights["chronos_bolt_tiny"] == 3.0
     assert result["live_eligible"] is False
 
 
@@ -258,7 +259,7 @@ def test_memory_refusals_are_counted_without_stopping_the_batch(monkeypatch):
 
     # Every engine is attempted, so the refusals are countable instead of hidden
     # behind the first one that does not fit.
-    assert tuple(attempted) == runtime.ENGINE_IDS
+    assert tuple(attempted) == runtime.ensemble_execution_order()
     assert result["engines_attempted"] == 8
     assert result["engines_succeeded"] == 6
     assert result["engines_refused"] == 2
