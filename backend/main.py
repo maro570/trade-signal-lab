@@ -6885,6 +6885,15 @@ async def rollback_engine_config(request: Request, account_mode: str = "demo",
         raise HTTPException(409 if "revision_conflict" in str(exc) else 422, str(exc)) from None
 
 
+@app.get("/admin/engine-memory-record")
+def admin_engine_memory_record(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Engine memory-record detail: path, counters and last error. Admin only."""
+    if not _admin_authorized(x_admin_token):
+        raise HTTPException(403, "Valid X-Admin-Token is required")
+    from eight_engine_runtime import memory_record_status
+    return memory_record_status()
+
+
 @app.post("/research/eight-engine-ensemble")
 def eight_engine_ensemble_endpoint(
     req: AnalyzeRequest,
