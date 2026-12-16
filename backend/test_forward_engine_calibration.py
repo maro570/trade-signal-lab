@@ -337,3 +337,36 @@ def test_forward_learning_health_reports_no_evidence_before_any_forecast(monkeyp
     assert health["status"] == "no_evidence"
     assert health["resolved_samples"] == 0
     assert health["pending_samples"] == 0
+
+
+def test_manual_actual_close_cannot_resolve_a_verified_ensemble_forecast(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_RESEARCH_DB", str(tmp_path / "manual-resolution.sqlite3"))
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "o" * 40)
+    from fastapi.testclient import TestClient
+    import main
+
+    target = int(time.time()) + 3600
+    verified = forecast_monitor.record_forecast(
+        symbol="EURUSD", timeframe="5m", model="chronos_2", horizon_candles=1,
+        origin_close=1.1, forecast_close=1.11, target_timestamp=target,
+        source_key="manual-verified", account_mode="demo", ensemble_complete=True,
+    )
+    legacy = forecast_monitor.record_forecast(
+        symbol="EURUSD", timeframe="5m", model="chronos_2", horizon_candles=1,
+        origin_close=1.1, forecast_close=1.12, target_timestamp=target,
+        source_key="manual-legacy", account_mode="demo", ensemble_complete=False,
+    )
+    client = TestClient(main.app)
+    verified_url = f"/research/forecast-observations/{verified['id']}/actual"
+
+    assert client.put(verified_url, json={"actual_close": 1.2}).status_code == 403
+    assert client.put(verified_url, json={"actual_close": 1.2},
+                      headers={"X-Admin-Token": "o" * 40}).status_code == 409
+    assert forecast_monitor.observation(verified["id"])["actual_close"] is None
+
+    legacy_response = client.put(f"/research/forecast-observations/{legacy['id']}/actual",
+                                 json={"actual_close": 1.2},
+                                 headers={"X-Admin-Token": "o" * 40})
+    assert legacy_response.status_code == 200
+    assert legacy_response.json()["observation"]["actual_close"] == 1.2
+

@@ -224,6 +224,16 @@ def resolve_forecast(forecast_id: int, actual_close: float) -> dict[str, Any]:
         return dict(updated)
 
 
+def observation(forecast_id: int) -> dict[str, Any]:
+    """Return one stored forecast observation so a caller can check its provenance first."""
+    initialize_store()
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM forecast_observations WHERE id=?", (forecast_id,)).fetchone()
+    if row is None:
+        raise KeyError("Forecast observation not found")
+    return dict(row)
+
+
 def _metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
     if not rows:
         return {"samples": 0, "directional_samples": 0, "non_directional_samples": 0,

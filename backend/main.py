@@ -5181,11 +5181,24 @@ def create_forecast_observation(req: ForecastObservationRequest):
 
 
 @app.put("/research/forecast-observations/{forecast_id}/actual")
-def resolve_forecast_observation(forecast_id: int, req: ForecastActualRequest):
-    """Attach the subsequently observed close; each observation resolves once."""
+def resolve_forecast_observation(forecast_id: int, req: ForecastActualRequest,
+        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Attach a caller-observed close to a forecast that carries no verified ensemble provenance.
+
+    A row journaled from a complete eight-engine batch is scored only by the market
+    candles that arrive for its own symbol and timeframe. Accepting a manual value for
+    one would turn an unverified number into engine-weight evidence, and a resolved row
+    can never be corrected afterwards.
+    """
+    _require_supervisor_admin(x_admin_token)
     try:
-        from forecast_monitor import resolve_forecast
-        return {"observation": resolve_forecast(forecast_id, req.actual_close),
+        import forecast_monitor
+        stored = forecast_monitor.observation(forecast_id)
+        if int(stored.get("ensemble_complete") or 0) == 1:
+            raise HTTPException(
+                status_code=409,
+                detail="verified_ensemble_forecast_resolves_only_from_market_candles")
+        return {"observation": forecast_monitor.resolve_forecast(forecast_id, req.actual_close),
                 "execution": "analysis_only"}
     except KeyError as exc:
         raise HTTPException(404, str(exc))
