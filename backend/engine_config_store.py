@@ -1,4 +1,4 @@
-"""Versioned controls for the eight isolated forecasting engines.
+"""Versioned controls for the seven approved isolated forecasting engines.
 
 Engine controls affect research inference only. They never authorize orders.
 """
@@ -25,7 +25,7 @@ def account_scope(mode: str):
 from timeframe_catalog import TIMEFRAMES as SUPPORTED_TIMEFRAMES
 
 ENGINE_IDS = ("chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
-              "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m")
+              "toto_2_22m", "toto_2_4m", "tirex")
 TIMEFRAMES = SUPPORTED_TIMEFRAMES
 
 
@@ -42,7 +42,7 @@ def _path() -> Path:
 
 
 def _defaults() -> dict[str, Any]:
-    return {"global": {"minimum_active_engines": 8, "maximum_dispersion_pct": 2.0},
+    return {"global": {"minimum_active_engines": len(ENGINE_IDS), "maximum_dispersion_pct": 2.0},
             "engines": {key: {"enabled": True, "weight": 1.0, "timeframes": list(TIMEFRAMES)}
                         for key in ENGINE_IDS}}
 
@@ -70,12 +70,12 @@ def _validate(payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("invalid_engine_global_config")
     minimum = g["minimum_active_engines"]
     dispersion = g["maximum_dispersion_pct"]
-    if isinstance(minimum, bool) or not isinstance(minimum, int) or minimum != 8:
-        raise ValueError("minimum_active_engines_must_equal_8")
+    if isinstance(minimum, bool) or not isinstance(minimum, int) or minimum != len(ENGINE_IDS):
+        raise ValueError("minimum_active_engines_must_equal_7")
     if isinstance(dispersion, bool) or not isinstance(dispersion, (int, float)) or not math.isfinite(dispersion) or not 0.1 <= dispersion <= 20:
         raise ValueError("maximum_dispersion_pct_invalid")
     if not isinstance(engines, dict) or set(engines) != set(ENGINE_IDS):
-        raise ValueError("all_eight_known_engines_required")
+        raise ValueError("all_seven_known_engines_required")
     clean = {"global": {"minimum_active_engines": minimum, "maximum_dispersion_pct": float(dispersion)}, "engines": {}}
     for key in ENGINE_IDS:
         row = engines[key]
@@ -84,7 +84,7 @@ def _validate(payload: dict[str, Any]) -> dict[str, Any]:
         weight = row["weight"]
         frames = row["timeframes"]
         if row["enabled"] is not True:
-            raise ValueError("all_eight_engines_must_remain_enabled:" + key)
+            raise ValueError("all_seven_engines_must_remain_enabled:" + key)
         if isinstance(weight, bool) or not isinstance(weight, (int, float)) or not math.isfinite(weight) or not 0 < weight <= 5:
             raise ValueError("invalid_engine_weight:" + key)
         if (not isinstance(frames, list) or not frames or any(not isinstance(x, str) for x in frames)
@@ -108,6 +108,7 @@ def get_config() -> dict[str, Any]:
         raw = json.loads(row["config_json"])
         changed = False
         migrated_minimum = False
+        retired_engines = False
         global_rules = raw.get("global")
         if isinstance(global_rules, dict) and global_rules.get("minimum_active_engines") != len(ENGINE_IDS):
             # A row written when fewer engines existed can carry a lower gate. The
@@ -117,6 +118,16 @@ def get_config() -> dict[str, Any]:
             global_rules["minimum_active_engines"] = len(ENGINE_IDS)
             changed = True
             migrated_minimum = True
+        stored_engines = raw.get("engines")
+        if isinstance(stored_engines, dict):
+            # A stored row can still list an engine that is no longer approved
+            # (sundial_base_128m was excluded). Drop it here so the row stays
+            # readable and the next save passes the inventory check instead of
+            # failing on a mismatch no caller can fix from the API.
+            for retired in [key for key in stored_engines if key not in ENGINE_IDS]:
+                stored_engines.pop(retired, None)
+                changed = True
+                retired_engines = True
         for engine in raw.get("engines", {}).values():
             frames = engine.get("timeframes", [])
             for frame in TIMEFRAMES:
@@ -133,10 +144,12 @@ def get_config() -> dict[str, Any]:
             revision = int(row["revision"]) + 1
             now = datetime.now(timezone.utc).isoformat()
             encoded = json.dumps(raw, sort_keys=True, allow_nan=False)
+            reasons = [name for name, happened in (
+                ("minimum_active_engines_migrated_to_seven", migrated_minimum),
+                ("retired_engines_removed_from_config", retired_engines),
+            ) if happened] or ["timeframe_scope_sync_to_catalog"]
             db.execute("INSERT INTO engine_config_history VALUES(?,?,?,?)",
-                       (revision, encoded, now,
-                        "minimum_active_engines_migrated_to_eight" if migrated_minimum
-                        else "timeframe_scope_sync_to_catalog"))
+                       (revision, encoded, now, ",".join(reasons)))
             db.execute("UPDATE engine_config SET revision=?,config_json=?,updated_at=? WHERE singleton=1",
                        (revision, encoded, now))
             db.commit()

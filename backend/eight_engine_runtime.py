@@ -1,4 +1,4 @@
-"""Sequential, process-isolated inference for the eight approved engines.
+"""Sequential, process-isolated inference for the seven approved engines.
 
 All model imports and weights stay in their dedicated Blitz virtualenvs. This
 module returns research forecasts only; it cannot authorize or send an order.
@@ -25,7 +25,6 @@ ENGINE_SPECS = (
     ("toto_2_22m", "toto", "toto-2.0-22m"),
     ("toto_2_4m", "toto", "toto-2.0-4m"),
     ("tirex", "tirex", "tirex"),
-    ("sundial_base_128m", "sundial", "sundial-base-128m"),
 )
 ENGINE_IDS = tuple(row[0] for row in ENGINE_SPECS)
 # Peak RSS per engine, measured 2026-12-16 inside the deployed 1.5 GiB container by
@@ -36,6 +35,11 @@ ENGINE_IDS = tuple(row[0] for row in ENGINE_SPECS)
 # MemAvailable near zero; the reserve is what keeps the API, the SQLite journals
 # and the OS alive inside the same cgroup. Re-measure rather than guess: an engine
 # whose reported peak_rss_mb exceeds this entry means the table has drifted.
+# sundial_base_128m has no entry because it is no longer an approved engine: its
+# 1626 MB peak did not fit the 1.5 GiB container alongside the API, and standalone
+# on real Exness candles it returned a non-finite forecast in 16 s. Its earlier
+# passes were on synthetic monotonic candles. Do not re-add it without a real-candle
+# forecast and a measured peak that fits the reserve.
 ENGINE_PEAK_RSS_MB = {
     "chronos_bolt_tiny": 811,
     "chronos_2": 1242,
@@ -44,7 +48,6 @@ ENGINE_PEAK_RSS_MB = {
     "toto_2_22m": 991,
     "toto_2_4m": 836,
     "tirex": 930,
-    "sundial_base_128m": 1626,
 }
 _ENSEMBLE_LOCK = threading.Lock()
 _LOGGER = logging.getLogger(__name__)
@@ -68,14 +71,14 @@ def ensemble_execution_order() -> tuple[str, ...]:
 
 def _validated_candles(candles: list[Any]) -> list[dict[str, Any]]:
     if len(candles) < 512:
-        raise ValueError("eight_engine_requires_512_closed_candles")
+        raise ValueError("seven_engine_requires_512_closed_candles")
     rows = []
     previous = None
     for candle in candles[-512:]:
         get = (lambda key: getattr(candle, key)) if not isinstance(candle, dict) else (lambda key: candle[key])
         row = {key: get(key) for key in ("timestamp", "open", "high", "low", "close")}
         if row["timestamp"] is None:
-            raise ValueError("eight_engine_requires_unix_timestamps")
+            raise ValueError("seven_engine_requires_unix_timestamps")
         volume = candle.get("volume") if isinstance(candle, dict) else getattr(candle, "volume", None)
         row["volume"] = float(volume or 0.0)
         if not math.isfinite(row["volume"]) or row["volume"] < 0:
@@ -186,7 +189,7 @@ def run_engine_forecast(engine_id: str, candles: list[Any], timeframe: str,
     if not checkpoint.is_dir():
         raise RuntimeError(engine_id + ": local_checkpoint_missing")
     if not WORKER.is_file():
-        raise RuntimeError("eight_engine_worker_missing")
+        raise RuntimeError("seven_engine_worker_missing")
     env = os.environ.copy()
     env.update({
         "TSL_ENGINE_CHECKPOINT": str(checkpoint),
@@ -335,7 +338,7 @@ def _run_eight_engine_ensemble_locked(candles: list[Any], timeframe: str,
               if rules.get(engine_id, {}).get("enabled", True)
               and timeframe in rules.get(engine_id, {}).get("timeframes", list(TIMEFRAMES))
               and float(rules.get(engine_id, {}).get("weight", 1.0)) > 0]
-    # The production contract is all eight engines; persisted legacy settings cannot weaken this gate.
+    # The production contract is all seven approved engines; persisted legacy settings cannot weaken this gate.
     minimum_active = len(ENGINE_IDS)
     outputs, failures, refused = [], [], []
     started = time.monotonic()
@@ -497,9 +500,9 @@ def run_eight_engine_ensemble(candles: list[Any], timeframe: str,
                               prediction_length: int = 3,
                               engine_config: dict[str, Any] | None = None,
                               instrument: str | None = None) -> dict[str, Any]:
-    """Run the eight engines in a memory-exclusive window and safely restore local AI."""
+    """Run the seven approved engines in a memory-exclusive window and safely restore local AI."""
     if not _ENSEMBLE_LOCK.acquire(blocking=False):
-        raise RuntimeError("eight_engine_inference_already_running")
+        raise RuntimeError("seven_engine_inference_already_running")
     execution_lock = local_ai_runtime._LOCAL_AI_EXECUTION_LOCK
     if not execution_lock.acquire(blocking=False):
         _ENSEMBLE_LOCK.release()
@@ -515,10 +518,10 @@ def run_eight_engine_ensemble(candles: list[Any], timeframe: str,
         minimum = max(256, int(os.getenv("TSL_ENGINE_MIN_HEADROOM_MB", "450")))
         available = memory_headroom_mb()
         if available is None:
-            raise RuntimeError("eight_engine_memory_headroom_unavailable_fail_closed")
+            raise RuntimeError("seven_engine_memory_headroom_unavailable_fail_closed")
         if available < minimum:
             raise RuntimeError(
-                f"eight_engine_low_memory_headroom:{available}MB_below_{minimum}MB"
+                f"seven_engine_low_memory_headroom:{available}MB_below_{minimum}MB"
             )
         result = _run_eight_engine_ensemble_locked(candles, timeframe, prediction_length, engine_config, instrument)
     finally:

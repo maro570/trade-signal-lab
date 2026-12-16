@@ -75,10 +75,10 @@ def main():
             save(report)
             print(json.dumps(report,ensure_ascii=False))
             return 4
-        report["checks"]["eight_engine_inference"]={"started":True,"expected":8}
+        report["checks"]["eight_engine_inference"]={"started":True,"expected":7}
         ensemble=run_eight_engine_ensemble(candles,"1m",prediction_length=3)
         report["engine_results"]=ensemble
-        report["checks"]["eight_engine_inference"]={"pass":ensemble.get("complete") is True and ensemble.get("engines_succeeded")==8,
+        report["checks"]["eight_engine_inference"]={"pass":ensemble.get("complete") is True and ensemble.get("engines_succeeded")==7,
             "succeeded":ensemble.get("engines_succeeded"),"failures":ensemble.get("failures",[])}
         if not report["checks"]["eight_engine_inference"]["pass"]:
             report["status"]="INCOMPLETE"

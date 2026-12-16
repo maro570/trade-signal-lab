@@ -1,4 +1,4 @@
-"""Fail-closed fusion of the eight-model forecast and six-strategy research layers.
+"""Fail-closed fusion of the seven-model forecast and six-strategy research layers.
 
 This module produces a research consensus only. Agreement is not a calibrated
 probability, does not establish profitability, and can never authorize orders.
@@ -12,29 +12,29 @@ from timeframe_catalog import TIMEFRAMES
 DIRECTIONS = {"BUY", "SELL"}
 APPROVED_ENGINE_IDS = {
     "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
-    "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m",
+    "toto_2_22m", "toto_2_4m", "tirex",
 }
 APPROVED_REGIMES = {"trend", "range"}
 
 
 def fuse_research_decisions(engine_report: dict[str, Any],
                             strategy_report: dict[str, Any]) -> dict[str, Any]:
-    """Require all eight distinct approved engines and matching strategy direction."""
+    """Require all seven distinct approved engines and matching strategy direction."""
     source = engine_report.get("source")
     if not isinstance(source, dict):
-        raise ValueError("eight_engine_source_metadata_required")
+        raise ValueError("seven_engine_source_metadata_required")
     required_source = ("instrument", "timeframe", "candle_timestamp", "candle_count", "config_revision", "finished_at")
     if any(key not in source for key in required_source):
-        raise ValueError("eight_engine_source_metadata_incomplete")
+        raise ValueError("seven_engine_source_metadata_incomplete")
     if (not isinstance(source.get("instrument"), str) or not source["instrument"]
             or source.get("timeframe") not in TIMEFRAMES
             or not isinstance(source.get("candle_timestamp"), int) or source["candle_timestamp"] <= 0
             or source.get("candle_count") != 512
             or not isinstance(source.get("config_revision"), int)
             or not isinstance(source.get("finished_at"), str) or not source["finished_at"]):
-        raise ValueError("eight_engine_source_metadata_invalid")
+        raise ValueError("seven_engine_source_metadata_invalid")
     if engine_report.get("live_eligible") is not False or engine_report.get("execution") != "research_only_no_orders_sent":
-        raise ValueError("eight_engine_report_must_be_research_only")
+        raise ValueError("seven_engine_report_must_be_research_only")
     engine_rows = engine_report.get("engines")
     reported_ids = (
         [row.get("engine_id") for row in engine_rows if isinstance(row, dict)]
@@ -45,7 +45,7 @@ def fuse_research_decisions(engine_report: dict[str, Any],
     )
     expected_count = engine_report.get("engines_expected")
     active_ids = engine_report.get("active_engine_ids", reported_ids)
-    minimum_active = engine_report.get("minimum_active_engines", 8)
+    minimum_active = engine_report.get("minimum_active_engines", len(APPROVED_ENGINE_IDS))
     engine_inventory_valid = (
         isinstance(engine_rows, list)
         and isinstance(expected_count, int) and not isinstance(expected_count, bool)
@@ -73,9 +73,9 @@ def fuse_research_decisions(engine_report: dict[str, Any],
 
     blockers: list[str] = []
     if not engine_complete:
-        blockers.append("eight_engine_batch_incomplete_or_invalid_inventory")
+        blockers.append("seven_engine_batch_incomplete_or_invalid_inventory")
     if engine_direction not in DIRECTIONS:
-        blockers.append("eight_engine_direction_not_actionable")
+        blockers.append("seven_engine_direction_not_actionable")
     if strategy_direction not in DIRECTIONS:
         blockers.append("strategy_direction_not_actionable")
     if engine_direction != strategy_direction:

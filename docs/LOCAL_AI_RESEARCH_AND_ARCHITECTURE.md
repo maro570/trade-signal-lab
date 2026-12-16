@@ -30,13 +30,13 @@ Use a deterministic Python supervisor as the always-on brain and an intermittent
 ## Architecture
 
 1. Always-on deterministic control plane: Python + SQLite on /app/data. Persist events, task queue, experiment runs, proposals, approvals, revisions, checkpoints and rollback records.
-2. Single-flight resource lease: never overlap local LLM, eight-engine inference and optimizer jobs unless measured memory proves safe. Run one heavy task at a time; stop/defer when memory guard fails.
+2. Single-flight resource lease: never overlap local LLM, seven-engine inference and optimizer jobs unless measured memory proves safe. Run one heavy task at a time; stop/defer when memory guard fails.
 3. Local LLM: intermittent, loopback only, one request at a time, short context/output, strict tool allowlist, JSON schema validation, output caps, timeouts, and no arbitrary shell/files/secrets/broker APIs.
 4. Provider council: task-specific routing, not broadcast to every provider. Normalize provider answers into direction/confidence/evidence/invalidations/timestamp/provider/model/usage. Use one independent reviewer only for high-impact disagreements and only within quota.
 5. Demo learning: use closed Demo trades only. Join each outcome to the exact decision snapshot, engine/strategy revisions, symbol, timeframe, timestamp, fees/spread/slippage and provider advice available at decision time.
 6. Demo improvement workflow: propose -> deterministic validation -> chronological walk-forward/out-of-sample test -> compare to unchanged baseline -> explicit user approval -> Demo-only promotion -> versioned rollback. No direct writes from model output.
 7. Real account: monitoring/reconciliation only. Never train or auto-adjust from Real results; never auto-execute or modify Real risk.
-8. Deterministic trade gate: all eight engines must succeed with at least 512 candles; stale/missing/conflicting/invalid data, risk failure or any engine failure means WAIT. AI consensus cannot override WAIT.
+8. Deterministic trade gate: all seven engines must succeed with at least 512 candles; stale/missing/conflicting/invalid data, risk failure or any engine failure means WAIT. AI consensus cannot override WAIT.
 
 ## Resource and model policy
 
@@ -57,7 +57,7 @@ Phase 5: Real monitoring only; reconcile fills, fees, slippage and operational e
 
 ## Mandatory tests before enabling
 
-- Eight-engine success/failure/stale/<512/conflict paths; six strategy toggles/weights/revisions/rollback.
+- Seven-engine success/failure/stale/<512/conflict paths; six strategy toggles/weights/revisions/rollback.
 - Closed Demo-only training data; open/pending/Real rows excluded; chronological splits and lookahead checks.
 - Provider timeout/429/5xx/quota exhaustion, bounded retries, no paid fallback without opt-in, no secret leakage.
 - Tool injection, unknown tool, malformed JSON, wrong args, oversized output, duplicate call, tool-call limit and tool exception.

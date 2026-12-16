@@ -121,7 +121,7 @@ def classify_instrument(symbol: str, conditions: dict[str, Any] | None) -> dict[
         "missing_trading_rules": missing,
         "limitations": [
             "Market-data and candle access are not proven by instrument-list membership or conditions alone.",
-            "Execution still requires account preflight, current quotes, risk checks and the eight-engine validation gate."
+            "Execution still requires account preflight, current quotes, risk checks and the seven-engine validation gate."
         ],
     }
 

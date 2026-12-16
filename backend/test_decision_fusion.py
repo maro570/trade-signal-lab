@@ -3,18 +3,18 @@ import pytest
 from decision_fusion import fuse_research_decisions
 
 
-def _engine(direction="BUY", complete=True, count=8, failures=None):
+def _engine(direction="BUY", complete=True, count=7, failures=None):
     source = {"instrument": "EURUSD", "timeframe": "5m", "candle_timestamp": 1700000000,
               "candle_count": 512, "config_revision": 3, "finished_at": "2026-12-14T18:00:00+00:00"}
     engine_ids = (
         "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
-        "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m"
+        "toto_2_22m", "toto_2_4m", "tirex"
     )
     return {
         "complete": complete,
-        "engines_expected": 8,
+        "engines_expected": 7,
         "engines_succeeded": count,
-        "minimum_active_engines": 8,
+        "minimum_active_engines": 7,
         "active_engine_ids": list(engine_ids),
         "engines": [{"engine_id": engine_id, "source": dict(source)} for engine_id in engine_ids[:count]],
         "source": source,
@@ -49,15 +49,22 @@ def test_fusion_waits_when_engine_batch_is_incomplete():
         _strategy(),
     )
     assert result["direction"] == "WAIT"
-    assert "eight_engine_batch_incomplete_or_invalid_inventory" in result["blockers"]
+    assert "seven_engine_batch_incomplete_or_invalid_inventory" in result["blockers"]
 
 
 def test_fusion_rejects_duplicate_or_unapproved_engine_inventory():
     report = _engine()
-    report["engines"][-1]["engine_id"] = "tirex"
+    report["engines"][-2]["engine_id"] = report["engines"][-1]["engine_id"]
     result = fuse_research_decisions(report, _strategy())
     assert result["direction"] == "WAIT"
     assert result["engine_inventory_valid"] is False
+
+    # A retired engine in the report is an invalid inventory, not a partial pass.
+    retired = _engine()
+    retired["engines"][-1]["engine_id"] = "sundial_base_128m"
+    retired_result = fuse_research_decisions(retired, _strategy())
+    assert retired_result["direction"] == "WAIT"
+    assert retired_result["engine_inventory_valid"] is False
 
 
 def test_fusion_waits_when_directions_disagree():
@@ -68,7 +75,7 @@ def test_fusion_waits_when_directions_disagree():
 
 def test_fusion_waits_for_non_actionable_directions():
     cases = [
-        ("WAIT", "BUY", "trend", "eight_engine_direction_not_actionable"),
+        ("WAIT", "BUY", "trend", "seven_engine_direction_not_actionable"),
         ("BUY", "WAIT", "trend", "strategy_direction_not_actionable"),
     ]
     for engine_direction, strategy_direction, regime, expected_blocker in cases:
@@ -103,7 +110,7 @@ def test_fusion_rejects_five_engine_subset_even_if_report_claims_complete():
     assert result["direction"] == "WAIT"
     assert result["engine_count"] == 5
     assert result["engine_inventory_valid"] is False
-    assert "eight_engine_batch_incomplete_or_invalid_inventory" in result["blockers"]
+    assert "seven_engine_batch_incomplete_or_invalid_inventory" in result["blockers"]
     assert result["live_eligible"] is False
 
 

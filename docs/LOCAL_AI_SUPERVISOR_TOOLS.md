@@ -5,7 +5,7 @@ inference runtime, or provider secrets.
 
 ## Read-only tools
 The local chat gateway advertises a closed allowlist: system overview, engine configuration,
-strategy configuration, forward-only engine accuracy for the eight approved engines on 1m/5m/15m/30m/1h/4h,
+strategy configuration, forward-only engine accuracy for the seven approved engines on 1m/5m/15m/30m/1h/4h,
 Demo learning metrics, sanitized Real activity, and AI provider/quota health. Unknown tools and non-empty arguments are rejected. No credentials, arbitrary files,
 broker clients, order execution, risk-limit changes, or configuration writes are exposed.
 
@@ -43,4 +43,4 @@ from Demo learning metrics.
 
 ## Server constraints
 No installer is required for this work. Keep the already-installed model and llama.cpp runtime unchanged; do not run installation or model-download scripts.
-The measured ~1.5 GiB cgroup limit is fixed. The backend blocks local-model requests unless at least 900 MiB of cgroup memory headroom is available. This is admission control, not a memory reservation. Local chat/startup and the eight-engine inference path share `_LOCAL_AI_EXECUTION_LOCK`, so they defer rather than overlap inside one backend process. This lock is process-local and does not coordinate independent optimizer processes or multiple server instances; those must remain disabled or be given their own durable/shared lease before concurrency is enabled. The local model remains intermittent, not a continuously running heavy supervisor. Do not install another model, runtime, framework, or dependency. Improve and benchmark only the existing local model.
+The measured ~1.5 GiB cgroup limit is fixed. The backend blocks local-model requests unless at least 900 MiB of cgroup memory headroom is available. This is admission control, not a memory reservation. Local chat/startup and the seven-engine inference path share `_LOCAL_AI_EXECUTION_LOCK`, so they defer rather than overlap inside one backend process. This lock is process-local and does not coordinate independent optimizer processes or multiple server instances; those must remain disabled or be given their own durable/shared lease before concurrency is enabled. The local model remains intermittent, not a continuously running heavy supervisor. Do not install another model, runtime, framework, or dependency. Improve and benchmark only the existing local model.

@@ -204,8 +204,8 @@ fun StrategyEngineControlCenter(
 
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color(0xFF0B1B2B))) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("إعدادات المحركات الثمانية", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-            Text("المحركات الثمانية تظل مفعلة كشرط للقرار الكامل. يمكنك ضبط الأوزان وتغطية الفريمات فقط.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+            Text("إعدادات المحركات السبع", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            Text("المحركات السبع تظل مفعلة كشرط للقرار الكامل. يمكنك ضبط الأوزان وتغطية الفريمات فقط.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
             val draftEngines = engineDraft
             if (draftEngines == null) {
                 Text("تعذر تحميل إعدادات المحركات.")

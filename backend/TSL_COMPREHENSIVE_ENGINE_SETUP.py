@@ -31,7 +31,6 @@ ENGINES = (
     ("toto_2_22m","toto","toto-2.0-22m",("toto2",)),
     ("toto_2_4m","toto","toto-2.0-4m",("toto2",)),
     ("tirex","tirex","tirex",("tirex",)),
-    ("sundial_base_128m","sundial","sundial-base-128m",("transformers",)),
 )
 STRATEGIES = (
     "ema_directional_efficiency_trend",
@@ -206,14 +205,16 @@ def main():
                 report["engines"][engine] = row
 
             ready = sum(1 for x in report["engines"].values() if x["status"]=="ARTIFACTS_AND_RUNTIME_READY_INFERENCE_UNVERIFIED")
-            report["summary"] = {"engines_ready":ready,"engines_expected":8,"engines_not_ready":8-ready,
+            expected_engines = len(ENGINES)
+            report["summary"] = {"engines_ready":ready,"engines_expected":expected_engines,
+                "engines_not_ready":expected_engines-ready,
                 "strategies_ready":report["strategies"]["status"]=="PASS",
-                "overall_status":"SETUP_READY_INFERENCE_NOT_RUN" if ready==8 else "SETUP_INCOMPLETE"}
+                "overall_status":"SETUP_READY_INFERENCE_NOT_RUN" if ready==expected_engines else "SETUP_INCOMPLETE"}
             report["finished_utc"] = utc()
             save(REPORT,report)
             lines = ["TRADE SIGNAL LAB — COMPREHENSIVE ENGINE / STRATEGY SETUP",
                 "Started: "+started,"Finished: "+report["finished_utc"],
-                "Engine artifacts/runtime: "+str(ready)+"/8",
+                "Engine artifacts/runtime: "+str(ready)+"/"+str(len(ENGINES)),
                 "Strategy contract: "+report["strategies"]["status"]+" (6/6)",
                 "Overall: "+report["summary"]["overall_status"],""]
             lines += [k+": "+v["status"]+((" — "+v["error"]) if v.get("error") else "") for k,v in report["engines"].items()]
@@ -222,7 +223,7 @@ def main():
                 "Historical/synthetic candles, downloads, installs, broker requests, orders: NONE"]
             TEXT_REPORT.write_text("\n".join(lines)+"\n",encoding="utf-8")
             print("\n".join(lines),flush=True)
-            return 0 if ready==8 and report["strategies"]["status"]=="PASS" else 2
+            return 0 if ready==len(ENGINES) and report["strategies"]["status"]=="PASS" else 2
         except Exception as exc:
             report["fatal_error"] = type(exc).__name__+": "+str(exc)[:1500]
             report["finished_utc"] = utc()

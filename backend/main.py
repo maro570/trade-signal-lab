@@ -801,7 +801,7 @@ def deployment_status():
             "warning": None if persistent else "The live execution idempotency journal is SQLite. A durable mounted volume has not been explicitly confirmed; new positions are blocked."
         },
         "free_hosting_warning": "Free hosting may sleep, restart, enforce quotas, or change its terms. Continuous real-time monitoring is not guaranteed.",
-        "broker_integration": "Exness signed account/market-data API plus guarded live-order transport; automated orders remain gated by eight-engine readiness and risk controls",
+        "broker_integration": "Exness signed account/market-data API plus guarded live-order transport; automated orders remain gated by seven-engine readiness and risk controls",
         "execution": "analysis_only"
     }
 
@@ -2731,7 +2731,7 @@ _DEMO_SINGLE_ENGINE_ID_SWITCH = "LIVE_AUTO_DEMO_ENGINE"
 def _demo_single_engine_allowed(account_mode: str) -> Optional[str]:
     """The one approved engine that may drive Demo automatic execution.
 
-    This is the only path that lets Demo run without the full eight-engine
+    This is the only path that lets Demo run without the full seven-engine
     batch. It never applies to Real: any mode other than demo gets None, so the
     ensemble requirement below still decides Real. It needs both
     LIVE_AUTO_DEMO_SINGLE_ENGINE=true and LIVE_AUTO_DEMO_ENGINE naming an engine
@@ -2753,7 +2753,7 @@ def _run_demo_single_engine(engine_id: str, candles: list, timeframe: str,
     """Run exactly one approved engine and report it in ensemble shape.
 
     Demo only. The record says plainly that one engine ran, so nothing
-    downstream can mistake it for an eight-engine ensemble.
+    downstream can mistake it for a seven-engine ensemble.
     """
     from eight_engine_runtime import run_engine_forecast
     try:
@@ -2774,7 +2774,7 @@ def _run_demo_single_engine(engine_id: str, candles: list, timeframe: str,
         "research_direction": direction,
         "instrument": str(instrument or "").strip().upper(), "timeframe": timeframe,
         "live_eligible": False, "demo_single_engine": True,
-        "live_blockers": ["eight_engine_ensemble_not_integrated_for_live",
+        "live_blockers": ["seven_engine_ensemble_not_integrated_for_live",
             "chronological_out_of_sample_calibration_not_completed",
             "spread_commission_slippage_cost_model_not_validated",
             "forecast_to_trade_thresholds_not_calibrated",
@@ -2840,9 +2840,9 @@ def _auto_live_flags(account_mode: str) -> Optional[str]:
     # engine only when the explicit Demo-only switch names it; the switch is
     # ignored for every other mode.
     if _demo_single_engine_allowed(account_mode) is None:
-        ensemble = model_registry().get("active_eight_engine_ensemble", {})
+        ensemble = model_registry().get("active_seven_engine_ensemble", {})
         if not ensemble.get("ready_for_live_execution", False):
-            return "Eight-engine live ensemble is not integrated and approved; automatic orders are fail-closed"
+            return "Seven-engine live ensemble is not integrated and approved; automatic orders are fail-closed"
         if not on("LIVE_AUTO_ENGINE_ENSEMBLE_READY"):
             return "LIVE_AUTO_ENGINE_ENSEMBLE_READY is not true on the backend"
     if account_mode == "real" and not on("LIVE_AUTO_REAL_ENABLED"):
@@ -3301,7 +3301,7 @@ def _auto_live_cycle_for_active_account() -> dict:
         if blocked:
             auto_live.halt(blocked); return {"decision": "HALTED", "reason": blocked}
 
-    # Unified fresh-market signal cycle: the eight model forecasts and six OHLC
+    # Unified fresh-market signal cycle: the seven model forecasts and six OHLC
     # strategy families use the same rolling window of recently closed candles.
     # This scanner may emit non-executable candidates; order authorization and
     # broker submission remain separate, fail-closed lifecycle stages.
@@ -3365,7 +3365,7 @@ def _auto_live_cycle_for_active_account() -> dict:
             if now_epoch - int(candle.timestamp) >= interval
         ]
         if len(closed_candles) < 512:
-            return done("WAIT", "insufficient_closed_candles_for_eight_engine_pipeline",
+            return done("WAIT", "insufficient_closed_candles_for_seven_engine_pipeline",
                         advance=bool(scan_context))
         candles = closed_candles[-512:]
         latest = candles[-1]
@@ -3390,7 +3390,7 @@ def _auto_live_cycle_for_active_account() -> dict:
         from strategy_engine import evaluate_strategies
         from decision_fusion import fuse_research_decisions, build_signal_candidate
 
-        # Always execute the full eight-engine batch and all six strategies on the
+        # Always execute the full seven-engine batch and all six strategies on the
         # same closed-candle window. A strategy WAIT is evidence for fusion, not
         # permission to skip the independent model ensemble.
         from exness_universe import infer_category
@@ -3429,7 +3429,8 @@ def _auto_live_cycle_for_active_account() -> dict:
                 engine_config=engine_config_store.get_config())
             from forecast_monitor import record_engine_ensemble_forecasts
             if (engine_report.get("complete") is not True
-                    or int(engine_report.get("engines_succeeded", 0)) != 8):
+                    or int(engine_report.get("engines_succeeded", 0))
+                    != len(engine_config_store.ENGINE_IDS)):
                 # Do not advance the all-assets scanner or candle cursor on a resource
                 # shortage/incomplete ensemble. Retry this exact market and timeframe
                 # on the next bounded server cycle; partial models can never create orders.
@@ -3437,8 +3438,8 @@ def _auto_live_cycle_for_active_account() -> dict:
                     str(item.get("engine_id", "unknown")) + ":" + str(item.get("error", "failed"))[:100]
                     for item in engine_report.get("failures", []) if isinstance(item, dict)
                 ]
-                return done("WAIT", "eight_engine_ensemble_incomplete:" + ",".join(failure_ids))
-            # Only complete eight-engine batches enter calibration; partial forecasts
+                return done("WAIT", "seven_engine_ensemble_incomplete:" + ",".join(failure_ids))
+            # Only complete seven-engine batches enter calibration; partial forecasts
             # are not comparable to full ensembles and must never pollute the journal.
             calibration_journal = record_engine_ensemble_forecasts(
                 symbol=instrument, timeframe=timeframe, candles=candles[-512:], ensemble=engine_report,
@@ -3502,11 +3503,11 @@ def _auto_live_cycle_for_active_account() -> dict:
                 ]
                 strategy_signature.sort(key=lambda item: item["strategy"])
                 strategy_digest = hashlib.sha256(json.dumps(
-                    {"pipeline": "eight_engine_six_strategy_v1",
+                    {"pipeline": "seven_engine_six_strategy_v1",
                      "timeframe": timeframe, "signals": strategy_signature},
                     sort_keys=True, separators=(",", ":")
                 ).encode("utf-8")).hexdigest()[:16]
-                strategy_key = f"ens8six-v1-{timeframe}-{strategy_digest}"
+                strategy_key = f"ens7six-v1-{timeframe}-{strategy_digest}"
                 candidate["strategy_key"] = strategy_key
                 try:
                     ai_supervisor.record_candidate_attribution(
@@ -3516,13 +3517,13 @@ def _auto_live_cycle_for_active_account() -> dict:
                         timeframe=timeframe, direction=str(consensus["direction"]).lower(),
                         candle_timestamp=candle_ts,
                         strategy_signature={
-                            "pipeline": "eight_engine_six_strategy_v1",
+                            "pipeline": "seven_engine_six_strategy_v1",
                             "timeframe": timeframe,
                             "market_regime": strategy_report.get("market_regime"),
                             "strategy_votes": strategy_report.get("votes"),
                             "agreement_ratio": strategy_report.get("agreement_ratio"),
                             "strategy_signals": strategy_signature,
-                            "engine_count": 8,
+                            "engine_count": int(engine_report.get("engines_succeeded", 0)),
                             "engine_consensus_direction": consensus.get("direction")
                         }
                     )
@@ -3534,13 +3535,14 @@ def _auto_live_cycle_for_active_account() -> dict:
                     account_mode=mode, event_type="analysis",
                     payload={"instrument": instrument, "timeframe": timeframe,
                              "direction": consensus.get("direction", "WAIT"),
-                             "decision": "SIGNAL_CANDIDATE", "engine_count": 8,
+                             "decision": "SIGNAL_CANDIDATE",
+                             "engine_count": int(engine_report.get("engines_succeeded", 0)),
                              "strategy_count": len(strategy_report.get("strategy_signals", [])),
-                             "source": "eight_engine_strategy_consensus"}
+                             "source": "seven_engine_strategy_consensus"}
                 )
             except Exception as exc:
                 logging.warning("AI supervisor candidate journal write failed: %s", type(exc).__name__)
-            reason = "aligned_eight_engine_and_strategy_signal_candidate"
+            reason = "aligned_seven_engine_and_strategy_signal_candidate"
             if not research_only:
                 try:
                     prepared = _auto_live_prepare_order(client, candidate, candles, st)
@@ -4391,7 +4393,7 @@ async def _ai_supervisor_start_loop():
                     local_result = await local_ai_runtime.chat(
                         [{"role": "user", "content": (
                             "نفّذ مراجعة تشغيلية مختصرة للنظام الآن باستخدام أدوات القراءة المتاحة. "
-                            "راجع صحة المحركات الثمانية، بيانات التوقعات المستقبلية، نتائج Demo المغلقة "
+                            "راجع صحة المحركات السبع، بيانات التوقعات المستقبلية، نتائج Demo المغلقة "
                             "والتكاليف، صحة مزودي الذكاء الاصطناعي، وأحداث النظام الحديثة. "
                             "استخدم get_recent_errors وget_system_overview وget_ai_provider_health لجمع الأدلة الفعلية. استخدم search_web فقط إذا أظهرت حالة الإنترنت أنه متاح؛ إذا كان البحث غير متاح أو فشل، اذكر ذلك صراحة ولا تدّع أنك بحثت. لا تقل إن أداة غير موجودة إذا كانت متاحة في قائمة الأدوات، ولا تخمّن طريقة استخدامها. ابحث بنوع الخطأ واسم المكوّن فقط دون بيانات حساب أو أسرار. "
                             "ميّز بوضوح بين السبب المؤكد والفرضية، ولا تقل إن الخطأ أُصلح إلا إذا وُجد اختبار يثبت ذلك. إذا لم توجد أخطاء حديثة، اذكر ذلك. "
@@ -4509,7 +4511,7 @@ async def _ai_supervisor_start_loop():
                     learning_prompt = (
                         "أنت العقل المحلي المسؤول عن تنسيق المحركات والاستراتيجيات ومحرك البحث في Trade Signal Lab. " +
                         "راجع أيضًا research_optimizer وengine_weight_research المرفقين كدليل بحثي فقط؛ لا تعتبر مرشحيهما إعدادات قابلة للاعتماد، ولا تخلط نتائج البحث ببيانات Demo الموثقة. " +
-                        "حلل نتائج صفقات Demo المغلقة والتوقعات الأمامية المحسومة للمحركات الثمانية، "
+                        "حلل نتائج صفقات Demo المغلقة والتوقعات الأمامية المحسومة للمحركات السبع، "
                         "واستخدم تقرير strategy_parameter_optimizer المرفق كدليل بحثي مساعد فقط. "
                         "افصل بين أدلة Demo الموثقة وتقارير البحث غير الموثقة، ولا تعتبر تقرير البحث تصريحًا لتغيير الإعدادات. "
                         "لكل استراتيجية ومحرك حدد: زيادة صغيرة أو خفض صغير أو تثبيت أو بيانات غير كافية، "
@@ -5305,7 +5307,7 @@ def resolve_forecast_observation(forecast_id: int, req: ForecastActualRequest,
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     """Attach a caller-observed close to a forecast that carries no verified ensemble provenance.
 
-    A row journaled from a complete eight-engine batch is scored only by the market
+    A row journaled from a complete seven-engine batch is scored only by the market
     candles that arrive for its own symbol and timeframe. Accepting a manual value for
     one would turn an unverified number into engine-weight evidence, and a resolved row
     can never be corrected afterwards.
@@ -6374,7 +6376,7 @@ async def ai_supervisor_local_demo_review(
     prompt = (
         "أنت العقل المحلي المشرف على Trade Signal Lab. حلل بيانات Demo المرفقة فقط، "
         "واستخدم أدوات القراءة المتاحة للتحقق من إعدادات الاستراتيجيات وملخص Demo والمحركات ومزودي AI. "
-        "راجع الاستراتيجيات الست والمحركات الثمانية وحالة مزودي AI كلًّا على حدة، واذكر لكل استراتيجية: الحالة (زيادة وزن صغيرة/خفض وزن صغير/تثبيت/بيانات غير كافية)، "
+        "راجع الاستراتيجيات الست والمحركات السبع وحالة مزودي AI كلًّا على حدة، واذكر لكل استراتيجية: الحالة (زيادة وزن صغيرة/خفض وزن صغير/تثبيت/بيانات غير كافية)، "
         "الدليل الرقمي، الأسواق والأطر التي يظهر فيها الدليل، والمخاطر أو فجوات العينة. "
         "لا تستنتج السببية من مطابقة الإشارة، ولا تخترع نتائج أو تكاليف. "
         "لا تقترح تغييرًا إذا لم تجتز العينة بوابة 30 صفقة و7 أيام وExpectancy موجب وPF لا يقل عن 1.2 وWin rate لا يقل عن 52%. "
@@ -6901,9 +6903,9 @@ def eight_engine_ensemble_endpoint(
 ):
     """Run the configured subset of local engines in isolated processes; research only."""
     if not _admin_authorized(x_admin_token):
-        raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required for eight-engine inference")
+        raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required for seven-engine inference")
     if len(req.candles) < 512:
-        raise HTTPException(status_code=422, detail="Eight-engine inference requires at least 512 chronological candles")
+        raise HTTPException(status_code=422, detail="Seven-engine inference requires at least 512 chronological candles")
     try:
         from eight_engine_runtime import run_eight_engine_ensemble
         with engine_config_store.account_scope(req.account_mode):
@@ -6980,7 +6982,7 @@ def research_methods():
         ],
         "research_controls": [
             "Versioned strategy enablement, weights, markets, regimes, timeframes and thresholds with rollback",
-            "Versioned eight-engine enablement, weights, timeframe filters and configurable quorum",
+            "Versioned seven-engine enablement, weights, timeframe filters and configurable quorum",
             "Chronological cost-aware holdout evaluation on caller-supplied timestamped OHLC",
             "Demo-only strategy-family attribution and read-only weight suggestions by instrument/timeframe",
         ],

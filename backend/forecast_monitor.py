@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 from typing import Any
 from timeframe_catalog import TIMEFRAME_SECONDS, TIMEFRAMES
+from engine_config_store import ENGINE_IDS as APPROVED_ENGINE_IDS
 
 # Built from the catalog so a query can never ask for a frame that no longer exists.
 _TIMEFRAME_SQL_IN = ",".join("'%s'" % frame for frame in TIMEFRAMES)
@@ -175,7 +176,7 @@ def initialize_store() -> None:
         if "account_mode" not in columns:
             conn.execute("ALTER TABLE forecast_observations ADD COLUMN account_mode TEXT NOT NULL DEFAULT 'unknown'")
         if "ensemble_complete" not in columns:
-            # Historical rows were written before the all-eight gate was enforced.
+            # Historical rows were written before the all-seven gate was enforced.
             # Preserve them but exclude them from trusted directional learning.
             conn.execute("ALTER TABLE forecast_observations ADD COLUMN ensemble_complete INTEGER NOT NULL DEFAULT 0")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_forecast_source_key ON forecast_observations(source_key) WHERE source_key IS NOT NULL")
@@ -360,7 +361,7 @@ def _learning_health(*, resolved_total: int, pending: int, overdue_pending: int,
     else:
         status = "no_evidence"
         note = ("No verified forward outcome has ever been journaled; engine weights cannot "
-                "learn until complete eight-engine batches run on new closed candles.")
+                "learn until complete seven-engine batches run on new closed candles.")
     return {"status": status, "resolved_samples": int(resolved_total),
             "pending_samples": int(pending),
             "overdue_pending_samples": int(overdue_pending),
@@ -440,7 +441,7 @@ def performance_report(*, symbol: str | None = None, timeframe: str | None = Non
         "unverified_legacy_observations": int(unverified_legacy),
         "records": completed,
         "execution": "forward_calibration_only",
-        "warning": "Metrics describe only verified complete eight-engine observations and are not proof of future performance or profitability. Legacy observations without complete-ensemble provenance are preserved but excluded from learning. Daily/weekly buckets use UTC and may be statistically weak when sample counts are small."
+        "warning": "Metrics describe only verified complete seven-engine observations and are not proof of future performance or profitability. Legacy observations without complete-ensemble provenance are preserved but excluded from learning. Daily/weekly buckets use UTC and may be statistically weak when sample counts are small."
     }
 
 
@@ -508,10 +509,10 @@ def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
     if origin_timestamp + _TIMEFRAME_SECONDS[timeframe] > int(time.time()):
         return {"recorded": 0, "duplicates_or_existing": 0, "resolved": resolved,
                 "engines_seen": len(rows), "skipped_open_origin_candle": 1}
-    expected_engines = {
-        "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
-        "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m",
-    }
+    # The approved inventory is the contract: a batch is journaled only when every
+    # approved engine reported, so a retired engine cannot keep the journal empty.
+    expected_engines = set(APPROVED_ENGINE_IDS)
+    required_engines = len(expected_engines)
     engine_ids = [
         str(item.get("engine_id", "")).strip().lower()
         for item in rows if isinstance(item, dict)
@@ -527,11 +528,11 @@ def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
     complete_batch = (
         isinstance(ensemble, dict)
         and ensemble.get("complete") is True
-        and engines_succeeded == 8
-        and len(rows) == 8
+        and engines_succeeded == required_engines
+        and len(rows) == required_engines
         and set(engine_ids) == expected_engines
-        and len(engine_ids) == 8
-        and len(forecast_lists) == 8
+        and len(engine_ids) == required_engines
+        and len(forecast_lists) == required_engines
         and len(lengths) == 1
         and bool(lengths)
         and 1 <= next(iter(lengths)) <= 12
@@ -560,6 +561,8 @@ def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
                 continue
             # Version the source key so previously stored partial/legacy rows
             # cannot block a verified complete-batch observation for the same candle.
+            # The prefix is a stored schema key, not a count claim: renaming it
+            # would orphan every journaled forecast row written under it.
             source_key = f"eight-engine-complete-v1:{account_mode}:{symbol.strip().upper()}:{timeframe}:{engine_id}:{origin_timestamp}:{horizon}"
             initialize_store()
             with _connect() as conn:

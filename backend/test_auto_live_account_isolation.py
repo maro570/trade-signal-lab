@@ -520,7 +520,7 @@ def test_central_research_does_not_calibrate_partial_engine_ensemble(monkeypatch
     monkeypatch.setenv("TSL_STRATEGY_CONFIG_DB_PATH", str(tmp_path / "strategies.sqlite3"))
     incomplete = {
         "complete": False,
-        "engines_expected": 8,
+        "engines_expected": 7,
         "engines_succeeded": 7,
         "engines": [{"engine_id": "chronos_2"}],
         "failures": [{"engine_id": "tirex", "error": "memory_guard"}],
@@ -547,11 +547,11 @@ def test_central_research_does_not_calibrate_partial_engine_ensemble(monkeypatch
     )
 
     assert result["forward_calibration_journal"]["recorded"] == 0
-    assert result["forward_calibration_journal"]["reason"] == "incomplete_eight_engine_ensemble"
+    assert result["forward_calibration_journal"]["reason"] == "incomplete_seven_engine_ensemble"
     assert result["forward_calibration_journal"]["engines_succeeded"] == 7
     assert result["consensus"]["direction"] == "WAIT"
     assert result["consensus"]["live_eligible"] is False
-    assert "eight_engine_ensemble_incomplete" in result["consensus"]["blockers"]
+    assert "seven_engine_ensemble_incomplete" in result["consensus"]["blockers"]
     assert forecast_calls == []
 
 

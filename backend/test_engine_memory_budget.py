@@ -38,9 +38,15 @@ def stub_local_paths(monkeypatch, tmp_path):
 
 
 def test_approved_engine_set_matches_what_the_runtime_can_load():
-    assert len(runtime.ENGINE_IDS) == 8
+    assert len(runtime.ENGINE_IDS) == 7
     assert set(runtime.ENGINE_IDS) == set(decision_fusion.APPROVED_ENGINE_IDS)
     assert set(runtime.ENGINE_PEAK_RSS_MB) == set(runtime.ENGINE_IDS)
+
+
+def test_sundial_is_not_an_approved_engine():
+    """It cannot forecast real candles at any headroom, so it must not be counted."""
+    assert "sundial_base_128m" not in runtime.ENGINE_IDS
+    assert len(runtime.ENGINE_IDS) == 7
 
 
 def test_every_approved_engine_has_a_worker_code_path():
@@ -54,7 +60,7 @@ def test_measured_peaks_are_recorded_with_their_provenance():
     # Measured 2026-12-16 in the deployed container; tirex was overstated by 330 MB.
     assert runtime.ENGINE_PEAK_RSS_MB["tirex"] == 930
     assert runtime.ENGINE_PEAK_RSS_MB["chronos_2"] == 1242
-    assert runtime.ENGINE_PEAK_RSS_MB["sundial_base_128m"] == 1626
+    assert "sundial_base_128m" not in runtime.ENGINE_PEAK_RSS_MB
     source = open(runtime.__file__, encoding="utf-8").read()
     assert "measured 2026-12-16" in source
 
@@ -68,8 +74,8 @@ def test_requirement_is_measured_peak_plus_reserve(monkeypatch):
 
 def test_only_the_floor_refuses_and_unknown_headroom_fails_closed(monkeypatch):
     monkeypatch.setenv("TSL_ENGINE_MIN_FREE_FLOOR_MB", "64")
-    assert runtime.engine_memory_block_reason("sundial_base_128m", 500) is None
-    assert "memory_floor_blocked" in runtime.engine_memory_block_reason("sundial_base_128m", 63)
+    assert runtime.engine_memory_block_reason("chronos_2", 500) is None
+    assert "memory_floor_blocked" in runtime.engine_memory_block_reason("chronos_2", 63)
     assert "memory_headroom_unavailable" in runtime.engine_memory_block_reason("tirex", None)
 
 
@@ -185,7 +191,7 @@ def test_health_exposes_the_memory_record_status():
 def test_batch_runs_the_largest_measured_peak_first():
     order = runtime.ensemble_execution_order()
     assert set(order) == set(runtime.ENGINE_IDS)
-    assert order[0] == "sundial_base_128m"
+    assert order[0] == "chronos_2"
     peaks = [runtime.ENGINE_PEAK_RSS_MB[engine_id] for engine_id in order]
     assert peaks == sorted(peaks, reverse=True)
 

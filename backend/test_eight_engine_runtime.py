@@ -72,7 +72,7 @@ def test_ensemble_runs_eight_engines_sequentially_and_never_marks_live_eligible(
     monkeypatch.setattr(runtime, "run_engine_forecast", fake_engine)
     result = runtime.run_eight_engine_ensemble(candles(), "5m")
     assert tuple(calls) == runtime.ensemble_execution_order()
-    assert result["engines_succeeded"] == 8
+    assert result["engines_succeeded"] == 7
     assert result["complete"] is True
     assert result["live_eligible"] is False
     assert result["execution"] == "research_only_no_orders_sent"
@@ -90,7 +90,7 @@ def test_incomplete_ensemble_is_wait_only(monkeypatch):
     assert result["complete"] is False
     assert result["research_direction"] == "WAIT"
     assert result["live_eligible"] is False
-    assert result["engines_succeeded"] == 7
+    assert result["engines_succeeded"] == 6
     assert result["failures"][0]["engine_id"] == "toto_2_4m"
 
 
@@ -140,9 +140,9 @@ def test_engine_controls_apply_weights_without_disabling_any_engine(tmp_path, mo
     monkeypatch.setattr(runtime, "memory_headroom_mb", lambda: 2048)
     result = runtime.run_eight_engine_ensemble(candles(), "5m")
     assert tuple(calls) == runtime.ensemble_execution_order()
-    assert len(calls) == 8
+    assert len(calls) == 7
     assert result["complete"] is True
-    assert result["engines_expected"] == 8
+    assert result["engines_expected"] == 7
     weights = {row["engine_id"]: row["decision_weight"] for row in result["engines"]}
     assert weights["chronos_bolt_tiny"] == 3.0
     assert result["live_eligible"] is False
@@ -211,7 +211,7 @@ def test_engine_batch_pauses_and_resumes_local_ai_server(monkeypatch, tmp_path):
                         lambda: {"started": True, "reason": "start_command_accepted"})
     monkeypatch.setattr(runtime, "memory_headroom_mb", lambda: 2048)
     monkeypatch.setattr(runtime, "_run_eight_engine_ensemble_locked",
-                        lambda *args, **kwargs: {"complete": True, "engines_succeeded": 8})
+                        lambda *args, **kwargs: {"complete": True, "engines_succeeded": 7})
     result = runtime.run_eight_engine_ensemble(candles(), "5m")
     assert calls == ["stop-local-ai.sh"]
     assert result["local_ai_coordination"]["paused_for_engine_batch"] is True
@@ -260,8 +260,8 @@ def test_memory_refusals_are_counted_without_stopping_the_batch(monkeypatch):
     # Every engine is attempted, so the refusals are countable instead of hidden
     # behind the first one that does not fit.
     assert tuple(attempted) == runtime.ensemble_execution_order()
-    assert result["engines_attempted"] == 8
-    assert result["engines_succeeded"] == 6
+    assert result["engines_attempted"] == 7
+    assert result["engines_succeeded"] == 5
     assert result["engines_refused"] == 2
     assert [item["engine_id"] for item in result["refused_engines"]] == ["chronos_2", "tirex"]
     assert all(item["refused_by"] == "engine_memory_gate" for item in result["failures"])

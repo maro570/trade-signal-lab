@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Trade Signal Lab: safe eight-engine readiness preparation.
+"""Trade Signal Lab: safe seven-engine readiness preparation.
 
 Run on Blitz only. This script is intentionally non-destructive:
 - never installs packages or downloads model files;
 - never deletes or overwrites model weights/environments;
 - never imports model runtimes or runs inference;
 - never sends broker requests or trades.
-It verifies the eight agreed engines and writes only its own report/manifest.
+It verifies the seven agreed engines and writes only its own report/manifest.
 """
 from __future__ import annotations
 
@@ -42,7 +42,6 @@ ENGINES = [
     {"id": "toto_2_22m", "env": "toto", "folder": "toto-2.0-22m", "modules": ["toto2", "huggingface_hub"]},
     {"id": "toto_2_4m", "env": "toto", "folder": "toto-2.0-4m", "module": "toto2"},
     {"id": "tirex", "env": "tirex", "folder": "tirex", "modules": ["tirex", "huggingface_hub"], "allow_no_config": True},
-    {"id": "sundial_base_128m", "env": "sundial", "folder": "sundial-base-128m", "modules": ["transformers", "huggingface_hub"]},
 ]
 
 def utc_now():
@@ -83,7 +82,7 @@ def main():
         try:
             fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            print("Another eight-engine readiness run is active; exiting safely.")
+            print("Another seven-engine readiness run is active; exiting safely.")
             return 20
 
         started = utc_now()
@@ -92,7 +91,7 @@ def main():
             "script_version": SCRIPT_VERSION,
             "started_utc": started,
             "updated_utc": None,
-            "scope": "eight agreed engines; Exness project",
+            "scope": "seven agreed engines; Exness project",
             "python": sys.version,
             "protected_torch_expected": TORCH_EXPECTED,
             "engines": {},
@@ -184,7 +183,7 @@ def main():
                 temp = path.with_suffix(path.suffix + ".tmp")
                 temp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
                 os.replace(temp, path)
-            lines = ["TRADE SIGNAL LAB — EIGHT ENGINE READINESS",
+            lines = ["TRADE SIGNAL LAB — SEVEN ENGINE READINESS",
                      f"Started: {started}", f"Updated: {report['updated_utc']}",
                      f"Summary: {ready}/{len(ENGINES)} READY", ""]
             lines.extend(f"{key}: {value['status']}" +

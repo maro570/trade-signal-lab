@@ -1,7 +1,14 @@
+## In progress — seven approved engines (sundial_base_128m excluded)
+- Exclude `sundial_base_128m` from the approved ensemble. It cannot produce a valid forecast from real Exness candles at any memory headroom: standalone on real candles it fails in 16 s with non-finite or non-positive prices, and inside the batch it failed both before and after the ordering change. Its earlier passes were on synthetic monotonic candles.
+- The ensemble, the fusion contract, the engine configuration gate, the calibration journal, the registry, the diagnostics report, the local AI tool descriptions, the Android strings and the tests now all say seven. A stored engine configuration that still lists the retired engine is migrated on read instead of failing validation.
+- Engine weight learning now reads the approved engine list from the engine configuration store, so a journaled row from a retired engine is skipped instead of raising.
+- Keep the historical `eight_engine` module names, response keys and `/research/eight-engine-*` paths so the installed Android build keeps working; every count and label inside them is seven.
+- The engine memory record, the admin-only detail route and the fail-closed gates are unchanged. Real trading stays disabled and the ensemble readiness flag stays unset.
+
 ## In progress — central AI orchestration and workflow integration
 - Add a lightweight durable analysis workflow with explicit stages and sanitized progress events.
 - Connect Android AnalysisWorkbench to the backend workflow journal and surface synchronization failures rather than overstating server-side progress.
-- Add a read-only central AI control plane for all eight engines and six strategies, including Demo-only strategy evidence and resolved forward-forecast engine evidence.
+- Add a read-only central AI control plane for all seven engines and six strategies, including Demo-only strategy evidence and resolved forward-forecast engine evidence.
 - Expose the central controller to the local AI and display its status, configuration revisions, forecast sample count, and pending learning approvals on the Performance screen.
 - Reuse the existing revision-checked Demo learning proposal and Android approval flow; preserve audit events and rollback behavior.
 - Keep Real execution disabled and prohibit broker orders from workflow acknowledgements or learning approvals.

@@ -7,7 +7,7 @@ def test_controller_reports_all_engines_and_strategies_without_execution(tmp_pat
     monkeypatch.setenv("TSL_AI_LEARNING_DB_PATH", str(tmp_path / "learning.sqlite3"))
     result = central_ai_controller.status()
     assert result["controller"] == "central_ai_supervisor"
-    assert result["engine_count"] == 8
+    assert result["engine_count"] == 7
     assert result["strategy_count"] == 6
     assert result["engines"]["all_required_enabled"] is True
     assert result["real_data_used_for_learning"] is False
@@ -67,7 +67,7 @@ def test_real_controller_status_uses_only_real_forward_evidence_blockers(tmp_pat
     assert result["account_mode"] == "real"
     assert result["pending_proposals"] == [{"proposal_id": "real-proposal", "account_mode": "real"}]
     assert "no_cost_inclusive_closed_demo_outcomes" not in result["evidence_blockers"]
-    assert "no_verified_complete_eight_engine_forecasts" in result["evidence_blockers"]
+    assert "no_verified_complete_seven_engine_forecasts" in result["evidence_blockers"]
     assert "no_directional_strategy_forward_evidence" in result["evidence_blockers"]
     assert result["forward_engine_evidence"]["unverified_legacy_samples"] == 4
 

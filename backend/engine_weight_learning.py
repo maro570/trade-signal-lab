@@ -3,10 +3,10 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-ENGINE_IDS = (
-    "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
-    "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m",
-)
+# One source of truth: a retired engine must disappear from the learner at the
+# same moment it disappears from the ensemble, or a journaled sundial row would
+# raise KeyError here instead of being skipped.
+from engine_config_store import ENGINE_IDS
 
 
 def suggest_engine_weights(records: list[dict[str, Any]], current: dict[str, Any],
