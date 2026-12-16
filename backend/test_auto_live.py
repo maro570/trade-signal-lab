@@ -102,7 +102,7 @@ def test_demo_research_start_is_read_only_and_accepts_4h_without_live_gates(tmp_
     response = TestClient(main.app).post(
         "/exness/live/auto/research/start",
         headers={"X-Admin-Token": "r" * 40},
-        json={"account_mode": "demo", "instrument": "EURUSD", "timeframe": "1h"},
+        json={"account_mode": "demo", "instrument": "EURUSD", "timeframe": "1h", "confirm": True},
     )
     assert response.status_code == 200
     state = al.get_state()
@@ -134,7 +134,7 @@ def test_auto_live_start_demo_falls_back_to_read_only_when_ensemble_is_not_appro
     monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
     monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": True}, "real": {"configured": False}})
     client = TestClient(main.app)
-    response = client.post("/exness/live/auto/start", json={"account_mode": "demo"},
+    response = client.post("/exness/live/auto/start", json={"account_mode": "demo", "confirm": True},
                            headers={"X-Live-Trade-Confirm": "z" * 40})
     assert response.status_code == 200
     assert response.json()["armed"] is True
@@ -159,7 +159,7 @@ def test_auto_live_start_demo_falls_back_to_research_when_ensemble_is_not_ready(
     monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": True}, "real": {"configured": False}})
     response = TestClient(main.app).post("/exness/live/auto/start",
         headers={"X-Live-Trade-Confirm": "d" * 40},
-        json={"account_mode": "demo", "instrument": "EURUSD", "timeframe": "5m"})
+        json={"account_mode": "demo", "instrument": "EURUSD", "timeframe": "5m", "confirm": True})
     assert response.status_code == 200
     assert response.json()["research_only"] is True
     assert response.json()["armed"] is True
@@ -173,7 +173,7 @@ def test_auto_live_real_start_is_blocked_until_ensemble_is_approved(tmp_path, mo
     monkeypatch.setenv("LIVE_AUTO_REAL_ENABLED", "true")
     monkeypatch.setenv("LIVE_AUTO_ENGINE_ENSEMBLE_READY", "false")
     monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": False}, "real": {"configured": True}})
-    response = TestClient(main.app).post("/exness/live/auto/start", json={"account_mode": "real"},
+    response = TestClient(main.app).post("/exness/live/auto/start", json={"account_mode": "real", "confirm": True},
                            headers={"X-Live-Trade-Confirm": "z" * 40})
     assert response.status_code == 423
     assert "Eight-engine" in response.json()["detail"]

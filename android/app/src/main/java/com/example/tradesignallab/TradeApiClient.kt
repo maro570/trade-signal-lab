@@ -691,6 +691,8 @@ object TradeApiClient {
         val payload = JSONObject().put("account_mode", accountMode).put("instrument", instrument.trim())
             .put("timeframe", timeframe).put("min_score", minScore).put("position_value", positionValue).put("ai_provider", aiProvider)
             .put("scan_all_assets", scanAllAssets).put("require_trade_approval", requireTradeApproval)
+            // Deliberate start: the server refuses a request that does not carry this.
+            .put("confirm", true)
         val req = request(baseUrl, "/exness/live/auto/start")
             .header("X-Live-Trade-Confirm", confirmToken.trim())
             .post(payload.toString().toRequestBody(jsonType)).build()

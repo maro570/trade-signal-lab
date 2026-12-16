@@ -41,7 +41,7 @@ from app_version import API_VERSION
 from health_routes import router as health_router
 from model_routes import router as model_router
 from security import install_security
-from auth_tokens import admin_authorized as _admin_authorized, admin_token_matches as _admin_token_matches, live_confirmation_matches as _live_confirmation_matches, admin_token_configured as _admin_token_configured, live_confirmation_configured as _live_confirmation_configured, admin_token_value as _admin_token_value, live_confirmation_value as _live_confirmation_value
+from auth_tokens import live_arming_authorized as _live_arming_authorized, admin_authorized as _admin_authorized, admin_token_matches as _admin_token_matches, live_confirmation_matches as _live_confirmation_matches, admin_token_configured as _admin_token_configured, live_confirmation_configured as _live_confirmation_configured, admin_token_value as _admin_token_value, live_confirmation_value as _live_confirmation_value
 from exness_api import ExnessReadOnlyClient, ExnessConfigError, ExnessAPIError, configuration_status
 from exness_universe import classify_instrument
 from timeframe_catalog import TIMEFRAMES, TIMEFRAME_SECONDS, EXNESS_CANDLE_TIMEFRAMES
@@ -2675,7 +2675,8 @@ class AutoLiveAccountSelectRequest(BaseModel):
 
 
 class AutoLiveStartRequest(BaseModel):
-    account_mode: str = "demo"
+    # Required: a missing mode must not fall back to demo and reach the demo exemption.
+    account_mode: str
     instrument: str = Field(default="EURUSD", min_length=1, max_length=11, pattern=r"^[A-Za-z0-9._-]+$")
     timeframe: str = "5m"
     min_score: int = Field(default=90, ge=50, le=100)
@@ -2683,6 +2684,9 @@ class AutoLiveStartRequest(BaseModel):
     ai_provider: str = ""  # optional advisory veto layer: gemini|groq|cloudflare|zai, empty = off
     scan_all_assets: bool = False
     require_trade_approval: bool = True
+    # Required, with no default: a session never starts by omission. Demo may arm with
+    # the app key alone when this is true; Real still needs the confirmation token.
+    confirm: bool
 
 
 def _live_execution_journal_persistent() -> bool:
@@ -3653,7 +3657,7 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
     if req.account_mode not in {"demo", "real"}:
         raise HTTPException(422, "Select the saved Exness Demo or Real account profile")
     if req.timeframe not in auto_live.INTERVALS: raise HTTPException(422, f"Supported timeframes: {', '.join(TIMEFRAMES)}")
-    if not _live_confirmation_matches(x_live_trade_confirm):
+    if not _live_arming_authorized(req.account_mode, x_live_trade_confirm, req.confirm):
         raise HTTPException(403, "Explicit live-trade confirmation is required")
     if not exness_profile_status().get(req.account_mode, {}).get("configured"):
         raise HTTPException(422, f"{req.account_mode} Exness profile is not configured")

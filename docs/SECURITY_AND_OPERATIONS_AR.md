@@ -37,6 +37,8 @@
 - كتلة `app_inputs` تحدد مصدر كل قيمة يحتاجها التطبيق: عنوان الخادم من البناء، مفتاح التطبيق ورقم الحساب ومفتاح الحساب من المستخدم، وبقية الرموز والمفاتيح تبقى على الخادم فقط.
 - `TSL_APP_DELEGATED_ADMIN` مغلق افتراضيًا. عند تفعيله يستطيع حامل مفتاح التطبيق الوصول إلى مسارات الإدارة للقراءة والإعداد العادي، ويستخدم الخادم `TSL_ADMIN_TOKEN` الخاص به داخليًا، فيتوقف التطبيق عن حفظ رمز الإدارة. التفويض لا يشمل كتابة اعتمادات الوسيط (`/exness/api/configure` و`/exness/accounts/{account_mode}/configure`) ولا كتابة مفاتيح المزودين (`/ai/configure`) ولا إعادة كتابة أوزان المحركات والاستراتيجيات (`PUT /research/engine-config` و`POST /research/engine-config/rollback` و`PUT /research/strategy-config` و`POST /research/strategy-config/rollback`) ولا تغيير حالة الموافقة (`/ai/supervisor/workflows/{run_id}/approval` و`/ai/supervisor/optimization/decision`)؛ هذه تظل تتطلب رمز الإدارة نفسه لأن مفتاح التطبيق موجود في كل نسخة APK. الأوزان لا تتغير إلا بموافقة صريحة منه عبر مسار قرار التحسين المستثنى أصلًا. لا يغيّر هذا العلم من يملك الموافقة على صفقة حقيقية: الموافقة تبقى إجراءً صريحًا داخل التطبيق لكل مرشح، و`TSL_LIVE_CONFIRMATION_TOKEN` لا يُفوَّض بأي علم.
 
+- تسليح جلسة Demo يحتاج مفتاح التطبيق و`confirm=true` صريحًا فقط، لأن حساب Demo لا يصل إلى حساب حقيقي؛ والتسليح الحقيقي يظل يتطلب `TSL_LIVE_CONFIRMATION_TOKEN` في مساري البدء والموافقة، ويُرفض أي طلب وضعه غير `demo` بالضبط. `TSL_DEMO_ARMING_REQUIRES_CONFIRMATION_TOKEN=true` يعيد الشرط القديم للتجريبي.
+
 ## حسابات Exness
 
 - ملفات Demo وReal مستقلة ومشفرة؛ لا تُرجع واجهات الحالة مفاتيح API أو المفاتيح الخاصة.

@@ -3,7 +3,7 @@ from __future__ import annotations
 import hmac
 import os
 
-from app_config import app_admin_delegation_enabled
+from app_config import app_admin_delegation_enabled, demo_arming_requires_confirmation_token
 
 def _tokens(primary_name: str) -> tuple[str, ...]:
     primary = os.getenv(primary_name, "").strip()
@@ -58,3 +58,18 @@ def admin_token_value() -> str:
 def live_confirmation_value() -> str:
     """Return the preferred confirmation token, falling back to the legacy token."""
     return next(iter(_tokens("TSL_LIVE_CONFIRMATION_TOKEN")), "")
+
+
+def live_arming_authorized(account_mode: str, supplied: str, confirmed: bool) -> bool:
+    """Whether arming or approving may proceed for this account.
+
+    Real always needs the live-confirmation token. Demo needs it only when the operator
+    turns that requirement back on, and then only with an explicit confirm from the app
+    and a mode of exactly "demo": an unknown, missing or differently-cased mode is
+    refused rather than treated as demo.
+    """
+    if live_confirmation_matches(supplied):
+        return True
+    if account_mode != "demo" or confirmed is not True:
+        return False
+    return not demo_arming_requires_confirmation_token()

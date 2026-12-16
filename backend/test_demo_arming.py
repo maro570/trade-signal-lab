@@ -1,0 +1,71 @@
+"""Demo arming may skip the confirmation token; Real never may."""
+from __future__ import annotations
+
+import pytest
+
+import auth_tokens
+
+TOKEN = "c" * 40
+
+
+@pytest.fixture(autouse=True)
+def _confirmation_token(monkeypatch):
+    monkeypatch.setenv("TSL_LIVE_CONFIRMATION_TOKEN", TOKEN)
+    monkeypatch.delenv("TSL_DEMO_ARMING_REQUIRES_CONFIRMATION_TOKEN", raising=False)
+
+
+def test_real_always_needs_the_token(monkeypatch):
+    assert auth_tokens.live_arming_authorized("real", "", True) is False
+    assert auth_tokens.live_arming_authorized("real", "", False) is False
+    assert auth_tokens.live_arming_authorized("real", TOKEN, False) is True
+    monkeypatch.setenv("TSL_DEMO_ARMING_REQUIRES_CONFIRMATION_TOKEN", "false")
+    assert auth_tokens.live_arming_authorized("real", "", True) is False
+
+
+def test_demo_needs_only_the_app_key_and_an_explicit_confirm():
+    assert auth_tokens.live_arming_authorized("demo", "", True) is True
+    assert auth_tokens.live_arming_authorized("demo", TOKEN, False) is True
+
+
+def test_demo_without_an_explicit_confirm_is_refused():
+    assert auth_tokens.live_arming_authorized("demo", "", False) is False
+    assert auth_tokens.live_arming_authorized("demo", "", None) is False
+
+
+@pytest.mark.parametrize("mode", ["", "Demo", "DEMO", "real ", "unknown", "live"])
+def test_any_mode_other_than_exactly_demo_cannot_use_the_exemption(mode):
+    assert auth_tokens.live_arming_authorized(mode, "", True) is False
+
+
+def test_the_operator_can_require_the_token_for_demo_again(monkeypatch):
+    monkeypatch.setenv("TSL_DEMO_ARMING_REQUIRES_CONFIRMATION_TOKEN", "true")
+    assert auth_tokens.live_arming_authorized("demo", "", True) is False
+    assert auth_tokens.live_arming_authorized("demo", TOKEN, True) is True
+
+
+def _client():
+    from fastapi.testclient import TestClient
+    from main import app
+    return TestClient(app)
+
+
+def test_demo_start_accepts_the_app_key_with_an_explicit_confirm():
+    response = _client().post("/exness/live/auto/start",
+                              json={"account_mode": "demo", "confirm": True})
+    assert response.status_code != 403
+
+
+def test_demo_start_without_confirm_is_refused():
+    response = _client().post("/exness/live/auto/start", json={"account_mode": "demo"})
+    assert response.status_code in {403, 422}
+
+
+def test_real_start_without_the_token_is_refused():
+    response = _client().post("/exness/live/auto/start",
+                              json={"account_mode": "real", "confirm": True})
+    assert response.status_code == 403
+
+
+def test_missing_mode_cannot_reach_the_demo_exemption():
+    response = _client().post("/exness/live/auto/start", json={"confirm": True})
+    assert response.status_code in {403, 422}
