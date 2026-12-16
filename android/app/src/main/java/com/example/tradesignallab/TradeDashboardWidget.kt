@@ -33,7 +33,8 @@ class TradeDashboardWidget : AppWidgetProvider() {
             val prefs = context.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE)
             val views = RemoteViews(context.packageName, R.layout.widget_trade_dashboard)
             val connected = prefs.getBoolean("last_server_connected", false)
-            val account = prefs.getString("live_account_mode", "demo")?.uppercase() ?: "DEMO"
+            val account = prefs.getString("live_account_mode", "demo")?.lowercase() ?: "demo"
+            val accountLabel = if (account == "real") "الحساب الحقيقي" else "الحساب التجريبي"
             val running = prefs.getBoolean("live_auto_monitor_enabled", false)
             val researchOnly = prefs.getBoolean("live_research_only", false)
             val executionBlocker = prefs.getString("live_execution_blocker", "").orEmpty().take(120)
@@ -41,15 +42,15 @@ class TradeDashboardWidget : AppWidgetProvider() {
             val candidateId = candidate.optString("candidate_id")
             val candidateMode = candidate.optString("account_mode").lowercase()
             val hasCandidate = candidateId.isNotBlank()
-            val canDecideFromWidget = hasCandidate && candidateMode == "demo" && candidateMode == account.lowercase() && !researchOnly
+            val canDecideFromWidget = hasCandidate && candidateMode == "demo" && candidateMode == account && !researchOnly
 
             views.setTextViewText(R.id.widget_connection, if (connected) "● متصل" else "● غير متصل")
             views.setTextColor(R.id.widget_connection, if (connected) 0xFF46DDB0.toInt() else 0xFFFF7888.toInt())
-            views.setTextViewText(R.id.widget_account, "Exness $account")
-            views.setTextViewText(R.id.widget_balance, "الرصيد: " + (prefs.getString("widget_balance_" + account.lowercase(), "—") ?: "—"))
+            views.setTextViewText(R.id.widget_account, "Exness • $accountLabel")
+            views.setTextViewText(R.id.widget_balance, "الرصيد: " + (prefs.getString("widget_balance_" + account, "—") ?: "—"))
             views.setTextViewText(R.id.widget_engine, when { !running -> "المراقبة متوقفة"; researchOnly -> "بحث فقط • لا تداول"; else -> "المراقبة تعمل" })
             views.setTextViewText(R.id.widget_candidate, if (researchOnly) { "وضع بحث فقط • لا توجد أوامر تداول" + if (executionBlocker.isNotBlank()) "\n$executionBlocker" else "" } else if (hasCandidate) {
-                "${candidateMode.uppercase()} • ${candidate.optString("instrument")}  •  ${candidate.optString("side").uppercase()}  •  ${candidate.optString("timeframe")}\nقوة ${candidate.optInt("score")}/100"
+                "${if (candidateMode == "real") "الحساب الحقيقي" else "الحساب التجريبي"} • ${candidate.optString("instrument")}  •  ${candidate.optString("side").uppercase()}  •  ${candidate.optString("timeframe")}\nقوة ${candidate.optInt("score")}/100"
             } else "لا توجد صفقة تنتظر موافقتك")
             views.setViewVisibility(R.id.widget_approve, if (canDecideFromWidget) View.VISIBLE else View.GONE)
             views.setViewVisibility(R.id.widget_reject, if (canDecideFromWidget) View.VISIBLE else View.GONE)
