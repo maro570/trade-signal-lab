@@ -94,6 +94,13 @@ fun TslHomeScreen(
     onOpenPerformance: () -> Unit,
     onOpenChat: () -> Unit,
     onOpenAlerts: () -> Unit,
+    armed: Boolean,
+    armedKnown: Boolean,
+    controlBusy: Boolean,
+    controlNote: String,
+    onSelectMode: (String) -> Unit,
+    onToggleMonitoring: () -> Unit,
+    onManageTrading: () -> Unit,
 ) {
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp),
@@ -139,6 +146,43 @@ fun TslHomeScreen(
             )
             Spacer(Modifier.width(8.dp))
             Text(monitorLine, color = TslColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+
+        TslCard {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TslCardTitle("التشغيل والحساب")
+                Spacer(Modifier.weight(1f))
+                when {
+                    !armedKnown -> TslPill("مش معروف", TslColors.TextMuted)
+                    armed -> TslPill("المراقبة شغالة", TslColors.Accent, filled = true)
+                    else -> TslPill("المراقبة متوقفة", TslColors.Warn)
+                }
+            }
+            TslSpacer(10)
+            TslModeSwitch(
+                selected = accountMode,
+                demoEnabled = !controlBusy,
+                realEnabled = !controlBusy,
+                onSelect = onSelectMode,
+            )
+            TslSpacer(10)
+            if (armed) {
+                TslPrimaryButton("إدارة التداول", enabled = !controlBusy, onClick = onManageTrading)
+                TslSpacer(8)
+                TslOutlineButton("إيقاف المراقبة", enabled = !controlBusy, onClick = onToggleMonitoring)
+            } else {
+                TslPrimaryButton(
+                    if (controlBusy) "جارٍ التنفيذ…" else "تشغيل المراقبة",
+                    enabled = !controlBusy,
+                    onClick = onToggleMonitoring,
+                )
+            }
+            TslSpacer(6)
+            TslLabel("التشغيل بيفتح شاشة التأكيد وفحوص الجاهزية قبل أي صفقة.")
+            if (controlNote.isNotBlank()) {
+                TslSpacer(6)
+                TslBody(controlNote, color = TslColors.Warn)
+            }
         }
 
         if (candidate != null) {
@@ -770,11 +814,32 @@ fun TslSettingsScreen(
     onTestAccount: (String) -> Unit,
     onStop: () -> Unit,
     onSelectMode: (String) -> Unit,
+    armed: Boolean,
+    onManageTrading: () -> Unit,
 ) {
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        TslCard {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TslCardTitle("التشغيل والحساب")
+                Spacer(Modifier.weight(1f))
+                TslPill(if (armed) "شغال" else "متوقف", if (armed) TslColors.Accent else TslColors.TextMuted, filled = armed)
+            }
+            TslSpacer(10)
+            TslModeSwitch(
+                selected = accountMode,
+                demoEnabled = true,
+                realEnabled = true,
+                onSelect = onSelectMode,
+            )
+            TslSpacer(10)
+            TslPrimaryButton("إدارة التداول والمراقبة", onClick = onManageTrading)
+            TslSpacer(6)
+            TslLabel("التبديل بيوقف الجلستين على الخادم ويحفظ تقدم كل حساب.")
+        }
+
         AccountCard("demo", demo, accountMode, onEditAccount, onTestAccount, onSelectMode)
         AccountCard("real", real, accountMode, onEditAccount, onTestAccount, onSelectMode)
 
