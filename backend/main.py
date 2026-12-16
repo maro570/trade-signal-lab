@@ -3504,6 +3504,12 @@ def _auto_live_cycle_for_active_account() -> dict:
             candle for candle in candles
             if now_epoch - int(candle.timestamp) >= interval
         ]
+        try:
+            import candidate_shadow
+            candidate_shadow.resolve(instrument=instrument, timeframe=timeframe,
+                                     candles=closed_candles, now_epoch=now_epoch)
+        except Exception as exc:
+            logging.warning("Candidate shadow resolve failed: %s", type(exc).__name__)
         if len(closed_candles) < 512:
             return done("WAIT", "insufficient_closed_candles_for_eight_engine_pipeline",
                         advance=bool(scan_context))
@@ -3734,6 +3740,15 @@ def _auto_live_cycle_for_active_account() -> dict:
                 scan_recent_candidates=json.dumps(recent[:100], separators=(",", ":"), ensure_ascii=False),
                 last_decision="SIGNAL_CANDIDATE", last_reason=reason, last_run_at=now,
             )
+            try:
+                import candidate_shadow
+                candidate_shadow.record(
+                    candidate, created_at=int(time.time()),
+                    market_regime=str(strategy_report.get("market_regime", "")),
+                )
+            except Exception as exc:
+                # A shadow record is evidence, never a gate: it can never stop a cycle.
+                logging.warning("Candidate shadow record failed: %s", type(exc).__name__)
             unattended_enabled = os.getenv("LIVE_AUTO_UNATTENDED_ORDERS_ENABLED", "false").strip().lower() == "true"
             if not research_only and st.get("require_trade_approval", "1") == "0" and unattended_enabled:
                 try:

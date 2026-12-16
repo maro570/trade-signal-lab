@@ -1,0 +1,202 @@
+"""Shadow-track every signal candidate without placing an order.
+
+A candidate is recorded the moment the cycle builds it, then followed forward on
+closed candles: which level it reached first, stop or target, and how long it took.
+This is research evidence only. It never sends anything, never touches the approval
+gate, and never reads or writes the execution journal.
+
+The record lives in the data directory next to the other stores, so it survives a
+sleep and a restart.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import time
+from pathlib import Path
+from typing import Any, Iterable
+
+OPEN = "open"
+TARGET = "target"
+STOP = "stop"
+EXPIRED = "expired_untouched"
+
+
+def _path() -> Path:
+    base = Path(os.getenv("TSL_DATA_DIR", str(Path(__file__).resolve().parent / "data")))
+    return base / "candidate_shadow.sqlite3"
+
+
+def _connect(path: Path | None = None) -> sqlite3.Connection:
+    target = path or _path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(target, timeout=10, isolation_level=None)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA journal_mode=WAL")
+    db.execute("PRAGMA busy_timeout=10000")
+    db.execute("""CREATE TABLE IF NOT EXISTS shadow_candidates (
+        candidate_id TEXT PRIMARY KEY,
+        account_mode TEXT NOT NULL,
+        instrument TEXT NOT NULL,
+        timeframe TEXT NOT NULL,
+        direction TEXT NOT NULL,
+        entry TEXT NOT NULL,
+        stop_loss TEXT NOT NULL,
+        take_profit TEXT NOT NULL,
+        volume TEXT,
+        notional TEXT,
+        strategy_score REAL,
+        strategy_agreement REAL,
+        market_regime TEXT,
+        candle_timestamp INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER,
+        status TEXT NOT NULL,
+        resolved_at INTEGER,
+        resolved_candle_ts INTEGER,
+        resolved_price TEXT,
+        bars_to_resolution INTEGER,
+        move_pct REAL,
+        resolution_note TEXT
+    )""")
+    return db
+
+
+def _number(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number == number and abs(number) != float("inf") else None
+
+
+def _ohlc(candle: Any) -> tuple[int, float, float, float]:
+    get = (lambda key: candle.get(key)) if isinstance(candle, dict) else (lambda key: getattr(candle, key))
+    return (int(get("timestamp")), float(get("high")), float(get("low")), float(get("close")))
+
+
+def record(candidate: dict[str, Any], *, created_at: int | None = None,
+           market_regime: str = "", path: Path | None = None) -> dict[str, Any]:
+    """Store one built candidate. Recording the same candidate twice changes nothing."""
+    candidate_id = str(candidate.get("candidate_id") or "").strip()
+    if not candidate_id:
+        raise ValueError("shadow_candidate_id_required")
+    direction = str(candidate.get("direction") or "").upper()
+    if direction not in {"BUY", "SELL"}:
+        raise ValueError("shadow_candidate_direction_required")
+    entry = _number(candidate.get("entry"))
+    stop = _number(candidate.get("stop_loss"))
+    target = _number(candidate.get("take_profit"))
+    if entry is None or stop is None or target is None:
+        raise ValueError("shadow_candidate_levels_required")
+    db = _connect(path)
+    try:
+        db.execute(
+            """INSERT OR IGNORE INTO shadow_candidates
+               (candidate_id, account_mode, instrument, timeframe, direction, entry,
+                stop_loss, take_profit, volume, notional, strategy_score,
+                strategy_agreement, market_regime, candle_timestamp, created_at,
+                expires_at, status)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (candidate_id, str(candidate.get("account_mode") or "demo"),
+             str(candidate.get("instrument") or ""), str(candidate.get("timeframe") or ""),
+             direction, str(candidate.get("entry")), str(candidate.get("stop_loss")),
+             str(candidate.get("take_profit")), str(candidate.get("volume") or ""),
+             str(candidate.get("notional") or ""), _number(candidate.get("strategy_score")),
+             _number(candidate.get("strategy_agreement_ratio")), market_regime,
+             int(candidate.get("candle_timestamp") or 0), int(created_at or time.time()),
+             int(candidate.get("expires_at") or 0), OPEN),
+        )
+        row = db.execute("SELECT * FROM shadow_candidates WHERE candidate_id = ?",
+                         (candidate_id,)).fetchone()
+        return dict(row)
+    finally:
+        db.close()
+
+
+def _resolve_row(row: sqlite3.Row, candles: Iterable[Any], now_epoch: int) -> dict[str, Any] | None:
+    """Which level this candidate reached first, walking the candles after its own."""
+    entry = float(row["entry"])
+    stop = float(row["stop_loss"])
+    target = float(row["take_profit"])
+    direction = str(row["direction"]).upper()
+    bars = sorted((_ohlc(candle) for candle in candles), key=lambda bar: bar[0])
+    bars = [bar for bar in bars if bar[0] > int(row["candle_timestamp"])]
+    for index, (stamp, high, low, close) in enumerate(bars, start=1):
+        stop_hit = high >= stop if direction == "SELL" else low <= stop
+        target_hit = low <= target if direction == "SELL" else high >= target
+        if stop_hit or target_hit:
+            # Both inside one candle is genuinely ambiguous, so it counts against the
+            # candidate: a shadow record must never flatter the system it measures.
+            status = STOP if stop_hit else TARGET
+            price = stop if stop_hit else target
+            return {"status": status, "resolved_at": now_epoch, "resolved_candle_ts": stamp,
+                    "resolved_price": price, "bars_to_resolution": index,
+                    "move_pct": round((price - entry) / entry * 100.0, 6) if entry else None,
+                    "resolution_note": "both_levels_in_one_candle" if (stop_hit and target_hit) else ""}
+    expires_at = int(row["expires_at"] or 0)
+    if expires_at and now_epoch >= expires_at and bars:
+        stamp, _high, _low, close = bars[-1]
+        return {"status": EXPIRED, "resolved_at": now_epoch, "resolved_candle_ts": stamp,
+                "resolved_price": close, "bars_to_resolution": len(bars),
+                "move_pct": round((close - entry) / entry * 100.0, 6) if entry else None,
+                "resolution_note": "expiry_passed_without_touching_a_level"}
+    return None
+
+
+def resolve(*, instrument: str, timeframe: str, candles: Iterable[Any],
+            now_epoch: int | None = None, path: Path | None = None) -> list[dict[str, Any]]:
+    """Settle every open candidate for this instrument and frame that the candles decide."""
+    moment = int(now_epoch if now_epoch is not None else time.time())
+    candle_list = list(candles)
+    if not candle_list:
+        return []
+    db = _connect(path)
+    try:
+        rows = db.execute(
+            "SELECT * FROM shadow_candidates WHERE status = ? AND instrument = ? AND timeframe = ?",
+            (OPEN, instrument, timeframe)).fetchall()
+        settled: list[dict[str, Any]] = []
+        for row in rows:
+            outcome = _resolve_row(row, candle_list, moment)
+            if not outcome:
+                continue
+            db.execute(
+                """UPDATE shadow_candidates SET status = ?, resolved_at = ?,
+                   resolved_candle_ts = ?, resolved_price = ?, bars_to_resolution = ?,
+                   move_pct = ?, resolution_note = ?
+                   WHERE candidate_id = ? AND status = ?""",
+                (outcome["status"], outcome["resolved_at"], outcome["resolved_candle_ts"],
+                 str(outcome["resolved_price"]), outcome["bars_to_resolution"],
+                 outcome["move_pct"], outcome["resolution_note"], row["candidate_id"], OPEN))
+            settled.append({"candidate_id": row["candidate_id"], "instrument": instrument,
+                            "timeframe": timeframe, **outcome})
+        return settled
+    finally:
+        db.close()
+
+
+def summary(path: Path | None = None) -> dict[str, Any]:
+    """The running tally: how many candidates, how many targets, how many stops."""
+    db = _connect(path)
+    try:
+        rows = [dict(row) for row in db.execute(
+            "SELECT status, move_pct, bars_to_resolution FROM shadow_candidates")]
+    finally:
+        db.close()
+    counts = {OPEN: 0, TARGET: 0, STOP: 0, EXPIRED: 0}
+    moves: list[float] = []
+    for row in rows:
+        counts[row["status"]] = counts.get(row["status"], 0) + 1
+        if row["status"] != OPEN and row["move_pct"] is not None:
+            moves.append(float(row["move_pct"]))
+    return {
+        "candidates": len(rows),
+        "open": counts.get(OPEN, 0),
+        "targets_hit": counts.get(TARGET, 0),
+        "stops_hit": counts.get(STOP, 0),
+        "expired_untouched": counts.get(EXPIRED, 0),
+        "average_move_pct": round(sum(moves) / len(moves), 6) if moves else None,
+        "total_move_pct": round(sum(moves), 6) if moves else None,
+    }
