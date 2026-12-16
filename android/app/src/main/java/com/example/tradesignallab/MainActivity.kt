@@ -66,6 +66,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import com.example.tradesignallab.ui.AccountSettingsState
+import com.example.tradesignallab.ui.TslAlertsScreen
+import com.example.tradesignallab.ui.TslAnalysisScreen
+import com.example.tradesignallab.ui.TslChatScreen
+import com.example.tradesignallab.ui.TslColors
+import com.example.tradesignallab.ui.TslConnectScreen
+import com.example.tradesignallab.ui.TslHomeScreen
+import com.example.tradesignallab.ui.TslNavBar
+import com.example.tradesignallab.ui.TslSettingsScreen
+import com.example.tradesignallab.ui.TslTab
+import com.example.tradesignallab.ui.TslTopBar
+import com.example.tradesignallab.ui.TslTradesScreen
 
 class MainActivity : ComponentActivity() {
     private lateinit var eventsNotificationPermissionLauncher: ActivityResultLauncher<String>
@@ -133,6 +145,9 @@ class MainActivity : ComponentActivity() {
         window.statusBarColor = android.graphics.Color.rgb(7, 17, 31)
         window.navigationBarColor = android.graphics.Color.rgb(7, 17, 31)
         setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl
+            ) {
             MaterialTheme(
                 colorScheme = darkColorScheme(
                     primary = Color(0xFF38DDAA),
@@ -169,6 +184,7 @@ class MainActivity : ComponentActivity() {
                     large = RoundedCornerShape(24.dp)
                 )
             ) { TradeDashboard() }
+            }
         }
     }
 
@@ -1328,2117 +1344,259 @@ private fun TradeDashboard() {
         // Without an explicit content color, Compose falls back to Color.Black for any Text that has no color.
         contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
-            Surface(color = Color(0xFF071321), shadowElevation = 8.dp) {
-                Column(
-                    Modifier.fillMaxWidth()
-                        .background(Brush.horizontalGradient(listOf(Color(0xFF071321), Color(0xFF0B292A), Color(0xFF071321))))
-                        .padding(horizontal = 16.dp, vertical = 11.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Surface(
-                            shape = RoundedCornerShape(13.dp),
-                            color = Color(0xFF123D36),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF2ACB9B).copy(alpha = .45f))
-                        ) {
-                            Icon(Icons.Filled.ShowChart, contentDescription = null, tint = Color(0xFF63E7BD),
-                                modifier = Modifier.padding(9.dp).size(23.dp))
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                            Text("TRADE SIGNAL LAB", style = MaterialTheme.typography.labelLarge,
-                                color = Color(0xFFF1F8FC), fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp)
-                            Text("منصة التداول والتحليل الذكي", style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF8FAEBD))
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = connectionAccent.copy(alpha = .12f),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, connectionAccent.copy(alpha = .38f))
-                        ) {
-                            Row(Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Box(Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(connectionAccent))
-                                Text(if (serverConnected) "متصل" else "غير متصل",
-                                    color = connectionAccent, fontWeight = FontWeight.Bold,
-                                    style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                        IconButton(onClick = {
-                            manualRefreshTrigger++
-                            serverProbeTrigger++
-                            statsRefreshTrigger++
-                        }) { Icon(Icons.Filled.Refresh, contentDescription = "تحديث البيانات", tint = Color(0xFFB8D4D6)) }
-                        IconButton(onClick = { activeScreen = "settings" }) {
-                            Icon(Icons.Filled.Settings, contentDescription = "الإعدادات", tint = Color(0xFFB8D4D6))
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        OutlinedButton(onClick = { showAccountSettings = true },
-                            modifier = Modifier.weight(1f).height(42.dp), shape = RoundedCornerShape(13.dp)) {
-                            Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("حساب Exness")
-                        }
-                        Button(
-                            onClick = {
-                                showLiveTradingSettings = true
-                                scope.launch {
-                                    liveBusy = true
-                                    liveStatusText = "جارٍ فحص حالة التداول على الخادم…"
-                                    val result = withContext(Dispatchers.IO) { runCatching {
-                                        TradeApiClient.setApiToken(backendApiToken)
-                                        TradeApiClient.autoLiveStatus(baseUrl, liveAccountMode)
-                                    } }
-                                    result.onSuccess { status ->
-    liveArmed = status.optBoolean("armed", false)
-    liveResearchOnly = status.optBoolean("research_only", false)
-    liveExecutionBlocker = status.optString("execution_blocker").ifBlank { status.optString("halted_reason").ifBlank { status.optString("last_reason") } }
-    prefs.edit().putBoolean("live_research_only", liveResearchOnly).putString("live_execution_blocker", liveExecutionBlocker).apply()
-    TradeDashboardWidget.updateAll(context)
-    if (liveResearchOnly) {
-        liveStatusText = "المحرك يعمل في وضع البحث فقط؛ لا توجد أوامر تداول. السبب: ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}"
-    } else {
-        liveStatusText = "الحالة: " + (if (liveArmed) "مفعّل" else "متوقف") + " • الحساب: " + (if (liveAccountMode == "real") "حقيقي" else "تجريبي") + " • آخر قرار: " + status.optString("last_decision", "—")
-    }
-}.onFailure { liveStatusText = "تعذر جلب الحالة: " + (it.message ?: "خطأ اتصال") }
-                                    liveBusy = false
-                                }
-                            },
-                            modifier = Modifier.weight(1f).height(42.dp),
-                            shape = RoundedCornerShape(13.dp)
-                        ) {
-                            Icon(Icons.Filled.ShowChart, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("إدارة التداول")
-                        }
-                    }
-                }
-            }
+            TslTopBar(
+                title = tslScreenTitle(activeScreen),
+                mode = liveAccountMode,
+                accountSuffix = (if (liveAccountMode == "demo") demoAccountSnapshot else realAccountSnapshot)
+                    ?.optString("account_id_suffix"),
+                connected = serverConnected,
+                onAccountClick = { activeScreen = "settings" },
+            )
         },
         bottomBar = {
-            NavigationBar(
-                containerColor = Color(0xFF071521),
-                contentColor = Color(0xFFEAF5F4),
-                tonalElevation = 0.dp
-            ) {
-                val destinations = listOf(
-                    Triple("home", "الرئيسية", Icons.Filled.Home),
-                    Triple("trades", "الصفقات", Icons.Filled.ShowChart),
-                    Triple("stats", "الأداء", Icons.Filled.QueryStats),
-                    Triple("ai", "الذكاء", Icons.Filled.AutoAwesome),
-                    Triple("notifications", "التنبيهات", Icons.Filled.Notifications)
-                )
-                destinations.forEach { (route, label, destinationIcon) ->
-                    NavigationBarItem(
-                        selected = activeScreen == route,
-                        onClick = { activeScreen = route },
-                        icon = { Icon(destinationIcon, contentDescription = label, modifier = Modifier.size(21.dp)) },
-                        label = { Text(label, maxLines = 1, fontSize = 9.sp, fontWeight = if (activeScreen == route) FontWeight.Bold else FontWeight.Medium) },
-                        alwaysShowLabel = true,
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Color(0xFF06251E),
-                            selectedTextColor = Color(0xFF62E6B9),
-                            indicatorColor = Color(0xFF4ADCB0),
-                            unselectedIconColor = Color(0xFF829BAE),
-                            unselectedTextColor = Color(0xFF829BAE)
-                        )
-                    )
-                }
-            }
+            TslNavBar(active = TslTab.of(activeScreen), onSelect = { activeScreen = it.route })
         },
     ) { padding ->
-        SelectionContainer {
-        Column(
-            Modifier.fillMaxSize()
-                .background(Brush.verticalGradient(listOf(Color(0xFF050C16), Color(0xFF081A27), Color(0xFF050D17))))
-                .padding(padding)
-                .padding(horizontal = 15.dp, vertical = 12.dp)
-                .verticalScroll(rememberScrollState())
-                .animateContentSize(),
-            verticalArrangement = Arrangement.spacedBy(13.dp),
-            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
-        ) {
-            WorkspaceScreenHero(activeScreen = activeScreen, accountMode = liveAccountMode)
-            when (activeScreen) {
-                "home" -> {
-                    val health = serverHealthPayload ?: JSONObject()
-                    val executionStatus = exnessLiveStatusPayload ?: JSONObject()
-                    val automaticStatus = autoLiveStatusPayload ?: JSONObject()
-                    val healthJournal = health.optJSONObject("journal") ?: JSONObject()
-                    val accountReconciliation = health.optJSONObject("last_reconciliation")?.optJSONObject(liveAccountMode) ?: JSONObject()
-                    val executionLimits = executionStatus.optJSONObject("limits") ?: JSONObject()
-                    val executionControls = executionStatus.optJSONObject("live_controls") ?: JSONObject()
-                    val configuredProfiles = executionStatus.optJSONObject("account_profiles_configured") ?: JSONObject()
-                    val autoByAccount = executionStatus.optJSONObject("automatic_execution_by_account") ?: JSONObject()
-                    val blockersByAccount = executionStatus.optJSONObject("automatic_execution_blocker_by_account") ?: JSONObject()
-                    val selectedExecutionBlocker = blockersByAccount.optString(liveAccountMode)
-                    val uptimeSeconds = health.optLong("uptime_seconds", -1L)
-                    val uptimeLabel = if (uptimeSeconds >= 0) "${uptimeSeconds / 3600}س ${uptimeSeconds % 3600 / 60}د" else "غير متاح"
-                    val commitLabel = health.optString("git_commit").takeIf { it.isNotBlank() && it != "unknown" }?.take(8) ?: "غير معروف"
-                    val maxLoss = executionLimits.optString("max_daily_loss_pct").takeIf { it.isNotBlank() && it != "null" } ?: "غير متاح"
-                    val dailyLossVerified = executionStatus.optBoolean("daily_loss_guard_verified", false)
-                    val dailyLossStatus = if (dailyLossVerified) "موثّق" else "غير موثّق"
-                    val maxRequests = executionControls.optString("max_daily_requests_default").takeIf { it.isNotBlank() && it != "null" } ?: "غير محدد"
-                    val profileConfigured = configuredProfiles.optBoolean(liveAccountMode, false)
-                    val autoAllowed = autoByAccount.optBoolean(liveAccountMode, false)
-                    val reconciliationStatus = accountReconciliation.optString("status", "not_checked")
-                    val journalWritable = healthJournal.optBoolean("writable", false)
-                    Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B29),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF285044).copy(alpha = .75f))) {
-                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("مركز المتابعة المباشر", color = Color(0xFFEAF6F3), fontWeight = FontWeight.Bold)
-                                    Text("حالة الخادم والحساب وضوابط التنفيذ • ${liveAccountMode.uppercase()}", color = Color(0xFF91B5B0), style = MaterialTheme.typography.labelSmall)
+        Box(Modifier.fillMaxSize().background(TslColors.Background).padding(padding)) {
+            val activeSnapshot = if (liveAccountMode == "demo") demoAccountSnapshot else realAccountSnapshot
+            val activeCurrency = activeSnapshot?.optString("currency")
+                ?.takeIf { it.isNotBlank() }
+                ?: liveAccountCurrency.takeIf { it.isNotBlank() && it != "—" }
+            when {
+                activeScreen == "ai" -> TslChatScreen(
+                    messages = aiChatMessages,
+                    input = aiChatInput,
+                    busy = aiChatBusy,
+                    status = aiChatStatus,
+                    onInputChange = { aiChatInput = it },
+                    onSend = {
+                        val message = aiChatInput.trim()
+                        if (message.isNotEmpty() && !aiChatBusy) {
+                            aiChatInput = ""
+                            aiChatMessages = aiChatMessages + ("user" to message)
+                            aiChatBusy = true
+                            scope.launch {
+                                val history = JSONArray()
+                                aiChatMessages.takeLast(10).forEach { (role, body) ->
+                                    history.put(JSONObject().put("role", role).put("content", body))
                                 }
-                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                    Text(if (health.optString("status") == "ok") "API سليم" else "غير متحقق", color = if (health.optString("status") == "ok") Color(0xFF57E6B4) else Color(0xFFFFC36B), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
-                                    TextButton(onClick = { monitorRefreshTrigger++ }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)) {
-                                        Text("تحديث", style = MaterialTheme.typography.labelSmall)
-                                    }
+                                val result = withContext(Dispatchers.IO) { runCatching {
+                                    TradeApiClient.setApiToken(backendApiToken)
+                                    TradeApiClient.chatWithAI(baseUrl, adminToken, aiChatProvider.ifBlank { "auto" }, history)
+                                } }
+                                result.onSuccess { payload ->
+                                    val reply = payload.optString("reply").ifBlank { payload.optString("content") }
+                                    aiChatMessages = aiChatMessages + ("assistant" to reply.ifBlank { "مفيش رد من الخادم." })
+                                    aiChatStatus = "الرد من حالة الخادم · مش توصية تنفيذ"
+                                }.onFailure { error ->
+                                    aiChatMessages = aiChatMessages + ("assistant" to ("تعذر الرد: " + (error.message ?: "خطأ اتصال")))
                                 }
-                            }
-                            Text("الإصدار ${health.optString("version", "—")} • Commit $commitLabel • مدة التشغيل $uptimeLabel", color = Color(0xFFB8CBD6), style = MaterialTheme.typography.bodySmall)
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                MonitorMetric("ملف الجورنال", if (journalWritable) "قابل للكتابة" else "غير مؤكد", Modifier.weight(1f), if (journalWritable) Color(0xFF57E6B4) else Color(0xFFFFC36B))
-                                MonitorMetric("ملف الحساب", if (profileConfigured) "مُعدّ" else "غير مُعدّ", Modifier.weight(1f), if (profileConfigured) Color(0xFF57E6B4) else Color(0xFFFFC36B))
-                            }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                MonitorMetric("المصالحة", reconciliationStatus, Modifier.weight(1f), if (reconciliationStatus == "healthy") Color(0xFF57E6B4) else Color(0xFFFFC36B))
-                                MonitorMetric("المراكز المرصودة", accountReconciliation.optInt("open_positions_observed", 0).toString(), Modifier.weight(1f))
-                            }
-                            Text("حدود الخادم: حجم أقصى ${executionControls.optString("max_volume_hard_cap", "غير متاح")} • مراكز ${executionControls.optString("max_open_positions_default", "غير متاح")} • طلبات يومية $maxRequests • حد الخسارة $maxLoss% • حالة بيانات الخسارة: $dailyLossStatus", color = Color(0xFFB8CBD6), style = MaterialTheme.typography.bodySmall)
-                            Text("التنفيذ التلقائي: ${if (autoAllowed) "مسموح بالبوابات" else "محجوب"} • حالة المحرك: ${if (automaticStatus.optBoolean("research_only", false)) "بحث فقط" else if (automaticStatus.optBoolean("armed", false)) "مراقبة" else "متوقف"} • آخر قرار: ${automaticStatus.optString("last_decision", "—")}", color = Color(0xFFB8CBD6), style = MaterialTheme.typography.bodySmall)
-                            if (selectedExecutionBlocker.isNotBlank() && !autoAllowed) {
-                                Text("سبب المنع: $selectedExecutionBlocker", color = Color(0xFFFFC36B), style = MaterialTheme.typography.bodySmall)
-                            }
-                            Text(monitorStatusMessage + if (monitorUpdatedAt > 0L) " • آخر تحديث ${android.text.format.DateFormat.format("HH:mm:ss", monitorUpdatedAt)}" else "", color = Color(0xFF7797A9), style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                    val latestAnalysisEvent = (0 until supervisorEvents.length())
-                        .mapNotNull { supervisorEvents.optJSONObject(it) }
-                        .filter { it.optString("event_type") == "analysis" }
-                        .maxByOrNull { it.optString("occurred_at") }
-                    val latestAnalysisPayload = latestAnalysisEvent?.optJSONObject("payload") ?: JSONObject()
-                    val latestAnalysisDetails = latestAnalysisPayload.optJSONObject("details") ?: JSONObject()
-                    val latestAnalysisSymbol = latestAnalysisPayload.optString("symbol", "—")
-                    val latestAnalysisTimeframe = latestAnalysisPayload.optString("timeframe", "—")
-                    val latestAnalysisDirection = when (latestAnalysisPayload.optString("direction").uppercase()) {
-                        "BUY", "CALL" -> "شراء"
-                        "SELL", "PUT" -> "بيع"
-                        "WAIT" -> "انتظار"
-                        else -> "غير محدد"
-                    }
-                    val latestAnalysisSummary = latestAnalysisDetails.optString("summary").ifBlank {
-                        latestAnalysisPayload.optString("reason").ifBlank {
-                            latestAnalysisPayload.optString("status").ifBlank {
-                                if (latestAnalysisEvent == null) "" else buildString {
-                                    append("$latestAnalysisSymbol • $latestAnalysisTimeframe • $latestAnalysisDirection")
-                                    if (latestAnalysisPayload.has("score")) append(" • القوة ${latestAnalysisPayload.optInt("score")}")
-                                    val quality = latestAnalysisPayload.optString("quality")
-                                    if (quality.isNotBlank()) append(" • الجودة $quality")
-                                }
+                                aiChatBusy = false
                             }
                         }
-                    }
-                    val latestAnalysisSourceLabel = when {
-                        latestAnalysisEvent == null -> "لا توجد نتيجة تحليل محفوظة"
-                        latestAnalysisPayload.optBoolean("data_is_live", false) -> "مصدر البيانات: مباشر"
-                        else -> "مصدر البيانات: غير مباشر أو غير مؤكد"
-                    }
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        UiSectionHeading("الحساب المختار", "حالة Exness والرصيد والتشغيل")
-                        Surface(
-                            shape = RoundedCornerShape(24.dp),
-                            color = Color(0xFF0B1B2B),
-                            border = androidx.compose.foundation.BorderStroke(
-                                1.dp, if (liveAccountMode == "real") Color(0xFFFFB86B) else Color(0xFF12C995)
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Text("Exness ${liveAccountMode.uppercase()}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                                        Text(if (liveAccountMode == "real") "الحساب الحقيقي المحدد" else "الحساب التجريبي المحدد",
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                                    }
-                                    Surface(shape = RoundedCornerShape(50), color = if (liveAccountMode == "real") Color(0xFF49331E) else Color(0xFF123F35)) {
-                                        Text(if (liveArmed) "يعمل" else if (exnessDataConnected) "متصل" else "غير متصل",
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                            color = if (liveArmed || exnessDataConnected) Color(0xFF55E7B5) else Color(0xFFFFC36B),
-                                            fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
-                                    }
-                                }
-                                Text(
-                                    if (liveAccountMode == "real") realAccountSummary else demoAccountSummary,
-                                    style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFEAF5FC)
-                                )
-                                Text(exnessStreamStatusText, style = MaterialTheme.typography.bodySmall, color = Color(0xFF9CB6C9))
-                                if (latestExnessTick.isNotBlank()) {
-                                    Text("آخر تحديث لحظي: ${latestExnessTick.take(180)}", style = MaterialTheme.typography.labelSmall, color = Color(0xFF55E7B5))
-                                }
-                                if (latestExnessEvent.isNotBlank()) {
-                                    Text("آخر حدث حساب: ${latestExnessEvent.take(180)}", style = MaterialTheme.typography.labelSmall, color = Color(0xFFB8C9D8))
-                                }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilterChip(
-                                        selected = liveAccountMode == "demo",
-                                        onClick = {
-                                            if (liveAccountMode != "demo" && !liveBusy) scope.launch {
-                                                liveBusy = true
-                                                startStopMessage = "جارٍ تبديل الحساب بأمان بعد انتهاء دورة الحساب الحالية…"
-                                                val switched = withContext(Dispatchers.IO) { runCatching {
-                                                    TradeApiClient.setApiToken(backendApiToken)
-                                                    TradeApiClient.autoLiveSelectAccount(baseUrl, "demo")
-                                                } }
-                                                switched.onSuccess { status ->
-                                                    liveAccountMode = "demo"
-                                                    liveArmed = status.optBoolean("armed", false)
-                                                    realAutoExecuteWithoutApproval = !status.optBoolean("require_trade_approval", true)
-                                                    liveAccountCurrency = prefs.getString("demo_account_currency", liveAccountCurrency) ?: liveAccountCurrency
-                                                    prefs.edit().putString("live_account_mode", "demo")
-                                                        .putString("live_account_currency", liveAccountCurrency)
-                                                        .putBoolean("real_auto_execute_without_approval", realAutoExecuteWithoutApproval).apply()
-                                                    startStopMessage = "تم التبديل إلى Demo بأمان. تم إيقاف جلسة التداول للحسابين وحفظ التقدم؛ أعد التشغيل يدويًا بعد المراجعة."
-                                                }.onFailure { startStopMessage = "فشل تبديل الحساب؛ ظل الحساب السابق محددًا: ${it.message ?: "خطأ اتصال"}" }
-                                                liveBusy = false
-                                            }
-                                        },
-                                        enabled = serverConnected && backendApiToken.isNotBlank() && !liveBusy,
-                                        label = { Text("Demo") }, modifier = Modifier.weight(1f)
-                                    )
-                                    FilterChip(
-                                        selected = liveAccountMode == "real",
-                                        onClick = {
-                                            if (liveAccountMode != "real" && !liveBusy) scope.launch {
-                                                liveBusy = true
-                                                startStopMessage = "جارٍ تبديل الحساب بأمان بعد انتهاء دورة الحساب الحالية…"
-                                                val switched = withContext(Dispatchers.IO) { runCatching {
-                                                    TradeApiClient.setApiToken(backendApiToken)
-                                                    TradeApiClient.autoLiveSelectAccount(baseUrl, "real")
-                                                } }
-                                                switched.onSuccess { status ->
-                                                    liveAccountMode = "real"
-                                                    liveArmed = status.optBoolean("armed", false)
-                                                    realAutoExecuteWithoutApproval = !status.optBoolean("require_trade_approval", true)
-                                                    liveAccountCurrency = prefs.getString("real_account_currency", liveAccountCurrency) ?: liveAccountCurrency
-                                                    prefs.edit().putString("live_account_mode", "real")
-                                                        .putString("live_account_currency", liveAccountCurrency)
-                                                        .putBoolean("real_auto_execute_without_approval", realAutoExecuteWithoutApproval).apply()
-                                                    startStopMessage = "تم التبديل إلى Real بأمان. تم إيقاف جلسة التداول للحسابين وحفظ التقدم؛ أعد التشغيل يدويًا بعد المراجعة."
-                                                }.onFailure { startStopMessage = "فشل تبديل الحساب؛ ظل الحساب السابق محددًا: ${it.message ?: "خطأ اتصال"}" }
-                                                liveBusy = false
-                                            }
-                                        },
-                                        enabled = serverConnected && backendApiToken.isNotBlank() && !liveBusy,
-                                        label = { Text("Real") }, modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                Text(
-                                    if (liveAccountMode == "real") "بيانات الحساب الحقيقي للعرض والمتابعة فقط حتى اجتياز بوابات الأمان."
-                                    else "نتائج هذا الحساب تُستخدم في التعلم والتحسين التجريبي.",
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Button(
-                                    enabled = !liveBusy,
-                                    onClick = {
-                                        if (liveArmed) {
-                                            liveBusy = true
-                                            startStopMessage = "جارٍ إيقاف فتح صفقات جديدة…"
-                                            scope.launch {
-                                                val stopped = withContext(Dispatchers.IO) { runCatching {
-                                                    TradeApiClient.setApiToken(backendApiToken)
-                                                    TradeApiClient.autoLiveStop(baseUrl)
-                                                } }
-                                                stopped.onSuccess {
-                                                    liveArmed = false
-                                                    prefs.edit().putBoolean("live_auto_monitor_enabled", false).apply()
-                                                    TradeOpportunityService.stop(context)
-                                                    startStopMessage = "تم إيقاف فتح صفقات جديدة."
-                                                }.onFailure { startStopMessage = "تعذر تأكيد الإيقاف: ${it.message ?: "خطأ اتصال"}" }
-                                                liveBusy = false
-                                            }
-                                        } else {
-                                            if (liveAccountMode == "real") showLiveActivationConfirm = true
-                                            else showLiveTradingSettings = true
-                                            if (!serverConnected) serverProbeTrigger++
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxWidth().height(56.dp),
-                                    shape = RoundedCornerShape(17.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (liveArmed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                                    )
-                                ) {
-                                    Text(
-                                        if (liveArmed) "إيقاف التشغيل" else if (liveAccountMode == "demo") "بدء التعلم على Demo" else "إعداد تشغيل Real",
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                if (startStopMessage.isNotBlank()) {
-                                    Text(startStopMessage, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                            UiMetricCard("الخادم", if (serverConnected) "متصل" else "غير متصل",
-                                serverLatencyMs?.let { "${it} ms • ${serverLastCheck.ifBlank { "—" }}" }
-                                    ?: serverLastCheck.takeIf { it.isNotBlank() }?.let { "آخر فحص $it" } ?: "لم يُفحص",
-                                if (serverConnected) Color(0xFF35DDA8) else Color(0xFFFF7187), Modifier.weight(1f))
-                            val registeredEngineCount = statsRuntime?.optJSONArray("active_eight_engines")?.length()
-                            UiMetricCard("المحركات", "${registeredEngineCount?.toString() ?: "—"}/8",
-                                if (registeredEngineCount == null) "لم يتم فحص الحالة" else "مسجلة على الخادم",
-                                Color(0xFF9DADFF), Modifier.weight(1f))
-                        }
-                        OperationalPipelineCard(
-                            serverConnected = serverConnected,
-                            brokerConnected = exnessDataConnected,
-                            engineCount = statsRuntime?.optJSONArray("active_eight_engines")?.length(),
-                            strategyCount = strategyConfig?.optJSONObject("strategies")?.length(),
-                            analysisReady = latestAnalysisEvent != null,
-                            accountMode = liveAccountMode,
-                            liveArmed = liveArmed,
-                            onOpenPerformance = { activeScreen = "stats" },
-                            onOpenTrades = { activeScreen = "trades" }
-                        )
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(20.dp),
-                            color = Color(0xFF0B1B29),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1D4051))
-                        ) {
-                            Row(
-                                Modifier.padding(15.dp),
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(11.dp)
-                            ) {
-                                Surface(shape = RoundedCornerShape(13.dp), color = Color(0xFF123B37)) {
-                                    Icon(Icons.Filled.AutoAwesome, contentDescription = null,
-                                        tint = Color(0xFF63E7BD), modifier = Modifier.padding(10.dp).size(21.dp))
-                                }
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("آخر تحليل مسجل", fontWeight = FontWeight.Bold,
-                                        color = Color(0xFFEAF3F7), style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        latestAnalysisSummary.ifBlank { "لا توجد نتيجة تحليل مسجلة حتى الآن." }.take(180),
-                                        color = Color(0xFF9BB2C1), style = MaterialTheme.typography.bodySmall,
-                                        maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        "$latestAnalysisSourceLabel • " + (latestAnalysisEvent?.optString("occurred_at")?.takeIf { it.isNotBlank() }
-                                            ?.let { "آخر حدث: $it" } ?: "بانتظار أول نتيجة تحليل محفوظة"),
-                                        color = Color(0xFF7894A8), style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                    )
-                                }
-                                TextButton(onClick = { activeScreen = "analysis" }) { Text("التفاصيل") }
-                            }
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(Modifier.padding(15.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text("مراقبة الذكاء الاصطناعي", fontWeight = FontWeight.SemiBold)
-                                    Text(if (supervisorStatusText.isBlank()) "مراقبة التعلم والخادم" else supervisorStatusText,
-                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-                                }
-                                TextButton(onClick = { activeScreen = "stats" }) { Text("الأداء") }
-                            }
-                        }
-                    }
-                }
-                "ai" -> {
-                    UiSectionHeading("محادثة الذكاء الاصطناعي", "العقل المحلي أولاً • مزودو AI الاحتياطيون • استشارة بلا صلاحية تداول")
-                    val providerStatus = statsProviders?.optJSONObject("providers") ?: JSONObject()
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = Color(0xFF0B1B2B),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1B4B55)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                            Text("حالة مزودي الذكاء الاصطناعي", fontWeight = FontWeight.Bold)
-                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                listOf("local" to "العقل المحلي", "gemini" to "Gemini", "groq" to "Groq",
-                                    "cloudflare" to "Cloudflare", "zai" to "Z.AI",
-                                    "freellmapi" to "FreeLLMAPI").forEach { (id, label) ->
-                                    val state = providerStatus.optJSONObject(id)
-                                    val configured = state?.optBoolean("configured", false) == true
-                                    val metrics = state?.optJSONObject("metrics")
-                                    val lastStatus = metrics?.optString("last_status", "not_called") ?: "not_called"
-                                    val ready = serverConnected && if (id == "local") {
-                                        state?.optBoolean("ready", false) == true
-                                    } else {
-                                        configured && lastStatus == "ok"
-                                    }
-                                    val statusLabel = when {
-                                        !serverConnected -> "الخادم غير متصل"
-                                        state == null -> "لم يُفحص"
-                                        id == "local" && ready -> "صحة الخادم ناجحة"
-                                        id == "local" && state.optBoolean("enabled", false) -> "مفعّل • غير جاهز"
-                                        id == "local" -> "غير مفعّل"
-                                        !configured -> "غير مُعدّ"
-                                        lastStatus == "ok" -> "استجاب آخر مرة"
-                                        lastStatus == "not_called" -> "مُعدّ • لم يُختبر"
-                                        else -> "آخر محاولة فشلت"
-                                    }
-                                    val statusColor = when {
-                                        ready -> Color(0xFF65E8B9)
-                                        !serverConnected -> Color(0xFFB4C2CF)
-                                        configured && lastStatus == "not_called" -> Color(0xFFFFD27A)
-                                        configured && lastStatus != "not_called" -> Color(0xFFFF8B9A)
-                                        else -> Color(0xFFB4C2CF)
-                                    }
-                                    val latency = metrics?.optLong("last_latency_ms", -1L)?.takeIf { it >= 0L }
-                                    Surface(shape = RoundedCornerShape(50),
-                                        color = statusColor.copy(alpha = .12f),
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, statusColor.copy(alpha = .28f))) {
-                                        Text("$label • $statusLabel" + (latency?.let { " • ${it}ms" } ?: ""),
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = statusColor)
-                                    }
-                                }
-                            }
-                            Text("اختر مسار الرد", fontWeight = FontWeight.SemiBold)
-                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf("local" to "محلي", "auto" to "تلقائي", "gemini" to "Gemini",
-                                    "groq" to "Groq", "cloudflare" to "Cloudflare", "zai" to "Z.AI",
-                                    "freellmapi" to "FreeLLMAPI").forEach { (id, label) ->
-                                    val providerConfigured = id in setOf("local", "auto")
-                                        || providerStatus.optJSONObject(id)?.optBoolean("configured", false) == true
-                                    FilterChip(selected = aiChatProvider == id, onClick = { aiChatProvider = id },
-                                        enabled = !aiChatBusy && providerConfigured, label = { Text(label) })
-                                }
-                            }
-                            val localStatus = localAiRuntimeStatus
-                            val localHealthLabel = when {
-                                !serverConnected -> "الخادم غير متصل"
-                                localAiStatusLoading -> "جارٍ الفحص"
-                                localStatus == null && adminToken.isBlank() -> "يتطلب رمز الإدارة"
-                                localStatus == null -> "لم يصل تقرير الفحص"
-                                localStatus.optBoolean("ready", false) -> "فحص الصحة ناجح"
-                                else -> "غير جاهز"
-                            }
-                            val internetSearchLabel = when {
-                                !serverConnected -> "الخادم غير متصل"
-                                localAiStatusLoading -> "جارٍ الفحص"
-                                localStatus == null && adminToken.isBlank() -> "يتطلب رمز الإدارة"
-                                localStatus == null -> "لم يصل تقرير الفحص"
-                                localStatus.optString("internet_search_status") == "available" -> "متاح"
-                                localStatus.optString("internet_search_status") == "unavailable" -> "غير متاح"
-                                else -> "لم يُتحقق"
-                            }
-                            val internetCheckedAt = localStatus?.optLong("internet_search_checked_at", 0L)?.takeIf { it > 0L }
-                                ?.let { java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(it * 1000L)) }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                UiMetricCard("llama.cpp", localHealthLabel,
-                                    when {
-                                        localStatus == null -> "لا يوجد تقرير فحص"
-                                        localStatus.optBoolean("memory_guard_passed", false) -> "حاجز الذاكرة اجتاز"
-                                        else -> "حاجز الذاكرة لم يجتز"
-                                    },
-                                    if (serverConnected && localStatus?.optBoolean("ready", false) == true) Color(0xFF42DDAA) else Color(0xFFFFC36B),
-                                    Modifier.weight(1f))
-                                UiMetricCard("بحث الإنترنت", internetSearchLabel,
-                                    internetCheckedAt?.let { "DuckDuckGo • $it" } ?: "DuckDuckGo • غير مفحوص",
-                                    if (serverConnected && localStatus?.optString("internet_search_status") == "available") Color(0xFF42DDAA) else Color(0xFFFFC36B),
-                                    Modifier.weight(1f))
-                            }
-                            Text("حالة llama.cpp هنا هي فحص صحة الخادم وليست اختبار توليد نص. اختبار الإنترنت يفحص نقطة DuckDuckGo الفعلية. التلقائي يستخدم التوجيه المتاح ثم يحاول المحلي عند تعذر المزودين. لا يستطيع أي مزود تنفيذ صفقة أو تغيير إعدادات.",
-                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF081522),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)),
-                        modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (aiChatMessages.isEmpty()) {
-                                Text("ابدأ بسؤال عن حالة المحركات أو نتائج Demo أو تفسير إشارة. لن تُرسل بيانات اعتماد Exness إلى المحادثة.",
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    },
+                )
+                TslTab.of(activeScreen) == TslTab.Home -> if (!serverConnected || backendApiToken.isBlank()) {
+                    TslConnectScreen(
+                        serverAddress = baseUrl,
+                        appKey = backendApiToken,
+                        status = if (backendApiToken.isBlank()) "" else serverStatusDetail,
+                        busy = false,
+                        onAppKeyChange = { backendApiToken = it },
+                        onConnect = {
+                            val typed = backendApiToken.trim()
+                            if (typed.length >= 32) {
+                                SecureTokenStore.saveApiToken(context, typed)
+                                backendApiToken = typed
+                                serverProbeTrigger++
+                                manualRefreshTrigger++
                             } else {
-                                aiChatMessages.takeLast(16).forEach { (role, message) ->
-                                    Surface(shape = RoundedCornerShape(14.dp),
-                                        color = if (role == "user") Color(0xFF123A37) else Color(0xFF14283A),
-                                        modifier = Modifier.fillMaxWidth()) {
-                                        Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Text(if (role == "user") "أنت" else "الذكاء الاصطناعي",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (role == "user") Color(0xFF6AE7BD) else Color(0xFF82C7FF))
-                                            SelectionContainer {
-                                                Text(message, style = MaterialTheme.typography.bodyMedium,
-                                                    color = Color(0xFFE7F1F7))
-                                            }
-                                        }
-                                    }
-                                }
+                                serverStatusDetail = "مفتاح التطبيق لازم يكون 32 حرفًا على الأقل."
                             }
-                            OutlinedTextField(
-                                value = aiChatInput,
-                                onValueChange = { aiChatInput = it.take(4000) },
-                                modifier = Modifier.fillMaxWidth(),
-                                enabled = !aiChatBusy,
-                                label = { Text("اكتب رسالتك") },
-                                placeholder = { Text("مثال: راجع أداء المحركات الثمانية من بيانات Demo…") },
-                                minLines = 2,
-                                maxLines = 5
-                            )
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    enabled = !aiChatBusy && aiChatInput.isNotBlank() && adminToken.isNotBlank() && serverConnected,
-                                    onClick = {
-                                        val prompt = aiChatInput.trim()
-                                        val nextMessages = aiChatMessages + ("user" to prompt)
-                                        aiChatMessages = nextMessages
-                                        aiChatInput = ""
-                                        aiChatBusy = true
-                                        aiChatStatus = "جارٍ إرسال الرسالة إلى ${aiChatProvider}…"
-                                        scope.launch {
-                                            val payload = JSONArray().apply {
-                                                nextMessages.takeLast(14).forEach { (role, message) ->
-                                                    put(JSONObject().put("role", role).put("content", message))
-                                                }
-                                            }
-                                            val result = withContext(Dispatchers.IO) {
-                                                runCatching { TradeApiClient.chatWithAI(baseUrl, adminToken, aiChatProvider, payload) }
-                                            }
-                                            result.onSuccess { response ->
-                                                val reply = response.optString("reply").ifBlank { "لم يصل نص رد من المزود." }
-                                                aiChatMessages = aiChatMessages + ("assistant" to reply)
-                                                val provider = response.optString("provider", aiChatProvider)
-                                                val model = response.optString("model")
-                                                aiChatStatus = "ردّ: $provider" + if (model.isNotBlank()) " • $model" else ""
-                                            }.onFailure { error ->
-                                                aiChatStatus = "فشل الرد: ${error.message ?: "خطأ اتصال"}"
-                                            }
-                                            aiChatBusy = false
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    if (aiChatBusy) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp)
-                                    else Text("إرسال")
-                                }
-                                OutlinedButton(enabled = !aiChatBusy, onClick = {
-                                    aiChatMessages = emptyList()
-                                    aiChatStatus = "تم مسح المحادثة من الشاشة فقط."
-                                }) { Text("محادثة جديدة") }
-                            }
-                            Text(aiChatStatus, style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-                "trades" -> {
-                    val filteredJournal = liveJournalItems.filter { item ->
-                        val key = item.optString("idempotency_key")
-                        val account = if (key.startsWith("real:")) "real" else if (key.startsWith("demo:")) "demo" else ""
-                        account.isBlank() || account == historyAccountMode
-                    }
-                    val filteredBrokerDeals = brokerDealItems.filter { event ->
-                        event.optString("account_mode", historyAccountMode).lowercase() == historyAccountMode
-                    }
-                    val selectedAccountSnapshot = if (historyAccountMode == "real") realAccountSnapshot else demoAccountSnapshot
-                    val selectedAccountSnapshotUpdatedAt = if (historyAccountMode == "real") realAccountSnapshotUpdatedAt else demoAccountSnapshotUpdatedAt
-                    val selectedOpenPositions = selectedAccountSnapshot?.optJSONArray("open_positions")
-                    UiSectionHeading("الصفقات", "سجل مختصر ومنفصل لكل حساب")
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = historyAccountMode == "demo", onClick = {
-                            historyAccountMode = "demo"
-                            prefs.edit().putString("history_account_mode", "demo").apply()
-                        }, label = { Text("Demo") }, modifier = Modifier.weight(1f))
-                        FilterChip(selected = historyAccountMode == "real", onClick = {
-                            historyAccountMode = "real"
-                            prefs.edit().putString("history_account_mode", "real").apply()
-                        }, label = { Text("Real") }, modifier = Modifier.weight(1f))
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = Color(0xFF0B1B2B),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1B4B55)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                Text("المراكز المفتوحة لدى Exness", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                                Text(
-                                    selectedOpenPositions?.length()?.toString() ?: "—",
-                                    color = Color(0xFF62E6B9), fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Text(
-                                "الحساب ${historyAccountMode.uppercase()} • آخر لقطة ناجحة: ${selectedAccountSnapshotUpdatedAt.ifBlank { "لم تُحمّل بعد" }}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            when {
-                                selectedAccountSnapshot == null ->
-                                    Text("لم يتم تحميل لقطة الحساب بعد.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                !selectedAccountSnapshot.optBoolean("configured", false) ->
-                                    Text("ملف Exness ${historyAccountMode.uppercase()} غير مهيأ.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                !selectedAccountSnapshot.optBoolean("connection_verified", false) ->
-                                    Text("لم يؤكد Exness اتصال هذا الحساب؛ لا يمكن عرض مراكز موثوقة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                selectedOpenPositions == null ->
-                                    Text("لم تُرجع لقطة الحساب قائمة مراكز صالحة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                selectedOpenPositions.length() == 0 ->
-                                    Text("لا توجد مراكز مفتوحة حاليًا في هذا الحساب.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                else -> {
-                                    for (index in 0 until selectedOpenPositions.length()) {
-                                        val position = selectedOpenPositions.optJSONObject(index) ?: continue
-                                        val direction = when (position.optString("direction").uppercase()) {
-                                            "BUY", "LONG" -> "شراء"
-                                            "SELL", "SHORT" -> "بيع"
-                                            else -> position.optString("direction", "—")
-                                        }
-                                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                                Text("${position.optString("instrument", "—")} • $direction",
-                                                    fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                                Text(position.optString("volume", "—"), color = Color(0xFF62E6B9),
-                                                    style = MaterialTheme.typography.labelMedium)
-                                            }
-                                            Text(
-                                                "سعر الفتح: ${position.optString("open_price", "—")} • العمولة: ${position.optString("commission", "—")} • السواب: ${position.optString("swap", "—")}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            Text("معرّف المركز: ${position.optString("position_id", "—")} • ${position.optString("create_time", "—")}",
-                                                style = MaterialTheme.typography.labelSmall, color = Color(0xFF7894A8))
-                                        }
-                                        if (index < selectedOpenPositions.length() - 1) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                    }
-                                }
-                            }
-                            Text("البيانات للقراءة فقط. لا يتم تقدير الربح العائم إذا لم يقدمه مصدر Exness.",
-                                style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD))
-                        }
-                    }
-                    Surface(shape = RoundedCornerShape(22.dp), color = Color(0xFF0B1B2B),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, if (pendingTradeCandidate != null) Color(0xFFFFC36B) else Color(0xFF173F55)),
-                        modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("تذكرة الصفقة والموافقة", fontWeight = FontWeight.Bold)
-                                    Text(pendingTradeMessage, style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                if (tradeDecisionBusy) CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-                            }
+                        },
+                    )
+                } else {
+                    TslHomeScreen(
+                        accountMode = liveAccountMode,
+                        currency = activeCurrency,
+                        snapshot = activeSnapshot,
+                        lastUpdate = if (liveAccountMode == "demo") demoAccountSnapshotUpdatedAt else realAccountSnapshotUpdatedAt,
+                        monitorLine = if (liveArmed) "المراقبة شغالة · $monitorStatusMessage" else "المراقبة متوقفة · $monitorStatusMessage",
+                        monitorHealthy = serverConnected,
+                        candidate = pendingTradeCandidate,
+                        candidateNotice = pendingTradeMessage,
+                        candidateBusy = tradeDecisionBusy,
+                        readinessConfirmed = null,
+                        readinessTotal = null,
+                        bestSignal = pendingTradeCandidate,
+                        bestSignalNote = if (pendingTradeCandidate == null) pendingTradeMessage else "إشارة الخادم الأخيرة للحساب ${liveAccountMode.uppercase()}",
+                        todayPnl = null,
+                        tradesCount = brokerDealItems.size.takeIf { it > 0 },
+                        chatUnread = 0,
+                        sleepNote = serverStatusDetail.ifBlank { "الاتصال بيتفحص تلقائيًا." },
+                        onApprove = {
                             val candidate = pendingTradeCandidate
-                            if (candidate == null) {
-                                Text("عند ظهور فرصة مؤهلة ستظهر هنا تفاصيل الدخول ووقف الخسارة والهدف، مع زري الموافقة والرفض.",
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            } else {
-                                val candidateMode = candidate.optString("account_mode").lowercase()
-                                val approvalDisabledReason = when {
-                                    candidateMode !in setOf("demo", "real") -> "لا يمكن تحديد حساب الفرصة؛ الموافقة متوقفة لحمايتك."
-                                    candidateMode != liveAccountMode -> "الفرصة تخص ${candidateMode.uppercase()} بينما الحساب المحدد ${liveAccountMode.uppercase()}. بدّل الحساب صراحةً قبل القرار."
-                                    liveResearchOnly -> "المحرك في وضع البحث فقط؛ لا توجد موافقات أو أوامر تداول. السبب: ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}"
-                                    !liveArmed -> "المحرك غير مفعّل؛ لا يمكن الموافقة على فرصة غير مسموح بها من الخادم."
-                                    !serverConnected -> "الموافقة متوقفة لأن الخادم غير متصل."
-                                    backendApiToken.isBlank() -> "أدخل TSL_API_TOKEN في إعدادات الاتصال."
-                                    liveConfirmToken.length < 32 -> "أدخل رمز تأكيد التداول لتمكين الموافقة."
-                                    else -> ""
-                                }
-                                val entry = candidate.optString("entry", "—")
-                                val stop = candidate.optString("stop_loss", "—")
-                                val target = candidate.optString("take_profit", "—")
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    UiMetricCard("الحساب", if (candidateMode in setOf("demo", "real")) candidateMode.uppercase() else "غير محدد", "Exness", if (candidateMode == "real") Color(0xFFFFC36B) else Color(0xFF6BBEFF), Modifier.weight(1f))
-                                    UiMetricCard("الاتجاه", candidate.optString("side", "—").uppercase(), candidate.optString("timeframe", "—"), Color(0xFF42DDAA), Modifier.weight(1f))
-                                    UiMetricCard("قوة الإشارة", "${candidate.optInt("score", 0)}/100", "تقييم المحرك", Color(0xFF9DADFF), Modifier.weight(1f))
-                                }
-                                Text("الأداة: ${candidate.optString("instrument", "—")} • الحجم: ${candidate.optString("volume", "—")}",
-                                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    UiMetricCard("الدخول", entry, "سعر الإشارة", Color(0xFF6BBEFF), Modifier.weight(1f))
-                                    UiMetricCard("وقف الخسارة", stop, "SL", Color(0xFFFF8B9A), Modifier.weight(1f))
-                                    UiMetricCard("الهدف", target, "TP", Color(0xFF42DDAA), Modifier.weight(1f))
-                                }
-                                Text("تنتهي صلاحية الفرصة: ${candidate.optString("expires_at", "حسب الخادم")}. سيعيد الخادم فحص الشمعة والسعر والحماية قبل التنفيذ.",
-                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(enabled = !tradeDecisionBusy && approvalDisabledReason.isBlank(),
-                                        onClick = {
-                                            approvalCandidate = candidate
-                                            showCandidateApprovalConfirm = true
-                                        }, modifier = Modifier.weight(1f)) { Text("مراجعة ثم موافقة") }
-                                    OutlinedButton(enabled = !tradeDecisionBusy && candidateMode in setOf("demo", "real") && candidateMode == liveAccountMode && serverConnected && backendApiToken.isNotBlank(),
-                                        onClick = {
-                                            tradeDecisionBusy = true
-                                            scope.launch {
-                                                val result = withContext(Dispatchers.IO) { runCatching {
-                                                    TradeApiClient.setApiToken(backendApiToken)
-                                                    TradeApiClient.autoLiveReject(baseUrl, candidate.optString("candidate_id"), candidate.optString("account_mode"))
-                                                } }
-                                                result.onSuccess {
-                                                    pendingTradeCandidate = null
-                                                    pendingTradeMessage = "تم رفض الفرصة؛ لم يتم إرسال أمر."
-                                                }.onFailure { pendingTradeMessage = "تعذر رفض الفرصة: ${it.message}" }
-                                                tradeDecisionBusy = false
-                                            }
-                                        }, modifier = Modifier.weight(1f)) { Text("رفض الفرصة") }
-                                }
-                                if (approvalDisabledReason.isNotBlank()) {
-                                    Text(approvalDisabledReason, style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFC36B))
-                                    if (approvalDisabledReason.contains("TSL_API_TOKEN") || approvalDisabledReason.contains("رمز تأكيد")) {
-                                        TextButton(onClick = { if (approvalDisabledReason.contains("TSL_API_TOKEN")) showAccountSettings = true else showLiveTradingSettings = true }) { Text("فتح مكان إدخال الرمز المطلوب") }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    val closedExnessDeals = filteredBrokerDeals.count { event ->
-                        val deal = event.optJSONObject("deal") ?: event
-                        deal.optString("type").equals("close", ignoreCase = true)
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        UiMetricCard("طلبات التطبيق", filteredJournal.size.toString(), "سجل الطلبات", Color(0xFF6BBEFF), Modifier.weight(1f))
-                        UiMetricCard("أحداث الوسيط", filteredBrokerDeals.size.toString(), "سجل Exness", Color(0xFF42DDAA), Modifier.weight(1f))
-                        UiMetricCard("إغلاقات", closedExnessDeals.toString(), "أحداث close", Color(0xFFFFC36B), Modifier.weight(1f))
-                    }
-                    Text("عدد الإغلاقات المرصودة لا يمثل صافي الربح؛ تفاصيل التكلفة والعملة ومطابقة الصفقة ما زالت قيد التحقق.",
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    val confirmedRequests = filteredJournal.count {
-                        it.optString("status").lowercase() in setOf("confirmed", "closed")
-                    }
-                    val rejectedRequests = filteredJournal.count {
-                        it.optString("status").lowercase() in setOf("failed", "rejected")
-                    }
-                    val pendingRequests = filteredJournal.count {
-                        it.optString("status").lowercase() in setOf("pending", "reserved", "submitted", "accepted")
-                    }
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
-                        color = Color(0xFF0B1B29),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1B4051))
-                    ) {
-                        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                Text("ملخص حالة الطلبات", fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFEAF3F7), modifier = Modifier.weight(1f))
-                                Text(historyAccountMode.uppercase(),
-                                    color = if (historyAccountMode == "real") Color(0xFFFFC36B) else Color(0xFF75C7FF),
-                                    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                            }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                UiMetricCard("مؤكدة", confirmedRequests.toString(), "بحسب سجل التطبيق",
-                                    Color(0xFF55E7B5), Modifier.weight(1f))
-                                UiMetricCard("مرفوضة", rejectedRequests.toString(), "فشل أو رفض",
-                                    Color(0xFFFF8B9A), Modifier.weight(1f))
-                                UiMetricCard("معلّقة", pendingRequests.toString(), "بانتظار الحالة",
-                                    Color(0xFFFFC36B), Modifier.weight(1f))
-                            }
-                            Text("الأرقام تلخص حالات طلبات التطبيق لهذا الحساب، ولا تعتبر تأكيدًا لصفقات الوسيط إلا عند ظهورها في سجل Exness.",
-                                style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD))
-                        }
-                    }
-                    var showTradeHistoryDetails by remember { mutableStateOf(false) }
-                    OutlinedButton(onClick = { showTradeHistoryDetails = !showTradeHistoryDetails },
-                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                        Text(if (showTradeHistoryDetails) "إخفاء السجلات" else "عرض سجل التنفيذ وExness")
-                    }
-                    if (showTradeHistoryDetails) {
-                    Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)),
-                        modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("سجل التنفيذ", fontWeight = FontWeight.Bold)
-                            if (filteredJournal.isEmpty()) {
-                                Text(liveJournalMessage.ifBlank { "لا توجد صفقات مسجلة بعد." },
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            } else filteredJournal.take(30).forEach { item ->
-                                val status = item.optString("status", "pending").lowercase()
-                                val statusLabel = when (status) {
-                                    "confirmed", "closed" -> "مكتملة"
-                                    "failed", "rejected" -> "مرفوضة"
-                                    "pending", "reserved" -> "قيد التنفيذ"
-                                    else -> "تم الاستلام"
-                                }
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text("${item.optString("instrument", "—")} • ${item.optString("side", "—").uppercase()}",
-                                            fontWeight = FontWeight.SemiBold)
-                                        Text(item.optString("timeframe", item.optString("time_frame", "—")) + " • " +
-                                            item.optString("volume", "—"), style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    Text(statusLabel, style = MaterialTheme.typography.labelSmall,
-                                        color = if (status == "confirmed" || status == "closed") Color(0xFF55E7B5)
-                                        else if (status == "failed" || status == "rejected") Color(0xFFFF8B9A)
-                                        else Color(0xFFFFD27A))
-                                }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            }
-                        }
-                    }
-                    Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)),
-                        modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                            Text("سجل Exness", fontWeight = FontWeight.Bold)
-                            if (filteredBrokerDeals.isEmpty()) {
-                                Text(brokerDealsMessage.ifBlank { "لا توجد صفقات تاريخية متاحة لهذا الحساب." },
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            } else filteredBrokerDeals.take(40).forEach { event ->
-                                val deal = event.optJSONObject("deal") ?: JSONObject()
-                                val profit = deal.optJSONObject("profit")
-                                val profitText = if (profit != null) "${profit.optString("amount", "—")} ${profit.optString("currency", "")}".trim() else "—"
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text("${deal.optString("instrument", "حركة حساب")} • ${deal.optString("direction", deal.optString("type", "—")).uppercase()}",
-                                            fontWeight = FontWeight.SemiBold)
-                                        Text(event.optString("event_time", "—") + " • " + deal.optString("volume", "—"),
-                                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    Text(profitText, style = MaterialTheme.typography.labelMedium,
-                                        color = if ((profit?.optDouble("amount") ?: 0.0) >= 0) Color(0xFF55E7B5) else Color(0xFFFF8B9A))
-                                }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            }
-                        }
-                    }
-                    }
-                }
-                "stats" -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-                        val headline = statsForecast?.optJSONObject("metrics")
-                        val engines = statsRuntime?.optJSONArray("active_eight_engines")
-                        val providerNames = listOf("gemini", "groq", "cloudflare", "zai", "freellmapi")
-                        val statsProviderRows = statsProviders?.optJSONObject("providers") ?: JSONObject()
-                        val configuredProviders = providerNames.count { statsProviderRows.optJSONObject(it)?.optBoolean("configured", false) == true }
-                        UiSectionHeading("الأداء والتعلّم", "متابعة تلقائية مختصرة للمحركات والاستراتيجيات ومزودي AI")
-                        centralControllerStatus?.let { controller ->
-                            val engineBlock = controller.optJSONObject("engines") ?: JSONObject()
-                            val strategyBlock = controller.optJSONObject("strategies") ?: JSONObject()
-                            val forward = controller.optJSONObject("forward_engine_evidence") ?: JSONObject()
-                            Card(modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(containerColor = Color(0xFF0B1B2B)),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF245344))) {
-                                Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                        Text("المنسّق المركزي للذكاء الاصطناعي", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                                        Text(if (controller.optString("status") == "active_read_only_coordinator") "متصل بالبيانات" else "تحقق مطلوب",
-                                            color = if (controller.optString("status") == "active_read_only_coordinator") Color(0xFF65DDB0) else Color(0xFFFFC36B),
-                                            style = MaterialTheme.typography.labelSmall)
-                                    }
-                                    Text("إشراف " + controller.optInt("engine_count") + " محركات و" + controller.optInt("strategy_count") + " استراتيجيات • إصدارات المحركات " + engineBlock.optInt("revision") + " والاستراتيجيات " + strategyBlock.optInt("revision"), style = MaterialTheme.typography.bodySmall)
-                                    Text("توقعات Demo المحسومة: " + forward.optInt("records_scanned") + " • موافقات التعلم المعلقة: " + controller.optInt("pending_approval_count"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text("التعلم من Demo فقط • لا تغييرات تلقائية • لا تنفيذ أوامر • Real معطل", style = MaterialTheme.typography.labelSmall, color = Color(0xFF65DDB0))
-                                }
-                            }
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { activeScreen = "analysis" }, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Filled.QueryStats, contentDescription = null)
-                                Spacer(Modifier.width(5.dp))
-                                Text("سجل التحليل")
-                            }
-                            OutlinedButton(onClick = { activeScreen = "notifications" }, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Filled.Notifications, contentDescription = null)
-                                Spacer(Modifier.width(5.dp))
-                                Text("الموافقات • ${learningProposalItems.length()}")
-                            }
-                        }
-                        HistorySyncControlsCard(
-                            demoStatus = demoHistoryStatusText,
-                            realStatus = realHistoryStatusText,
-                            demoBusy = demoHistoryBusy,
-                            realBusy = realHistoryBusy,
-                            enabled = serverConnected && adminToken.isNotBlank(),
-                            onSyncDemo = {
-                                val syncGeneration = historyStatusGeneration + 1
-                                historyStatusGeneration = syncGeneration
-                                demoHistoryBusy = true
+                            if (candidate != null && !tradeDecisionBusy) {
+                                tradeDecisionBusy = true
                                 scope.launch {
-                                    try {
-                                        val synced = withContext(Dispatchers.IO) {
-                                            runCatching { TradeApiClient.syncDemoHistory(baseUrl, adminToken) }
-                                        }
-                                        if (syncGeneration == historyStatusGeneration) synced.onSuccess { snapshot ->
-                                            demoHistorySnapshot = snapshot
-                                            demoHistoryStatusText = localizedHistoryStatus(
-                                                "demo", snapshot.optString("status"),
-                                                pages = snapshot.optInt("pages_read", 0),
-                                                items = snapshot.optInt("items_scanned", 0),
-                                                outcomesImported = snapshot.optInt("outcomes_imported", 0),
-                                                outcomesSkipped = snapshot.optInt("outcomes_skipped", 0),
-                                                dealsStored = snapshot.optInt("items_total", 0),
-                                            )
-                                        }.onFailure {
-                                            if (syncGeneration == historyStatusGeneration) {
-                                                demoHistoryStatusText = localizedHistoryFailure("demo")
-                                            }
-                                        }
-                                    } finally {
-                                        demoHistoryBusy = false
-                                    }
-                                }
-                            },
-                            onSyncReal = {
-                                val syncGeneration = historyStatusGeneration + 1
-                                historyStatusGeneration = syncGeneration
-                                realHistoryBusy = true
-                                scope.launch {
-                                    try {
-                                        val synced = withContext(Dispatchers.IO) {
-                                            runCatching { TradeApiClient.syncRealHistory(baseUrl, adminToken) }
-                                        }
-                                        if (syncGeneration == historyStatusGeneration) synced.onSuccess { snapshot ->
-                                            realHistorySnapshot = snapshot
-                                            realHistoryStatusText = localizedHistoryStatus(
-                                                "real", snapshot.optString("status"),
-                                                pages = snapshot.optInt("pages_read", 0),
-                                                items = snapshot.optInt("items_scanned", 0),
-                                                outcomesImported = snapshot.optInt("outcomes_imported", 0),
-                                                outcomesSkipped = snapshot.optInt("outcomes_skipped", 0),
-                                                dealsStored = snapshot.optInt("items_total", 0),
-                                            )
-                                        }.onFailure {
-                                            if (syncGeneration == historyStatusGeneration) {
-                                                realHistoryStatusText = localizedHistoryFailure("real")
-                                            }
-                                        }
-                                    } finally {
-                                        realHistoryBusy = false
-                                    }
-                                }
-                            },
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = Color(0xFF0B1B2B),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1B4B55)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("الإدارة التلقائية للمحركات والاستراتيجيات", fontWeight = FontWeight.Bold)
-                                Text(
-                                    "محرك التعلّم يراجع نتائج Demo والتوقعات المحسومة ويقترح التغييرات المؤهلة. لا توجد منزلقات أو تعديلات يدوية هنا؛ كل تغيير محفوظ ينتظر موافقتك أولاً.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    UiMetricCard("المحركات", "${engines?.length() ?: 0}/8", "شرط اكتمال التحليل", Color(0xFF6BBEFF), Modifier.weight(1f))
-                                    UiMetricCard("الاستراتيجيات", "${strategyConfig?.optJSONObject("strategies")?.length() ?: 0}/6", "إدارة بالتعلّم", Color(0xFF42DDAA), Modifier.weight(1f))
-                                }
-                                Text("إصدار المحركات: ${engineConfig?.optInt("revision", 0) ?: "—"} • إصدار الاستراتيجيات: ${strategyConfig?.optInt("revision", 0) ?: "—"}",
-                                    style = MaterialTheme.typography.labelSmall, color = Color(0xFF9CB5C4))
-                                Text(strategyConfigStatus, style = MaterialTheme.typography.labelSmall,
-                                    color = if (strategyConfigStatus.startsWith("تعذر")) Color(0xFFFFC36B) else Color(0xFF9CB5C4))
-                                Text(engineConfigStatus, style = MaterialTheme.typography.labelSmall,
-                                    color = if (engineConfigStatus.startsWith("تعذر")) Color(0xFFFFC36B) else Color(0xFF9CB5C4))
-                                OutlinedButton(onClick = { activeScreen = "notifications" }, modifier = Modifier.fillMaxWidth()) {
-                                    Text("مراجعة مقترحات التعديل والموافقة عليها")
-                                }
-                            }
-                        }
-                        run {
-                            val optimizerEnvelope = researchEvidence?.optJSONObject("reports")?.optJSONObject("strategy_parameter_optimizer")
-                            val optimizerStatus = optimizerEnvelope?.optString("status", "not_provided") ?: "not_provided"
-                            val optimizerReport = optimizerEnvelope?.optJSONObject("summary")
-                            Surface(shape = RoundedCornerShape(18.dp), color = Color(0xFF0B1B2B),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1B4B55)),
-                                modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    Text("محرك تحسين إعدادات الاستراتيجيات", fontWeight = FontWeight.Bold)
-                                    Text(
-                                        when (optimizerStatus) {
-                                            "available" -> "وصل تقرير البحث المنفصل. راجع نتائج الاختبار قبل أي اعتماد."
-                                            "invalid" -> "آخر تقرير بحث غير صالح؛ لم يتم استخدامه."
-                                            else -> "لم يصل تقرير تحسين المعلمات من عامل البحث بعد."
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    if (optimizerReport != null) {
-                                        Text("الحالة: " + optimizerReport.optString("status", "غير محدد") +
-                                            " • تغييرات اجتازت اختبار البحث: " +
-                                            (optimizerReport.optJSONArray("changes")?.let { rows ->
-                                                (0 until rows.length()).count { rows.optJSONObject(it)?.optString("status") == "candidate_passed_holdout_research_only" }
-                                            } ?: 0),
-                                            style = MaterialTheme.typography.bodySmall)
-                                        val changes = optimizerReport.optJSONArray("changes") ?: JSONArray()
-                                        for (j in 0 until minOf(changes.length(), 6)) {
-                                            val item = changes.optJSONObject(j) ?: continue
-                                            Text(item.optString("strategy_key") + " • قوة الإشارة: " +
-                                                item.optInt("current_minimum_strength", 0) + " ← " +
-                                                item.optInt("candidate_minimum_strength", 0) + " • " +
-                                                item.optString("status"),
-                                                style = MaterialTheme.typography.labelSmall)
-                                        }
-                                        Text("النتيجة بحثية فقط: مصدر الشموع وتكلفة التداول غير مثبتين من Exness، ولذلك الاعتماد معطّل.",
-                                            style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFC36B))
-                                    } else {
-                                        Text("عند رفع تقرير عامل البحث سيظهر هنا. لا تُعرض إعدادات على أنها الأفضل دون اختبار زمني وتكاليف موثقة.",
-                                            style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFC36B))
-                                    }
-                                }
-                            }
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val accuracy = headline?.optDouble("directional_accuracy_pct", Double.NaN)
-                            val accuracyAccent = if (accuracy == null || !accuracy.isFinite()) Color(0xFF6BBEFF)
-                                else if (accuracy >= 50.0) Color(0xFF42DDAA) else Color(0xFFFF7187)
-                            val engineCount = engines?.length() ?: 0
-                            val engineAccent = if (engineCount == 8) Color(0xFF42DDAA) else Color(0xFFFFB86B)
-                            val totalForecastSamples = headline?.optInt("samples", 0) ?: 0
-                            val directionalForecastSamples = headline?.optInt("directional_samples", 0) ?: 0
-                            UiMetricCard("دقة الاتجاه", if (accuracy != null && accuracy.isFinite()) "${"%.1f".format(accuracy)}%" else "—",
-                                "$directionalForecastSamples عينة اتجاهية من $totalForecastSamples", accuracyAccent, Modifier.weight(1f),
-                                progress = accuracy?.takeIf { it.isFinite() }?.toFloat()?.div(100f))
-                            UiMetricCard("المحركات", "$engineCount/8",
-                                "جاهزية المجموعة", engineAccent, Modifier.weight(1f),
-                                progress = engineCount / 8f)
-                        }
-                        val unverifiedForecasts = statsForecast?.optInt("unverified_legacy_observations", 0) ?: 0
-                        if (unverifiedForecasts > 0) {
-                            Text(
-                                "تم الاحتفاظ بـ $unverifiedForecasts سجل توقع تاريخي غير موثق اكتمال المحركات الثمانية؛ لا يدخل في التعلم أو ترتيب المحركات.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFFFC36B)
-                            )
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            UiMetricCard("مزودو AI", "$configuredProviders/5",
-                                "مهيأون", Color(0xFF6BBEFF), Modifier.weight(1f),
-                                progress = configuredProviders / 5f)
-                            UiMetricCard("توقعات معلقة", (statsForecast?.optInt("pending_observations", 0) ?: 0).toString(),
-                                "تنتظر التحقق", Color(0xFFFFC36B), Modifier.weight(1f))
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(22.dp), color = Color(0xFF0B1B2B),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1B4B55)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                UiSectionHeading("حالة التشغيل المباشرة", "المحركات • الاستراتيجيات • مزودو AI • مسار الصفقة")
-                                val expectedEngines = listOf(
-                                    "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
-                                    "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m"
-                                )
-                                val activeEngineNames = (0 until (engines?.length() ?: 0)).mapNotNull { index ->
-                                    val item = engines?.opt(index)
-                                    when (item) {
-                                        is JSONObject -> item.optString("engine_id").ifBlank { item.optString("name") }.takeIf { it.isNotBlank() }
-                                        is String -> item
-                                        else -> null
-                                    }
-                                }.toSet()
-                                val engineLeaderboard = statsForecast?.optJSONObject("model_diagnostics")?.optJSONArray("leaderboard") ?: JSONArray()
-                                expectedEngines.forEach { engine ->
-                                    val isActive = activeEngineNames.any { it.equals(engine, ignoreCase = true) }
-                                    val modelRow = (0 until engineLeaderboard.length()).mapNotNull { engineLeaderboard.optJSONObject(it) }
-                                        .firstOrNull { it.optString("model").equals(engine, ignoreCase = true) }
-                                    val modelMetrics = modelRow?.optJSONObject("metrics")
-                                    val engineEvidence = if (modelMetrics != null) {
-                                        val accuracy = modelMetrics.optDouble("directional_accuracy_pct", Double.NaN)
-                                        val accuracyText = if (accuracy.isFinite()) "${"%.1f".format(accuracy)}%" else "غير متاح"
-                                        val directionalSamples = modelMetrics.optInt("directional_samples", 0)
-                                        val resolvedSamples = modelMetrics.optInt("samples", 0)
-                                        "دقة الاتجاه $accuracyText • $directionalSamples عينة اتجاهية من $resolvedSamples"
-                                    } else if (isActive) "بانتظار شموع لاحقة للتحقق" else "غير ظاهر ضمن المجموعة"
-                                    val engineError = if (modelMetrics != null) {
-                                        "MAE ${modelMetrics.optString("mae", "—")} • sMAPE ${modelMetrics.optString("smape_pct", "—")}%"
-                                    } else "لا توجد معايرة أمامية كافية"
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                        Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(if (isActive) Color(0xFF42DDAA) else Color(0xFFFFB86B)))
-                                        Spacer(Modifier.width(9.dp))
-                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                            Text(engine, style = MaterialTheme.typography.bodySmall, color = Color(0xFFDCE8F0), maxLines = 1)
-                                            Text(engineEvidence, style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD), maxLines = 1)
-                                            Text(engineError, style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD), maxLines = 1)
-                                            if (modelMetrics != null) {
-                                                val measuredAccuracy = modelMetrics.optDouble("directional_accuracy_pct", Double.NaN)
-                                                if (measuredAccuracy.isFinite()) {
-                                                    UiPerformanceBar(
-                                                        "دقة الاتجاه المرصودة",
-                                                        measuredAccuracy.toFloat(),
-                                                        "${"%.1f".format(measuredAccuracy)}%",
-                                                        if (measuredAccuracy >= 50.0) Color(0xFF42DDAA) else Color(0xFFFFB86B)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        Text(if (isActive) "ضمن المجموعة" else "غير ظاهر",
-                                            color = if (isActive) Color(0xFF42DDAA) else Color(0xFFFFB86B),
-                                            style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                                Text("معايرة المحركات مبنية على توقعات سُجلت ثم قورنت بشموع لاحقة؛ لا تعني ربحية أو ضمانًا للأداء.", style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD))
-                                HorizontalDivider(color = Color(0xFF254457))
-                                Text("مزودو الذكاء الاصطناعي", fontWeight = FontWeight.Bold)
-                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    providerNames.forEach { provider ->
-                                        val providerData = statsProviderRows.optJSONObject(provider) ?: JSONObject()
-                                        val ready = providerData.optBoolean("configured", false)
-                                        val metrics = providerData.optJSONObject("metrics") ?: JSONObject()
-                                        val requests = metrics.optInt("requests", 0)
-                                        val successes = metrics.optInt("successes", 0)
-                                        val failures = metrics.optInt("failures", 0)
-                                        val latency = metrics.optInt("last_latency_ms", -1)
-                                        val tokens = metrics.optInt("total_tokens", 0)
-                                        Surface(Modifier.width(156.dp), shape = RoundedCornerShape(12.dp),
-                                            color = if (ready) Color(0xFF10382F) else Color(0xFF332B25)) {
-                                            Column(Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
-                                                horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
-                                                Text(provider.uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
-                                                    color = Color(0xFFEAF4F5), maxLines = 1)
-                                                Text(if (ready) "مهيأ" else "غير مهيأ",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (ready) Color(0xFF55E7B5) else Color(0xFFFFC36B))
-                                                Text("طلبات $requests • نجاح $successes • فشل $failures",
-                                                    style = MaterialTheme.typography.labelSmall, color = Color(0xFFB6CBD8), maxLines = 2)
-                                                Text(if (latency >= 0) "آخر زمن $latency ms" else "لم يُسجل طلب بعد",
-                                                    style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD), maxLines = 1)
-                                                Text("استهلاك $tokens token", style = MaterialTheme.typography.labelSmall,
-                                                    color = Color(0xFF8FAABD), maxLines = 1)
-                                            }
-                                        }
-                                    }
-                                }
-                                Text("مقاييس المزودين تبدأ من آخر تشغيل للخادم؛ لا تعني التهيئة نجاح الطلب. الأسهم والمؤشرات غير المدعومة في Trader API لا تظهر كأدوات قابلة للتداول.", style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD))
-                                HorizontalDivider(color = Color(0xFF254457))
-                                Text("مسار تحليل وإرسال الصفقة", fontWeight = FontWeight.Bold)
-                                val pipelineSteps = listOf(
-                                    "اتصال الخادم" to serverConnected,
-                                    "المراقبة" to liveArmed,
-                                    "فرصة بانتظار القرار" to (pendingTradeCandidate != null),
-                                    "سجل تنفيذ محمّل" to liveJournalItems.isNotEmpty()
-                                )
-                                pipelineSteps.forEach { (label, ready) ->
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                        Icon(if (ready) Icons.Filled.CheckCircle else Icons.Filled.Refresh, contentDescription = null,
-                                            tint = if (ready) Color(0xFF42DDAA) else Color(0xFF8EA4B5), modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                                        Text(if (ready) "متاح" else "بانتظار البيانات",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (ready) Color(0xFF42DDAA) else Color(0xFF9CB1C1))
-                                    }
-                                }
-                                HorizontalDivider(color = Color(0xFF254457))
-                                Text("آخر نتيجة تحليل", fontWeight = FontWeight.SemiBold)
-                                val latestAnalysisText = (0 until supervisorEvents.length())
-                                    .mapNotNull { supervisorEvents.optJSONObject(it) }
-                                    .filter { it.optString("event_type") == "analysis" }
-                                    .maxByOrNull { it.optString("occurred_at") }
-                                    ?.let { event ->
-                                        val payload = event.optJSONObject("payload") ?: JSONObject()
-                                        val details = payload.optJSONObject("details") ?: JSONObject()
-                                        details.optString("summary").ifBlank {
-                                            payload.optString("reason").ifBlank {
-                                                buildString {
-                                                    append(payload.optString("symbol", "—"))
-                                                    append(" • ")
-                                                    append(payload.optString("timeframe", "—"))
-                                                    append(" • ")
-                                                    append(payload.optString("direction", "WAIT"))
-                                                    if (payload.has("score")) append(" • القوة ${payload.optInt("score")}")
-                                                }
-                                            }
-                                        }
-                                    }.orEmpty()
-                                Text(latestAnalysisText.take(260).ifBlank { "لا توجد نتيجة تحليل مسجلة بعد." },
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 3)
-                                val latestExecutionRequest = liveJournalItems.firstOrNull()
-                                Text("سجل إرسال الأوامر: ${liveJournalItems.size} طلب مسجل",
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                if (latestExecutionRequest != null) {
-                                    val latestExecutionState = latestExecutionRequest.optString("status")
-                                        .ifBlank { latestExecutionRequest.optString("state") }
-                                        .ifBlank { "حالة غير محددة" }
-                                    Text("آخر حالة تنفيذ مسجلة: $latestExecutionState",
-                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                } else {
-                                    Text(liveJournalMessage, style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Text("لا يتم اعتبار الصفقة مرسلة إلا بعد تأكيد الخادم والوسيط؛ لا توجد صفقات افتراضية في المؤشرات.",
-                                    style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD))
-                            }
-                        }
-                        var showPerformanceDetails by remember { mutableStateOf(true) }
-                        OutlinedButton(onClick = { showPerformanceDetails = !showPerformanceDetails },
-                            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                            Text(if (showPerformanceDetails) "إخفاء التفاصيل" else "عرض التفاصيل والتحليلات")
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (showPerformanceDetails) "⌃" else "⌄")
-                        }
-                        if (showPerformanceDetails) {
-                        Surface(
-                            shape = RoundedCornerShape(22.dp), color = Color(0xFF0B1B2B),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                    Text("التعلّم والتحسين", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    Spacer(Modifier.weight(1f))
-                                    TextButton(onClick = { statsRefreshTrigger++ }, enabled = !statsLoading) {
-                                        Text(if (statsLoading) "جارٍ التحديث" else "تحديث")
-                                    }
-                                }
-                                Text(
-                                    if (statsLoading) "جارٍ مزامنة مؤشرات الأداء…"
-                                    else if (statsLoadText.startsWith("تعذر")) "تعذر تحديث البيانات"
-                                    else "آخر مزامنة: ${java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())}",
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Divider(color = MaterialTheme.colorScheme.outlineVariant)
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text("Demo", fontWeight = FontWeight.SemiBold)
-                                        Text("مصدر التعلم الأساسي للنتائج المغلقة", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    Text(
-                                        if ((statsStrategies == null || statsStrategies!!.length() == 0)) "تجميع البيانات" else "${statsStrategies?.length() ?: 0} استراتيجية",
-                                        color = Color(0xFF55E7B5), style = MaterialTheme.typography.labelMedium
-                                    )
-                                }
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text("Real", fontWeight = FontWeight.SemiBold)
-                                        Text("متابعة مستقلة للنتائج الفعلية دون خلط السجلات", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    Text(
-                                        when (realHistorySnapshot?.optString("status")) {
-                                            "skipped_no_real_profile" -> "غير مربوط"
-                                            null -> "بانتظار المزامنة"
-                                            else -> "تمت المزامنة"
-                                        },
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium
-                                    )
-                                }
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text("مراجعة AI", fontWeight = FontWeight.SemiBold)
-                                        Text("Gemini • Groq • Cloudflare • Z.AI • FreeLLMAPI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    Text("$configuredProviders/5", color = Color(0xFF55E7B5), fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(22.dp), color = Color(0xFF0B1B2B),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text("نتائج الاستراتيجيات", fontWeight = FontWeight.Bold)
-                                        Text("الأداء الفعلي لصفقات Demo المغلقة", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                                if (statsStrategies != null && statsStrategies!!.length() > 0) {
-                                    for (i in 0 until minOf(statsStrategies!!.length(), 6)) {
-                                        val item = statsStrategies!!.optJSONObject(i) ?: continue
-                                        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                val strategyName = when (item.optString("strategy_key")) {
-                                                    "bollinger_rsi_mean_reversion" -> "الارتداد للمتوسط"
-                                                    "donchian_atr_breakout" -> "اختراق القنوات"
-                                                    "ema_directional_efficiency_trend" -> "اتجاه المتوسطات"
-                                                    "liquidity_sweep_reversal" -> "انعكاس السيولة"
-                                                    "macd_roc_momentum" -> "زخم السوق"
-                                                    "volatility_expansion" -> "اتساع التذبذب"
-                                                    else -> "استراتيجية"
-                                                }
-                                                Text(strategyName, fontWeight = FontWeight.SemiBold)
-                                                Text("${item.optInt("closed_demo_trades")} صفقة مغلقة • ${item.optString("status", "بانتظار الدليل")}",
-                                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                Text("صافي ${item.opt("net_profit")?.toString() ?: "—"} ${item.optString("currency")}",
-                                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                val segments = item.optJSONArray("by_instrument_timeframe") ?: JSONArray()
-                                                for (segmentIndex in 0 until minOf(segments.length(), 3)) {
-                                                    val segment = segments.optJSONObject(segmentIndex) ?: continue
-                                                    Text("${segment.optString("instrument_timeframe")} • ${segment.optInt("closed_demo_trades")} صفقة • صافي ${segment.opt("net_profit")?.toString() ?: "—"}",
-                                                        style = MaterialTheme.typography.labelSmall, color = Color(0xFF8FAABD))
-                                                }
-                                            }
-                                            val raw = item.optDouble("win_rate", 0.0)
-                                            val pct = if (raw in 0.0..1.0) raw * 100.0 else raw
-                                            Text(if (item.has("win_rate")) "${"%.0f".format(pct)}%" else "—",
-                                                color = Color(0xFF55E7B5), fontWeight = FontWeight.Bold)
-                                        }
-                                        if (i < minOf(statsStrategies!!.length(), 6) - 1) Divider(color = MaterialTheme.colorScheme.outlineVariant)
-                                    }
-                                } else {
-                                    Text("ستظهر النتائج بعد مزامنة صفقات Demo المغلقة والتحقق من تكاليفها.",
-                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(22.dp), color = Color(0xFF0B1B2B),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-
-                                HorizontalDivider()
-                                Text("التحليل والتعلّم وموافقاتك", fontWeight = FontWeight.Bold)
-                                Text("المحركات والاستراتيجيات ومؤشرات الحسابات ومراجعة AI كلها ضمن لوحة الأداء. التعلم يقترح فقط، والتطبيق بعد موافقتك.",
-                                    style = MaterialTheme.typography.bodySmall, color = Color(0xFF70E8C0))
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(enabled = !supervisorReviewBusy && adminToken.isNotBlank() && serverConnected,
-                                        onClick = {
-                                            supervisorReviewBusy = true
-                                            supervisorReviewStage = "تم إرسال طلب التحليل إلى الخادم؛ جارٍ انتظار النتيجة."
-                                            supervisorReviewText = "التحليل قيد التنفيذ؛ ستظهر النتيجة فور استجابة الخادم."
-                                            scope.launch {
-                                                val result = withContext(Dispatchers.IO) { runCatching { TradeApiClient.runAISupervisorReview(baseUrl, adminToken) } }
-                                                result.onSuccess {
-                                                    supervisorReviewStage = "اكتمل التحليل واستُلمت النتيجة."
-                                                    supervisorReviewText = "اكتمل التحليل؛ راجع التفاصيل في سجل الأحداث."
-                                                    statsRefreshTrigger++
-                                                }.onFailure {
-                                                    supervisorReviewStage = "توقف التحليل بسبب خطأ في الطلب أو استجابة الخادم."
-                                                    supervisorReviewText = "تعذر التحليل: " + it.message
-                                                }
-                                                supervisorReviewBusy = false
-                                            }
-                                        }, modifier = Modifier.weight(1f)) { Text(if (supervisorReviewBusy) "جارٍ التحليل..." else "تحليل شامل") }
-                                    OutlinedButton(onClick = { activeScreen = "notifications" },
-                                        modifier = Modifier.weight(1f)) {
-                                        Text("مركز الإشعارات والموافقات")
-                                    }
-                                }
-                                Surface(shape = RoundedCornerShape(14.dp), color = Color(0xFF102238),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF294B63)),
-                                    modifier = Modifier.fillMaxWidth()) {
-                                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                            Text("تقدم التحليل", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                            Text(if (supervisorReviewBusy) "قيد التنفيذ" else if (supervisorReviewStage.startsWith("اكتمل")) "مكتمل" else "متوقف",
-                                                color = if (supervisorReviewBusy) Color(0xFF70C7FF) else if (supervisorReviewStage.startsWith("اكتمل")) Color(0xFF55E7B5) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                style = MaterialTheme.typography.labelSmall)
-                                        }
-                                        if (supervisorReviewBusy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFF42DDAA))
-                                        Text(supervisorReviewStage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text(supervisorReviewText, style = MaterialTheme.typography.bodySmall)
-                                        Text("المؤشر يوضح حالة الطلب والرد؛ المراحل الداخلية لا تُعرض لحظيًا من واجهة الخادم الحالية.",
-                                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
-                                    }
-                                }
-                                Text(learningProposalStatus, style = MaterialTheme.typography.bodySmall)
-                                OutlinedButton(
-                                    enabled = !learningProposalBusy && serverConnected && adminToken.isNotBlank(),
-                                    onClick = {
-                                        learningProposalBusy = true
-                                        learningProposalStatus = "جارٍ تقييم أدلة Demo المغلقة والتوقعات المحققة؛ لن تتغير الإعدادات تلقائيًا."
-                                        scope.launch {
-                                            val created = withContext(Dispatchers.IO) {
-                                                runCatching { TradeApiClient.createLearningProposal(baseUrl, adminToken, liveAccountMode) }
-                                            }
-                                            created.onSuccess { response ->
-                                                learningProposalStatus = when (response.optString("status")) {
-                                                    "pending" -> "تم إنشاء اقتراح جديد. راجع الأدلة والتغييرات المقترحة ثم وافق أو ارفض."
-                                                    "not_eligible" -> "لا توجد أدلة Demo كافية لتغيير آمن • صفقات مغلقة: " +
-                                                        response.optInt("closed_demo_samples") + " • توقعات محققة: " +
-                                                        response.optInt("forward_forecast_samples")
-                                                    else -> "انتهى تقييم Demo: " + response.optString("status", "نتيجة غير معروفة")
-                                                }
-                                            }.onFailure {
-                                                learningProposalStatus = "تعذر إنشاء الاقتراح: " + (it.message ?: "خطأ اتصال")
-                                            }
-                                            val latest = withContext(Dispatchers.IO) {
-                                                runCatching { TradeApiClient.pendingLearningProposals(baseUrl, adminToken, liveAccountMode) }
-                                            }
-                                            latest.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
-                                                .onFailure { learningProposalStatus += " • تعذر تحديث قائمة الموافقات." }
-                                            learningProposalBusy = false
-                                            statsRefreshTrigger++
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(if (learningProposalBusy) "جارٍ تقييم الأدلة..." else if (liveAccountMode == "demo") "حلّل Demo وأنشئ اقتراح تحسين للموافقة" else "حلّل Real وأنشئ اقتراح تحسين للموافقة")
-                                }
-                                if (learningProposalItems.length() == 0) {
-                                    Text("لا توجد اقتراحات معلقة.", style = MaterialTheme.typography.bodySmall)
-                                } else {
-                                    for (i in 0 until minOf(learningProposalItems.length(), 8)) {
-                                        val proposal = learningProposalItems.optJSONObject(i) ?: continue
-                                        val pending = proposal.optString("status", "pending") == "pending"
-                                        Text("اقتراح " + proposal.optString("account_mode", liveAccountMode).uppercase() + ": " + proposal.optString("proposal_id", "—"), fontWeight = FontWeight.SemiBold)
-                                        val evidence = proposal.optJSONObject("evidence") ?: JSONObject()
-                                        val strategyRows = evidence.optJSONArray("strategy_suggestions") ?: JSONArray()
-                                        val parameterRows = evidence.optJSONArray("strategy_parameter_suggestions") ?: JSONArray()
-                                        val engineRows = evidence.optJSONArray("engine_suggestions") ?: JSONArray()
-                                        Text((if (liveAccountMode == "demo") "أدلة Demo" else "أدلة Real الأمامية؛ نتائج الصفقات غير مستخدمة") + " • " + evidence.optInt("forward_forecast_samples") + " توقعًا أماميًا • " + evidence.optInt("forward_strategy_samples") + " إشارة استراتيجية محسومة • " + evidence.optInt("qualified_comparable_engine_groups") + " مجموعات محركات قابلة للمقارنة",
-                                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        for (j in 0 until minOf(strategyRows.length(), 6)) {
-                                            val item = strategyRows.optJSONObject(j) ?: continue
-                                            val current = item.optDouble("current_weight", Double.NaN)
-                                            val suggested = item.optDouble("suggested_weight", Double.NaN)
-                                            Text("استراتيجية " + item.optString("strategy_key") + ": " + (if (current.isFinite()) "%.2f".format(current) else "—") + " ← " + (if (suggested.isFinite()) "%.2f".format(suggested) else "—") + " • " + item.optString("reason"),
-                                                style = MaterialTheme.typography.bodySmall)
-                                        }
-                                        for (j in 0 until minOf(parameterRows.length(), 6)) {
-                                            val item = parameterRows.optJSONObject(j) ?: continue
-                                            if (item.optString("action") == "suggest_minimum_strength_increase") {
-                                                val baseline = item.optJSONObject("baseline") ?: JSONObject()
-                                                val candidate = item.optJSONObject("candidate") ?: JSONObject()
-                                                Text("تحسين " + item.optString("strategy_key") + ": الحد الأدنى للقوة " +
-                                                    item.optInt("current_minimum_strength") + " ← " +
-                                                    item.optInt("suggested_minimum_strength") + " • " +
-                                                    baseline.optInt("closed_demo_trades") + " إلى " +
-                                                    candidate.optInt("closed_demo_trades") + " صفقة • توقع " +
-                                                    candidate.optDouble("expectancy_per_trade", 0.0),
-                                                    style = MaterialTheme.typography.bodySmall)
-                                                Text(item.optString("reason"), style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            }
-                                        }
-                                        for (j in 0 until minOf(engineRows.length(), 8)) {
-                                            val item = engineRows.optJSONObject(j) ?: continue
-                                            val current = item.optDouble("current_weight", Double.NaN)
-                                            val suggested = item.optDouble("suggested_weight", Double.NaN)
-                                            Text("محرك " + item.optString("engine") + ": " + (if (current.isFinite()) "%.2f".format(current) else "—") + " ← " + (if (suggested.isFinite()) "%.2f".format(suggested) else "—") + " • " + item.optString("reason"),
-                                                style = MaterialTheme.typography.bodySmall)
-                                        }
-                                        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                            Spacer(Modifier.weight(1f))
-                                            TextButton(enabled = pending && !learningProposalBusy, onClick = {
-                                                learningProposalBusy = true
-                                                scope.launch {
-                                                    val decision = withContext(Dispatchers.IO) { runCatching {
-                                                        TradeApiClient.decideLearningProposal(baseUrl, adminToken, proposal.optString("proposal_id"), true)
-                                                    } }
-                                                    decision.onSuccess { learningProposalStatus = "تمت الموافقة على التغيير المقترح." }
-                                                        .onFailure { learningProposalStatus = "تعذرت الموافقة: " + it.message }
-                                                    val latest = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, adminToken, liveAccountMode) } }
-                                                    latest.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
-                                                    learningProposalBusy = false
-                                                    statsRefreshTrigger++
-                                                }
-                                            }) { Text("موافقة") }
-                                            TextButton(enabled = pending && !learningProposalBusy, onClick = {
-                                                learningProposalBusy = true
-                                                scope.launch {
-                                                    val decision = withContext(Dispatchers.IO) { runCatching {
-                                                        TradeApiClient.decideLearningProposal(baseUrl, adminToken, proposal.optString("proposal_id"), false)
-                                                    } }
-                                                    decision.onSuccess { learningProposalStatus = "تم رفض الاقتراح؛ لم تتغير الإعدادات." }
-                                                        .onFailure { learningProposalStatus = "تعذر الرفض: " + it.message }
-                                                    val latest = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, adminToken, liveAccountMode) } }
-                                                    latest.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
-                                                    learningProposalBusy = false
-                                                }
-                                            }) { Text("رفض") }
-                                        }
-                                    }
-                                }
-
-                                Text("حالة المحركات", fontWeight = FontWeight.Bold)
-                                if (engines != null && engines.length() > 0) {
-                                    for (i in 0 until engines.length()) {
-                                        val engine = engines.optJSONObject(i) ?: continue
-                                        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                            Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(
-                                                if (engine.optString("status").contains("PASS", true) || engine.optString("status").contains("READY", true)) Color(0xFF42DDAA) else Color(0xFFFFC36B)))
-                                            Spacer(Modifier.width(9.dp))
-                                            val engineName = when (engine.optString("id")) {
-                                                "chronos_bolt_tiny" -> "Chronos Bolt"
-                                                "chronos_2" -> "Chronos 2"
-                                                "granite_ttm_r2" -> "Granite TTM"
-                                                "kronos_mini" -> "Kronos"
-                                                "toto_2_22m" -> "Toto 22M"
-                                                "toto_2_4m" -> "Toto 4M"
-                                                "tirex" -> "TiRex"
-                                                "sundial_base_128m" -> "Sundial"
-                                                else -> "محرك"
-                                            }
-                                            val engineReady = engine.optString("status").contains("PASS", true) || engine.optString("status").contains("READY", true)
-                                            Text(engineName, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                                            Text(if (engineReady) "جاهز" else "يفحص", style = MaterialTheme.typography.labelSmall,
-                                                color = if (engineReady) Color(0xFF55E7B5) else Color(0xFFFFD27A))
-                                        }
-                                    }
-                                } else {
-                                    Text("بيانات المحركات غير متاحة حالياً.", style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                        }
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = Color(0xFF0B1B2B),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF24465B)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                Modifier.fillMaxWidth().clickable { activeScreen = "analysis" }.padding(15.dp),
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Icon(Icons.Filled.QueryStats, contentDescription = null, tint = Color(0xFF65E8B9))
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text("سجل التحليل والفرص", fontWeight = FontWeight.Bold)
-                                    Text("الإشارات وقرارات النظام وبوابات المخاطر", style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Text("فتح", color = Color(0xFF65E8B9), fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-                "analysis" -> {
-                    UiSectionHeading("سجل التحليل والفرص", "الإشارات المرصودة وقرارات النظام وبوابات المخاطر من سجل الخادم")
-                    OutlinedButton(
-                        onClick = { activeScreen = "stats" },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Filled.QueryStats, contentDescription = null)
-                        Spacer(Modifier.width(7.dp))
-                        Text("العودة إلى مركز الأداء")
-                    }
-                    AnalysisWorkbench(
-                        baseUrl = baseUrl,
-                        backendApiToken = backendApiToken,
-                        adminToken = adminToken,
-                        serverConnected = serverConnected,
-                        onAnalysisSaved = { analysisHistoryRefreshTrigger++ }
-                    )
-                    AnalysisHistoryScreen(
-                        events = analysisHistoryItems,
-                        loading = analysisHistoryLoading,
-                        status = analysisHistoryStatus,
-                        onRefresh = { analysisHistoryRefreshTrigger++ }
-                    )
-                }
-                "notifications" -> {
-                    UiSectionHeading("مركز التنبيهات", "فلتر التنبيهات وافتح تفاصيل الحدث أو انتقل للقسم المرتبط")
-                    var notificationFilter by remember { mutableStateOf("all") }
-                    var notificationPage by remember { mutableIntStateOf(0) }
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        listOf(
-                            "all" to "الكل", "issues" to "الأخطاء والمخاطر",
-                            "trades" to "الصفقات", "ai" to "مراجعات AI",
-                            "engines" to "المحركات", "analysis" to "التحليل", "system" to "النظام"
-                        ).forEach { (key, label) ->
-                            FilterChip(selected = notificationFilter == key, onClick = {
-                                notificationFilter = key
-                                notificationPage = 0
-                            }, label = { Text(label) })
-                        }
-                    }
-                    val allSupervisorEvents = (0 until supervisorEvents.length()).mapNotNull { supervisorEvents.optJSONObject(it) }
-                    val visibleSupervisorEvents = allSupervisorEvents
-                        .filterNot { event ->
-                            val payload = event.optJSONObject("payload") ?: JSONObject()
-                            val kind = event.optString("event_type")
-                            val reason = payload.optString("reason")
-                            (kind == "ai_review" && payload.optString("status") == "unavailable") ||
-                                (kind == "execution_status" && reason in setOf(
-                                    "broker_read_only_history_poll",
-                                    "isolated_broker_read_only_real_history_poll"
-                                ))
-                        }
-                        .distinctBy { event ->
-                            val payload = event.optJSONObject("payload") ?: JSONObject()
-                            val details = payload.optJSONObject("details") ?: JSONObject()
-                            listOf(
-                                event.optString("event_type"),
-                                payload.optString("component"),
-                                payload.optString("reason"),
-                                payload.optString("http_status"),
-                                details.optString("error_type")
-                            ).joinToString("|")
-                        }
-                    val filteredSupervisorEvents = visibleSupervisorEvents.filter { event ->
-                        val payload = event.optJSONObject("payload") ?: JSONObject()
-                        when (notificationFilter) {
-                            "issues" -> event.optString("event_type") in setOf("exception", "risk_gate")
-                            "ai" -> event.optString("event_type") == "ai_review" || payload.optString("component").startsWith("local_ai_")
-                            "trades" -> event.optString("event_type") in setOf("execution_status", "trade")
-                            "engines" -> event.optString("event_type") == "engine_health"
-                            "analysis" -> event.optString("event_type") == "analysis"
-                            "system" -> event.optString("event_type") in setOf("server_health", "reconciliation")
-                            else -> true
-                        }
-                    }
-                    val notificationPageSize = 6
-                    val notificationPageCount = maxOf(1, (filteredSupervisorEvents.size + notificationPageSize - 1) / notificationPageSize)
-                    val safeNotificationPage = notificationPage.coerceIn(0, notificationPageCount - 1)
-                    val pageStart = safeNotificationPage * notificationPageSize
-                    val pageEvents = filteredSupervisorEvents.drop(pageStart).take(notificationPageSize)
-                    val selectedEvent = allSupervisorEvents
-                        .firstOrNull { it.optString("event_id") == selectedNotificationEventId }
-                    val selectedVisibleIndex = filteredSupervisorEvents.indexOfFirst {
-                        it.optString("event_id") == selectedNotificationEventId
-                    }
-                    if (selectedEvent != null) {
-                        var showRawNotificationPayload by remember(selectedNotificationEventId) { mutableStateOf(false) }
-                        val eventPayload = selectedEvent.optJSONObject("payload") ?: JSONObject()
-                        val eventDetails = eventPayload.optJSONObject("details") ?: JSONObject()
-                        Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF102238),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF25C995)),
-                            modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("التفاصيل الكاملة • ${selectedEvent.optString("event_type")}", fontWeight = FontWeight.Bold)
-                                Text("الحساب: ${selectedEvent.optString("account_mode")} • الوقت: ${selectedEvent.optString("occurred_at")}",
-                                    style = MaterialTheme.typography.labelSmall, color = Color(0xFF62DDB4))
-                                val detailReason = eventDetails.optString("summary").ifBlank {
-                                    eventPayload.optString("reason").ifBlank { eventPayload.optString("status", "لا يوجد ملخص") }
-                                }
-                                val detailReasonArabic = when {
-                                    detailReason.startsWith("exness_market_data_rate_limited") ->
-                                        "Exness فرضت حدًا مؤقتًا على طلبات بيانات السوق. أوقف النظام إعادة الطلبات وينتظر قبل المحاولة التالية."
-                                    detailReason == "server_returned_http_5xx" ->
-                                        "الخادم أعاد خطأ داخليًا (HTTP 5xx). راجع مسار الطلب ونوع الاستثناء أدناه لتحديد نقطة العطل."
-                                    detailReason.startsWith("market_data_unavailable_for_instrument") ->
-                                        "بيانات هذه الأداة أو هذا الفريم غير متاحة لحساب Exness الحالي. راجع رمز HTTP والأداة والفريم أدناه."
-                                    else -> detailReason
-                                }
-                                Text(detailReasonArabic, style = MaterialTheme.typography.bodyLarge)
-                                listOf(
-                                    "component" to "المكوّن",
-                                    "request_method" to "طريقة الطلب",
-                                    "request_path" to "مسار الطلب",
-                                    "http_status" to "HTTP",
-                                    "error_type" to "نوع الاستثناء",
-                                    "stack_signature" to "بصمة موضع الخطأ",
-                                    "retry_after_seconds" to "مهلة إعادة المحاولة بالثواني",
-                                    "reason" to "السبب المسجل",
-                                    "instrument" to "الأداة",
-                                    "timeframe" to "الفريم",
-                                    "decision" to "القرار",
-                                    "status" to "الحالة"
-                                ).forEach { (key, label) ->
-                                    val value = eventPayload.optString(key)
-                                    if (value.isNotBlank() && value != "null") {
-                                        Text("$label: $value", style = MaterialTheme.typography.bodyMedium)
-                                    }
-                                }
-                                TextButton(
-                                    onClick = { showRawNotificationPayload = !showRawNotificationPayload },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(if (showRawNotificationPayload) "إخفاء التفاصيل التقنية" else "عرض التفاصيل التقنية")
-                                }
-                                if (showRawNotificationPayload) {
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = Color(0xFF071521),
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF24465B)),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        SelectionContainer {
-                                            Text(
-                                                eventPayload.toString(2),
-                                                modifier = Modifier.padding(11.dp),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(onClick = { selectedNotificationEventId = "" }, modifier = Modifier.weight(1f)) { Text("إغلاق التفاصيل") }
-                                    OutlinedButton(
-                                        enabled = selectedVisibleIndex > 0,
-                                        onClick = { selectedNotificationEventId = filteredSupervisorEvents[selectedVisibleIndex - 1].optString("event_id") },
-                                        modifier = Modifier.weight(1f)
-                                    ) { Text("الأحدث") }
-                                    OutlinedButton(
-                                        enabled = selectedVisibleIndex >= 0 && selectedVisibleIndex < filteredSupervisorEvents.lastIndex,
-                                        onClick = { selectedNotificationEventId = filteredSupervisorEvents[selectedVisibleIndex + 1].optString("event_id") },
-                                        modifier = Modifier.weight(1f)
-                                    ) { Text("الأقدم") }
-                                }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(onClick = {
-                                        activeScreen = when (selectedEvent.optString("event_type")) {
-                                            "execution_status", "trade" -> "trades"
-                                            "engine_health" -> "stats"
-                                            "exception", "risk_gate" -> "notifications"
-                                            else -> "stats"
-                                        }
-                                        selectedNotificationEventId = ""
-                                    }, modifier = Modifier.weight(1f)) { Text("فتح القسم المرتبط") }
-                                }
-                            }
-                        }
-                    }
-                    Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)),
-                        modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(if (supervisorReviewBusy) "المشرف يفحص النظام" else "مراقبة النظام", fontWeight = FontWeight.Bold)
-                                    Text(supervisorStatusText.ifBlank { "لا توجد مشكلة حالية مسجلة." }, style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-                                }
-                                Text(filteredSupervisorEvents.size.toString(), color = Color(0xFF55E7B5), fontWeight = FontWeight.Bold)
-                            }
-                            if (visibleSupervisorEvents.isEmpty()) {
-                                Text("ستظهر التنبيهات عند حدوث تغيير مهم.", style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            } else {
-                                if (filteredSupervisorEvents.size > notificationPageSize) {
-                                    Text(
-                                        "التنبيهات ${pageStart + 1}–${minOf(pageStart + notificationPageSize, filteredSupervisorEvents.size)} من ${filteredSupervisorEvents.size}",
-                                        modifier = Modifier.fillMaxWidth(),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF62DDB4)
-                                    )
-                                }
-                                pageEvents.forEachIndexed { eventIndex, event ->
-                                    val payload = event.optJSONObject("payload") ?: JSONObject()
-                                    val details = payload.optJSONObject("details") ?: JSONObject()
-                                    val kind = event.optString("event_type", "system")
-                                    val title = when {
-                                        payload.optString("component").startsWith("local_ai_") -> "مراجعة الذكاء الاصطناعي"
-                                        kind == "risk_gate" -> "تنبيه مخاطر"
-                                        kind == "engine_health" -> "حالة المحركات"
-                                        kind == "exception" -> "خطأ بالنظام"
-                                        else -> "تحديث النظام"
-                                    }
-                                    val rawSummary = details.optString("summary").ifBlank {
-                                        payload.optString("reason").ifBlank {
-                                            payload.optString("status").ifBlank {
-                                                payload.optString("error_type").ifBlank { payload.optString("component") }
-                                            }
-                                        }
-                                    }
-                                    val summary = when {
-                                        rawSummary.startsWith("exness_market_data_rate_limited") ->
-                                            "تحديد مؤقت لمعدل طلبات بيانات السوق من Exness؛ تم تفعيل فترة انتظار آمنة"
-                                        rawSummary == "server_returned_http_5xx" ->
-                                            "خطأ داخلي من الخادم؛ اضغط لعرض المسار ونوع الاستثناء"
-                                        rawSummary.startsWith("market_data_unavailable_for_instrument") ->
-                                            "بيانات الأداة أو الفريم غير متاحة لهذا الحساب"
-                                        else -> rawSummary
-                                    }
-                                    Surface(shape = RoundedCornerShape(13.dp),
-                                        color = if (event.optString("event_id") == selectedNotificationEventId) Color(0xFF153B39) else Color(0xFF102238),
-                                        modifier = Modifier.fillMaxWidth().clickable { selectedNotificationEventId = event.optString("event_id") }) {
-                                        Row(Modifier.padding(10.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                Text(title, fontWeight = FontWeight.SemiBold)
-                                                if (summary.isNotBlank()) Text(summary, style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-                                                Text(event.optString("account_mode").uppercase() + " • " + event.optString("occurred_at"),
-                                                    style = MaterialTheme.typography.labelSmall, color = Color(0xFF62DDB4))
-                                            }
-                                            Text("›", style = MaterialTheme.typography.titleLarge, color = Color(0xFF62DDB4))
-                                        }
-                                    }
-                                    if (eventIndex < pageEvents.size - 1) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                    OutlinedButton(
-                                        enabled = safeNotificationPage > 0,
-                                        onClick = { notificationPage = safeNotificationPage - 1 },
-                                        modifier = Modifier.weight(1f)
-                                    ) { Text("الأحدث ←") }
-                                    Text("${safeNotificationPage + 1} / ${notificationPageCount}",
-                                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    OutlinedButton(
-                                        enabled = safeNotificationPage < notificationPageCount - 1,
-                                        onClick = { notificationPage = safeNotificationPage + 1 },
-                                        modifier = Modifier.weight(1f)
-                                    ) { Text("→ الأقدم") }
-                                }
-                            }
-                        }
-                    }
-                    if (learningProposalItems.length() > 0) {
-                        Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF102238),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFFC36B)),
-                            modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                                Text("قرارات مطلوبة • مقترحات تعديل الإعدادات", fontWeight = FontWeight.Bold)
-                                for (index in 0 until minOf(learningProposalItems.length(), 10)) {
-                                    val proposal = learningProposalItems.optJSONObject(index) ?: continue
-                                    val evidence = proposal.optJSONObject("evidence") ?: JSONObject()
-                                    Text("اقتراح " + (proposal.optString("account_mode", liveAccountMode).uppercase()) + ": " + proposal.optString("proposal_id", "—"), fontWeight = FontWeight.SemiBold)
-                                    Text((if (liveAccountMode == "demo") "أدلة Demo" else "توقعات Real الأمامية فقط؛ نتائج الصفقات غير مستخدمة") + " • " + evidence.optInt("forward_forecast_samples") +
-                                        " توقعًا أماميًا • " + evidence.optInt("qualified_comparable_engine_groups") + " مجموعات محركات مؤهلة",
-                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    val strategyRows = evidence.optJSONArray("strategy_suggestions") ?: JSONArray()
-                                    val parameterRows = evidence.optJSONArray("strategy_parameter_suggestions") ?: JSONArray()
-                                    val engineRows = evidence.optJSONArray("engine_suggestions") ?: JSONArray()
-                                    for (j in 0 until minOf(strategyRows.length(), 6)) {
-                                        val item = strategyRows.optJSONObject(j) ?: continue
-                                        Text("استراتيجية " + item.optString("strategy_key") + ": " + item.optDouble("current_weight", 0.0) + " ← " + item.optDouble("suggested_weight", 0.0) + " • " + item.optString("reason"),
-                                            style = MaterialTheme.typography.bodySmall)
-                                    }
-                                    for (j in 0 until minOf(parameterRows.length(), 6)) {
-                                        val item = parameterRows.optJSONObject(j) ?: continue
-                                        if (item.optString("action") == "suggest_minimum_strength_increase") {
-                                            val baseline = item.optJSONObject("baseline") ?: JSONObject()
-                                            val candidate = item.optJSONObject("candidate") ?: JSONObject()
-                                            Text("إعداد " + item.optString("strategy_key") + ": قوة " +
-                                                item.optInt("current_minimum_strength") + " ← " +
-                                                item.optInt("suggested_minimum_strength") + " • " +
-                                                baseline.optInt("closed_demo_trades") + " إلى " +
-                                                candidate.optInt("closed_demo_trades") + " صفقة • صافي متوسط " +
-                                                candidate.optDouble("expectancy_per_trade", 0.0),
-                                                style = MaterialTheme.typography.bodySmall)
-                                            Text(item.optString("reason"), style = MaterialTheme.typography.labelSmall)
-                                        }
-                                    }
-                                    for (j in 0 until minOf(engineRows.length(), 8)) {
-                                        val item = engineRows.optJSONObject(j) ?: continue
-                                        Text("محرك " + item.optString("engine") + ": " + item.optDouble("current_weight", 0.0) + " ← " + item.optDouble("suggested_weight", 0.0) + " • " + item.optString("reason"),
-                                            style = MaterialTheme.typography.bodySmall)
-                                    }
-                                    val optimizer = evidence.optJSONObject("research_optimizer") ?: JSONObject()
-                                    val optimizerStatus = optimizer.optString("status", "not_provided")
-                                    Text(
-                                        "محرك تحسين المعلمات: " + optimizerStatus +
-                                            " • مرشحو البحث: " + optimizer.optInt("candidate_count") +
-                                            " • اجتازوا الاختبار المحجوز: " + optimizer.optInt("holdout_passed_research_candidates"),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color(0xFF9CCEFF)
-                                    )
-                                    val engineResearch = optimizer.optJSONObject("engine_weight_research") ?: JSONObject()
-                                    Text(
-                                        "بحث أوزان المحركات: " + engineResearch.optString("status", "not_provided") +
-                                            " • مجموعات المقارنة: " + engineResearch.optInt("cohort_count"),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color(0xFF9CCEFF)
-                                    )
-                                    if (optimizerStatus != "not_provided") {
-                                        Text(
-                                            "نتيجة المحرك البحثي للعرض والتحليل فقط؛ لا تدخل في الإعدادات المعتمدة قبل تحقق خادم Exness Demo من مصدر البيانات والتكاليف.",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    val result = withContext(Dispatchers.IO) { runCatching {
+                                        TradeApiClient.setApiToken(backendApiToken)
+                                        TradeApiClient.autoLiveApprove(
+                                            baseUrl, liveConfirmToken,
+                                            candidate.optString("candidate_id"),
+                                            CandidateAccountMode.resolve(candidate.optString("account_mode"), liveAccountMode),
                                         )
-                                        val optimizerCandidates = optimizer.optJSONArray("candidates") ?: JSONArray()
-                                        for (k in 0 until minOf(optimizerCandidates.length(), 6)) {
-                                            val candidate = optimizerCandidates.optJSONObject(k) ?: continue
-                                            Text(
-                                                "بحث " + candidate.optString("strategy_key") + ": " +
-                                                    candidate.optInt("current_minimum_strength", -1) + " ← " +
-                                                    candidate.optInt("candidate_minimum_strength", -1) +
-                                                    " • " + candidate.optString("status"),
-                                                style = MaterialTheme.typography.labelSmall
-                                            )
-                                        }
-                                        Text("سبب الحظر: " + optimizer.optString("block_reason"),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color(0xFFFFC36B))
+                                    } }
+                                    result.onSuccess {
+                                        pendingTradeCandidate = null
+                                        pendingTradeMessage = "تم إرسال الموافقة إلى الخادم؛ راجع سجل التنفيذ."
+                                    }.onFailure {
+                                        pendingTradeMessage = "تعذرت الموافقة: " + (it.message ?: "خطأ اتصال")
                                     }
-                                    Text("الموافقة تحفظ إعدادات البحث فقط؛ لا ترسل أوامر تداول ولا تفعّل Real.",
-                                        style = MaterialTheme.typography.labelSmall, color = Color(0xFF70E8C0))
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(enabled = !learningProposalBusy, onClick = {
-                                            learningProposalBusy = true
-                                            scope.launch {
-                                                val result = withContext(Dispatchers.IO) { runCatching {
-                                                    TradeApiClient.decideLearningProposal(baseUrl, adminToken, proposal.optString("proposal_id"), true)
-                                                } }
-                                                result.onSuccess { learningProposalStatus = "تم اعتماد التعديل بعد موافقتك." }
-                                                    .onFailure { learningProposalStatus = "تعذرت الموافقة: " + it.message }
-                                                val pending = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, adminToken, liveAccountMode) } }
-                                                pending.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
-                                                learningProposalBusy = false
-                                            }
-                                        }, modifier = Modifier.weight(1f)) { Text("موافقة على التعديل") }
-                                        OutlinedButton(enabled = !learningProposalBusy, onClick = {
-                                            learningProposalBusy = true
-                                            scope.launch {
-                                                val result = withContext(Dispatchers.IO) { runCatching {
-                                                    TradeApiClient.decideLearningProposal(baseUrl, adminToken, proposal.optString("proposal_id"), false)
-                                                } }
-                                                result.onSuccess { learningProposalStatus = "تم رفض التعديل دون تغيير الإعدادات." }
-                                                    .onFailure { learningProposalStatus = "تعذر الرفض: " + it.message }
-                                                val pending = withContext(Dispatchers.IO) { runCatching { TradeApiClient.pendingLearningProposals(baseUrl, adminToken, liveAccountMode) } }
-                                                pending.onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
-                                                learningProposalBusy = false
-                                            }
-                                        }, modifier = Modifier.weight(1f)) { Text("رفض التعديل") }
+                                    tradeDecisionBusy = false
+                                }
+                            }
+                        },
+                        onReject = {
+                            val candidate = pendingTradeCandidate
+                            if (candidate != null && !tradeDecisionBusy) {
+                                tradeDecisionBusy = true
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) { runCatching {
+                                        TradeApiClient.setApiToken(backendApiToken)
+                                        TradeApiClient.autoLiveReject(
+                                            baseUrl,
+                                            candidate.optString("candidate_id"),
+                                            CandidateAccountMode.resolve(candidate.optString("account_mode"), liveAccountMode),
+                                        )
+                                    } }
+                                    result.onSuccess {
+                                        pendingTradeCandidate = null
+                                        pendingTradeMessage = "تم رفض الفرصة؛ لم يُرسل أي أمر."
+                                    }.onFailure {
+                                        pendingTradeMessage = "تعذر الرفض: " + (it.message ?: "خطأ اتصال")
                                     }
-                                    if (index < learningProposalItems.length() - 1) HorizontalDivider()
+                                    tradeDecisionBusy = false
                                 }
                             }
-                        }
-                    }
-                    Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF0B1B2B),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF173F55)), modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("إشعارات الهاتف", fontWeight = FontWeight.Bold)
-                            Button(onClick = { activity?.requestTradeEventNotifications() }, modifier = Modifier.fillMaxWidth()) {
-                                Text("تفعيل الإشعارات")
-                            }
-                        }
-                    }
+                        },
+                        onOpenTrades = { activeScreen = "trades" },
+                        onOpenPerformance = { activeScreen = "stats" },
+                        onOpenChat = { activeScreen = "ai" },
+                        onOpenAlerts = { activeScreen = "notifications" },
+                    )
                 }
-                else -> {
-                    UiSectionHeading("الإعدادات", "الحساب والتحديثات والأمان")
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        UiMetricCard("حساب التداول", liveAccountMode.uppercase(),
-                            if (liveAccountMode == "demo") "تجريبي" else "حقيقي",
-                            if (liveAccountMode == "demo") Color(0xFF6BBEFF) else Color(0xFFFFC36B), Modifier.weight(1f))
-                        UiMetricCard("المراقبة", if (liveArmed) "نشطة" else "متوقفة",
-                            "حالة المحرك", if (liveArmed) Color(0xFF42DDAA) else Color(0xFFFFB86B), Modifier.weight(1f))
-                    }
-                    Surface(shape = RoundedCornerShape(22.dp), color = Color(0xFF0B1B2B),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF12C995)),
-                        modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                Icon(Icons.Filled.ShowChart, contentDescription = null, tint = Color(0xFF35E6A7))
-                                Spacer(Modifier.width(8.dp))
-                                Text("إدارة التداول", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Spacer(Modifier.weight(1f))
-                                Surface(shape = RoundedCornerShape(50), color = if (liveArmed) Color(0xFF123F35) else Color(0xFF3A2C1C)) {
-                                    Text(if (liveArmed) "نشط" else "متوقف", modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                        color = if (liveArmed) Color(0xFF5AE6B7) else Color(0xFFFFC36B), style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                            Text("Real لا يبدأ بمجرد فتح الإعدادات؛ يتطلب فحص الجاهزية وتأكيدًا منفصلًا.", style = MaterialTheme.typography.bodySmall, color = Color(0xFFA9BECE))
-                            Button(enabled = !liveBusy && (!liveArmed || liveAccountMode == "real"), onClick = {
-                                liveAccountMode = "real"
-                                prefs.edit().putString("live_account_mode", "real").apply()
-                                showLiveTradingSettings = true
-                            }, modifier = Modifier.fillMaxWidth()) {
-                                Text(if (liveArmed && liveAccountMode == "real") "إدارة / إيقاف التداول الحقيقي" else "إعداد تداول Exness Real")
-                            }
-                            if (liveArmed && liveAccountMode == "demo") {
-                                Text("أوقف جلسة Demo أولًا قبل الانتقال إلى Real.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
-                            }
+                TslTab.of(activeScreen) == TslTab.Trades -> TslTradesScreen(
+                    accountMode = liveAccountMode,
+                    snapshot = activeSnapshot,
+                    pendingCount = if (pendingTradeCandidate != null) 1 else 0,
+                    openPositions = (0 until (activeSnapshot?.optJSONArray("open_positions")?.length() ?: 0))
+                        .mapNotNull { activeSnapshot?.optJSONArray("open_positions")?.optJSONObject(it) },
+                    closedItems = brokerDealItems,
+                    historyItems = liveJournalItems,
+                    staleBanner = if (serverConnected) null else serverStatusDetail.ifBlank { "الخادم مش متصل." },
+                    summary = null,
+                    summaryNote = brokerDealsMessage,
+                    lastSync = if (liveAccountMode == "demo") demoAccountSnapshotUpdatedAt else realAccountSnapshotUpdatedAt,
+                    onOpenSettings = { activeScreen = "settings" },
+                )
+                TslTab.of(activeScreen) == TslTab.Analysis -> TslAnalysisScreen(
+                    accountMode = liveAccountMode,
+                    demoAvailable = true,
+                    realAvailable = true,
+                    analysis = analysisHistoryItems.optJSONObject(0),
+                    analysisNote = analysisHistoryStatus,
+                    performance = null,
+                    performanceNote = statsLoadText,
+                    strategyFamilies = emptyList(),
+                    engines = engineRows(engineConfig),
+                    onSelectMode = { mode ->
+                        if (mode != liveAccountMode) {
+                            liveAccountMode = mode
+                            prefs.edit().putString("live_account_mode", mode).apply()
+                            manualRefreshTrigger++
                         }
-                    }
-                    Surface(shape = RoundedCornerShape(22.dp), color = Color(0xFF0B1B2B),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF24465B)),
-                        modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                            Text("الحساب والاتصال", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text("بيانات Exness المشفرة ورموز الوصول محفوظة في أماكنها المخصصة.", style = MaterialTheme.typography.bodySmall, color = Color(0xFFA9BECE))
-                            Button(onClick = { showAccountSettings = true }, modifier = Modifier.fillMaxWidth()) {
-                                Icon(Icons.Filled.Settings, contentDescription = null)
-                                Spacer(Modifier.width(7.dp))
-                                Text("فتح إعدادات حساب Exness والخادم")
-                            }
+                    },
+                    onOpenChat = { activeScreen = "ai" },
+                    startOnPerformance = activeScreen == "stats",
+                )
+                TslTab.of(activeScreen) == TslTab.Alerts -> TslAlertsScreen(
+                    filters = listOf("الكل" to supervisorEvents.length()),
+                    selectedFilter = 0,
+                    events = (0 until supervisorEvents.length()).mapNotNull { index ->
+                        supervisorEvents.optJSONObject(index)?.let { event ->
+                            JSONObject()
+                                .put("title", event.optString("event_type"))
+                                .put("summary", event.optString("payload"))
+                                .put("time", event.optString("created_at"))
+                                .put("severity", event.optString("severity"))
                         }
-                    }
-                    Surface(shape = RoundedCornerShape(22.dp), color = Color(0xFF0B1B2B),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF19A77F)),
-                        modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                Icon(Icons.Filled.SystemUpdate, contentDescription = null, tint = Color(0xFF35E6A7))
-                                Spacer(Modifier.width(8.dp))
-                                Text("تحديث التطبيق", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Spacer(Modifier.weight(1f))
-                                Surface(shape = RoundedCornerShape(50), color = Color(0xFF123F35)) {
-                                    Text("v${BuildConfig.VERSION_NAME}", modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                        color = Color(0xFF5AE6B7), style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                            Text(appUpdateStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            appUpdateInfo?.let { info ->
-                                Text("الإصدار المتاح: ${info.optString("version_name", "—")} • رقم ${info.optInt("version_code", 0)}",
-                                    style = MaterialTheme.typography.bodyMedium, color = Color(0xFFBFF5E3))
-                                Text(info.optString("release_notes", "تحسينات وإصلاحات."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                OutlinedButton(
-                                    enabled = !appUpdateBusy,
-                                    onClick = {
-                                        appUpdateBusy = true
-                                        appUpdateStatus = "جارٍ فحص الإصدار من الخادم…"
-                                        scope.launch {
-                                            val result = withContext(Dispatchers.IO) { runCatching {
-                                                TradeApiClient.setApiToken(backendApiToken)
-                                                TradeApiClient.getAppUpdateInfo(baseUrl, adminToken)
-                                            } }
-                                            result.onSuccess { info ->
-                                                appUpdateInfo = info
-                                                val available = info.optInt("version_code", 0) > BuildConfig.VERSION_CODE
-                                                appUpdateStatus = if (available) "يتوفر تحديث جديد. سيحتفظ Android بالبيانات إذا كان توقيع الإصدار مطابقًا." else "أنت تستخدم أحدث إصدار منشور."
-                                            }.onFailure { appUpdateStatus = "تعذر فحص التحديث: ${it.message ?: "خطأ اتصال"}" }
-                                            appUpdateBusy = false
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text(if (appUpdateBusy) "جارٍ الفحص…" else "فحص التحديث") }
-                                Button(
-                                    enabled = !appUpdateBusy && (appUpdateInfo?.optInt("version_code", 0) ?: 0) > BuildConfig.VERSION_CODE,
-                                    onClick = {
-                                        appUpdateBusy = true
-                                        appUpdateStatus = "جارٍ تنزيل التحديث والتحقق منه…"
-                                        scope.launch {
-                                            val result = withContext(Dispatchers.IO) { runCatching {
-                                                TradeApiClient.setApiToken(backendApiToken)
-                                                val info = appUpdateInfo ?: error("افحص التحديث أولاً.")
-                                                val bytes = TradeApiClient.downloadAppUpdate(baseUrl, adminToken)
-                                                require(bytes.size > 1024 * 1024) { "ملف التحديث غير مكتمل." }
-                                                val expectedHash = info.optString("sha256").lowercase()
-                                                val actualHash = MessageDigest.getInstance("SHA-256").digest(bytes)
-                                                    .joinToString("") { "%02x".format(it.toInt() and 0xff) }
-                                                require(expectedHash.length == 64 && actualHash == expectedHash) { "فشل التحقق من SHA-256؛ لن يتم فتح ملف التثبيت." }
-                                                val file = File(context.cacheDir, "updates/trade-signal-lab-update.apk")
-                                                file.parentFile?.mkdirs()
-                                                FileOutputStream(file).use { it.write(bytes); it.fd.sync() }
-                                                verifyUpdatePackageIdentity(context, file)
-                                                file
-                                            } }
-                                            result.onSuccess { file ->
-                                                appUpdateBusy = false
-                                                val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
-                                                if (!context.packageManager.canRequestPackageInstalls()) {
-                                                    appUpdateStatus = "تم تنزيل الملف. اسمح بتثبيت التطبيقات من هذا المصدر، ثم ارجع واضغط «تنزيل وتثبيت» مرة أخرى."
-                                                    val settingsIntent = Intent(AndroidSettings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                                        Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                    context.startActivity(settingsIntent)
-                                                } else {
-                                                    appUpdateStatus = "تم التنزيل. افتح مُثبّت Android وأكّد التحديث."
-                                                    val installIntent = Intent(Intent.ACTION_VIEW)
-                                                        .setDataAndType(uri, "application/vnd.android.package-archive")
-                                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                    context.startActivity(installIntent)
-                                                }
-                                            }.onFailure {
-                                                appUpdateStatus = "فشل التحديث: ${it.message ?: "خطأ غير معروف"}"
-                                                appUpdateBusy = false
-                                            }
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text(if (appUpdateBusy) "جارٍ التنزيل…" else "تنزيل وتثبيت") }
-                            }
-                            Text("يتطلب توقيعاً ثابتاً مطابقاً للنسخة المثبتة. سيطلب Android تأكيد التثبيت؛ لا يتم التحديث بصمت.",
-                                style = MaterialTheme.typography.labelSmall, color = Color(0xFFA9BECE))
+                    },
+                    note = "أحداث الخادم المحفوظة.",
+                    onSelectFilter = { },
+                )
+                else -> TslSettingsScreen(
+                    accountMode = liveAccountMode,
+                    demo = AccountSettingsState(
+                        suffix = demoAccountSnapshot?.optString("account_id_suffix"),
+                        configured = exnessLiveStatusPayload?.optJSONObject("account_profiles_configured")?.optBoolean("demo") == true,
+                        lastCheck = if (demoAccountSnapshot != null) "آخر فحص ${demoAccountSnapshotUpdatedAt.ifBlank { "—" }}" else "مفيش فحص مسجل",
+                        lastCheckOk = demoAccountSnapshot?.optBoolean("connection_verified"),
+                        detail = demoAccountSnapshot?.optString("status").orEmpty(),
+                        executionNote = "",
+                        keyHint = maskedKeyHint(demoAccountSnapshot?.optString("account_id_suffix")),
+                    ),
+                    real = AccountSettingsState(
+                        suffix = realAccountSnapshot?.optString("account_id_suffix"),
+                        configured = exnessLiveStatusPayload?.optJSONObject("account_profiles_configured")?.optBoolean("real") == true,
+                        lastCheck = if (realAccountSnapshot != null) "آخر فحص ${realAccountSnapshotUpdatedAt.ifBlank { "—" }}" else "مفيش فحص مسجل",
+                        lastCheckOk = realAccountSnapshot?.optBoolean("connection_verified"),
+                        detail = realAccountSnapshot?.optString("status").orEmpty(),
+                        executionNote = if (liveAccountMode == "real" && liveExecutionBlocker.isNotBlank()) "التنفيذ مقفول · $liveExecutionBlocker" else "التنفيذ مقفول من الخادم",
+                        keyHint = maskedKeyHint(realAccountSnapshot?.optString("account_id_suffix")),
+                    ),
+                    limits = exnessLiveStatusPayload?.optJSONObject("live_controls"),
+                    limitsNote = exnessLiveStatusPayload?.optJSONObject("limits")?.optString("max_daily_loss_pct")
+                        ?.let { "حد الخسارة اليومي من الخادم: $it" }.orEmpty(),
+                    stopBusy = liveBusy,
+                    appInputs = emptyMap(),
+                    versionLabel = "v${BuildConfig.VERSION_NAME}",
+                    onEditAccount = { showAccountSettings = true },
+                    onTestAccount = { mode ->
+                        scope.launch {
+                            liveBusy = true
+                            val result = withContext(Dispatchers.IO) { runCatching {
+                                TradeApiClient.setApiToken(backendApiToken)
+                                TradeApiClient.testExnessAccountProfile(baseUrl, mode)
+                            } }
+                            result.onSuccess {
+                                if (mode == "demo") demoAccountSnapshotUpdatedAt = nowClockLabel() else realAccountSnapshotUpdatedAt = nowClockLabel()
+                                liveStatusText = "اختبار الاتصال: " + it.optString("status", "تم")
+                            }.onFailure { liveStatusText = "تعذر اختبار الاتصال: " + (it.message ?: "خطأ اتصال") }
+                            liveBusy = false
                         }
-                    }
-                    Surface(shape = RoundedCornerShape(22.dp), color = Color(0xFF0B1B2B),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF24465B)),
-                        modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                            Text("التنبيهات ومراقبة النظام", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            OutlinedButton(onClick = { activeScreen = "notifications" }, modifier = Modifier.fillMaxWidth()) {
-                                Icon(Icons.Filled.Notifications, contentDescription = null)
-                                Spacer(Modifier.width(7.dp))
-                                Text("مركز التنبيهات")
-                            }
+                    },
+                    onStop = {
+                        scope.launch {
+                            liveBusy = true
+                            val result = withContext(Dispatchers.IO) { runCatching {
+                                TradeApiClient.setApiToken(backendApiToken)
+                                TradeApiClient.autoLiveStop(baseUrl)
+                            } }
+                            result.onSuccess { liveArmed = false; liveStatusText = "تم إيقاف المراقبة والتنفيذ." }
+                                .onFailure { liveStatusText = "تعذر الإيقاف: " + (it.message ?: "خطأ اتصال") }
+                            liveBusy = false
                         }
-                    }
-                }
+                    },
+                    onSelectMode = { mode ->
+                        if (mode != liveAccountMode) {
+                            liveAccountMode = mode
+                            prefs.edit().putString("live_account_mode", mode).apply()
+                            manualRefreshTrigger++
+                        }
+                    },
+                )
             }
-        }
         }
     }
 
@@ -3746,7 +1904,7 @@ private fun TradeDashboard() {
                     scope.launch {
                         val result = withContext(Dispatchers.IO) { runCatching {
                             TradeApiClient.setApiToken(backendApiToken)
-                            TradeApiClient.autoLiveApprove(baseUrl, liveConfirmToken, candidate.optString("candidate_id"), candidate.optString("account_mode"))
+                            TradeApiClient.autoLiveApprove(baseUrl, liveConfirmToken, candidate.optString("candidate_id"), CandidateAccountMode.resolve(candidate.optString("account_mode"), liveAccountMode))
                         } }
                         result.onSuccess { payload ->
                             pendingTradeCandidate = null
@@ -3881,6 +2039,35 @@ private fun TradeDashboard() {
 
 }
 
+
+private fun tslScreenTitle(route: String): String = when (route) {
+    "ai" -> "محادثة الذكاء"
+    else -> when (TslTab.of(route)) {
+        TslTab.Home -> "الرئيسية"
+        TslTab.Trades -> "الصفقات"
+        TslTab.Analysis -> "التحليل"
+        TslTab.Alerts -> "التنبيهات"
+        TslTab.Settings -> "الإعدادات"
+    }
+}
+
+private fun engineRows(config: JSONObject?): List<JSONObject> {
+    val engines = config?.optJSONObject("engines") ?: return emptyList()
+    return engines.keys().asSequence().map { key ->
+        val row = engines.optJSONObject(key) ?: JSONObject()
+        JSONObject()
+            .put("name", key)
+            .put("verdict", if (row.optBoolean("enabled", true)) "سليم" else "متوقف")
+    }.toList()
+}
+
+private fun maskedKeyHint(suffix: String?): String =
+    if (suffix.isNullOrBlank()) "••••••••" else "•••••••••" + suffix
+
+private fun nowClockLabel(): String {
+    val now = java.util.Calendar.getInstance()
+    return "%02d:%02d".format(now.get(java.util.Calendar.HOUR_OF_DAY), now.get(java.util.Calendar.MINUTE))
+}
 
 @Composable
 private fun MonitorMetric(label: String, value: String, modifier: Modifier = Modifier, valueColor: Color = Color(0xFFB8CBD6)) {
