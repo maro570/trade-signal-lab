@@ -32,7 +32,11 @@ ENGINE_IDS = ("chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
 STRATEGY_IDS = ("ema_directional_efficiency_trend", "donchian_atr_breakout",
                 "bollinger_rsi_mean_reversion", "macd_roc_momentum",
                 "volatility_expansion", "liquidity_sweep_reversal")
-TIMEFRAME_SECONDS = {"1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "4h": 14400}
+# Mirrors backend/timeframe_catalog.py, which is the source of truth. 30m and 4h
+# were cancelled by the owner on 16 December 2026, so the harness neither accepts
+# them on the command line nor writes them into the default engine and strategy
+# configs it replays.
+TIMEFRAME_SECONDS = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600}
 MARKETS = ("forex", "metals", "indices", "energies", "crypto")
 WEIGHT_STEP = 0.05
 WEIGHT_FLOOR = 0.5
