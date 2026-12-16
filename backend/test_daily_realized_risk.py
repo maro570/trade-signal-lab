@@ -513,3 +513,55 @@ def test_auto_live_start_returns_daily_pnl_preflight_when_risk_is_clear(
     assert response.json()["daily_pnl_check"]["available"] is True
     assert response.json()["daily_pnl_check"]["result"]["breached"] is False
     auto_live.halt("test_cleanup")
+
+def test_a_demo_candidate_above_one_hundredth_of_a_lot_passes_preparation(tmp_path, monkeypatch):
+    """The automatic path carried the 0.01 default while the manual path used the demo cap.
+
+    A demo candidate sized at 0.04 lots was therefore built, shown, and refused at the size
+    gate even though 0.04 is inside the demo cap of 0.10. This pins the prepare path to the
+    per-account cap: the real validate_instrument_volume runs here, nothing is stubbed.
+    """
+    import main
+    import auto_live
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "prepare.db"))
+    monkeypatch.delenv("LIVE_TRADING_MAX_VOLUME", raising=False)
+    monkeypatch.delenv("LIVE_TRADING_MAX_VOLUME_DEMO", raising=False)
+    auto_live.set_state(armed="1", halted_reason="", position_value="5000")
+
+    monkeypatch.setattr(
+        auto_live, "compute_levels",
+        lambda *args, **kwargs: {"entry": "1.10000", "stop_loss": "1.09850", "take_profit": "1.10200"},
+    )
+    import daily_loss_guard
+    monkeypatch.setattr(
+        daily_loss_guard, "verify",
+        lambda *args, **kwargs: {"breached": False, "max_loss_pct": 2.0, "realized_pnl": "0.00"},
+    )
+
+    class Client:
+        def read_account(self):
+            return {"settings": {"currency": "USD", "trade_mode": "enabled",
+                                 "account_status": "active", "leverage": "200"}}
+
+        def read_snapshot(self):
+            return {"positions": [], "account_state": {"balance": "1284.55", "equity": "1284.55"}}
+
+        def read_instrument_conditions(self, instrument):
+            return {"quote_currency": "USD", "contract_size": "100000", "volume_min": "0.01",
+                    "volume_max": "200", "volume_step": "0.01", "point_digits": 5,
+                    "trade_mode": "enabled", "category": "forex"}
+
+    candles = [SimpleNamespace(open=1.1, high=1.101, low=1.099, close=1.1)] * 80
+    prepared = main._auto_live_prepare_order(
+        Client(),
+        {"instrument": "EURUSD", "direction": "BUY", "reference_price": 1.1,
+         "strategy_atr": 0.001, "account_mode": "demo"},
+        candles,
+        {"position_value": "5000", "account_mode": "demo"},
+    )
+    assert float(prepared["volume"]) > 0.01, prepared
+    assert float(prepared["volume"]) <= 0.10, prepared
+    assert prepared["volume_cap"] in {"0.1", "0.10"}
+    assert prepared["margin"], "the approval card needs a margin figure"

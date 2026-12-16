@@ -3137,7 +3137,10 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
             margin = format((Decimal(notional) / Decimal(leverage)).quantize(Decimal("0.01")), "f")
     except Exception:
         margin = ""
-    validate_instrument_volume(volume, conditions)
+    # The automatic path builds the candidate he approves, so it has to be checked against the
+    # same per-account cap the submission path uses. Without the cap here the old 0.01 default
+    # refused every demo candidate sized above it.
+    validate_instrument_volume(volume, conditions, hard_cap=configured_cap)
     validate_price_precision("stop_loss_price", levels["stop_loss"], conditions)
     validate_price_precision("take_profit_price", levels["take_profit"], conditions)
     risk_reward = abs(float(levels["take_profit"]) - float(levels["entry"])) / abs(float(levels["entry"]) - float(levels["stop_loss"]))
