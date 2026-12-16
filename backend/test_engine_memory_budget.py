@@ -1,0 +1,128 @@
+"""Measured engine memory peaks, the free-memory floor, and the over-commit record.
+
+The peak table is measurement, not folklore: every engine reports its own peak RSS
+on every run, and the approved set must match what the runtime can actually load.
+"""
+import json
+from types import SimpleNamespace
+
+import pytest
+
+import decision_fusion
+import eight_engine_runtime as runtime
+
+
+def candles(count=512):
+    rows = []
+    price = 1.08
+    for index in range(count):
+        price *= 1.0004 if index % 3 else 0.9997
+        rows.append({"timestamp": 1_700_000_000 + index * 300, "open": price,
+                     "high": price * 1.0006, "low": price * 0.9994,
+                     "close": price, "volume": 1000.0})
+    return rows
+
+
+def stub_local_paths(monkeypatch, tmp_path):
+    env_root = tmp_path / "envs"
+    model_root = tmp_path / "models"
+    for engine_id, env_name, checkpoint in runtime.ENGINE_SPECS:
+        (env_root / env_name / "bin").mkdir(parents=True, exist_ok=True)
+        (env_root / env_name / "bin" / "python").write_text("", encoding="utf-8")
+        (model_root / checkpoint).mkdir(parents=True, exist_ok=True)
+    worker = tmp_path / "eight_engine_worker.py"
+    worker.write_text("", encoding="utf-8")
+    monkeypatch.setattr(runtime, "ENV_ROOT", env_root)
+    monkeypatch.setattr(runtime, "MODEL_ROOT", model_root)
+    monkeypatch.setattr(runtime, "WORKER", worker)
+
+
+def test_approved_engine_set_matches_what_the_runtime_can_load():
+    assert len(runtime.ENGINE_IDS) == 8
+    assert set(runtime.ENGINE_IDS) == set(decision_fusion.APPROVED_ENGINE_IDS)
+    assert set(runtime.ENGINE_PEAK_RSS_MB) == set(runtime.ENGINE_IDS)
+
+
+def test_every_approved_engine_has_a_worker_code_path():
+    worker = runtime.__file__.replace("eight_engine_runtime.py", "eight_engine_worker.py")
+    source = open(worker, encoding="utf-8").read()
+    for engine_id in runtime.ENGINE_IDS:
+        assert engine_id in source, engine_id + " is approved but the worker cannot load it"
+
+
+def test_measured_peaks_are_recorded_with_their_provenance():
+    # Measured 2026-12-16 in the deployed container; tirex was overstated by 330 MB.
+    assert runtime.ENGINE_PEAK_RSS_MB["tirex"] == 930
+    assert runtime.ENGINE_PEAK_RSS_MB["chronos_2"] == 1242
+    assert runtime.ENGINE_PEAK_RSS_MB["sundial_base_128m"] == 1626
+    source = open(runtime.__file__, encoding="utf-8").read()
+    assert "measured 2026-12-16" in source
+
+
+def test_requirement_is_measured_peak_plus_reserve(monkeypatch):
+    monkeypatch.delenv("TSL_ENGINE_MEMORY_RESERVE_MB", raising=False)
+    assert runtime.engine_memory_requirement_mb("tirex") == 930 + 200
+    monkeypatch.setenv("TSL_ENGINE_MEMORY_RESERVE_MB", "300")
+    assert runtime.engine_memory_requirement_mb("tirex") == 930 + 300
+
+
+def test_only_the_floor_refuses_and_unknown_headroom_fails_closed(monkeypatch):
+    monkeypatch.setenv("TSL_ENGINE_MIN_FREE_FLOOR_MB", "64")
+    assert runtime.engine_memory_block_reason("sundial_base_128m", 500) is None
+    assert "memory_floor_blocked" in runtime.engine_memory_block_reason("sundial_base_128m", 63)
+    assert "memory_headroom_unavailable" in runtime.engine_memory_block_reason("tirex", None)
+
+
+def test_over_commit_run_is_recorded_with_peak_and_lowest_headroom(tmp_path, monkeypatch):
+    stub_local_paths(monkeypatch, tmp_path)
+    monkeypatch.setenv("TSL_ENGINE_MEMORY_RECORD_PATH", str(tmp_path / "memory.jsonl"))
+    monkeypatch.setattr(runtime, "memory_headroom_mb", lambda: 900)
+    payload = "TSL_ENGINE_RESULT=" + json.dumps({
+        "engine_id": "chronos_2", "forecast_close": [1.2, 1.3, 1.4], "peak_rss_mb": 1242})
+    monkeypatch.setattr(runtime.subprocess, "run",
+                        lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout=payload))
+
+    result = runtime.run_engine_forecast("chronos_2", candles(), "1m")
+
+    assert result["measured_peak_rss_mb"] == 1242
+    assert result["memory_budget"]["over_commit"] is True
+    assert result["memory_budget"]["headroom_before_mb"] == 900
+    record = json.loads((tmp_path / "memory.jsonl").read_text().splitlines()[-1])
+    assert record["event"] == "over_commit_run"
+    assert record["engine_id"] == "chronos_2"
+    assert record["available_before_mb"] == 900
+    assert record["peak_rss_mb"] == 1242
+    assert record["min_available_mb"] is not None
+    assert record["completed"] is True
+    assert record["worker_died"] is False
+
+
+def test_failed_worker_is_recorded_as_not_completed(tmp_path, monkeypatch):
+    stub_local_paths(monkeypatch, tmp_path)
+    monkeypatch.setenv("TSL_ENGINE_MEMORY_RECORD_PATH", str(tmp_path / "memory.jsonl"))
+    monkeypatch.setattr(runtime, "memory_headroom_mb", lambda: 900)
+    monkeypatch.setattr(runtime.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(
+        returncode=1, stdout='TSL_ENGINE_RESULT={"error":"RuntimeError: killed"}'))
+
+    with pytest.raises(RuntimeError, match="killed"):
+        runtime.run_engine_forecast("chronos_2", candles(), "1m")
+
+    record = json.loads((tmp_path / "memory.jsonl").read_text().splitlines()[-1])
+    assert record["completed"] is False
+    assert record["worker_died"] is True
+
+
+def test_runs_inside_headroom_are_not_written_to_the_record(tmp_path, monkeypatch):
+    stub_local_paths(monkeypatch, tmp_path)
+    record_path = tmp_path / "memory.jsonl"
+    monkeypatch.setenv("TSL_ENGINE_MEMORY_RECORD_PATH", str(record_path))
+    monkeypatch.setattr(runtime, "memory_headroom_mb", lambda: 4096)
+    payload = "TSL_ENGINE_RESULT=" + json.dumps({
+        "engine_id": "tirex", "forecast_close": [1.2, 1.3, 1.4], "peak_rss_mb": 930})
+    monkeypatch.setattr(runtime.subprocess, "run",
+                        lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout=payload))
+
+    result = runtime.run_engine_forecast("tirex", candles(), "1m")
+
+    assert result["memory_budget"]["over_commit"] is False
+    assert not record_path.exists()
