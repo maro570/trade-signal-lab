@@ -430,6 +430,7 @@ private fun TradeDashboard() {
     var historyAccountMode by remember { mutableStateOf(prefs.getString("history_account_mode", "demo") ?: "demo") }
     var liveBusy by remember { mutableStateOf(false) }
     var liveArmed by remember { mutableStateOf(false) }
+    var liveStateLoading by remember { mutableStateOf(false) }
     var liveResearchOnly by remember { mutableStateOf(false) }
     var liveExecutionBlocker by remember { mutableStateOf("") }
     var accountSaveBusy by remember { mutableStateOf(false) }
@@ -669,7 +670,7 @@ private fun TradeDashboard() {
                 }.onFailure {
                     learningProposalStatus = "تعذر تحديث الموافقات: ${it.message ?: "خطأ اتصال"}"
                 }
-                delay(30_000L)
+                delay(RequestPacing.FOREGROUND_STATUS_POLL_MS)
             }
         }
     }
@@ -1035,83 +1036,52 @@ private fun TradeDashboard() {
     LaunchedEffect(serverConnected, baseUrl, backendApiToken, exnessAccountMode, exnessUniverseAuditTrigger) {
         if (!serverConnected || backendApiToken.isBlank()) return@LaunchedEffect
         TradeApiClient.setApiToken(backendApiToken)
-        var cursor = prefs.getInt("exness_universe_cursor_$exnessAccountMode", 0)
-        var refresh = cursor == 0
-        exnessUniverseNextCursor = cursor
-        exnessUniverseAuditText = if (cursor > 0) "استكمال فحص أدوات Exness تلقائيًا من الرمز $cursor..." else "بدء فحص اتصال Exness واكتشاف الحساب والأسواق..."
-        val discoveryText = withContext(Dispatchers.IO) {
-            runCatching { TradeApiClient.exnessAccountConnectivity(baseUrl, exnessAccountMode) }
-        }.fold(
-            onSuccess = { info ->
-                val checks = info.optJSONObject("checks")?.toString() ?: "{}"
-                val account = info.optJSONObject("account")?.toString() ?: "{}"
-                val names = info.optJSONArray("instruments") ?: JSONArray()
-                val preview = (0 until minOf(names.length(), 30)).map { names.optString(it) }.joinToString(", ")
-                "اتصال Exness الأولي: ${info.optString("status")} | تم التحقق من الحساب: ${info.optBoolean("connection_verified")} | " +
-                    "عدد الأدوات: ${info.optInt("instrument_count")} | الحساب: $account | الفحوصات: $checks | " +
-                    "عينة الأدوات: $preview | ${info.optString("execution")}"
-            },
-            onFailure = { "تعذر جرد اتصال Exness الأولي: ${it.message ?: "خطأ اتصال"}" }
-        )
-        exnessUniverseAuditText = discoveryText
-        while (true) {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    TradeApiClient.exnessInstrumentUniverse(
-                        baseUrl, exnessAccountMode, cursor = cursor,
-                        batchSize = 1, refresh = refresh,
-                        probeHistoricalData = true
-                    )
-                }
+        val cacheKey = "exness_universe_cache_$exnessAccountMode"
+        val cachedText = prefs.getString(cacheKey, null)
+        val cachedAt = prefs.getLong("${cacheKey}_at", 0L)
+        val manual = exnessUniverseAuditTrigger > 0
+        // A cached list is the list: an account's instrument universe does not change between
+        // launches, and probing it one instrument at a time every two seconds is the traffic
+        // that earned the broker 429.
+        if (!manual && cachedText != null && RequestPacing.universeCacheFresh(cachedAt, System.currentTimeMillis())) {
+            exnessUniverseAuditText = cachedText
+            exnessUniverseNextCursor = 0
+            return@LaunchedEffect
+        }
+        exnessUniverseAuditText = if (manual) "جارٍ تحديث قائمة أدوات Exness عند الطلب…" else "جارٍ تحميل أدوات Exness…"
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                TradeApiClient.exnessInstrumentUniverse(
+                    baseUrl, exnessAccountMode, cursor = 0, batchSize = 10,
+                    refresh = manual, probeHistoricalData = false,
+                )
             }
-            refresh = false
-            val payload = result.getOrNull()
-            if (payload == null) {
-                val error = result.exceptionOrNull()
-                exnessUniverseAuditText = "تعذر فحص أدوات Exness تلقائيًا: ${error?.message ?: "خطأ اتصال"}. سيعاد الفحص عند فتح التطبيق أو تغيير الحساب."
-                break
-            }
+        }
+        result.onSuccess { payload ->
             val instruments = payload.optJSONArray("instruments") ?: JSONArray()
-            val complete = payload.optBoolean("audit_complete", false)
-            val rateLimited = payload.optBoolean("rate_limited", false)
-            val nextCursor = payload.optInt("next_cursor", cursor)
             val rows = (0 until instruments.length()).mapNotNull { index ->
                 instruments.optJSONObject(index)?.let { item ->
                     val symbolName = item.optString("instrument", "?")
                     val category = item.optString("category", "unknown")
                     val tradeOk = item.optBoolean("trade_supported_by_conditions", false)
-                    val history = item.opt("historical_data_supported")
-                    val tradeLabel = if (tradeOk) "الشروط الأساسية متاحة - تحتاج preflight" else "مستبعد: ${item.optString("trade_reason", "غير معروف")}"
-                    "$symbolName | ${item.optString("market_class", "unverified")} | $category | $tradeLabel | شموع تاريخية: $history"
+                    val tradeLabel = if (tradeOk) "الشروط الأساسية متاحة - تحتاج preflight"
+                        else "مستبعد: ${item.optString("trade_reason", "غير معروف")}"
+                    "$symbolName | ${item.optString("market_class", "unverified")} | $category | $tradeLabel"
                 }
             }
-            val retryAfterSeconds = payload.optInt("retry_after_seconds", 60).coerceIn(1, 900)
-            val state = when {
-                complete -> "اكتمل الفحص التلقائي لجميع الرموز والفريمات"
-                rateLimited -> "حد طلبات Exness؛ سيستأنف تلقائيًا بعد $retryAfterSeconds ثانية"
-                else -> "الفحص التلقائي مستمر"
-            }
-            val pageText = state + "\nالحساب " + payload.optString("account_mode") +
-                " • الأدوات: " + payload.optInt("universe_count") +
-                " • الدفعة: " + cursor + " → " + nextCursor +
-                "\nالفئات: " + (payload.optJSONObject("category_counts")?.toString() ?: "{}") + "\nتصنيف السوق (منفصل): " + (payload.optJSONObject("market_class_counts")?.toString() ?: "{}") +
+            val text = "أدوات Exness: ${payload.optInt("universe_count")} أداة على الحساب · " +
+                "المعروض ${payload.optInt("instrument_count")} · القائمة محفوظة محليًا وتُحدَّث عند الطلب فقط." +
                 "\n" + rows.joinToString("\n") +
-                "\n\nالأسهم والمؤشرات غير مدعومة في Trader API الحالية. نجاح الشموع التاريخية لا يثبت بث ticks الحي. الفحص للقراءة فقط ولا يرسل أوامر تداول."
-            exnessUniverseAuditText = if (cursor == 0) discoveryText + "\n\n" + pageText else exnessUniverseAuditText + "\n\n" + pageText
-            if (complete) {
-                prefs.edit().remove("exness_universe_cursor_$exnessAccountMode").apply()
-                exnessUniverseNextCursor = 0
-                break
+                "\n\nالأسهم والمؤشرات غير مدعومة في Trader API الحالية. الفحص للقراءة فقط ولا يرسل أوامر تداول."
+            exnessUniverseAuditText = text
+            exnessUniverseNextCursor = payload.optInt("next_cursor", 0)
+            prefs.edit().putString(cacheKey, text)
+                .putLong("${cacheKey}_at", System.currentTimeMillis()).apply()
+        }.onFailure { error ->
+            exnessUniverseAuditText = when (error) {
+                is BrokerThrottledException -> error.message ?: BrokerThrottledException.throttleMessage(60)
+                else -> "تعذر تحميل أدوات Exness: ${error.message ?: "خطأ اتصال"}. هيتعاد عند الطلب."
             }
-            if (nextCursor < cursor || (nextCursor == cursor && !rateLimited)) {
-                exnessUniverseAuditText += "\nتوقف تلقائي للحماية: لم يتقدم مؤشر الفحص."
-                break
-            }
-            cursor = nextCursor
-            exnessUniverseNextCursor = cursor
-            prefs.edit().putInt("exness_universe_cursor_$exnessAccountMode", cursor).apply()
-            if (rateLimited) delay(retryAfterSeconds * 1_000L)
-            else if (!complete) delay(2_000L)
         }
     }
 
@@ -1359,7 +1329,7 @@ private fun TradeDashboard() {
             }
 
             pollCount++
-            delay(30_000L)
+            delay(RequestPacing.FOREGROUND_STATUS_POLL_MS)
         }
     }
 
@@ -1367,42 +1337,43 @@ private fun TradeDashboard() {
     // Historical broker deals are fetched separately for the currently selected
     // account profile. This is not the execution-request journal.
     LaunchedEffect(serverConnected, baseUrl, backendApiToken, historyAccountMode, manualRefreshTrigger, activeScreen) {
-        var historyRetryDelayMs = 60_000L
-        while (true) {
-            if (activeScreen == "trades" && serverConnected && baseUrl.isNotBlank() && backendApiToken.isNotBlank()) {
-                val mode = if (historyAccountMode == "real") "real" else "demo"
-                val result = withContext(Dispatchers.IO) {
-                    runCatching {
-                        TradeApiClient.setApiToken(backendApiToken)
-                        val from = java.time.Instant.now().minusSeconds(30L * 24L * 60L * 60L).toString()
-                        TradeApiClient.exnessDeals(baseUrl, mode, from, 100)
-                    }
-                }
-                result.onSuccess { response ->
-                    val items = response.optJSONArray("items") ?: JSONArray()
-                    val loaded = mutableListOf<JSONObject>()
-                    for (i in 0 until items.length()) {
-                        items.optJSONObject(i)?.let { loaded.add(it) }
-                    }
-                    brokerDealItems = loaded
-                    val range = response.optJSONObject("range")
-                    val rangeLabel = if (range?.optBoolean("clamped_to_exness_limits") == true) {
-                        "الفترة المتاحة وفق حدود Exness"
-                    } else {
-                        "آخر 30 يومًا"
-                    }
-                    brokerDealsMessage = if (loaded.isEmpty()) {
-                        "لا توجد أحداث تاريخية في الفترة المعروضة لحساب ${mode.uppercase()}."
-                    } else {
-                        "حساب ${mode.uppercase()} • ${loaded.size} حدثًا • $rangeLabel."
-                    }
-                    historyRetryDelayMs = 60_000L
-                }.onFailure { error ->
-                    historyRetryDelayMs = (historyRetryDelayMs * 2L).coerceAtMost(15L * 60L * 1000L)
-                    brokerDealsMessage = "تعذر تحميل سجل Exness التاريخي: ${error.message ?: "خطأ اتصال"}؛ ستتم إعادة المحاولة بعد ${historyRetryDelayMs / 60_000L} دقيقة."
-                }
+        if (activeScreen != "trades" || !serverConnected || baseUrl.isBlank() || backendApiToken.isBlank()) {
+            return@LaunchedEffect
+        }
+        // Read once per visit and on manual refresh. Deal history on a timer is exactly the
+        // polling that earns a broker throttle, and the trades screen does not change while
+        // the user is not looking at it.
+        val mode = if (historyAccountMode == "real") "real" else "demo"
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                TradeApiClient.setApiToken(backendApiToken)
+                val from = java.time.Instant.now().minusSeconds(30L * 24L * 60L * 60L).toString()
+                TradeApiClient.exnessDeals(baseUrl, mode, from, 100)
             }
-            delay(if (activeScreen == "trades") historyRetryDelayMs else 60_000L)
+        }
+        result.onSuccess { response ->
+            val items = response.optJSONArray("items") ?: JSONArray()
+            val loaded = mutableListOf<JSONObject>()
+            for (i in 0 until items.length()) {
+                items.optJSONObject(i)?.let { loaded.add(it) }
+            }
+            brokerDealItems = loaded
+            val range = response.optJSONObject("range")
+            val rangeLabel = if (range?.optBoolean("clamped_to_exness_limits") == true) {
+                "الفترة المتاحة وفق حدود Exness"
+            } else {
+                "آخر 30 يومًا"
+            }
+            brokerDealsMessage = if (loaded.isEmpty()) {
+                "لا توجد أحداث تاريخية في الفترة المعروضة لحساب ${mode.uppercase()}."
+            } else {
+                "حساب ${mode.uppercase()} • ${loaded.size} حدثًا • $rangeLabel."
+            }
+        }.onFailure { error ->
+            brokerDealsMessage = when (error) {
+                is BrokerThrottledException -> (error.message ?: "") + " · مش هيتبعت طلب تاني قبل كده"
+                else -> "تعذر تحميل سجل Exness التاريخي: ${error.message ?: "خطأ اتصال"}؛ اضغط تحديث لإعادة المحاولة."
+            }
         }
     }
 
@@ -1558,7 +1529,14 @@ private fun TradeDashboard() {
                         controlNote = liveStatusText,
                         onSelectMode = { selectAccountMode(it) },
                         onToggleMonitoring = {
-                            if (liveArmed) stopMonitoring() else showLiveTradingSettings = true
+                            // Demo arms on the tap: the card already shows the account and the
+                            // execution mode, so the dialog only exists where it is required,
+                            // which is Real and its confirmation token.
+                            when {
+                                liveArmed -> stopMonitoring()
+                                liveAccountMode == "real" -> showLiveTradingSettings = true
+                                else -> armLiveSession()
+                            }
                         },
                         onManageTrading = { showLiveTradingSettings = true },
                         autoExecute = if (autoLiveStatusPayload != null || liveArmed) !realAutoExecuteWithoutApproval else null,
@@ -1773,6 +1751,95 @@ private fun TradeDashboard() {
         )
     }
 
+    fun armLiveSession() {
+        // One path for both accounts: the card arms Demo on the tap, and the Real dialog
+        // calls the same function once the token is in place.
+        if (liveBusy || liveArmed) return
+        if (!LiveArmingGate.canArm(liveAccountMode, liveConfirmToken, liveBusy, liveArmed,
+                scanAllAssets, liveInstrument, liveTimeframe)) {
+            liveStatusText = if (liveAccountMode == "real")
+                "حساب Real يحتاج رمز تأكيد التنفيذ (32 حرفًا على الأقل) قبل التشغيل."
+            else "اختار أداة أو إطارًا قبل التشغيل."
+            return
+        }
+        liveBusy = true
+        liveStatusText = "جارٍ تفعيل محرك ${liveAccountMode.uppercase()}…"
+        scope.launch {
+            TradeApiClient.setApiToken(backendApiToken)
+            val result = withContext(Dispatchers.IO) { runCatching {
+                TradeApiClient.ensureServerReady(baseUrl)
+                val score = liveMinScore.toIntOrNull()?.coerceIn(50, 100) ?: error("أدخل حد إشارة بين 50 و100")
+                val vol = liveVolume.toBigDecimalOrNull() ?: error("أدخل قيمة صفقة صحيحة")
+                require(vol > java.math.BigDecimal.ZERO) { "قيمة الصفقة يجب أن تكون أكبر من صفر" }
+                if (!scanAllAssets) {
+                    val preflight = TradeApiClient.exnessLivePreflight(baseUrl, liveInstrument, liveAccountMode)
+                    if (!preflight.optBoolean("connection_read_verified", false)) error("لم ينجح فحص الحساب للقراءة فقط")
+                    val blockers = preflight.optJSONArray("readiness_blockers")
+                    if (blockers != null && blockers.length() > 0) error("الحساب غير جاهز: ${blockers.toString()}")
+                }
+                if (!canPostTradeNotifications(context)) error("فعّل إذن إشعارات Android حتى تتمكن من قبول أو رفض فرص التداول؛ لم يتم تفعيل المحرك.")
+                TradeApiClient.autoLiveStart(
+                    baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe,
+                    score, liveVolume, scanAllAssets = scanAllAssets,
+                    requireTradeApproval = !realAutoExecuteWithoutApproval
+                )
+            } }
+            result.onSuccess { status ->
+                liveArmed = status.optBoolean("armed", false)
+                liveResearchOnly = status.optBoolean("research_only", false)
+                liveExecutionBlocker = status.optString("execution_blocker")
+                    .ifBlank { status.optString("start_notice").ifBlank { status.optString("halted_reason") } }
+                prefs.edit().putBoolean("live_research_only", liveResearchOnly)
+                    .putString("live_execution_blocker", liveExecutionBlocker).apply()
+                TradeDashboardWidget.updateAll(context)
+                liveStatusText = when {
+                    liveResearchOnly -> "تم تشغيل ${liveAccountMode.uppercase()} للبحث فقط؛ لا توجد صفقات أو أوامر تداول. ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}"
+                    liveArmed -> "تم تشغيل ${liveAccountMode.uppercase()}. ${if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة" else "كل صفقة تنتظر موافقتك قبل الإرسال"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص المحدد مفعّل"}."
+                    else -> "لم يؤكد الخادم تفعيل المحرك."
+                }
+                if (liveArmed) {
+                    SecureTokenStore.saveTradeConfirmation(context, liveConfirmToken)
+                    prefs.edit().putBoolean("live_auto_monitor_enabled", true)
+                        .putBoolean("live_scan_all_assets", scanAllAssets).apply()
+                    TradeOpportunityService.start(context)
+                    val notificationBody = if (liveResearchOnly)
+                        "وضع بحث فقط؛ لا توجد أوامر تداول. السبب: ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}"
+                    else if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة بعد اجتياز جميع فحوص الخادم."
+                    else "كل صفقة تنتظر موافقتك قبل إرسالها."
+                    postLiveTradingNotification(context, "حالة محرك ${liveAccountMode.uppercase()}", notificationBody)
+                }
+            }.onFailure { error ->
+                liveStatusText = when {
+                    error.message == BlitzSleepGate.USER_MESSAGE -> BlitzSleepGate.USER_MESSAGE
+                    error is BrokerThrottledException -> error.message
+                        ?: BrokerThrottledException.throttleMessage(60)
+                    else -> "لم يتم التفعيل: ${error.message ?: "راجع إعدادات الخادم"}. لم نرسل أمر صفقة."
+                }
+            }
+            liveBusy = false
+        }
+    }
+
+    LaunchedEffect(showLiveTradingSettings, liveAccountMode) {
+        if (!showLiveTradingSettings || !serverConnected || backendApiToken.isBlank()) return@LaunchedEffect
+        // Never render the buttons from an assumption: ask the server what the session is
+        // doing before offering to start or stop it.
+        liveStateLoading = true
+        val refreshed = withContext(Dispatchers.IO) { runCatching {
+            TradeApiClient.setApiToken(backendApiToken)
+            TradeApiClient.autoLiveStatus(baseUrl, liveAccountMode)
+        } }
+        refreshed.onSuccess { status ->
+            liveArmed = status.optBoolean("armed", false)
+            liveResearchOnly = status.optBoolean("research_only", false)
+            liveExecutionBlocker = status.optString("execution_blocker")
+                .ifBlank { status.optString("halted_reason") }
+        }.onFailure { error ->
+            if (error is BrokerThrottledException) liveStatusText = error.message ?: ""
+        }
+        liveStateLoading = false
+    }
+
     if (showLiveTradingSettings) {
         AlertDialog(
             onDismissRequest = { if (!liveBusy) showLiveTradingSettings = false },
@@ -1880,67 +1947,42 @@ private fun TradeDashboard() {
             },
             confirmButton = {
                 Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
-                    Button(enabled = !liveBusy && liveArmed, onClick = {
-                        liveBusy = true
-                        liveStatusText = "جارٍ إرسال أمر الإيقاف إلى الخادم…"
-                        scope.launch {
-                            val result = withContext(Dispatchers.IO) { runCatching { TradeApiClient.setApiToken(backendApiToken); TradeApiClient.autoLiveStop(baseUrl) } }
-                            result.onSuccess { liveArmed = false; prefs.edit().putBoolean("live_auto_monitor_enabled", false).apply(); TradeOpportunityService.stop(context); liveStatusText = "تم إيقاف فتح صفقات جديدة على الخادم." }
-                                .onFailure { liveStatusText = "فشل الإيقاف: ${it.message ?: "خطأ اتصال"}" }
-                            liveBusy = false
-                        }
-                    }) { Text("إيقاف التداول") }
-                    Button(enabled = LiveArmingGate.canArm(liveAccountMode, liveConfirmToken, liveBusy, liveArmed, scanAllAssets, liveInstrument, liveTimeframe), onClick = {
-                        if (liveAccountMode == "real") {
-                            showLiveActivationConfirm = true
-                        } else {
-
-                        liveBusy = true
-                        liveStatusText = BlitzSleepGate.USER_MESSAGE
-                        scope.launch {
-                            TradeApiClient.setApiToken(backendApiToken)
-                            val result = withContext(Dispatchers.IO) { runCatching {
-                                TradeApiClient.ensureServerReady(baseUrl)
-                                val score = liveMinScore.toIntOrNull()?.coerceIn(50, 100) ?: error("أدخل حد إشارة بين 50 و100")
-                                val vol = liveVolume.toBigDecimalOrNull() ?: error("أدخل قيمة صفقة صحيحة")
-                                require(vol > java.math.BigDecimal.ZERO) { "قيمة الصفقة يجب أن تكون أكبر من صفر" }
-                                if (!scanAllAssets) {
-                                    val preflight = TradeApiClient.exnessLivePreflight(baseUrl, liveInstrument, liveAccountMode)
-                                    if (!preflight.optBoolean("connection_read_verified", false)) error("لم ينجح فحص الحساب للقراءة فقط")
-                                    val blockers = preflight.optJSONArray("readiness_blockers")
-                                    if (blockers != null && blockers.length() > 0) error("الحساب غير جاهز: ${blockers.toString()}")
+                    // Armed means stop is the live action and the engine is already on; the
+                    // reverse is only true before the session starts.
+                    if (liveArmed) {
+                        Button(enabled = !liveBusy && !liveStateLoading, onClick = {
+                            liveBusy = true
+                            liveStatusText = "جارٍ إرسال أمر الإيقاف إلى الخادم…"
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) { runCatching {
+                                    TradeApiClient.setApiToken(backendApiToken)
+                                    TradeApiClient.autoLiveStop(baseUrl)
+                                } }
+                                result.onSuccess {
+                                    liveArmed = false
+                                    prefs.edit().putBoolean("live_auto_monitor_enabled", false).apply()
+                                    TradeOpportunityService.stop(context)
+                                    liveStatusText = "تم إيقاف فتح صفقات جديدة على الخادم."
+                                }.onFailure {
+                                    liveStatusText = "فشل الإيقاف: ${it.message ?: "خطأ اتصال"}"
                                 }
-                                // In all-assets mode the backend validates the selected account's first available instrument.
-                                if (!canPostTradeNotifications(context)) error("فعّل إذن إشعارات Android حتى تتمكن من قبول أو رفض فرص التداول؛ لم يتم تفعيل المحرك.")
-                                TradeApiClient.autoLiveStart(
-                                    baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe,
-                                    score, liveVolume, scanAllAssets = scanAllAssets,
-                                    requireTradeApproval = !realAutoExecuteWithoutApproval
-                                )
-                            } }
-                            result.onSuccess { status ->
-    liveArmed = status.optBoolean("armed", false)
-    liveResearchOnly = status.optBoolean("research_only", false)
-    liveExecutionBlocker = status.optString("execution_blocker").ifBlank { status.optString("start_notice").ifBlank { status.optString("halted_reason") } }
-    prefs.edit().putBoolean("live_research_only", liveResearchOnly).putString("live_execution_blocker", liveExecutionBlocker).apply()
-    TradeDashboardWidget.updateAll(context)
-    liveStatusText = when {
-        liveResearchOnly -> "تم تشغيل ${liveAccountMode.uppercase()} للبحث فقط؛ لا توجد صفقات أو أوامر تداول. ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}"
-        liveArmed -> "تم تشغيل ${liveAccountMode.uppercase()}. ${if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة" else "كل صفقة تنتظر موافقتك قبل الإرسال"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص المحدد مفعّل"}."
-        else -> "لم يؤكد الخادم تفعيل المحرك."
-    }
-    if (liveArmed) {
-        SecureTokenStore.saveTradeConfirmation(context, liveConfirmToken)
-        prefs.edit().putBoolean("live_auto_monitor_enabled", true).putBoolean("live_scan_all_assets", scanAllAssets).apply()
-        TradeOpportunityService.start(context)
-        val notificationBody = if (liveResearchOnly) "وضع بحث فقط؛ لا توجد أوامر تداول. السبب: ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}" else if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة بعد اجتياز جميع فحوص الخادم." else "كل صفقة تنتظر موافقتك قبل إرسالها."
-        postLiveTradingNotification(context, "حالة محرك ${liveAccountMode.uppercase()}", notificationBody)
-    }
-}.onFailure { liveStatusText = if (it.message == BlitzSleepGate.USER_MESSAGE) BlitzSleepGate.USER_MESSAGE else "لم يتم التفعيل: ${it.message ?: "راجع إعدادات الخادم"}. لم نرسل أمر صفقة من شاشة الإعداد." }
-                            liveBusy = false
-                        }
-                        }
-                    }) { Text("تفعيل محرك ${if (liveAccountMode == "real") "Real" else "Demo"}") }
+                                liveBusy = false
+                            }
+                        }) { Text("إيقاف التداول") }
+                        OutlinedButton(enabled = false, onClick = { }) { Text("المحرك شغال") }
+                    } else {
+                        Button(
+                            enabled = !liveStateLoading && LiveArmingGate.canArm(
+                                liveAccountMode, liveConfirmToken, liveBusy, liveArmed,
+                                scanAllAssets, liveInstrument, liveTimeframe,
+                            ),
+                            onClick = {
+                                if (liveAccountMode == "real") showLiveActivationConfirm = true
+                                else armLiveSession()
+                            },
+                        ) { Text("تفعيل محرك ${if (liveAccountMode == "real") "Real" else "Demo"}") }
+                        OutlinedButton(enabled = false, onClick = { }) { Text("المحرك متوقف") }
+                    }
                 }
             },
             dismissButton = { TextButton(onClick = { showLiveTradingSettings = false }, enabled = !liveBusy) { Text("إغلاق") } }
@@ -2045,52 +2087,7 @@ private fun TradeDashboard() {
             confirmButton = {
                 Button(enabled = !liveBusy, onClick = {
                     showLiveActivationConfirm = false
-
-                        liveBusy = true
-                        liveStatusText = BlitzSleepGate.USER_MESSAGE
-                        scope.launch {
-                            TradeApiClient.setApiToken(backendApiToken)
-                            val result = withContext(Dispatchers.IO) { runCatching {
-                                TradeApiClient.ensureServerReady(baseUrl)
-                                val score = liveMinScore.toIntOrNull()?.coerceIn(50, 100) ?: error("أدخل حد إشارة بين 50 و100")
-                                val vol = liveVolume.toBigDecimalOrNull() ?: error("أدخل قيمة صفقة صحيحة")
-                                require(vol > java.math.BigDecimal.ZERO) { "قيمة الصفقة يجب أن تكون أكبر من صفر" }
-                                if (!scanAllAssets) {
-                                    val preflight = TradeApiClient.exnessLivePreflight(baseUrl, liveInstrument, liveAccountMode)
-                                    if (!preflight.optBoolean("connection_read_verified", false)) error("لم ينجح فحص الحساب للقراءة فقط")
-                                    val blockers = preflight.optJSONArray("readiness_blockers")
-                                    if (blockers != null && blockers.length() > 0) error("الحساب غير جاهز: ${blockers.toString()}")
-                                }
-                                // In all-assets mode the backend validates the selected account's first available instrument.
-                                if (!canPostTradeNotifications(context)) error("فعّل إذن إشعارات Android حتى تتمكن من قبول أو رفض فرص التداول؛ لم يتم تفعيل المحرك.")
-                                TradeApiClient.autoLiveStart(
-                                    baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe,
-                                    score, liveVolume, scanAllAssets = scanAllAssets,
-                                    requireTradeApproval = !realAutoExecuteWithoutApproval
-                                )
-                            } }
-                            result.onSuccess { status ->
-    liveArmed = status.optBoolean("armed", false)
-    liveResearchOnly = status.optBoolean("research_only", false)
-    liveExecutionBlocker = status.optString("execution_blocker").ifBlank { status.optString("start_notice").ifBlank { status.optString("halted_reason") } }
-    prefs.edit().putBoolean("live_research_only", liveResearchOnly).putString("live_execution_blocker", liveExecutionBlocker).apply()
-    TradeDashboardWidget.updateAll(context)
-    liveStatusText = when {
-        liveResearchOnly -> "تم تشغيل ${liveAccountMode.uppercase()} للبحث فقط؛ لا توجد صفقات أو أوامر تداول. ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}"
-        liveArmed -> "تم تشغيل ${liveAccountMode.uppercase()}. ${if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة" else "كل صفقة تنتظر موافقتك قبل الإرسال"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص المحدد مفعّل"}."
-        else -> "لم يؤكد الخادم تفعيل المحرك."
-    }
-    if (liveArmed) {
-        SecureTokenStore.saveTradeConfirmation(context, liveConfirmToken)
-        prefs.edit().putBoolean("live_auto_monitor_enabled", true).putBoolean("live_scan_all_assets", scanAllAssets).apply()
-        TradeOpportunityService.start(context)
-        val notificationBody = if (liveResearchOnly) "وضع بحث فقط؛ لا توجد أوامر تداول. السبب: ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}" else "تم تفعيل المحرك بعد اجتياز موافقات الخادم."
-        postLiveTradingNotification(context, "حالة محرك ${liveAccountMode.uppercase()}", notificationBody)
-    }
-}.onFailure { liveStatusText = if (it.message == BlitzSleepGate.USER_MESSAGE) BlitzSleepGate.USER_MESSAGE else "لم يتم التفعيل: ${it.message ?: "راجع إعدادات الخادم"}. لم نرسل أمر صفقة من شاشة الإعداد." }
-                            liveBusy = false
-                        }
-
+                    armLiveSession()
                 }) { Text("أؤكد تفعيل ${liveAccountMode.uppercase()}") }
             },
             dismissButton = {

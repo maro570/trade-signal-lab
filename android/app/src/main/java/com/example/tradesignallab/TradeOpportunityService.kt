@@ -47,9 +47,19 @@ class TradeOpportunityService : Service() {
             var failures = 0
             while (isActive) {
                 runCatching { pollOpportunity() }
-                // Back off (15s → 30s → 60s → 120s) while the server is unreachable to save battery and data.
-                failures = if (serverHealthy) 0 else minOf(failures + 1, 3)
-                delay(15_000L shl failures)
+                // A 45 second idle cadence, a 10 second one only while a candidate is waiting
+                // on the user, doubling back to four minutes when the server cannot be reached,
+                // and never faster than a broker throttle allows.
+                failures = if (serverHealthy) 0 else minOf(failures + 1, 4)
+                val candidateWaiting = lastCandidateId.isNotBlank()
+                delay(
+                    RequestPacing.pollDelayMs(
+                        failures,
+                        RequestPacing.armedPollIntervalMs(candidateWaiting),
+                        BrokerThrottleGate.throttledUntil(),
+                        System.currentTimeMillis(),
+                    )
+                )
             }
         }
     }

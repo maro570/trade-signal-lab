@@ -78,6 +78,46 @@ internal object BlitzSleepGate {
             ?: DEFAULT_RETRY_AFTER_SECONDS
 }
 
+/**
+ * The broker asked the app to slow down. [retryAfterSeconds] is its own number, and
+ * [message] is written to read as a request rather than as a failure.
+ */
+class BrokerThrottledException(
+    val retryAfterSeconds: Int,
+    message: String = throttleMessage(retryAfterSeconds)
+) : IllegalStateException(message) {
+    companion object {
+        fun throttleMessage(seconds: Int): String =
+            "الوسيط طلب تهدئة الطلبات · هنستأنف بعد $seconds ثانية"
+    }
+}
+
+/**
+ * One throttle closes every route for its duration: the broker limit is per account, so
+ * a second caller must not try its luck while the first one's cooldown is running.
+ */
+object BrokerThrottleGate {
+    @Volatile
+    private var throttledUntilMs: Long = 0L
+
+    fun throttledUntil(): Long = throttledUntilMs
+
+    fun remainingSeconds(nowMs: Long = System.currentTimeMillis()): Int {
+        val remaining = throttledUntilMs - nowMs
+        return if (remaining <= 0L) 0 else Math.ceil(remaining / 1000.0).toInt()
+    }
+
+    fun trip(retryAfterSeconds: Int, nowMs: Long = System.currentTimeMillis()) {
+        val wait = RequestPacing.throttleDelayMs(retryAfterSeconds, seed = nowMs)
+        val until = nowMs + wait
+        if (until > throttledUntilMs) throttledUntilMs = until
+    }
+
+    fun clear() {
+        throttledUntilMs = 0L
+    }
+}
+
 class BlitzServerAsleepException(
     message: String = BlitzSleepGate.USER_MESSAGE,
     val retryAfterSeconds: Long = BlitzSleepGate.DEFAULT_RETRY_AFTER_SECONDS
@@ -427,8 +467,15 @@ object TradeApiClient {
     }
 
     private fun executeJsonRequest(request: Request, path: String): JSONObject {
+        val throttledFor = BrokerThrottleGate.remainingSeconds()
+        if (throttledFor > 0) throw BrokerThrottledException(throttledFor)
         return try {
             http.newCall(request).execute().use { response ->
+                if (response.code == 429) {
+                    val retryAfter = response.header("retry-after")?.trim()?.toIntOrNull() ?: 60
+                    BrokerThrottleGate.trip(retryAfter)
+                    throw BrokerThrottledException(retryAfter)
+                }
                 if (response.code == 401 || response.code == 403) {
                     // The app holds no admin token: a refusal here means the route is outside
                     // the server's delegation, so say that instead of asking for a secret.

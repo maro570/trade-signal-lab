@@ -38,9 +38,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONArray
@@ -115,10 +122,30 @@ fun TslHomeScreen(
                 Column(horizontalAlignment = Alignment.End, modifier = Modifier.weight(1f)) {
                     TslLabel("الرصيد")
                     TslValue.orNull(snapshot?.optString("equity"))?.let { equity ->
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(equity, color = TslColors.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.width(6.dp))
-                            Text(currency?.takeIf { it.isNotBlank() } ?: "", color = TslColors.TextSecondary, fontSize = 12.sp)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                            // The amount gives way, the currency never does: a three letter code
+                            // squeezed into a narrow column used to wrap one letter per line.
+                            Text(
+                                equity,
+                                color = TslColors.TextPrimary,
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            TslValue.orNull(currency)?.let { unit ->
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    unit,
+                                    color = TslColors.TextSecondary,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(bottom = 3.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -1084,6 +1111,24 @@ private fun inputLabel(key: String): String = when (key) {
     else -> key
 }
 
+/** Model replies arrive in Markdown; the bubble shows styled spans, never raw asterisks. */
+private fun renderChatMarkdown(text: String): AnnotatedString = buildAnnotatedString {
+    for (segment in ChatMarkdown.parse(text)) {
+        when (segment.style) {
+            ChatMarkdown.InlineStyle.BOLD -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(segment.text) }
+            ChatMarkdown.InlineStyle.ITALIC -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(segment.text) }
+            ChatMarkdown.InlineStyle.CODE -> withStyle(
+                SpanStyle(
+                    fontFamily = FontFamily.Monospace,
+                    background = TslColors.SurfaceLow,
+                    color = TslColors.Accent,
+                )
+            ) { append(segment.text) }
+            ChatMarkdown.InlineStyle.PLAIN -> append(segment.text)
+        }
+    }
+}
+
 @Composable
 fun TslChatScreen(
     messages: List<Pair<String, String>>,
@@ -1124,7 +1169,12 @@ fun TslChatScreen(
                                     TslLabel("المساعد · بيقرا حالة الخادم")
                                 }
                             }
-                            Text(text, color = TslColors.TextPrimary, fontSize = 13.sp, lineHeight = 20.sp)
+                            Text(
+                                renderChatMarkdown(text),
+                                color = TslColors.TextPrimary,
+                                fontSize = 13.sp,
+                                lineHeight = 20.sp,
+                            )
                         }
                     }
                 }
