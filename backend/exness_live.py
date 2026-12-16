@@ -6,6 +6,7 @@ from typing import Any
 from urllib.parse import urlencode, urlsplit
 import httpx
 from exness_api import ExnessReadOnlyClient, ExnessAPIError, _b64url
+from app_version import API_VERSION
 
 
 def signed_mutation_headers(api_key: str, private_key, method: str, path: str,
@@ -26,7 +27,7 @@ def signed_mutation_headers(api_key: str, private_key, method: str, path: str,
         "EXN-TIMESTAMP": str(timestamp), "EXN-SIGN-VERSION": "1",
         "EXN-DATA": _b64url(payload), "EXN-SIGN": _b64url(private_key.sign(payload)),
         "Content-Type": "application/json", "Accept": "application/json",
-        "User-Agent": "TradeSignalLab/1.34.31",
+        "User-Agent": f"TradeSignalLab/{API_VERSION}",
     }
 
 

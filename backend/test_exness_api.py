@@ -2,6 +2,7 @@ import base64
 import json
 
 import pytest
+from app_version import API_VERSION
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from exness_api import (
@@ -1073,7 +1074,7 @@ def test_account_read_refreshes_access_point_after_upstream_502(monkeypatch):
 
         def get(self, url, headers):
             calls.append(url)
-            assert headers["User-Agent"] == "TradeSignalLab/1.34.31"
+            assert headers["User-Agent"] == f"TradeSignalLab/{API_VERSION}"
             assert headers["Accept"] == "application/json"
             if url.startswith("https://ap-old.exness.com/"):
                 return FakeResponse(502, {}, {"Retry-After": "0"})

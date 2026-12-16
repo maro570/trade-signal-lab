@@ -11,6 +11,7 @@ import time
 import threading
 from typing import Any
 from timeframe_catalog import EXNESS_CANDLE_TIMEFRAMES
+from app_version import API_VERSION
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit, urlencode
@@ -216,7 +217,7 @@ class ExnessReadOnlyClient:
             # Every signed request, including a retry, gets a fresh timestamp/signature.
             response_host = host
             headers = signed_get_headers(self.api_key, self.private_key, path)
-            headers["User-Agent"] = "TradeSignalLab/1.34.31"
+            headers["User-Agent"] = f"TradeSignalLab/{API_VERSION}"
             headers["Accept"] = "application/json"
             try:
                 with httpx.Client(timeout=self.timeout, follow_redirects=False) as client:

@@ -1,3 +1,10 @@
+## Android 1.34.32 / one language per sentence, and a dot that tells the truth
+- Say the account mode in Arabic everywhere it appears in a sentence: the arming hint, the status line, the account-switch notice, the trades and signals lines, the settings file card, the analysis screens and the sync controls. Arabic and Latin run in opposite directions, so a Latin word dropped mid-sentence reordered the words around it. The English copy stays only where it is the whole label or a product name, such as Exness, OHLC or TSL_API_TOKEN.
+- The monitor dot is muted when the monitor is stopped or its state is not yet known, green only when it is running and the last server check succeeded, and red when it is running and the check failed. A stopped monitor showing green was the bug.
+- Bump to 1.34.32 (versionCode 95) so the APK installs over the 1.34.31 build without relying on Android accepting a reinstall at the same version code.
+- The version now has one source, `version.properties`: the Exness user agent and the two tests that asserted the release number read it instead of repeating the literal.
+- No trading behaviour changes: nothing is armed by this release, Real stays locked, and the readiness flag stays unset.
+
 ## Android 1.34.31 / Demo arming without a token the screen cannot collect
 - Let the activate-engine button arm Demo without a live-confirmation token. The button required 32 characters of that token for every account while the field is only rendered for Real, so a fresh install showed a disabled button with nothing on screen able to satisfy it. Real keeps its token rule; the server already accepts Demo on the app key plus the explicit confirm.
 - Move the arming rule into `LiveArmingGate` with unit tests for the fresh-install Demo case, the Real 31/32-character boundary, unknown account modes, busy or already-armed states, and the single-instrument frame check.

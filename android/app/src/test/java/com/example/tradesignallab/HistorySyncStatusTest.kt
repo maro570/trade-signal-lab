@@ -25,13 +25,13 @@ class HistorySyncStatusTest {
     fun unknownStatusDoesNotLeakRawStatusCode() {
         val label = localizedHistoryStatus("demo", "unexpected_internal_code")
         assertFalse(label.contains("unexpected_internal_code"))
-        assertEquals("حالة سجل Demo غير متاحة حاليًا. راجع حالة الخادم.", label)
+        assertEquals("حالة سجل الحساب التجريبي غير متاحة حاليًا. راجع حالة الخادم.", label)
     }
 
     @Test
     fun realFailureMessageIsHumanReadableAndAccountScoped() {
         assertEquals(
-            "تعذر تحديث سجل Real. تحقق من اتصال الخادم وبيانات Exness ثم أعد المحاولة.",
+            "تعذر تحديث سجل الحساب الحقيقي. تحقق من اتصال الخادم وبيانات Exness ثم أعد المحاولة.",
             localizedHistoryFailure("real")
         )
     }
