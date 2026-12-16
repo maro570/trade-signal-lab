@@ -450,7 +450,19 @@ private fun TradeDashboard() {
         }
         liveBusy = true
         armWarning = null
-        if (!canPostTradeNotifications(context)) requestTradeEventNotifications()
+        if (!canPostTradeNotifications(context)) {
+            // Ask here rather than in another composable's scope: the launcher lives on the
+            // activity, and a missing permission must not stop the request that follows.
+            if (Build.VERSION.SDK_INT >= 33) {
+                (context as? android.app.Activity)?.let { activity ->
+                    androidx.core.app.ActivityCompat.requestPermissions(
+                        activity,
+                        arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
+                        NOTIFICATION_PERMISSION_REQUEST,
+                    )
+                }
+            }
+        }
         liveStatusText = "جارٍ تفعيل $accountLabel…"
         scope.launch {
             TradeApiClient.setApiToken(backendApiToken)
@@ -2239,6 +2251,8 @@ private fun ensureTradeNotificationsChannel(context: Context) {
     }
     manager.createNotificationChannel(channel)
 }
+
+private const val NOTIFICATION_PERMISSION_REQUEST = 4101
 
 private fun canPostTradeNotifications(context: Context): Boolean =
     Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
