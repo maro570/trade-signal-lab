@@ -434,6 +434,7 @@ private fun TradeDashboard() {
 
     var liveResearchOnly by remember { mutableStateOf(false) }
     var liveExecutionBlocker by remember { mutableStateOf("") }
+    var armWarning by remember { mutableStateOf<String?>(null) }
 
     fun armLiveSession() {
         val accountLabel = if (liveAccountMode == "real") "الحساب الحقيقي" else "الحساب التجريبي"
@@ -448,6 +449,8 @@ private fun TradeDashboard() {
             return
         }
         liveBusy = true
+        armWarning = null
+        if (!canPostTradeNotifications(context)) requestTradeEventNotifications()
         liveStatusText = "جارٍ تفعيل $accountLabel…"
         scope.launch {
             TradeApiClient.setApiToken(backendApiToken)
@@ -462,12 +465,18 @@ private fun TradeDashboard() {
                     val blockers = preflight.optJSONArray("readiness_blockers")
                     if (blockers != null && blockers.length() > 0) error("الحساب غير جاهز: ${blockers.toString()}")
                 }
-                if (!canPostTradeNotifications(context)) error("فعّل إذن إشعارات Android حتى تتمكن من قبول أو رفض فرص التداول؛ لم يتم تفعيل المحرك.")
-                TradeApiClient.autoLiveStart(
-                    baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe,
-                    score, liveVolume, scanAllAssets = scanAllAssets,
-                    requireTradeApproval = !realAutoExecuteWithoutApproval
-                )
+                // Notifications are a convenience, not a precondition: a phone that cannot
+                // raise one still arms, and the card says so instead of refusing the tap.
+                val attempt = ArmAttempt(notificationsAllowed = canPostTradeNotifications(context)) {
+                    TradeApiClient.autoLiveStart(
+                        baseUrl, liveConfirmToken, liveAccountMode, liveInstrument, liveTimeframe,
+                        score, liveVolume, scanAllAssets = scanAllAssets,
+                        requireTradeApproval = !realAutoExecuteWithoutApproval
+                    )
+                }
+                val startStatus = attempt.run()
+                armWarning = attempt.warning
+                startStatus
             } }
             result.onSuccess { status ->
                 liveArmed = status.optBoolean("armed", false)
@@ -482,6 +491,7 @@ private fun TradeDashboard() {
                     liveArmed -> "تم تشغيل $accountLabel. ${if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة" else "كل صفقة تنتظر موافقتك قبل الإرسال"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص المحدد مفعّل"}."
                     else -> "لم يؤكد الخادم تفعيل المحرك."
                 }
+                armWarning?.let { warning -> liveStatusText = liveStatusText + " " + warning }
                 if (liveArmed) {
                     SecureTokenStore.saveTradeConfirmation(context, liveConfirmToken)
                     prefs.edit().putBoolean("live_auto_monitor_enabled", true)
