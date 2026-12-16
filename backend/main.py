@@ -51,6 +51,7 @@ from live_execution_store import (reserve_request, update_request, recent_reques
     execution_fill_for_position)
 from exness_profiles import save_profile as save_exness_profile, get_profile as get_exness_profile, profile_status as exness_profile_status
 import auto_live
+import daily_loss_guard
 import control_bridge
 import instance_guard
 
@@ -1942,14 +1943,16 @@ def exness_live_status():
             "automatic_execution_blocker_by_account": {"demo": auto_demo_blocker, "real": auto_blocker},
             "required_api_scope": "Trading Full for the selected Exness profile; Demo and Real credentials remain separate",
             "limits": {"max_daily_loss_pct": _live_daily_loss_limit()},
-            "daily_loss_guard_verified": False,
-            "daily_loss_guard_status": "unverified_incomplete_exness_deal_history_pagination",
+            **daily_loss_guard.status(),
             "live_controls": {"max_volume_hard_cap": "0.01", "max_open_positions_default": 1,
                               "max_daily_requests_default": (_live_daily_open_limit() or None), "analysis_daily_request_cap": None,
                               "stop_loss_required": True,
                               "take_profit_required": True, "duplicate_request_blocking": True},
-            "known_gaps": ["daily realized-loss accounting requires complete Exness deal-history pagination and live account validation before any execution gate can be approved",
-                           "Android background delivery depends on OS notification and battery policies"],
+            "known_gaps": ([
+                "daily realized-loss accounting requires complete Exness deal-history pagination and live account validation before any execution gate can be approved"
+            ] if not daily_loss_guard.status()["daily_loss_guard_verified"] else []) + [
+                "Android background delivery depends on OS notification and battery policies"
+            ],
             "safety_note": "Demo and Real execution are independently disabled by default and require their own selected saved profile and backend enable flag."}
 
 
@@ -2956,9 +2959,20 @@ def _auto_live_candles(client, instrument: str, timeframe: str, count: int = 512
     return out[-count:]
 
 
+_AUTO_SCAN_UNIVERSE_META: dict[str, dict[str, Any]] = {}
+
+
 def _auto_scan_universe(client, account_mode: str) -> list[str]:
-    """Return the complete valid instrument list exposed by the selected Exness account."""
-    cache_key = f"{account_mode}:{getattr(client, 'account_id', '') or 'legacy'}"
+    """Return the instruments this deployment scans, in the configured scope.
+
+    The default scope is the curated liquid list (see scan_universe): the full universe
+    is 153 instruments across four frames, 612 slots, which at a full ensemble cycle
+    time is more than a day per sweep. LIVE_AUTO_SCAN_UNIVERSE=full restores the whole
+    universe for anyone who wants it.
+    """
+    from scan_universe import scan_mode, select_scan_universe
+    mode = scan_mode()
+    cache_key = f"{account_mode}:{getattr(client, 'account_id', '') or 'legacy'}:{mode}"
     cached = _AUTO_SCAN_UNIVERSE_CACHE.get(cache_key)
     if cached and time.time() - cached[0] < 300:
         return cached[1]
@@ -2988,8 +3002,19 @@ def _auto_scan_universe(client, account_mode: str) -> list[str]:
                       if is_market_data_scan_candidate(symbol))
     if not universe:
         raise ValueError("Exness returned no supported instrument symbols in recognized market categories for this account")
-    _AUTO_SCAN_UNIVERSE_CACHE[cache_key] = (time.time(), universe)
-    return universe
+    selected, missing = select_scan_universe(universe, mode)
+    if mode != "full" and not selected:
+        # Fail visibly: a curated list that matches nothing means the account's symbol
+        # names changed, and silently scanning 612 slots instead would hide that.
+        raise ValueError("curated_scan_universe_matches_no_account_instrument")
+    _AUTO_SCAN_UNIVERSE_META[cache_key] = {
+        "scan_universe_mode": mode,
+        "account_instruments": len(universe),
+        "scanned_instruments": len(selected),
+        "curated_missing": missing,
+    }
+    _AUTO_SCAN_UNIVERSE_CACHE[cache_key] = (time.time(), selected)
+    return selected
 
 
 def _auto_scan_pairs(universe: list[str]) -> list[tuple[str, str]]:
@@ -3029,16 +3054,16 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
         raise ValueError("account_snapshot_incomplete")
     if positions:
         raise ValueError("open_position_limit_reached")
-    from daily_realized_risk import fetch_today_deal_pages, evaluate_daily_loss
+    from daily_loss_guard import verify as verify_daily_loss
     max_loss = _live_daily_loss_limit()
     try:
-        deal_pages = fetch_today_deal_pages(client)
-        daily_risk = evaluate_daily_loss(
-            deal_pages,
+        daily_risk = verify_daily_loss(
+            client,
+            max_loss_pct=max_loss,
             balance=account_state["balance"],
             equity=account_state["equity"],
             account_currency=currency,
-            max_loss_pct=max_loss,
+            ttl_seconds=0,
         )
     except Exception as exc:
         auto_live.halt("daily_realized_pnl_unavailable")
@@ -3214,6 +3239,50 @@ def _auto_live_close_opposite_position(client, account_mode: str, instrument: st
             "execution": "close_only_idempotent_request_pending_reconciliation"}
 
 
+def _verify_daily_loss_when_due(client, mode: str) -> None:
+    """Record fresh daily-loss evidence on a schedule, without ever blocking a scan.
+
+    The order path keeps its own fail-closed check; this exists so the status page can
+    report a measured result instead of a constant, and so a broken pagination shows up
+    while the account is idle rather than at the moment an order is being authorised.
+    """
+    try:
+        from daily_loss_guard import is_due, record_failure, verify
+        if not is_due(mode):
+            return
+        account = client.read_account()
+        settings = account.get("settings", {}) if isinstance(account.get("settings"), dict) else {}
+        currency = str(settings.get("currency", "")).upper()
+        snapshot = client.read_snapshot()
+        account_state = snapshot.get("account_state") if isinstance(snapshot, dict) else None
+        if not isinstance(account_state, dict) or not currency:
+            raise ValueError("account_snapshot_or_currency_unavailable")
+        verify(client, max_loss_pct=_live_daily_loss_limit(),
+               balance=account_state.get("balance"), equity=account_state.get("equity"),
+               account_currency=currency, account_mode=mode, ttl_seconds=20)
+    except Exception as exc:
+        logging.warning("Daily loss guard verification deferred: %s", str(exc)[:160])
+        try:
+            from daily_loss_guard import record_failure
+            record_failure(f"{type(exc).__name__}:{exc}", account_mode=mode)
+        except Exception:
+            logging.warning("Daily loss guard failure could not be recorded")
+
+
+_SCAN_CONTINUING_DECISIONS = {"WAIT", "SKIPPED"}
+
+
+def _scan_slot_can_continue(outcome: Any) -> bool:
+    """Whether the scheduler may walk another scan slot in this same tick."""
+    if not isinstance(outcome, dict):
+        return False
+    if str(outcome.get("decision", "")).upper() not in _SCAN_CONTINUING_DECISIONS:
+        return False
+    reason = str(outcome.get("reason", "")).lower()
+    return not any(token in reason for token in
+                   ("rate_limited", "cooldown", "halted", "unavailable_fail_closed"))
+
+
 def _auto_live_cycle() -> dict:
     """Run one serialized account cycle with matching isolated engine and strategy settings."""
     from contextlib import ExitStack
@@ -3227,6 +3296,7 @@ def _auto_live_cycle() -> dict:
 def _auto_live_cycle_for_active_account() -> dict:
     """One evaluation pass. Safe to call repeatedly; acts at most once per closed candle."""
     st = auto_live.get_state()
+    cycle_started = time.monotonic()
     if st["armed"] != "1":
         return {"decision": "IDLE"}
     mode, instrument, timeframe = st["account_mode"], st["instrument"], st["timeframe"]
@@ -3273,7 +3343,8 @@ def _auto_live_cycle_for_active_account() -> dict:
 
     def done(decision: str, reason: str, candle_ts: Optional[int] = None,
              advance: bool = False):
-        fields = {"last_decision": decision, "last_reason": reason[:200], "last_run_at": now}
+        fields = {"last_decision": decision, "last_reason": reason[:200], "last_run_at": now,
+                  "scan_last_cycle_seconds": format(time.monotonic() - cycle_started, ".1f")}
         if candle_ts is not None and not scan_context:
             fields["last_candle_ts"] = candle_ts
         auto_live.set_state(**fields)
@@ -3315,6 +3386,7 @@ def _auto_live_cycle_for_active_account() -> dict:
             return done("WAIT", f"engine_memory_headroom_low:{available_headroom}MB_below_{minimum_headroom}MB")
 
         client = ExnessReadOnlyClient.from_profile(mode)
+        _verify_daily_loss_when_due(client, mode)
         if st.get("scan_all", "0") == "1":
             universe = _auto_scan_universe(client, mode)
             if not universe:
@@ -3701,6 +3773,29 @@ def exness_live_auto_select(req: AutoLiveAccountSelectRequest):
     return result
 
 
+def _scan_scope_payload(st: dict[str, Any]) -> dict[str, Any]:
+    """What the scan walks, how many slots that is, and how long a sweep takes.
+
+    The estimate uses the last measured cycle time and is None until one exists, so the
+    number on screen is a reading rather than a guess.
+    """
+    from scan_universe import estimate_sweep_minutes, scan_batch_per_cycle, scan_mode
+    slots = int(st.get("scan_total", "0") or 0)
+    batch = scan_batch_per_cycle()
+    try:
+        measured = float(st.get("scan_last_cycle_seconds", "") or 0)
+    except (TypeError, ValueError):
+        measured = 0.0
+    poll_seconds = float(max(10, int(os.getenv("LIVE_AUTO_POLL_SECONDS", "30"))))
+    return {
+        "scan_universe_mode": scan_mode(),
+        "scan_slots": slots,
+        "scan_slots_per_cycle": batch,
+        "last_cycle_seconds": measured or None,
+        "estimated_sweep_minutes": estimate_sweep_minutes(slots, measured, batch, poll_seconds),
+    }
+
+
 @app.get("/exness/live/auto/status")
 def exness_live_auto_status(account_mode: str | None = None):
     if account_mode is not None and account_mode not in {"demo", "real"}:
@@ -3715,6 +3810,7 @@ def exness_live_auto_status(account_mode: str | None = None):
                               "last_instrument": st.get("scan_last_instrument", ""),
                               "last_timeframe": st.get("scan_last_timeframe", ""),
                               "recent_candidates": json.loads(st.get("scan_recent_candidates", "[]"))},
+            "scan_scope": _scan_scope_payload(st),
             "min_score": int(st["min_score"]), "position_value": st.get("position_value", "100.00"),
             "ai_provider": st["ai_provider"], "require_trade_approval": st.get("require_trade_approval", "1") == "1",
             "last_decision": st["last_decision"], "last_reason": st["last_reason"], "last_run_at": st["last_run_at"],
@@ -3826,13 +3922,15 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
             currency = str(account_settings.get("currency", "")).upper()
             if not isinstance(account_state, dict) or not currency:
                 raise ValueError("account_snapshot_or_currency_unavailable")
-            from daily_realized_risk import fetch_today_deal_pages, evaluate_daily_loss
-            daily_risk = evaluate_daily_loss(
-                fetch_today_deal_pages(profile_client),
+            from daily_loss_guard import verify as verify_daily_loss
+            daily_risk = verify_daily_loss(
+                profile_client,
+                max_loss_pct=_live_daily_loss_limit(),
                 balance=account_state.get("balance"),
                 equity=account_state.get("equity"),
                 account_currency=currency,
-                max_loss_pct=_live_daily_loss_limit(),
+                account_mode=req.account_mode,
+                ttl_seconds=0,
             )
             if daily_risk["breached"]:
                 raise HTTPException(423, "Daily realized-loss limit is already reached; auto-trading was not armed.")
@@ -4678,7 +4776,15 @@ async def _auto_live_start_loop():
                         except Exception:
                             logging.exception("Exness %s lifecycle reconciliation failed; continuing other account checks",
                                               account_mode)
-                await asyncio.to_thread(_auto_live_cycle)
+                from scan_universe import scan_batch_per_cycle
+                batch = scan_batch_per_cycle()
+                for slot in range(batch):
+                    outcome = await asyncio.to_thread(_auto_live_cycle)
+                    # Only a plain scan step may be followed by another slot in the same
+                    # tick: a candidate awaiting approval, a halt, or broker throttling
+                    # ends the tick so the next one starts clean.
+                    if not _scan_slot_can_continue(outcome):
+                        break
                 # A completed cycle means the worker recovered.
                 failure_count = 0
                 retry_delay = 10

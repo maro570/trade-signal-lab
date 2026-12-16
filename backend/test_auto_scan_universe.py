@@ -20,8 +20,10 @@ class FakeExness:
         return {"instruments": self.instruments}
 
 
-def test_auto_scan_universe_normalizes_nested_exness_instruments():
-    _AUTO_SCAN_UNIVERSE_CACHE.pop("test-demo:legacy", None)
+def test_auto_scan_universe_normalizes_nested_exness_instruments(monkeypatch):
+    # Scope is tested separately; this one is about reading Exness's field names.
+    monkeypatch.setenv("LIVE_AUTO_SCAN_UNIVERSE", "full")
+    _AUTO_SCAN_UNIVERSE_CACHE.clear()
     client = FakeExness([
         {"instrument": "eurusd"},
         {"name": "GBPUSD"},
@@ -34,7 +36,7 @@ def test_auto_scan_universe_normalizes_nested_exness_instruments():
     assert client.calls == 1
     _auto_scan_universe(client, "test-demo")
     assert client.calls == 1
-    _AUTO_SCAN_UNIVERSE_CACHE.pop("test-demo:legacy", None)
+    _AUTO_SCAN_UNIVERSE_CACHE.clear()
 
 
 def test_auto_scan_universe_rejects_empty_universe():
