@@ -175,8 +175,12 @@ def test_pretrade_order_builder_blocks_when_realized_daily_loss_limit_is_breache
         },
     )
     monkeypatch.setattr(
-        auto_live, "volume_for_notional",
-        lambda *args, **kwargs: ("0.01", "1100.00"),
+        auto_live, "size_position",
+        lambda *args, **kwargs: {
+            "volume": "0.01", "notional": "1100.00", "requested_notional": "1100.00",
+            "clamped": "none", "volume_min": "0.01", "volume_max": "200",
+            "volume_cap": "0.10",
+        },
     )
     monkeypatch.setattr(exness_live, "validate_instrument_volume", lambda *args, **kwargs: None)
     monkeypatch.setattr(exness_live, "validate_price_precision", lambda *args, **kwargs: None)
@@ -375,8 +379,12 @@ def test_pretrade_order_builder_returns_daily_pnl_and_equity_after_clear_risk_ch
         },
     )
     monkeypatch.setattr(
-        auto_live, "volume_for_notional",
-        lambda *args, **kwargs: ("0.01", "1100.00"),
+        auto_live, "size_position",
+        lambda *args, **kwargs: {
+            "volume": "0.01", "notional": "1100.00", "requested_notional": "1100.00",
+            "clamped": "none", "volume_min": "0.01", "volume_max": "200",
+            "volume_cap": "0.10",
+        },
     )
     monkeypatch.setattr(exness_live, "validate_instrument_volume", lambda *args, **kwargs: None)
     monkeypatch.setattr(exness_live, "validate_price_precision", lambda *args, **kwargs: None)

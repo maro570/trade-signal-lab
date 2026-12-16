@@ -1944,7 +1944,9 @@ def exness_live_status():
             "required_api_scope": "Trading Full for the selected Exness profile; Demo and Real credentials remain separate",
             "limits": {"max_daily_loss_pct": _live_daily_loss_limit()},
             **daily_loss_guard.status(),
-            "live_controls": {"max_volume_hard_cap": "0.01", "max_open_positions_default": 1,
+            "live_controls": {"max_volume_hard_cap": str(_configured_live_volume_cap("real")),
+                              "max_volume_hard_cap_by_account": {mode: str(_configured_live_volume_cap(mode)) for mode in DEFAULT_VOLUME_CAP},
+                              "max_open_positions_default": 1,
                               "max_daily_requests_default": (_live_daily_open_limit() or None), "analysis_daily_request_cap": None,
                               "stop_loss_required": True,
                               "take_profit_required": True, "duplicate_request_blocking": True},
@@ -1975,9 +1977,12 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
         volume = float(req.volume)
     except (TypeError, ValueError):
         raise HTTPException(422, detail="Invalid volume") from None
-    max_volume = float(os.getenv("LIVE_TRADING_MAX_VOLUME", "0.01"))
-    if not math.isfinite(volume) or volume <= 0 or volume > min(max_volume, 0.01):
-        raise HTTPException(422, detail="Volume exceeds the hard-coded 0.01 safety ceiling")
+    # Per-mode ceiling: the demo may size for a real sweep, the real account keeps 0.01.
+    # An unknown mode is treated as real, because that is the expensive mistake.
+    cap_mode = account_mode if account_mode in {"demo", "real"} else "real"
+    max_volume = float(_configured_live_volume_cap(cap_mode))
+    if not math.isfinite(volume) or volume <= 0 or volume > max_volume:
+        raise HTTPException(422, detail="Volume exceeds the configured ceiling for this account")
     max_positions = min(1, max(1, int(os.getenv("LIVE_TRADING_MAX_OPEN_POSITIONS", "1"))))
     # Closing positions stay unrestricted; opening requests are capped at three per UTC day.
     max_daily = _live_daily_open_limit()
@@ -2033,7 +2038,7 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
             )
             result = client.open_position(req.instrument, req.side, req.volume,
                                           req.idempotency_key, req.stop_loss_price,
-                                          req.take_profit_price)
+                                          req.take_profit_price, hard_cap=max_volume)
             update_request(journal_key, "accepted", str(result["operation_id"]), "ACK accepted; final result pending")
         except (ExnessAPIError, ValueError) as exc:
             state = "unknown" if isinstance(exc, ExnessAPIError) and "outcome is unknown" in str(exc).lower() else "rejected"
@@ -3022,11 +3027,34 @@ def _auto_scan_pairs(universe: list[str]) -> list[tuple[str, str]]:
     return [(symbol, timeframe) for symbol in universe for timeframe in TIMEFRAMES]
 
 
-def _configured_live_volume_cap():
-    """Parse the optional volume cap without allowing malformed values to escape validation."""
+# Demo may size for a real sweep; the real account keeps the smallest cap that can still
+# trade, because a demo position value must never become a real lot size.
+DEFAULT_VOLUME_CAP = {"demo": "0.10", "real": "0.01"}
+
+
+def _configured_live_volume_cap(account_mode: str = "demo"):
+    """The volume cap for one account, per mode.
+
+    Parsed so a malformed value cannot escape validation. The old shared
+    LIVE_TRADING_MAX_VOLUME still applies as an upper bound for both modes when it is set,
+    so an operator cannot raise the real cap by accident.
+    """
     from decimal import Decimal, InvalidOperation
+    # An unknown mode is treated as real: the conservative reading of "I don't know which
+    # account this is" is the one that cannot put a large lot on the funded account.
+    mode = account_mode if account_mode in DEFAULT_VOLUME_CAP else "real"
+    variable = "LIVE_TRADING_MAX_VOLUME_" + mode.upper()
+    raw = os.getenv(variable, DEFAULT_VOLUME_CAP[mode])
+    shared = os.getenv("LIVE_TRADING_MAX_VOLUME", "").strip()
     try:
-        cap = Decimal(os.getenv("LIVE_TRADING_MAX_VOLUME", "0.01"))
+        cap = Decimal(raw)
+        # Validated before the comparison, so a malformed shared value cannot disappear
+        # into a min() and leave the mode's own default in place.
+        if shared:
+            shared_cap = Decimal(shared)
+            if not shared_cap.is_finite() or shared_cap <= 0:
+                raise ValueError("configured_volume_cap_invalid")
+            cap = min(cap, shared_cap)
     except (InvalidOperation, TypeError, ValueError):
         raise ValueError("configured_volume_cap_invalid") from None
     if not cap.is_finite() or cap <= 0:
@@ -3095,11 +3123,20 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
     levels = auto_live.compute_levels(candidate["direction"], candle_rows, digits)
     if abs(float(levels["entry"]) - float(candidate["reference_price"])) > max(float(candidate["strategy_atr"]) * 0.25, 10 ** (-digits)):
         raise ValueError("candidate_reference_price_mismatch")
-    configured_cap = _configured_live_volume_cap()
-    volume, notional = auto_live.volume_for_notional(
+    # Unknown account means real, the same conservative reading the cap itself uses.
+    configured_cap = _configured_live_volume_cap(str(candidate.get("account_mode") or state.get("account_mode") or "real"))
+    sized = auto_live.size_position(
         state.get("position_value", ""), levels["entry"], conditions, currency,
-        hard_cap=str(min(configured_cap, Decimal("0.01"))),
+        hard_cap=str(configured_cap),
     )
+    volume, notional = sized["volume"], sized["notional"]
+    leverage = str(settings.get("leverage", "") or "")
+    margin = ""
+    try:
+        if leverage:
+            margin = format((Decimal(notional) / Decimal(leverage)).quantize(Decimal("0.01")), "f")
+    except Exception:
+        margin = ""
     validate_instrument_volume(volume, conditions)
     validate_price_precision("stop_loss_price", levels["stop_loss"], conditions)
     validate_price_precision("take_profit_price", levels["take_profit"], conditions)
@@ -3110,6 +3147,14 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
         "entry": levels["entry"], "stop_loss": levels["stop_loss"],
         "take_profit": levels["take_profit"], "volume": volume,
         "notional": notional, "account_currency": currency,
+        # What the approval is actually for: the lot that will be sent, what it is worth,
+        # the margin it holds, and whether the target was clamped to fit the instrument.
+        "requested_notional": sized["requested_notional"],
+        "volume_clamped": sized["clamped"],
+        "volume_min": sized["volume_min"],
+        "volume_cap": sized["volume_cap"],
+        "leverage": leverage,
+        "margin": margin,
         "equity_snapshot": format(Decimal(str(account_state["equity"])), "f"),
         "risk_reward": round(risk_reward, 4),
         "daily_pnl": daily_risk,
@@ -3643,6 +3688,10 @@ def _auto_live_cycle_for_active_account() -> dict:
                     "entry": prepared["entry"], "stop_loss": prepared["stop_loss"],
                     "take_profit": prepared["take_profit"], "volume": prepared["volume"],
                     "notional": prepared["notional"], "account_currency": prepared["account_currency"],
+                    "requested_notional": prepared.get("requested_notional", ""),
+                    "volume_clamped": prepared.get("volume_clamped", ""),
+                    "volume_min": prepared.get("volume_min", ""), "volume_cap": prepared.get("volume_cap", ""),
+                    "leverage": prepared.get("leverage", ""), "margin": prepared.get("margin", ""),
                     "risk_reward": prepared["risk_reward"],
                     "idempotency_key": "tsl-" + candidate["candidate_id"],
                     "risk_gate": prepared["status"],
@@ -3843,7 +3892,9 @@ def exness_live_auto_status(account_mode: str | None = None):
                           "monitoring": "continuous_read_only_reconciliation_and_broker_sl_tp_verification"},
             "automatic_opposite_signal_exit_enabled": os.getenv("LIVE_AUTO_EXIT_ON_OPPOSITE_SIGNAL", "false").strip().lower() == "true",
             "pending_candidate": (json.loads(st["pending_candidate"]) if st.get("pending_candidate") else None),
-            "limits": {"max_volume": "0.01", "max_open_positions": 1, "max_daily_orders": None,
+            "limits": {"max_volume": str(_configured_live_volume_cap(st.get("account_mode") or "real")),
+                       "max_volume_by_account": {mode: str(_configured_live_volume_cap(mode)) for mode in DEFAULT_VOLUME_CAP},
+                       "max_open_positions": 1, "max_daily_orders": None,
                        "app_daily_analysis_request_cap": None, "app_daily_order_request_cap": (_live_daily_open_limit() or None),
                        "max_daily_loss_pct": _live_daily_loss_limit()},
             "demo_auto_allowed": _auto_live_flags("demo") is None,
