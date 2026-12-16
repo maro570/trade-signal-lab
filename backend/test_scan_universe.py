@@ -1,6 +1,8 @@
 """The scan scope decides what a sweep costs, so its arithmetic is tested directly."""
 import pytest
 
+from timeframe_catalog import TIMEFRAMES
+
 from scan_universe import (
     CURATED_LIQUID_INSTRUMENTS,
     DEFAULT_SCAN_BATCH,
@@ -40,11 +42,11 @@ def test_curated_selection_keeps_its_priority_order():
 
 
 def test_a_symbol_the_account_does_not_offer_is_reported_not_substituted():
-    available = [symbol for symbol in FULL_UNIVERSE if symbol not in {"XAGUSD", "GBPJPY"}]
+    available = [symbol for symbol in FULL_UNIVERSE if symbol not in {"XAGUSD", "AUDUSD"}]
     selected, missing = select_scan_universe(available, "curated")
-    assert "XAGUSD" not in selected and "GBPJPY" not in selected
-    assert missing == ["GBPJPY", "XAGUSD"]
-    assert set(selected) == set(CURATED_LIQUID_INSTRUMENTS) - {"GBPJPY", "XAGUSD"}
+    assert "XAGUSD" not in selected and "AUDUSD" not in selected
+    assert missing == ["AUDUSD", "XAGUSD"]
+    assert set(selected) == set(CURATED_LIQUID_INSTRUMENTS) - {"AUDUSD", "XAGUSD"}
 
 
 def test_full_scope_keeps_every_instrument_the_account_offers():
@@ -77,8 +79,20 @@ def test_batching_only_removes_the_poll_gap_between_slots():
     assert batched < unbatched
 
 
+def test_every_curated_symbol_can_be_sized_on_a_usd_account():
+    """Sizing needs the quote currency to be the account currency.
+
+    auto_live.size_position refuses an instrument whose quote is not the account
+    currency, so a yen or Swiss cross can never reach an order on a USD account and
+    every slot spent on one is a slot not spent on an instrument that can trade.
+    """
+    assert CURATED_LIQUID_INSTRUMENTS == ("EURUSD", "GBPUSD", "AUDUSD", "NZDUSD",
+                                         "XAUUSD", "XAGUSD")
+    assert all(symbol.endswith("USD") for symbol in CURATED_LIQUID_INSTRUMENTS)
+
+
 def test_the_curated_sweep_is_measured_in_minutes_not_hours():
-    # 11 curated instruments across the four supported frames.
-    curated_slots = len(CURATED_LIQUID_INSTRUMENTS) * 4
-    assert curated_slots == 44
-    assert estimate_sweep_minutes(curated_slots, 150, 3, poll_seconds=30) < 180
+    # One slot per curated instrument per supported frame, both derived from the code.
+    curated_slots = len(CURATED_LIQUID_INSTRUMENTS) * len(TIMEFRAMES)
+    assert curated_slots == 24
+    assert estimate_sweep_minutes(curated_slots, 150, 3, poll_seconds=30) < 120

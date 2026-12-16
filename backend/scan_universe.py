@@ -22,12 +22,17 @@ SCAN_BATCH_ENV = "LIVE_AUTO_SCAN_BATCH"
 CURATED = "curated"
 FULL = "full"
 
-# Liquid majors, the two yen crosses with the tightest spreads, and the two metals
-# that trade around the clock. Order is deliberate: the scan starts at the top, so a
-# stopped sweep still covered the instruments that matter first.
+# Liquid majors and the two metals that trade around the clock, all quoted in USD.
+# Order is deliberate: the scan starts at the top, so a stopped sweep still covered the
+# instruments that matter first.
+#
+# Every curated symbol quotes in USD on purpose. Sizing turns a target notional into
+# lots only when the quote currency is the account currency (auto_live.size_position),
+# so a cross such as EURJPY or GBPJPY can never produce an order on a USD account and a
+# slot spent on one is a slot not spent on an instrument that can trade. The yen and
+# Swiss crosses come back when notional conversion exists.
 CURATED_LIQUID_INSTRUMENTS: tuple[str, ...] = (
-    "EURUSD", "GBPUSD", "USDJPY", "USDCHF", "USDCAD", "AUDUSD", "NZDUSD",
-    "EURJPY", "GBPJPY", "XAUUSD", "XAGUSD",
+    "EURUSD", "GBPUSD", "AUDUSD", "NZDUSD", "XAUUSD", "XAGUSD",
 )
 
 DEFAULT_SCAN_BATCH = 3
