@@ -1,5 +1,7 @@
 package com.example.tradesignallab.ui
 
+import com.example.tradesignallab.ChatMarkdown
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,9 +40,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONArray
@@ -111,24 +120,45 @@ fun TslHomeScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         TslCard {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                Column(horizontalAlignment = Alignment.End, modifier = Modifier.weight(1f)) {
-                    TslLabel("الرصيد")
-                    TslValue.orNull(snapshot?.optString("equity"))?.let { equity ->
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(equity, color = TslColors.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.width(6.dp))
-                            Text(currency?.takeIf { it.isNotBlank() } ?: "", color = TslColors.TextSecondary, fontSize = 12.sp)
+            // The balance gets the whole card width: three equal columns squeezed the
+            // amount until a five-figure equity had to be truncated beside its currency.
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                TslLabel("الرصيد")
+                TslValue.orNull(snapshot?.optString("equity"))?.let { equity ->
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            equity,
+                            color = TslColors.TextPrimary,
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        TslValue.orNull(currency)?.let { unit ->
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                unit,
+                                color = TslColors.TextSecondary,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(bottom = 3.dp),
+                            )
                         }
                     }
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                    TslValue.orNull(snapshot?.optString("free_margin"))?.let { freeMargin ->
+            }
+            TslSpacer(10)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TslValue.orNull(snapshot?.optString("free_margin"))?.let { freeMargin ->
+                    Column(Modifier.weight(1f)) {
                         TslLabel("هامش حر")
-                        Text(freeMargin, color = TslColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Text(freeMargin, color = TslColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
                 }
-                Column(horizontalAlignment = Alignment.Start, modifier = Modifier.weight(1f)) {
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                     TslLabel("آخر تحديث")
                     Text(lastUpdate.orEmpty(), color = TslColors.TextSecondary, fontSize = 12.sp)
                 }
@@ -180,7 +210,7 @@ fun TslHomeScreen(
             TslSpacer(6)
             if (realLocked) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TslPill("Real مقفول من الخادم", TslColors.Warn)
+                    TslPill("الحساب الحقيقي مقفول من الخادم", TslColors.Warn)
                     Spacer(Modifier.width(8.dp))
                     TslBody(realLockNote.ifBlank { "التنفيذ الحقيقي مقفول لحد ما بوابات الجاهزية تتستوفى." }, color = TslColors.TextSecondary)
                 }
@@ -201,7 +231,7 @@ fun TslHomeScreen(
                 )
             }
             TslSpacer(6)
-            TslLabel("التشغيل بيفتح شاشة التأكيد وفحوص الجاهزية قبل أي صفقة.")
+            TslLabel("الحساب التجريبي بيتفعّل بضغطة واحدة من الكارت، والحساب الحقيقي بيفتح شاشة الرمز والفحوص قبل أي صفقة.")
             if (controlNote.isNotBlank()) {
                 TslSpacer(6)
                 TslBody(controlNote, color = TslColors.Warn)
@@ -1084,6 +1114,24 @@ private fun inputLabel(key: String): String = when (key) {
     else -> key
 }
 
+/** Model replies arrive in Markdown; the bubble shows styled spans, never raw asterisks. */
+private fun renderChatMarkdown(text: String): AnnotatedString = buildAnnotatedString {
+    for (segment in ChatMarkdown.parse(text)) {
+        when (segment.style) {
+            ChatMarkdown.InlineStyle.BOLD -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(segment.text) }
+            ChatMarkdown.InlineStyle.ITALIC -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(segment.text) }
+            ChatMarkdown.InlineStyle.CODE -> withStyle(
+                SpanStyle(
+                    fontFamily = FontFamily.Monospace,
+                    background = TslColors.SurfaceLow,
+                    color = TslColors.Accent,
+                )
+            ) { append(segment.text) }
+            ChatMarkdown.InlineStyle.PLAIN -> append(segment.text)
+        }
+    }
+}
+
 @Composable
 fun TslChatScreen(
     messages: List<Pair<String, String>>,
@@ -1124,7 +1172,12 @@ fun TslChatScreen(
                                     TslLabel("المساعد · بيقرا حالة الخادم")
                                 }
                             }
-                            Text(text, color = TslColors.TextPrimary, fontSize = 13.sp, lineHeight = 20.sp)
+                            Text(
+                                renderChatMarkdown(text),
+                                color = TslColors.TextPrimary,
+                                fontSize = 13.sp,
+                                lineHeight = 20.sp,
+                            )
                         }
                     }
                 }

@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
@@ -343,7 +344,15 @@ fun TslStat(
     if (value == null) return
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp), horizontalAlignment = alignment) {
         TslLabel(label)
-        Text(value, color = valueColor, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(
+            value,
+            color = valueColor,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
