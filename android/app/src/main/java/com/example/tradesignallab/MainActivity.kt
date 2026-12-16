@@ -1787,7 +1787,7 @@ private fun TradeDashboard() {
                     Surface(shape = MaterialTheme.shapes.large, color = Color(0xFF082A2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF12C995))) {
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text("المسح والتحسين التلقائي", fontWeight = FontWeight.Bold, color = Color(0xFF35E6A7))
-                            Text("كل أدوات Exness المدعومة عبر Trader API • 1m، 5m، 15m، 30m، 1h، 4h", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("كل أدوات Exness المدعومة عبر Trader API • 1m، 5m، 15m، 1h", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text("تُراجع نتائج Demo ومراجعات AI تلقائيًا. تبقى تغييرات الإعدادات خاضعة لشروط التعلّم والتحقق قبل اعتمادها.",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
