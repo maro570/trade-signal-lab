@@ -58,9 +58,35 @@ android {
             // The screenshot tests render real Compose layouts through Robolectric, which
             // needs the packaged resources and native graphics available to a unit test.
             isIncludeAndroidResources = true
+            all { test ->
+                // Robolectric otherwise downloads its Android runtime from Maven in the
+                // middle of the test run, and a runner that cannot reach Maven then fails a
+                // green branch with an IOException instead of a test result. The jar comes
+                // through Gradle like every other dependency and the tests read it locally.
+                test.systemProperty("robolectric.offline", "true")
+                test.systemProperty(
+                    "robolectric.dependency.dir",
+                    layout.buildDirectory.dir("robolectric-sdk").get().asFile.absolutePath,
+                )
+            }
         }
     }
 }
+
+// Staged into the directory the offline Robolectric run reads, at configuration time so the
+// jar is already on disk before any test starts.
+val robolectricSdk: Configuration by configurations.creating
+
+dependencies {
+    robolectricSdk("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+}
+
+val stageRobolectricSdk by tasks.registering(Copy::class) {
+    from(robolectricSdk)
+    into(layout.buildDirectory.dir("robolectric-sdk"))
+}
+
+tasks.withType<Test>().configureEach { dependsOn(stageRobolectricSdk) }
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.10.0")
