@@ -78,7 +78,10 @@ android {
 val robolectricSdk: Configuration by configurations.creating
 
 dependencies {
+    // One jar per Android level the tests run at: the screenshot tests pin SDK 34, and the
+    // rest of the suite follows the module's targetSdk 35.
     robolectricSdk("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+    robolectricSdk("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
 }
 
 val stageRobolectricSdk by tasks.registering(Copy::class) {
