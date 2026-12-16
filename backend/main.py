@@ -4034,7 +4034,10 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
         scan_total = 0
         if req.scan_all_assets:
             universe = _auto_scan_universe(profile_client, req.account_mode)
-            scan_total = len(universe)
+            # The scan walks one slot per instrument per frame, so the slot count is the
+            # pair count. Storing the instrument count here made the status report 11
+            # slots and a five-minute sweep for a list that is really 44 slots.
+            scan_total = len(_auto_scan_pairs(universe))
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
     except (ExnessConfigError, ExnessAPIError) as exc:
