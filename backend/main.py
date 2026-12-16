@@ -2675,8 +2675,9 @@ class AutoLiveAccountSelectRequest(BaseModel):
 
 
 class AutoLiveStartRequest(BaseModel):
-    # Required: a missing mode must not fall back to demo and reach the demo exemption.
-    account_mode: str
+    # Defaulted for the documented start contract. The demo exemption additionally
+    # requires the field to have been sent explicitly, so a default never buys it.
+    account_mode: str = "demo"
     instrument: str = Field(default="EURUSD", min_length=1, max_length=11, pattern=r"^[A-Za-z0-9._-]+$")
     timeframe: str = "5m"
     min_score: int = Field(default=90, ge=50, le=100)
@@ -3657,7 +3658,10 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
     if req.account_mode not in {"demo", "real"}:
         raise HTTPException(422, "Select the saved Exness Demo or Real account profile")
     if req.timeframe not in auto_live.INTERVALS: raise HTTPException(422, f"Supported timeframes: {', '.join(TIMEFRAMES)}")
-    if not _live_arming_authorized(req.account_mode, x_live_trade_confirm, req.confirm):
+    if not _live_arming_authorized(
+        req.account_mode, x_live_trade_confirm, req.confirm,
+        explicit_mode="account_mode" in req.model_fields_set,
+    ):
         raise HTTPException(403, "Explicit live-trade confirmation is required")
     if not exness_profile_status().get(req.account_mode, {}).get("configured"):
         raise HTTPException(422, f"{req.account_mode} Exness profile is not configured")

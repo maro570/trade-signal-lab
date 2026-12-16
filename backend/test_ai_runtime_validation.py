@@ -39,7 +39,9 @@ def test_openapi_and_version_are_updated():
 
 
 def test_auto_live_start_defaults_to_demo_account():
-    assert AutoLiveStartRequest().account_mode == "demo"
+    # confirm is required with no default; the account_mode default is what this asserts.
+    assert AutoLiveStartRequest(confirm=True).account_mode == "demo"
+    assert "account_mode" not in AutoLiveStartRequest(confirm=True).model_fields_set
 
 def test_active_eight_engine_registry_has_explicit_weight_licenses():
     from model_registry import ACTIVE_EIGHT_ENGINES

@@ -66,9 +66,11 @@ def test_real_start_without_the_token_is_refused():
     assert response.status_code == 403
 
 
-def test_missing_mode_cannot_reach_the_demo_exemption():
+def test_omitted_mode_defaults_to_demo_but_never_buys_the_exemption():
+    """The documented default still applies, yet only an explicit demo gets the exemption."""
+    assert auth_tokens.live_arming_authorized("demo", "", True, explicit_mode=False) is False
     response = _client().post("/exness/live/auto/start", json={"confirm": True})
-    assert response.status_code in {403, 422}
+    assert response.status_code == 403
 
 
 def _arm_with_candidate(mode: str) -> str:

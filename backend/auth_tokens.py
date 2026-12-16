@@ -60,7 +60,8 @@ def live_confirmation_value() -> str:
     return next(iter(_tokens("TSL_LIVE_CONFIRMATION_TOKEN")), "")
 
 
-def live_arming_authorized(account_mode: str, supplied: str, confirmed: bool) -> bool:
+def live_arming_authorized(account_mode: str, supplied: str, confirmed: bool,
+                           explicit_mode: bool = True) -> bool:
     """Whether arming or approving may proceed for this account.
 
     Real always needs the live-confirmation token. Demo needs it only when the operator
@@ -70,6 +71,8 @@ def live_arming_authorized(account_mode: str, supplied: str, confirmed: bool) ->
     """
     if live_confirmation_matches(supplied):
         return True
+    if not explicit_mode:
+        return False
     if account_mode != "demo" or confirmed is not True:
         return False
     return not demo_arming_requires_confirmation_token()
