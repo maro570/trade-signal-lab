@@ -106,3 +106,21 @@ def test_exact_active_eight_engine_artifacts_are_reported_without_claiming_infer
     assert all(row["inference_verified"] is False for row in rows)
     assert all(row["live_execution_enabled"] is False for row in rows)
     assert "inference" in report["active_eight_engine_policy"].lower()
+
+
+def test_missing_runtime_names_the_checkpoint_that_was_asked_for(tmp_path, monkeypatch):
+    import foundation_models_research as research
+
+    checkpoint = tmp_path / "toto-2.0-4m"
+    checkpoint.mkdir()
+    monkeypatch.setenv("TSL_ENGINE_CHECKPOINT", str(checkpoint))
+    monkeypatch.setattr(research, "_CACHE", {})
+    monkeypatch.setattr(research, "_torch_device",
+                        lambda: (_ for _ in ()).throw(ImportError("no torch")))
+
+    with pytest.raises(RuntimeError) as excinfo:
+        research._load("toto")
+
+    message = str(excinfo.value)
+    assert "toto-2.0-4m runtime is optional" in message
+    assert "22M" not in message

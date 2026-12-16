@@ -234,3 +234,29 @@ def test_engine_batch_does_not_restart_local_ai_when_it_was_not_running(monkeypa
     assert result["local_ai_coordination"]["paused_for_engine_batch"] is False
     assert result["local_ai_coordination"]["resume"]["status"] == "not_running_before_engine_batch"
 
+
+
+def test_memory_refusals_are_counted_without_stopping_the_batch(monkeypatch):
+    attempted = []
+
+    def fake_engine(engine_id, rows, timeframe, prediction_length):
+        attempted.append(engine_id)
+        if engine_id in {"chronos_2", "tirex"}:
+            raise RuntimeError(
+                engine_id + ": memory_budget_blocked:1205MB_available:1452MB_required_including_reserve")
+        return {"engine_id": engine_id, "return_pct": 0.2, "forecast_close": [1.2] * prediction_length}
+
+    monkeypatch.setattr(runtime, "run_engine_forecast", fake_engine)
+    result = runtime.run_eight_engine_ensemble(candles(), "5m")
+
+    # Every engine is attempted, so the refusals are countable instead of hidden
+    # behind the first one that does not fit.
+    assert tuple(attempted) == runtime.ENGINE_IDS
+    assert result["engines_attempted"] == 8
+    assert result["engines_succeeded"] == 6
+    assert result["engines_refused"] == 2
+    assert [item["engine_id"] for item in result["refused_engines"]] == ["chronos_2", "tirex"]
+    assert all(item["refused_by"] == "engine_memory_gate" for item in result["failures"])
+    assert result["complete"] is False
+    assert result["research_direction"] == "WAIT"
+    assert result["live_eligible"] is False

@@ -39,10 +39,12 @@ def _load(model_id: str):
     with _LOCK:
         if model_id in _CACHE:
             return _CACHE[model_id]
+        # Resolve the checkpoint before the runtime import so a missing runtime can
+        # still name the checkpoint that was asked for.
+        local_checkpoint = os.getenv("TSL_ENGINE_CHECKPOINT", "").strip()
+        model_source = local_checkpoint or MODEL_SPECS[model_id]["model_id"]
         try:
             torch, device = _torch_device()
-            local_checkpoint = os.getenv("TSL_ENGINE_CHECKPOINT", "").strip()
-            model_source = local_checkpoint or MODEL_SPECS[model_id]["model_id"]
             if local_checkpoint and not os.path.isdir(local_checkpoint):
                 raise RuntimeError("Configured local engine checkpoint directory is missing")
             if model_id == "kronos":
@@ -94,8 +96,13 @@ def _load(model_id: str):
             else:
                 raise ValueError("Unsupported foundation model")
         except ImportError as exc:
-            spec = MODEL_SPECS[model_id]
-            raise RuntimeError(f"{spec['name']} runtime is optional; install backend/requirements-ml-{model_id}.txt") from exc
+            # Name the checkpoint that was asked for, not the adapter's default:
+            # two engines share the toto adapter, and reporting the 22M name for a
+            # failed 4M run sent people looking at the wrong model.
+            checkpoint_name = os.path.basename(str(model_source).rstrip("/")) or MODEL_SPECS[model_id]["name"]
+            raise RuntimeError(
+                f"{checkpoint_name} runtime is optional; install backend/requirements-ml-{model_id}.txt"
+            ) from exc
         except Exception as exc:
             raise RuntimeError(f"Could not load real pretrained weights for {model_id}: {type(exc).__name__}: {exc}") from exc
         _CACHE[model_id] = loaded

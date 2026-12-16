@@ -740,3 +740,43 @@ def test_live_status_reports_account_scoped_execution_blockers(monkeypatch):
     }
     assert payload["daily_loss_guard_verified"] is False
     assert payload["daily_loss_guard_status"] == "unverified_incomplete_exness_deal_history_pagination"
+
+
+def _cycle_candles(last_open, interval, count=512):
+    from types import SimpleNamespace
+    return [SimpleNamespace(timestamp=last_open - (count - 1 - i) * interval,
+                            open=1.1, high=1.101, low=1.099, close=1.1)
+            for i in range(count)]
+
+
+def test_auto_cycle_accepts_a_feed_the_fetch_just_accepted(tmp_path, monkeypatch):
+    import time
+    main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="WAIT")
+    # 5m: the newest closed bar opened 1195 seconds ago, which is 895 seconds after
+    # its close, just inside the fetch's three-interval lag allowance. The gate sits
+    # behind the fetch, so it must not refuse what the fetch has just accepted.
+    candles = _cycle_candles(int(time.time()) - 1195, 300)
+    monkeypatch.setattr(main, "_auto_live_candles", lambda *a, **k: candles)
+    al.select_account("real")
+    al.set_state(armed="1", instrument="EURUSD", timeframe="5m")
+
+    result = main._auto_live_cycle()
+
+    assert result.get("reason") != "market_data_stale"
+    assert calls["engine"] == 1
+
+
+def test_auto_cycle_still_refuses_a_dead_feed(tmp_path, monkeypatch):
+    import time
+    main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="WAIT")
+    # The newest closed bar opened four intervals ago: the feed has stopped.
+    candles = _cycle_candles(int(time.time()) - 1201, 300)
+    monkeypatch.setattr(main, "_auto_live_candles", lambda *a, **k: candles)
+    al.select_account("real")
+    al.set_state(armed="1", instrument="EURUSD", timeframe="5m")
+
+    result = main._auto_live_cycle()
+
+    assert result["decision"] == "WAIT"
+    assert result["reason"] == "market_data_stale"
+    assert calls["engine"] == 0

@@ -182,7 +182,7 @@ def _run_eight_engine_ensemble_locked(candles: list[Any], timeframe: str,
               and float(rules.get(engine_id, {}).get("weight", 1.0)) > 0]
     # The production contract is all eight engines; persisted legacy settings cannot weaken this gate.
     minimum_active = len(ENGINE_IDS)
-    outputs, failures = [], []
+    outputs, failures, refused = [], [], []
     started = time.monotonic()
     source_base = {
         "instrument": str(instrument or "").strip().upper(),
@@ -199,6 +199,7 @@ def _run_eight_engine_ensemble_locked(candles: list[Any], timeframe: str,
             "minimum_active_engines": minimum_active,
             "active_engine_ids": [engine_id for engine_id, _ in active],
             "complete": False, "engines": [], "failures": [],
+            "engines_attempted": 0, "engines_refused": 0, "refused_engines": [],
             "votes": {"up": 0, "down": 0, "flat": 0},
             "median_return_pct": None, "return_dispersion_pct": None,
             "research_direction": "WAIT", "live_eligible": False,
@@ -213,11 +214,15 @@ def _run_eight_engine_ensemble_locked(candles: list[Any], timeframe: str,
             outputs.append(result)
         except Exception as exc:
             message = str(exc)[:500]
-            failures.append({"engine_id": engine_id, "error": message})
-            # A resource gate failure means the remaining batch cannot be safely
-            # completed in this cycle. Stop immediately and let the scheduler retry.
+            failure = {"engine_id": engine_id, "error": message}
             if "memory_budget_blocked" in message or "memory_headroom_unavailable" in message:
-                break
+                # The gate refused this engine before it loaded anything. Record the
+                # refusal and keep going: stopping here hid which of the other
+                # engines the instance could still run, so a partial ensemble looked
+                # like one failed model instead of a countable shortfall.
+                failure["refused_by"] = "engine_memory_gate"
+                refused.append({"engine_id": engine_id, "error": message})
+            failures.append(failure)
     source = {**source_base, "finished_at": datetime.now(timezone.utc).isoformat()}
     for row in outputs:
         row["source"] = dict(source)
@@ -240,6 +245,8 @@ def _run_eight_engine_ensemble_locked(candles: list[Any], timeframe: str,
         "minimum_active_engines": minimum_active,
         "active_engine_ids": [engine_id for engine_id, _ in active],
         "complete": complete, "engines": outputs, "failures": failures,
+        "engines_attempted": len(outputs) + len(failures),
+        "engines_refused": len(refused), "refused_engines": refused,
         "votes": {"up": up, "down": down, "flat": flat},
         "median_return_pct": median, "return_dispersion_pct": dispersion,
         "maximum_dispersion_pct": max_dispersion,
