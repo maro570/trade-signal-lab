@@ -101,6 +101,10 @@ fun TslHomeScreen(
     onSelectMode: (String) -> Unit,
     onToggleMonitoring: () -> Unit,
     onManageTrading: () -> Unit,
+    autoExecute: Boolean?,
+    realLocked: Boolean,
+    realLockNote: String,
+    onSetAutoExecute: (Boolean) -> Unit,
 ) {
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp),
@@ -169,6 +173,31 @@ fun TslHomeScreen(
                     if (controlBusy) "جارٍ التنفيذ…" else "تشغيل المراقبة",
                     enabled = !controlBusy,
                     onClick = onToggleMonitoring,
+                )
+            }
+            TslSpacer(12)
+            TslLabel("طريقة التنفيذ")
+            TslSpacer(6)
+            if (realLocked) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TslPill("Real مقفول من الخادم", TslColors.Warn)
+                    Spacer(Modifier.width(8.dp))
+                    TslBody(realLockNote.ifBlank { "التنفيذ الحقيقي مقفول لحد ما بوابات الجاهزية تتستوفى." }, color = TslColors.TextSecondary)
+                }
+            } else {
+                TslChoiceRow(
+                    options = listOf("تنفيذ تلقائي", "انتظار موافقتك"),
+                    selectedIndex = autoExecute?.let { if (it) 0 else 1 },
+                    enabled = !controlBusy,
+                    onSelect = { onSetAutoExecute(it == 0) },
+                )
+                TslSpacer(6)
+                TslLabel(
+                    when (autoExecute) {
+                        true -> "الفرص المؤهلة تتنفذ على طول بعد فحوص الخادم."
+                        false -> "كل صفقة بتستنى موافقتك قبل أي أمر."
+                        null -> ""
+                    }
                 )
             }
             TslSpacer(6)
@@ -825,14 +854,14 @@ fun TslAlertsScreen(
 @Composable
 private fun AlertCard(event: JSONObject) {
     val severity = event.optString("severity").lowercase()
-    val color = when (severity) {
-        "critical", "error", "high" -> TslColors.Danger
-        "warning", "warn" -> TslColors.Warn
-        else -> TslColors.Info
+    val (color, label) = when (severity) {
+        "critical", "error", "high" -> TslColors.Danger to "مهم"
+        "warning", "warn" -> TslColors.Warn to "تنبيه"
+        else -> TslColors.Info to "معلومة"
     }
     TslCard(borderColor = color.copy(alpha = 0.35f)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Warning, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
+            Box(Modifier.size(8.dp).background(color, RoundedCornerShape(50)))
             Spacer(Modifier.width(8.dp))
             Text(
                 event.optString("title").ifBlank { event.optString("event_type").ifBlank { "حدث جديد" } },
@@ -846,7 +875,13 @@ private fun AlertCard(event: JSONObject) {
         val body = event.optString("summary").ifBlank { event.optString("body") }
         if (body.isNotBlank()) {
             TslSpacer(6)
-            TslBody(body)
+            Text(body, color = TslColors.TextSecondary, fontSize = 13.sp, lineHeight = 19.sp, maxLines = 3)
+        }
+        TslSpacer(8)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TslPill(label, color)
+            Spacer(Modifier.weight(1f))
+            TslLabel("من الخادم")
         }
     }
 }

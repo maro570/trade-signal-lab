@@ -50,7 +50,7 @@ def test_unattended_execution_cannot_be_enabled_without_backend_gate(tmp_path, m
                         lifecycle_last_check_at=main.datetime.now(main.timezone.utc).isoformat())
     response = TestClient(main.app).post(
         "/exness/live/auto/approval-mode",
-        json={"require_trade_approval": False},
+        json={"require_trade_approval": False, "account_mode": "demo", "confirm": True},
         headers={"X-Live-Trade-Confirm": "x" * 40},
     )
     assert response.status_code == 423

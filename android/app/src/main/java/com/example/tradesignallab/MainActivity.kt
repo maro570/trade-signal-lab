@@ -496,7 +496,32 @@ private fun TradeDashboard() {
         val previous = realAutoExecuteWithoutApproval
         realAutoExecuteWithoutApproval = enabled
         prefs.edit().putBoolean("real_auto_execute_without_approval", enabled).apply()
-        if (liveArmed) {
+        scope.launch {
+            liveBusy = true
+            val result = withContext(Dispatchers.IO) { runCatching {
+                TradeApiClient.setApiToken(backendApiToken)
+                TradeApiClient.autoLiveSetApprovalMode(
+                    baseUrl, liveConfirmToken,
+                    requireTradeApproval = !enabled,
+                    accountMode = liveAccountMode,
+                )
+            } }
+            result.onSuccess {
+                liveStatusText = if (enabled) "التنفيذ التلقائي مفعّل لحساب ${liveAccountMode.uppercase()}." else "كل صفقة بتستنى موافقتك."
+            }.onFailure {
+                realAutoExecuteWithoutApproval = previous
+                prefs.edit().putBoolean("real_auto_execute_without_approval", previous).apply()
+                liveStatusText = "تعذر تغيير طريقة التنفيذ: " + (it.message ?: "خطأ اتصال")
+            }
+            liveBusy = false
+        }
+    }
+
+    fun legacySetAutomaticApprovalUnused(enabled: Boolean) {
+        val previous = realAutoExecuteWithoutApproval
+        realAutoExecuteWithoutApproval = enabled
+        prefs.edit().putBoolean("real_auto_execute_without_approval", enabled).apply()
+        if (false) {
             scope.launch {
                 val result = withContext(Dispatchers.IO) { runCatching {
                     TradeApiClient.setApiToken(backendApiToken)
@@ -1557,6 +1582,10 @@ private fun TradeDashboard() {
                             if (liveArmed) stopMonitoring() else showLiveTradingSettings = true
                         },
                         onManageTrading = { showLiveTradingSettings = true },
+                        autoExecute = if (autoLiveStatusPayload != null || liveArmed) !realAutoExecuteWithoutApproval else null,
+                        realLocked = liveAccountMode == "real" && liveExecutionBlocker.isNotBlank(),
+                        realLockNote = liveExecutionBlocker,
+                        onSetAutoExecute = { enabled -> setAutomaticApproval(enabled) },
                     )
                 }
                 TslTab.of(activeScreen) == TslTab.Trades -> TslTradesScreen(
@@ -1847,17 +1876,21 @@ private fun TradeDashboard() {
                     }
                     Text("الحماية تُفرض من الخادم ولا يستطيع AI تجاوزها. إيقاف المحرك يمنع الصفقات الجديدة ولا يغلق الصفقات المفتوحة.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedTextField(
-                        value = liveConfirmToken,
-                        onValueChange = {
-                            liveConfirmToken = it
-                            SecureTokenStore.saveTradeConfirmation(context, it)
-                        },
-                        label = { Text("TSL_LIVE_CONFIRMATION_TOKEN") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    if (liveAccountMode == "real") {
+                        OutlinedTextField(
+                            value = liveConfirmToken,
+                            onValueChange = {
+                                liveConfirmToken = it
+                                SecureTokenStore.saveTradeConfirmation(context, it)
+                            },
+                            label = { Text("TSL_LIVE_CONFIRMATION_TOKEN") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        Text("حساب Demo بيشتغل بمفتاح التطبيق والتأكيد، من غير رمز تنفيذ.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF70E8C0))
+                    }
                     Text(
                         "رمز تأكيد التداول منفصل عن TSL_ADMIN_TOKEN وTSL_API_TOKEN، ولا يُستخدم لإدارة إعدادات الخادم.",
                         style = MaterialTheme.typography.bodySmall,

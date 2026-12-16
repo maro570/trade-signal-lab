@@ -686,8 +686,14 @@ object TradeApiClient {
     fun autoLiveStart(baseUrl: String, confirmToken: String, accountMode: String, instrument: String,
                       timeframe: String, minScore: Int, positionValue: String = "100.00", aiProvider: String = "",
                       scanAllAssets: Boolean = false, requireTradeApproval: Boolean = true): JSONObject {
-        require(confirmToken.isNotBlank()) { "أدخل TSL_LIVE_CONFIRMATION_TOKEN لتأكيد التشغيل." }
         require(accountMode in setOf("demo", "real")) { "اختر حساب Exness Demo أو Real." }
+        // Demo arms with the app key plus the explicit confirm below; Real still needs the
+        // confirmation token, so the app says which account is asking for it.
+        if (accountMode == "real") {
+            require(confirmToken.isNotBlank()) {
+                "حساب Real يحتاج رمز تأكيد التنفيذ قبل التشغيل. حساب Demo بيشتغل من غير الرمز."
+            }
+        }
         val payload = JSONObject().put("account_mode", accountMode).put("instrument", instrument.trim())
             .put("timeframe", timeframe).put("min_score", minScore).put("position_value", positionValue).put("ai_provider", aiProvider)
             .put("scan_all_assets", scanAllAssets).put("require_trade_approval", requireTradeApproval)
@@ -703,8 +709,17 @@ object TradeApiClient {
         }
     }
 
-    fun autoLiveSetApprovalMode(baseUrl: String, confirmToken: String, requireTradeApproval: Boolean): JSONObject {
-        val payload = JSONObject().put("require_trade_approval", requireTradeApproval)
+    fun autoLiveSetApprovalMode(
+        baseUrl: String,
+        confirmToken: String,
+        requireTradeApproval: Boolean,
+        accountMode: String = "demo",
+    ): JSONObject {
+        val payload = JSONObject()
+            .put("require_trade_approval", requireTradeApproval)
+            .put("account_mode", accountMode)
+            // Deliberate change: the server refuses a policy request without this.
+            .put("confirm", true)
         val req = request(baseUrl, "/exness/live/auto/approval-mode")
             .header("X-Live-Trade-Confirm", confirmToken.trim())
             .post(payload.toString().toRequestBody(jsonType)).build()

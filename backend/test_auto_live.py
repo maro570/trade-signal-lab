@@ -218,7 +218,7 @@ def test_approval_mode_cannot_disable_confirmation_before_live_lifecycle_is_read
                  pending_candidate_id="real-EURUSD-5m-123-buy")
     response = TestClient(main.app).post("/exness/live/auto/approval-mode",
         headers={"X-Live-Trade-Confirm": "a" * 40},
-        json={"require_trade_approval": False})
+        json={"require_trade_approval": False, "account_mode": "demo", "confirm": True})
     assert response.status_code == 423
     assert "healthy account lifecycle reconciliation first" in response.json()["detail"]
     state = al.get_state()
@@ -358,7 +358,7 @@ def test_automatic_mode_can_be_enabled_after_fresh_healthy_demo_lifecycle(tmp_pa
                  require_trade_approval="1")
     response = TestClient(main.app).post("/exness/live/auto/approval-mode",
         headers={"X-Live-Trade-Confirm": "m" * 40},
-        json={"require_trade_approval": False})
+        json={"require_trade_approval": False, "account_mode": "demo", "confirm": True})
     assert response.status_code == 200, response.text
     assert response.json()["next_opportunity_policy"] == "automatic_execution"
     assert al.get_state()["require_trade_approval"] == "0"

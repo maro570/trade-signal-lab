@@ -109,3 +109,21 @@ def test_a_real_candidate_can_never_use_the_demo_exemption():
     """The candidate's own mode is what authorizes, and real never qualifies."""
     assert auth_tokens.live_arming_authorized("real", "", True) is False
     assert auth_tokens.live_arming_authorized("real", TOKEN, False) is True
+
+
+def test_demo_policy_change_does_not_need_the_token():
+    response = _client().post("/exness/live/auto/approval-mode",
+                              json={"require_trade_approval": True, "account_mode": "demo", "confirm": True})
+    assert response.status_code != 403
+
+
+def test_demo_policy_change_without_confirm_is_refused():
+    response = _client().post("/exness/live/auto/approval-mode",
+                              json={"require_trade_approval": True, "account_mode": "demo"})
+    assert response.status_code in {403, 422}
+
+
+def test_real_policy_change_still_needs_the_token():
+    response = _client().post("/exness/live/auto/approval-mode",
+                              json={"require_trade_approval": True, "account_mode": "real", "confirm": True})
+    assert response.status_code == 403

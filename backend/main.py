@@ -3662,7 +3662,7 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
         req.account_mode, x_live_trade_confirm, req.confirm,
         explicit_mode="account_mode" in req.model_fields_set,
     ):
-        raise HTTPException(403, "Explicit live-trade confirmation is required")
+        raise HTTPException(403, f"Explicit live-trade confirmation is required for {req.account_mode}")
     if not exness_profile_status().get(req.account_mode, {}).get("configured"):
         raise HTTPException(422, f"{req.account_mode} Exness profile is not configured")
     blocked = _auto_live_flags(req.account_mode)
@@ -3788,6 +3788,10 @@ class AutoLiveCandidateDecision(BaseModel):
 
 class AutoLiveApprovalModeRequest(BaseModel):
     require_trade_approval: bool
+    # Defaulted for the existing contract; the demo exemption needs it sent explicitly.
+    account_mode: str = "demo"
+    # Required with no default: the policy never changes by omission.
+    confirm: bool
 
 
 @app.post("/exness/live/auto/approval-mode")
@@ -3801,7 +3805,10 @@ def exness_live_auto_approval_mode(req: AutoLiveApprovalModeRequest,
 def _exness_live_auto_approval_mode_locked(req: AutoLiveApprovalModeRequest,
                                            x_live_trade_confirm: str) -> dict[str, Any]:
     """Change per-trade confirmation policy without starting or placing an order."""
-    if not _live_confirmation_matches(x_live_trade_confirm):
+    if not _live_arming_authorized(
+        req.account_mode, x_live_trade_confirm, req.confirm,
+        explicit_mode="account_mode" in req.model_fields_set,
+    ):
         raise HTTPException(403, "Explicit settings confirmation is required")
     st = auto_live.get_state()
     if st.get("armed") != "1":

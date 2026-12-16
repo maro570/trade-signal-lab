@@ -655,3 +655,29 @@ fun TslSpacer(height: Int = 12) {
 fun JSONObject?.row(key: String): JSONObject? = this?.optJSONObject(key)
 
 fun String?.clean(): String = this?.trim().orEmpty()
+
+/** Two-option control. [selectedIndex] null means the server has not reported a choice. */
+@Composable
+fun TslChoiceRow(options: List<String>, selectedIndex: Int?, onSelect: (Int) -> Unit, enabled: Boolean = true) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEachIndexed { index, option ->
+            val active = index == selectedIndex
+            Surface(
+                modifier = Modifier.weight(1f).height(44.dp),
+                shape = RoundedCornerShape(13.dp),
+                color = if (active) TslColors.Accent.copy(alpha = 0.14f) else TslColors.SurfaceLow,
+                border = BorderStroke(1.dp, if (active) TslColors.Accent.copy(alpha = 0.65f) else TslColors.BorderSoft),
+                onClick = { if (enabled) onSelect(index) },
+            ) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text(
+                        option,
+                        color = if (active) TslColors.Accent else if (enabled) TslColors.TextSecondary else TslColors.TextMuted,
+                        fontSize = 12.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                    )
+                }
+            }
+        }
+    }
+}
