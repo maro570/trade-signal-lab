@@ -146,6 +146,9 @@ def record_engine_memory_event(record: dict[str, Any]) -> None:
     """
     path = engine_memory_record_path()
     _MEMORY_RECORD_STATE["path"] = str(path)
+    # Every line says where it came from, so a hand-run harness can never be read
+    # as a deployed-app engine failure. The deployed app leaves the default.
+    record = {**record, "run_origin": (os.getenv("TSL_ENGINE_RUN_ORIGIN", "").strip() or "deployed_app")[:40]}
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as handle:

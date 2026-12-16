@@ -188,6 +188,20 @@ def test_health_exposes_the_memory_record_status():
     assert set(body["engine_memory_record"]) == {"writing", "healthy"}
 
 
+def test_memory_record_says_whether_a_run_came_from_the_app_or_a_harness(tmp_path, monkeypatch):
+    """A hand-run harness must never look like a deployed-app engine failure."""
+    import json as _json
+    path = tmp_path / "memory.jsonl"
+    monkeypatch.setenv("TSL_ENGINE_MEMORY_RECORD_PATH", str(path))
+    monkeypatch.delenv("TSL_ENGINE_RUN_ORIGIN", raising=False)
+    runtime.record_engine_memory_event({"event": "over_commit_run", "engine_id": "chronos_2"})
+    monkeypatch.setenv("TSL_ENGINE_RUN_ORIGIN", "harness")
+    runtime.record_engine_memory_event({"event": "over_commit_run", "engine_id": "chronos_2"})
+    lines = [_json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    assert [line["run_origin"] for line in lines] == ["deployed_app", "harness"]
+    assert all(line["engine_id"] == "chronos_2" for line in lines)
+
+
 def test_batch_runs_the_largest_measured_peak_first():
     order = runtime.ensemble_execution_order()
     assert set(order) == set(runtime.ENGINE_IDS)
