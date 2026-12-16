@@ -1,3 +1,6 @@
 # Toto 2.0 requires Python 3.12+ and PyTorch 2.5+.
+# matplotlib, which toto2 imports, needs Pillow; without it the import fails
+# with ModuleNotFoundError: No module named PIL.
 toto-models>=1.0.0
 torch>=2.5
+pillow>=10

@@ -2744,6 +2744,17 @@ def _auto_live_flags(account_mode: str) -> Optional[str]:
 _CANDLE_PAGE_LIMIT = 4
 
 
+def _auto_live_market_data_age_limit(timeframe: str) -> int:
+    """How old the newest closed bar's open may be before the cycle calls the feed stale.
+
+    The fetch in _auto_live_candles accepts a bar that closed up to three intervals
+    ago, which is four intervals from that bar's open. This gate measures from the
+    open, so it allows four as well: a pair the fetch has just accepted must not be
+    refused one step later. A feed that has stopped still ages past the limit.
+    """
+    return auto_live.INTERVALS[timeframe] * 4
+
+
 def _auto_live_candles(client, instrument: str, timeframe: str, count: int = 512):
     """Fetch closed, correctly spaced, fresh Exness candles for live evaluation.
 
@@ -3247,7 +3258,7 @@ def _auto_live_cycle_for_active_account() -> dict:
         latest = candles[-1]
         candle_ts = int(latest.timestamp)
         age = now_epoch - candle_ts
-        if age > interval * 2:
+        if age > _auto_live_market_data_age_limit(timeframe):
             return done("WAIT", "market_data_stale", advance=bool(scan_context))
         if scan_context:
             try:
