@@ -9,15 +9,15 @@ internal fun localizedHistoryStatus(
     outcomesSkipped: Int = 0,
     dealsStored: Int = 0,
 ): String {
-    val account = if (accountMode == "real") "Real" else "Demo"
+    val account = if (accountMode == "real") "الحساب الحقيقي" else "الحساب التجريبي"
     val readOnlyNote = if (accountMode == "real") " • قراءة فقط؛ لا أوامر." else ""
     return when (status) {
         "no_history_yet" ->
-            "تم فحص نافذة Exness المنشورة لـ $account ولا توجد أحداث تاريخية حتى الآن. هذه حالة طبيعية وليست خطأ.$readOnlyNote"
+            "تم فحص نافذة Exness المنشورة على $account ولا توجد أحداث تاريخية حتى الآن. هذه حالة طبيعية وليست خطأ.$readOnlyNote"
         "history_without_closed_trades" ->
             "تم فحص سجل $account • $dealsStored أحداث محفوظة • لا توجد صفقات مغلقة حتى الآن.$readOnlyNote"
         "history_available", "completed" ->
-            "اكتملت قراءة نافذة Exness المنشورة لـ $account • $pages صفحات • $items أحداث • $dealsStored محفوظة • $outcomesImported نتائج مؤهلة للتعلم • $outcomesSkipped مؤجلة.$readOnlyNote"
+            "اكتملت قراءة نافذة Exness المنشورة على $account • $pages صفحات • $items أحداث • $dealsStored محفوظة • $outcomesImported نتائج مؤهلة للتعلم • $outcomesSkipped مؤجلة.$readOnlyNote"
         "in_progress" ->
             "مزامنة سجل $account مستمرة • $pages صفحات في هذه الدفعة • $items أحداث مقروءة.$readOnlyNote"
         "not_started" ->
@@ -25,7 +25,7 @@ internal fun localizedHistoryStatus(
         "disabled" ->
             "مزامنة سجل $account متوقفة من إعدادات الخادم."
         "skipped_no_demo_profile", "skipped_no_real_profile" ->
-            "حساب $account غير مربوط بعد."
+            "$account غير مربوط بعد."
         "blocked_gateway_update_required" ->
             "مزامنة سجل $account متوقفة بسبب تعذر الاتصال بحساب Exness. تحقق من إعدادات الحساب على الخادم."
         "rate_limited" ->
@@ -38,7 +38,7 @@ internal fun localizedHistoryStatus(
 }
 
 internal fun localizedHistoryFailure(accountMode: String): String {
-    val account = if (accountMode == "real") "Real" else "Demo"
+    val account = if (accountMode == "real") "الحساب الحقيقي" else "الحساب التجريبي"
     return "تعذر تحديث سجل $account. تحقق من اتصال الخادم وبيانات Exness ثم أعد المحاولة."
 }
 

@@ -46,4 +46,27 @@ class ArabicTextTest {
             offenders.isEmpty(),
         )
     }
+
+    /**
+     * The first version of this guard missed `HistorySyncStatus`, which put the Latin word in a
+     * variable and interpolated it into the sentence. Mode words are now Arabic at the source, so
+     * no screen can reintroduce them by interpolation.
+     */
+    @Test
+    fun modeWordsAreArabicWhereverTheyAreDeclared() {
+        val root = File("src/main/java/com/example/tradesignallab")
+        val offenders = mutableListOf<String>()
+        root.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { file ->
+            file.readLines().forEachIndexed { index, line ->
+                if (Regex("\"([^\"]*)\"").findAll(line).any { it.groupValues[1] in setOf("Real", "Demo", "REAL", "DEMO") }) {
+                    offenders += "${file.name}:${index + 1}: ${line.trim().take(90)}"
+                }
+            }
+        }
+        assertTrue(
+            "Account modes are written in Arabic; only machine values use real/demo:\n" +
+                offenders.joinToString("\n"),
+            offenders.isEmpty(),
+        )
+    }
 }

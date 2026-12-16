@@ -91,8 +91,8 @@ class BackendKeepAliveWorker(
                 val details = data.optJSONObject("details") ?: org.json.JSONObject()
                 val component = data.optString("component")
                 val account = when (item.optString("account_mode")) {
-                    "demo" -> "Demo"
-                    "real" -> "Real"
+                    "demo" -> "التجريبي"
+                    "real" -> "الحقيقي"
                     else -> "النظام"
                 }
                 val summary = details.optString("summary").ifBlank {

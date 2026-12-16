@@ -185,7 +185,7 @@ class TradeOpportunityService : Service() {
         val instrument = item.optString("instrument", "أداة غير محددة")
         val side = item.optString("side", "").uppercase()
         val idempotencyKey = item.optString("idempotency_key")
-        val account = if (idempotencyKey.startsWith("real:")) "Real" else if (idempotencyKey.startsWith("demo:")) "Demo" else "Exness"
+        val account = if (idempotencyKey.startsWith("real:")) "الحساب الحقيقي" else if (idempotencyKey.startsWith("demo:")) "الحساب التجريبي" else "حساب غير محدد"
         val label = when (status) {
             "confirmed" -> "تم تأكيد تنفيذ الطلب"
             "closed" -> "تم إغلاق العملية"
