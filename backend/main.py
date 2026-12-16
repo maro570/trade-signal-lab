@@ -5378,6 +5378,40 @@ def ai_supervisor_strategy_family_performance(
     return ai_supervisor.strategy_family_metrics()
 
 
+def _demo_strategy_learning_status(evidence: dict[str, Any] | None = None) -> dict[str, Any]:
+    """State plainly that Demo strategy weights have no closed-trade input yet.
+
+    Closed Demo deals are retained as deferred evidence while broker cost semantics
+    stay unverified, so the closed-trade table the strategy learner reads stays empty.
+    Forward signal accuracy is used for Real only; reporting that changes no setting.
+    """
+    if evidence is None:
+        evidence = ai_supervisor.strategy_family_metrics()
+    rows = evidence.get("results", []) if isinstance(evidence, dict) else []
+    closed_trades = sum(int(row.get("closed_demo_trades", 0) or 0)
+                        for row in rows if isinstance(row, dict))
+    try:
+        import strategy_forward_monitor
+        forward_samples = int(strategy_forward_monitor.performance_report(
+            account_mode="demo").get("resolved_samples", 0) or 0)
+    except Exception:
+        forward_samples = 0
+    blocked = closed_trades == 0
+    return {
+        "basis": "closed_cost_inclusive_demo_trades",
+        "status": "blocked" if blocked else "collecting",
+        "blocker": "broker_cost_sign_and_currency_semantics_unverified" if blocked else None,
+        "closed_demo_trades": closed_trades,
+        "minimum_closed_trades_per_strategy": 30,
+        "minimum_observed_days": 7,
+        "forward_signal_samples_available": forward_samples,
+        "forward_signals_used_for_demo_strategy_weights": False,
+        "note": ("Demo strategy weights need closed Demo deals with verified costs. Every closed "
+                 "deal is currently kept as deferred evidence, so no closed-trade outcome has "
+                 "reached the learner and no strategy weight can move until that is resolved."),
+    }
+
+
 def _research_optimizer_review_packet() -> dict[str, Any]:
     """Expose isolated optimizer findings to AI and approval review without trusting them as broker evidence."""
     bundle = research_evidence_store.latest_bundle(account_mode="demo")
@@ -5535,6 +5569,7 @@ def ai_supervisor_demo_optimization_proposals(account_mode: str = "demo",
                             "by_instrument_timeframe": segments})
     return {"account_mode": "demo", "current_config_revision": current["revision"],
             "suggestions": suggestions, "proposed_config": proposed,
+            "strategy_learning": _demo_strategy_learning_status(evidence),
             "automatic_changes_applied": False, "user_approval_required": True,
             "real_trading_enabled": False,
             "attribution_basis": evidence["attribution_basis"]}
@@ -5620,9 +5655,11 @@ def create_ai_learning_proposal(account_mode: str = "demo",
     proposed_engines, engine_suggestions = suggest_engine_weights(
         forward_report.get("records", []), engines, minimum_samples=30, account_mode="demo")
     research_optimizer_packet = _research_optimizer_review_packet()
+    strategy_learning = _demo_strategy_learning_status()
     evidence = {
         "account_mode": "demo",
         "research_optimizer": research_optimizer_packet,
+        "strategy_learning": strategy_learning,
         "source": "closed_demo_cost_inclusive_outcomes_and_forward_forecasts",
         "strategy_suggestions": review["suggestions"],
         "strategy_parameter_suggestions": strategy_parameter_suggestions,
@@ -5657,6 +5694,7 @@ def create_ai_learning_proposal(account_mode: str = "demo",
             ),
             "forward_forecast_samples": evidence["forward_forecast_samples"],
             "qualified_comparable_engine_groups": evidence["qualified_comparable_engine_groups"],
+            "strategy_learning": strategy_learning,
             "approval_available": False, "proposal_saved": False,
             "automatic_changes_applied": False, "orders_sent": False,
             "real_trading_enabled": False,
