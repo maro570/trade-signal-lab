@@ -134,14 +134,18 @@ python research/evidence_aggregator.py --input-dir research-output/source-summar
   --output research-output/ai-evidence-bundle.json
 ```
 
-To hand it to the API, use the existing `APP_CONFIG_TOKEN` only as a local environment
-variable (never in Git, logs, or chat):
+To hand it to the API, use the dedicated `TSL_RESEARCH_WORKER_TOKEN`. It is
+accepted only by the read-only snapshot and sanitized-evidence upload routes; it is
+not an admin token, API token, live-confirmation token, or broker credential.
 
 ```bash
-export TSL_RESEARCH_EVIDENCE_API_URL="https://YOUR-BLITZ-HOST/ai/supervisor/research-evidence"
-export APP_CONFIG_TOKEN="YOUR_EXISTING_APP_CONFIG_TOKEN"
-python research/evidence_aggregator.py --input-dir research-output/source-summaries \
-  --output research-output/ai-evidence-bundle.json --upload
+export TSL_PUBLIC_EDGE_URL="https://trade-signal-lab.maroahmed570.workers.dev"
+export TSL_PUBLIC_EDGE_ALLOWED_HOSTS="trade-signal-lab.maroahmed570.workers.dev"
+export TSL_RESEARCH_SNAPSHOT_API_URL="$TSL_PUBLIC_EDGE_URL/ai/supervisor/research-snapshot"
+export TSL_RESEARCH_EVIDENCE_API_URL="$TSL_PUBLIC_EDGE_URL/ai/supervisor/research-evidence"
+export TSL_RESEARCH_WORKER_TOKEN="A_SEPARATE_RANDOM_32_TO_128_CHARACTER_SECRET"
+python research/run_research_cycle.py --snapshot-url "$TSL_RESEARCH_SNAPSHOT_API_URL" \
+  --output-dir research-output --upload
 ```
 
 The API validates the schema and safety attestations, rejects sensitive field names and
@@ -161,10 +165,22 @@ limits, or place orders. Real-account promotion remains a separate approval gate
 
 ## One-command research cycle and evidence bundle
 
-Use `research/run_research_cycle.py` inside the isolated worker after mounting a
-read-only copy of the forecast journal. It always runs the chronological forecast
-benchmark and writes a complete bundle with explicit statuses. Optional tools run
-only when their matching source files are supplied.
+Use `research/run_research_cycle.py` inside the isolated worker with either a
+read-only mounted journal or the scoped HTTPS snapshot endpoint. The endpoint returns
+only matured, complete eight-engine forecast rows, preserves Demo/Real provenance,
+and omits database IDs, source keys, account IDs, credentials, and order data. The
+runner writes a temporary local SQLite copy and never receives broker or admin
+credentials. It always runs the chronological forecast benchmark and writes a
+complete bundle with explicit statuses. Optional tools run only when their matching
+source files are supplied.
+
+For the Cloudflare-routed snapshot, run:
+
+```bash
+export TSL_RESEARCH_SNAPSHOT_API_URL="$TSL_PUBLIC_EDGE_URL/ai/supervisor/research-snapshot"
+python research/run_research_cycle.py --snapshot-url "$TSL_RESEARCH_SNAPSHOT_API_URL" \
+  --output-dir research-output
+```
 
 ```bash
 python research/run_research_cycle.py \
@@ -186,17 +202,41 @@ python research/run_research_cycle.py \
 ```
 
 To log aggregate forecast metrics to the separately managed MLflow tracking server,
-add `--mlflow` and configure `MLFLOW_TRACKING_URI`. To upload the sanitized bundle
-to the Demo review service, configure `TSL_RESEARCH_EVIDENCE_API_URL` and the existing
-`APP_CONFIG_TOKEN` in the worker's protected runtime environment, then add
-`--upload`. Never place these secrets in command-line arguments, source files,
-GitHub, or chat.
+add `--mlflow` and configure `MLFLOW_TRACKING_URI`. To upload the sanitized bundle to the Demo review service, configure
+`TSL_RESEARCH_EVIDENCE_API_URL` and `TSL_RESEARCH_WORKER_TOKEN` in the worker's
+protected runtime environment, then add `--upload`. The same scoped token authorizes
+the read-only snapshot endpoint. Never place it in command-line arguments, source
+files, logs, or chat; store it only in the backend environment and the isolated
+runner's secret store.
 
 The orchestrator deliberately writes Optuna and QuantStats as `blocked` until their
 evidence prerequisites are met. It does not optimize parameters, construct a fake
 equity curve, or fill missing reports with fabricated metrics. Evidently drift is
 reported as an HTML artifact plus sample metadata; the metadata is not a numeric
 drift score. DuckDB emits only aggregate row/column/null counts, not raw rows.
+
+### Automated Cloudflare research cycle
+
+`.github/workflows/research-cycle.yml` runs daily in an ephemeral GitHub-hosted
+runner and can also be started manually. It reads the non-secret
+`TSL_PUBLIC_EDGE_URL` and `TSL_PUBLIC_EDGE_ALLOWED_HOSTS` repository variables and the scoped
+`TSL_RESEARCH_WORKER_TOKEN` secret. The Worker injects its server-side
+`TSL_API_TOKEN` only for the two fixed research routes; the runner never receives
+that API token. The backend accepts the worker token only for GET
+`/ai/supervisor/research-snapshot` and POST `/ai/supervisor/research-evidence`.
+If either runner setting is absent, the scheduled job records that it skipped and
+does not fetch or upload data.
+
+The research worker has no Exness credentials, admin token, live-confirmation token,
+order endpoints, or production-settings write path. Its only write is a bounded,
+sanitized evidence bundle that enters the AI review queue; approval remains a
+separate human-controlled action. The snapshot endpoint opens the forecast journal
+in SQLite read-only mode and exports only matured rows with
+`ensemble_complete=1`, supported timeframes, and explicit `demo` or `real`
+provenance. The default maximum data age is 365 days (`TSL_RESEARCH_MAX_AGE_DAYS`,
+server-side, bounded to 1–3650 days). Snapshot metadata—including the age window,
+row count, and whether the 10,000-row cap truncated the data—is preserved in the
+uploaded evidence bundle and the workflow summary.
 
 ### Strategy parameter optimizer (research worker only)
 

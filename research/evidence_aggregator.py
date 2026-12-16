@@ -76,10 +76,22 @@ def build_bundle(directory: Path) -> dict[str, Any]:
             reports[name] = {"status": "available", "summary": _safe(raw)}
         except (OSError, ValueError, json.JSONDecodeError) as exc:
             reports[name] = {"status": "invalid", "error_type": type(exc).__name__}
+    snapshot = {"status": "not_provided"}
+    snapshot_path = directory / "forecast-snapshot-metadata.json"
+    if snapshot_path.is_file():
+        try:
+            raw_snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
+            if isinstance(raw_snapshot, dict):
+                snapshot = {"status": raw_snapshot.get("status", "invalid"), "summary": _safe(raw_snapshot)}
+            else:
+                snapshot = {"status": "invalid"}
+        except (OSError, ValueError, json.JSONDecodeError):
+            snapshot = {"status": "invalid"}
     return {
         "schema_version": 1,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
         "source": "isolated_research_worker",
+        "snapshot": snapshot,
         "reports": reports,
         "safety": {
             "raw_trades_included": False,
@@ -94,17 +106,34 @@ def build_bundle(directory: Path) -> dict[str, Any]:
 def post_bundle(bundle: dict[str, Any], endpoint: str, token: str) -> None:
     from urllib.parse import urlparse
     parsed = urlparse(endpoint)
-    if parsed.scheme != "https" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
-        raise ValueError("research evidence upload requires HTTPS")
-    if not token or len(token) < 32:
-        raise ValueError("APP_CONFIG_TOKEN (at least 32 characters) is required")
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.port not in (None, 443)
+            or parsed.username or parsed.password or parsed.query or parsed.fragment
+            or parsed.path.rstrip("/") != "/ai/supervisor/research-evidence"):
+        raise ValueError("research evidence upload requires the HTTPS evidence route")
+    allowed_hosts = {
+        item.strip().lower() for item in os.getenv("TSL_PUBLIC_EDGE_ALLOWED_HOSTS", "").split(",")
+        if item.strip()
+    }
+    if not allowed_hosts or parsed.hostname.lower() not in allowed_hosts:
+        raise ValueError("research evidence host is not allowlisted")
+    if not token or not 32 <= len(token) <= 128:
+        raise ValueError("TSL_RESEARCH_WORKER_TOKEN (32 to 128 characters) is required")
     body = json.dumps({"bundle": bundle}, ensure_ascii=False, allow_nan=False).encode("utf-8")
     request = urllib.request.Request(endpoint, data=body, headers={
-        "Content-Type": "application/json", "X-Admin-Token": token
+        "Content-Type": "application/json", "X-Research-Worker-Token": token
     }, method="POST")
-    with urllib.request.urlopen(request, timeout=20) as response:
-        if response.status < 200 or response.status >= 300:
-            raise RuntimeError("research evidence upload failed")
+
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+
+    try:
+        opener = urllib.request.build_opener(_NoRedirect)
+        with opener.open(request, timeout=20) as response:
+            if response.status < 200 or response.status >= 300:
+                raise RuntimeError("research evidence upload failed")
+    except Exception:
+        raise RuntimeError("research evidence upload request failed") from None
 
 
 def main() -> int:
@@ -120,7 +149,7 @@ def main() -> int:
     temporary.replace(args.output)
     if args.upload:
         endpoint = os.getenv("TSL_RESEARCH_EVIDENCE_API_URL", "").strip()
-        token = os.getenv("APP_CONFIG_TOKEN", "").strip()
+        token = os.getenv("TSL_RESEARCH_WORKER_TOKEN", "").strip()
         if not endpoint:
             raise ValueError("TSL_RESEARCH_EVIDENCE_API_URL is required for upload")
         post_bundle(bundle, endpoint, token)

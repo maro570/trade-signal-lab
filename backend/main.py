@@ -1394,12 +1394,25 @@ async def ai_supervisor_demo_history_sync(
         _raise_exness_api_http_error(exc)
 
 
+@app.get("/ai/supervisor/research-snapshot")
+def ai_supervisor_research_snapshot(
+        x_research_worker_token: str = Header(default="", alias="X-Research-Worker-Token")):
+    """Expose only bounded, matured, identifier-free forecast rows to the isolated worker."""
+    _require_research_worker_token(x_research_worker_token)
+    import forecast_monitor
+    try:
+        max_age_days = int(os.getenv("TSL_RESEARCH_MAX_AGE_DAYS", "365").strip())
+    except ValueError:
+        raise HTTPException(status_code=503, detail="Research snapshot freshness policy is invalid") from None
+    return forecast_monitor.research_snapshot(limit=10000, max_age_days=max_age_days)
+
+
 @app.post("/ai/supervisor/research-evidence")
 def ai_supervisor_store_research_evidence(
         req: ResearchEvidenceRequest,
-        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+        x_research_worker_token: str = Header(default="", alias="X-Research-Worker-Token")):
     """Accept only a bounded, sanitized report from the isolated research worker."""
-    _require_supervisor_admin(x_admin_token)
+    _require_research_worker_token(x_research_worker_token)
     try:
         saved = research_evidence_store.save_bundle(req.bundle)
         optimizer_envelope = req.bundle.get("reports", {}).get("strategy_parameter_optimizer", {})
@@ -5177,6 +5190,22 @@ def _ai_supervisor_interval_seconds() -> int:
 def _require_supervisor_admin(token: str) -> None:
     if not _admin_token_matches(token):
         raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required")
+
+
+def _require_research_worker_token(token: str) -> None:
+    """Authorize only the isolated worker's read-snapshot / sanitized-evidence routes."""
+    expected = os.getenv("TSL_RESEARCH_WORKER_TOKEN", "").strip()
+    forbidden = {
+        _admin_token_value(),
+        _live_confirmation_value(),
+        os.getenv("TSL_API_TOKEN", "").strip(),
+    }
+    if (len(expected) < 32 or len(expected) > 128
+            or expected.lower().startswith("replace_with_")
+            or expected in forbidden):
+        raise HTTPException(status_code=503, detail="Research worker authentication is not configured")
+    if not token or not hmac.compare_digest(token, expected):
+        raise HTTPException(status_code=401, detail="Research worker authentication required")
 
 
 @app.get("/ai/supervisor/central-controller")

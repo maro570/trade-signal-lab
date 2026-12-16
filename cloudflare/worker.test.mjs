@@ -253,6 +253,51 @@ test("edge health reports backend failure without claiming upstream health", asy
   }
 });
 
+test("research runner receives only its scoped token while Worker injects backend API auth", async () => {
+  const originalFetch = globalThis.fetch;
+  let captured;
+  globalThis.fetch = async input => {
+    captured = new Request(input);
+    return Response.json({ status: "available" }, { status: 200 });
+  };
+  try {
+    const researchEnv = {
+      ...env,
+      TSL_BACKEND_ORIGIN: "https://api.example.test",
+      TSL_BACKEND_ALLOWED_HOSTS: "api.example.test",
+    };
+    const response = await worker.fetch(request("/ai/supervisor/research-snapshot", {
+      headers: {
+        authorization: "Bearer caller-must-not-be-forwarded",
+        "x-api-key": "caller-api-key-must-not-be-forwarded",
+        "x-research-worker-token": "scoped-research-worker-token",
+      },
+    }), researchEnv);
+    assert.equal(response.status, 200);
+    assert.equal(captured.headers.get("authorization"), "Bearer backend-api-token");
+    assert.equal(captured.headers.get("x-api-key"), null);
+    assert.equal(captured.headers.get("x-research-worker-token"), "scoped-research-worker-token");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("normal proxy requests do not receive the Worker backend API token", async () => {
+  const originalFetch = globalThis.fetch;
+  let captured;
+  globalThis.fetch = async input => {
+    captured = new Request(input);
+    return Response.json({ status: "ok" }, { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(request("/health"), env);
+    assert.equal(response.status, 200);
+    assert.equal(captured.headers.get("authorization"), null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("chunked request body is rejected before it is fully buffered", async () => {
   let cancelled = false;
   const stream = new ReadableStream({
