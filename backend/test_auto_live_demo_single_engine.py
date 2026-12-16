@@ -30,7 +30,7 @@ def test_real_ignores_the_demo_single_engine_switch(monkeypatch):
     assert main._demo_single_engine_allowed("real") is None
     reason = main._auto_live_flags("real")
     assert reason is not None
-    assert "Eight-engine live ensemble" in reason
+    assert "Seven-engine live ensemble" in reason
 
 
 def test_demo_switch_passes_the_ensemble_gate_for_an_approved_engine(monkeypatch):
@@ -50,7 +50,7 @@ def test_demo_switch_with_unapproved_engine_still_needs_the_ensemble(monkeypatch
     assert main._demo_single_engine_allowed("demo") is None
     reason = main._auto_live_flags("demo")
     assert reason is not None
-    assert "Eight-engine live ensemble" in reason
+    assert "Seven-engine live ensemble" in reason
 
 
 def test_demo_without_the_switch_still_needs_the_ensemble(monkeypatch):
@@ -60,7 +60,7 @@ def test_demo_without_the_switch_still_needs_the_ensemble(monkeypatch):
     _registry_not_ready(monkeypatch)
     reason = main._auto_live_flags("demo")
     assert reason is not None
-    assert "Eight-engine live ensemble" in reason
+    assert "Seven-engine live ensemble" in reason
 
 
 def test_demo_switch_off_value_is_treated_as_off(monkeypatch):

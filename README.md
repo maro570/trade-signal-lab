@@ -5,7 +5,7 @@
 ## النطاق المعتمد
 - الوسيط الوحيد: Exness؛ حساب Demo وReal محفوظان في ملفين مشفرين مستقلين، بمفتاحين مشتقين منفصلين من `TSL_EXNESS_CREDENTIALS_KEY`.
 - الفريمات المعتمدة: 1m و5m و15m و30m و1h و4h فقط؛ اليومي والأسبوعي والشهري مستبعدة.
-- المحركات الثمانية: Chronos Bolt Tiny، Chronos-2، Granite TTM R2، Kronos Mini، Toto 2.0-22M، Toto 2.0-4M، TiRex، Sundial Base 128M.
+- المحركات السبع المعتمدة: Chronos Bolt Tiny، Chronos-2، Granite TTM R2، Kronos Mini، Toto 2.0-22M، Toto 2.0-4M، TiRex.
 - طبقة الاستراتيجيات: ست عائلات OHLC؛ الدمج مع المحركات fail-closed وأي نقص أو تعارض ينتج WAIT.
 - التنفيذ اليدوي في الكود يدعم Demo وReal عبر مفاتيح مستقلة، وكلاهما مغلق افتراضيًا. التشغيل الآلي لا يُفتح قبل اكتمال بوابات الجاهزية.
 
@@ -21,7 +21,7 @@
 - مراجعات مشرف التشغيل تستخدم تعليمات تشغيل مخصصة لكل مزود مؤهل؛ لا يُعاد استخدام قالب مراجعة اتجاه السوق لتقييم جاهزية الخادم.
 
 ## تنظيم المكونات الاختيارية القديمة
-- ملفات متطلبات Moirai وTimesFM محفوظة داخل `backend/legacy/optional-model-requirements/` لأغراض البحث/التوافق فقط؛ المحركان غير نشطين ضمن قائمة المحركات الثمانية المعتمدة، ولا يدخلان في تشغيل الإنتاج.
+- ملفات متطلبات Moirai وTimesFM محفوظة داخل `backend/legacy/optional-model-requirements/` لأغراض البحث/التوافق فقط؛ المحركان غير نشطين ضمن قائمة المحركات السبع المعتمدة، ولا يدخلان في تشغيل الإنتاج.
 - `githup/workflows/` و`mt5/` وملفات Render القديمة أزيلت؛ مسار Android المعتمد داخل `.github/workflows/` والاستضافة المعتمدة Blitz.
 
 ## سجل تاريخي — حالة مثبتة حتى 2026-11-29
@@ -50,7 +50,7 @@
 - GitHub Actions: اختبارات Backend وResearch وAndroid تعمل تلقائيًا وفق مسارات الملفات المحددة في ملفات workflow داخل `.github/workflows/`. إصدار Android الموقّع يدوي فقط ويتطلب مفتاح التوقيع الأصلي؛ وAPK Debug مخصص للاختبار ولا يصلح كتحديث للتثبيت الحالي.
 - تفاصيل بوابات المحركات والتنفيذ: [docs/EXNESS_EIGHT_ENGINE_LIVE_READINESS_AR.md](docs/EXNESS_EIGHT_ENGINE_LIVE_READINESS_AR.md)
 - الأمن وترحيل المفاتيح وصيغة أخطاء API وحدود Rate Limit: [docs/SECURITY_AND_OPERATIONS_AR.md](docs/SECURITY_AND_OPERATIONS_AR.md)
-- تراخيص أوزان المحركات الثمانية: [docs/MODEL_LICENSES_AR.md](docs/MODEL_LICENSES_AR.md)
+- تراخيص أوزان المحركات السبع: [docs/MODEL_LICENSES_AR.md](docs/MODEL_LICENSES_AR.md)
 - مصدر إصدار Backend وAndroid المشترك: `backend/version.properties`
 - ملفات اعتماديات Python المثبتة بالبصمات: `backend/requirements.lock` و`backend/requirements-ml.lock` و`backend/requirements-vision.lock`؛ Docker يثبتها مع `--require-hashes`، ويفحص CI تطابقها مع ملفات الإدخال.
 
@@ -63,7 +63,7 @@
 - لا تفعّل \`LIVE_TRADING_DEMO_ENABLED\` أو \`LIVE_TRADING_REAL_ENABLED\` أو أعلام التشغيل الآلي لمجرد نجاح الاختبارات.
 - \`TSL_JOURNAL_PERSISTENT=true\` لا يُستخدم إلا بعد إثبات التخزين الدائم على الاستضافة؛ كود الخادم يمنع فتح مراكز جديدة عند غياب هذا الإثبات ويسمح بمسار الإغلاق.
 - احتفظ بـ `APP_CONFIG_TOKEN` حتى تتأكد من ترحيل ملفات Exness القديمة؛ عند ضبط `TSL_EXNESS_CREDENTIALS_KEY` ثم حفظ أي ملف حساب، تُقرأ الحزمة القديمة وتُكتب حسابات Demo وReal في ملفين مشفرين مستقلين تحت `TSL_DATA_DIR/exness_profiles/` (أو `TSL_EXNESS_PROFILE_DIR`). لا تحذف المفتاح القديم أو نسخة الحزمة القديمة قبل التحقق من الحسابين والنسخ الاحتياطي.
-- لا تُحمّل المحركات الثمانية معًا على خادم محدود الذاكرة؛ الاستدلال المتتابع هو المسار المعتمد.
+- لا تُحمّل المحركات السبع معًا على خادم محدود الذاكرة؛ الاستدلال المتتابع هو المسار المعتمد.
 - الإغلاق الآلي المعاكس مغلق افتراضيًا؛ لا تفعّل `LIVE_AUTO_EXIT_ON_OPPOSITE_SIGNAL` قبل اجتياز معايرة السوق واختبار دورة Demo.
 - لا توجد إعدادات تضمن الربح، ولا يجوز تجاوز أقفال الجاهزية.
 

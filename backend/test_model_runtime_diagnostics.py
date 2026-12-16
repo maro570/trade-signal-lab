@@ -98,14 +98,14 @@ def test_forecast_value_validation_rejects_non_positive_prices():
 
 def test_exact_active_eight_engine_artifacts_are_reported_without_claiming_inference():
     report = model_runtime_status()
-    rows = report["active_eight_engines"]
+    rows = report["active_seven_engines"]
     assert [row["id"] for row in rows] == [
         "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
-        "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m",
+        "toto_2_22m", "toto_2_4m", "tirex",
     ]
     assert all(row["inference_verified"] is False for row in rows)
     assert all(row["live_execution_enabled"] is False for row in rows)
-    assert "inference" in report["active_eight_engine_policy"].lower()
+    assert "inference" in report["active_seven_engine_policy"].lower()
 
 
 def test_missing_runtime_names_the_checkpoint_that_was_asked_for(tmp_path, monkeypatch):

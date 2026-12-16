@@ -19,7 +19,7 @@ from timeframe_catalog import TIMEFRAME_SECONDS, TIMEFRAMES
 
 SCHEMA_VERSION = 1
 
-# Minimum closed-candle window the eight-engine ensemble requires.
+# Minimum closed-candle window the seven-engine ensemble requires.
 MINIMUM_ENGINE_CANDLES = 512
 
 # Where each value the app needs comes from. The app renders this block in the

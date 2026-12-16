@@ -3,7 +3,7 @@ import engine_weight_learning as learning
 
 
 def _config():
-    return {"global": {"minimum_active_engines": 8, "maximum_dispersion_pct": 2.0},
+    return {"global": {"minimum_active_engines": 7, "maximum_dispersion_pct": 2.0},
             "engines": {key: {"enabled": True, "weight": 1.0, "timeframes": ["5m"]}
                         for key in learning.ENGINE_IDS}}
 
@@ -12,7 +12,7 @@ def test_no_engine_weight_changes_without_comparable_forward_evidence():
     current = _config()
     proposed, suggestions = learning.suggest_engine_weights([], current)
     assert proposed == current
-    assert len(suggestions) == 8
+    assert len(suggestions) == 7
     assert all(item["action"] == "hold_insufficient_comparable_forward_samples" for item in suggestions)
 
 

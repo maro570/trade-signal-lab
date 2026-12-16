@@ -17,7 +17,7 @@ INPUT_SOURCES = {
     "build_config", "user", "user_once", "server_only", "server_only_once",
 }
 ENGINES = ("chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
-           "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m")
+           "toto_2_22m", "toto_2_4m", "tirex")
 STRATEGIES = ("ema_directional_efficiency_trend", "donchian_atr_breakout",
               "bollinger_rsi_mean_reversion", "macd_roc_momentum",
               "volatility_expansion", "liquidity_sweep_reversal")

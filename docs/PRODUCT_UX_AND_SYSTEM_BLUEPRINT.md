@@ -19,7 +19,7 @@ Use the workflow ideas, not copied branding or layouts.
 
 Keep five primary bottom-navigation destinations on a phone; put secondary workspaces behind explicit in-page actions or the settings shortcut so the bottom bar does not become crowded.
 
-1. **Overview** — selected Exness account, connection freshness, balance/equity when verified, monitoring state, eight-engine readiness, current pipeline stage, latest signal, and highest-priority alert.
+1. **Overview** — selected Exness account, connection freshness, balance/equity when verified, monitoring state, seven-engine readiness, current pipeline stage, latest signal, and highest-priority alert.
 2. **Trades** — pending human approvals, open positions, pending orders, closed deals, history, and execution/reconciliation details. Always label Demo or Real at the top of the screen and on each record.
 3. **Performance** — strategy and engine evidence, cost-inclusive Demo outcomes, forecast accuracy, drawdown, expectancy, and learning proposal status. Never mix account modes in one metric.
 4. **AI workspace** — local model readiness, memory guard, inference activity, provider availability, selected response path, chat, and a clear identity for which source produced each answer.
@@ -35,7 +35,7 @@ Secondary workspaces:
 ### Overview
 - Compact header: connection state, last successful check, selected account mode, and refresh action.
 - Account summary must show unavailable values as unavailable, never as zero.
-- Pipeline progress uses named stages: backend → Exness data → candles validated → eight engines → six strategies → fusion/risk gates → proposal or WAIT.
+- Pipeline progress uses named stages: backend → Exness data → candles validated → seven engines → six strategies → fusion/risk gates → proposal or WAIT.
 - Progress is indeterminate while work is running; completed stages are not inferred from mere service reachability.
 - One primary action at a time. Demo monitoring is distinct from order approval; Real remains disabled until a separate explicit authorization flow.
 
@@ -44,7 +44,7 @@ Secondary workspaces:
 - Display candle freshness, validated candle count, and the exact engines/strategies that responded.
 - Show EMA 9/21/50, RSI 14, ATR 14 and only confirmed regular bullish/bearish divergence from the same completed Exness candles; mark warm-up values unavailable rather than zero.
 - Use the official Exness API as the market-data source. Do not add MediaProjection/OCR chart scraping as a parallel source when account-authorized candle data is available.
-- Eight-engine ensemble requires all eight engines and 512 validated closed candles. Any missing/failed engine means WAIT.
+- Seven-engine ensemble requires all seven engines and 512 validated closed candles. Any missing/failed engine means WAIT.
 - Show direction, rule confluence, disagreement, and reasons. Do not label raw scores as probabilities.
 - Separate market-data errors from empty trade history; no closed Demo deals is a normal empty state, not a critical failure.
 
@@ -101,7 +101,7 @@ Unknown provenance is not treated as Demo. A successful Cloudflare edge health p
 ## System integration boundaries
 
 - Exness is the only broker integration in scope.
-- Preserve exactly eight approved engines: chronos_bolt_tiny, chronos_2, granite_ttm_r2, kronos_mini, toto_2_22m, toto_2_4m, tirex, sundial_base_128m.
+- Preserve exactly seven approved engines: chronos_bolt_tiny, chronos_2, granite_ttm_r2, kronos_mini, toto_2_22m, toto_2_4m, tirex. sundial_base_128m is excluded: it cannot produce a valid forecast from real candles at any memory headroom.
 - Preserve exactly six strategy families: bollinger_rsi_mean_reversion, donchian_atr_breakout, ema_directional_efficiency_trend, liquidity_sweep_reversal, macd_roc_momentum, volatility_expansion.
 - Keep inference sequential and CPU-isolated within the existing memory budget; do not download or load additional large models without measured headroom.
 - Keep model weights, journals, research databases, reports, and user data on durable storage.

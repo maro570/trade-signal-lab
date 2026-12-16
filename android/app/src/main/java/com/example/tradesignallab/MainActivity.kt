@@ -2416,7 +2416,7 @@ private fun OperationalPipelineCard(
     val stages = listOf(
         Triple("الخادم", serverConnected, if (serverConnected) "متصل ويستجيب" else "بانتظار الاتصال"),
         Triple("Exness", brokerConnected, if (brokerConnected) "بيانات الوسيط متاحة" else "لم يثبت اتصال البيانات"),
-        Triple("المحركات", engineCount == 8, engineCount?.let { "$it من 8 محركات مسجلة" } ?: "لم يتم تحميل حالة المحركات"),
+        Triple("المحركات", engineCount == 7, engineCount?.let { "$it من 7 محركات مسجلة" } ?: "لم يتم تحميل حالة المحركات"),
         Triple("الاستراتيجيات", strategyCount == 6, strategyCount?.let { "$it من 6 عائلات محمّلة" } ?: "لم يتم تحميل إعدادات الاستراتيجيات"),
         Triple("آخر تحليل", analysisReady, if (analysisReady) "توجد نتيجة محفوظة في السجل" else "لم تُسجل نتيجة بعد")
     )

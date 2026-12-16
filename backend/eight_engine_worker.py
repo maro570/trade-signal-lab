@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Single-model worker for the eight approved local Exness research engines.
+"""Single-model worker for the seven approved local Exness research engines.
 
 Runs in the model's dedicated virtualenv and exits after one inference so memory is
 released before the next engine starts. It never downloads weights or places orders.
@@ -40,7 +40,7 @@ def run(payload):
     if timeframe not in TIMEFRAMES or not 1 <= horizon <= 12:
         raise ValueError("unsupported_timeframe_or_prediction_length")
     if len(candles) < 512:
-        raise ValueError("eight_engine_requires_512_candles")
+        raise ValueError("seven_engine_requires_512_candles")
     timestamps = [int(c.timestamp) for c in candles]
     if any(b <= a for a, b in zip(timestamps, timestamps[1:])):
         raise ValueError("candle_timestamps_not_strictly_increasing")
@@ -77,10 +77,10 @@ def run(payload):
         from ttm_research import run_ttm_forecast
         result = run_ttm_forecast(candles, timeframe, horizon)
         values = finite([row["forecast_close"] for row in result["forecast"]], horizon)
-    elif engine in {"kronos_mini", "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m"}:
+    elif engine in {"kronos_mini", "toto_2_22m", "toto_2_4m", "tirex"}:
         from foundation_models_research import run_foundation_forecast
         model_key = "kronos" if engine == "kronos_mini" else (
-            "tirex" if engine == "tirex" else "sundial" if engine == "sundial_base_128m" else "toto")
+            "tirex" if engine == "tirex" else "toto")
         result = run_foundation_forecast(model_key, candles, timeframe, horizon)
         values = finite([row["forecast_close"] for row in result["forecast"]], horizon)
     else:

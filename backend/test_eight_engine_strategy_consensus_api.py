@@ -37,7 +37,7 @@ def test_combined_consensus_runs_both_layers_and_never_sends_orders(monkeypatch)
         calls["engine_config_received"] = isinstance(engine_config, dict)
         engine_ids = (
             "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
-            "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m",
+            "toto_2_22m", "toto_2_4m", "tirex",
         )
         last_candle = candles[-1]
         candle_timestamp = int(last_candle.timestamp if hasattr(last_candle, "timestamp") else last_candle["timestamp"])
@@ -45,8 +45,8 @@ def test_combined_consensus_runs_both_layers_and_never_sends_orders(monkeypatch)
                   "candle_timestamp": candle_timestamp, "candle_count": 512,
                   "config_revision": int(engine_config.get("revision", 0)),
                   "finished_at": "2026-12-14T18:00:00+00:00"}
-        return {"complete": True, "engines_expected": 8, "engines_succeeded": 8,
-                "minimum_active_engines": 8, "active_engine_ids": list(engine_ids),
+        return {"complete": True, "engines_expected": 7, "engines_succeeded": 7,
+                "minimum_active_engines": 7, "active_engine_ids": list(engine_ids),
                 "engines": [{"engine_id": item, "source": dict(source)} for item in engine_ids],
                 "source": source, "execution": "research_only_no_orders_sent",
                 "failures": [], "research_direction": "BUY", "live_eligible": False}

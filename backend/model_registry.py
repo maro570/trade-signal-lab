@@ -7,7 +7,7 @@ from __future__ import annotations
 import importlib.util
 from typing import Any
 
-ACTIVE_EIGHT_ENGINES = [
+ACTIVE_SEVEN_ENGINES = [
 {"id":"chronos_bolt_tiny","name":"Chronos Bolt Tiny","environment":"chronos","checkpoint":"/app/data/models/chronos-bolt-tiny","license":"Apache-2.0","license_source":"https://huggingface.co/amazon/chronos-bolt-tiny"},
 {"id":"chronos_2","name":"Chronos-2","environment":"chronos","checkpoint":"/app/data/models/chronos-2","license":"Apache-2.0","license_source":"https://huggingface.co/amazon/chronos-2"},
 {"id":"granite_ttm_r2","name":"Granite TTM R2","environment":"granite","checkpoint":"/app/data/models/granite-ttm-r2","license":"Apache-2.0","license_source":"https://huggingface.co/ibm-granite/granite-timeseries-ttm-r2"},
@@ -15,8 +15,10 @@ ACTIVE_EIGHT_ENGINES = [
 {"id":"toto_2_22m","name":"Toto 2.0 22M","environment":"toto","checkpoint":"/app/data/models/toto-2.0-22m","license":"Apache-2.0","license_source":"https://huggingface.co/Datadog/Toto-2.0-22m"},
 {"id":"toto_2_4m","name":"Toto 2.0 4M","environment":"toto","checkpoint":"/app/data/models/toto-2.0-4m","license":"Apache-2.0","license_source":"https://huggingface.co/Datadog/Toto-2.0-4m"},
 {"id":"tirex","name":"TiRex","environment":"tirex","checkpoint":"/app/data/models/tirex","license":"NXAI Community License","license_source":"https://huggingface.co/NX-AI/TiRex","license_notice":"Commercial use by large enterprises has additional terms; review the license before redistribution or deployment."},
-{"id":"sundial_base_128m","name":"Sundial Base 128M","environment":"sundial","checkpoint":"/app/data/models/sundial-base-128m","license":"Apache-2.0","license_source":"https://huggingface.co/thuml/sundial-base-128m"},
 ]
+# sundial_base_128m was excluded from the approved set on 2026-12-16: it cannot
+# produce a valid forecast from real candles at any memory headroom inside the
+# 1.5 GiB container, so it is not listed as an active engine.
 
 OPTIONAL_COMPONENTS = [
     {"id":"regime_aware_strategy_engine","name":"Six-family regime-aware strategy signal engine",
@@ -30,7 +32,7 @@ OPTIONAL_COMPONENTS = [
     {"id":"moirai","name":"Salesforce Moirai 2.0-R-small","category":"time_series_foundation_model","status":"adapter_integrated_weights_unverified","packages":["uni2ts"],"endpoint":"POST /research/foundation-forecast","license":"Research-only model release; review model card/AUP","notes":"Lazy-loaded adapter; restricted to research evaluation only and excluded from the active execution ensemble."},
     {"id":"kronos","name":"Kronos-small financial K-line model","category":"time_series_foundation_model","status":"adapter_integrated_weights_unverified","packages":["model"],"endpoint":"POST /research/foundation-forecast","license":"MIT","notes":"OHLCV-specific lazy-loaded adapter; requires official Kronos source repository and tokenizer/model checkpoints."},
     {"id":"tirex","name":"NX-AI TiRex","category":"time_series_foundation_model","status":"adapter_integrated_weights_unverified","packages":["tirex"],"endpoint":"POST /research/foundation-forecast","license":"NX-AI Community License","notes":"Lazy-loaded local checkpoint adapter; Linux/macOS support and community license restrictions apply."},
-    {"id":"sundial","name":"THUML Sundial Base 128M","category":"time_series_foundation_model","status":"adapter_integrated_weights_unverified","packages":["transformers"],"endpoint":"POST /research/foundation-forecast","license":"Apache-2.0","notes":"Lazy-loaded Transformers adapter; model-specific generation output must pass finite-value validation."},
+    {"id":"sundial","name":"THUML Sundial Base 128M","category":"time_series_foundation_model","status":"excluded_from_active_ensemble","packages":["transformers"],"endpoint":"POST /research/foundation-forecast","license":"Apache-2.0","notes":"Excluded from the approved ensemble on 2026-12-16: a standalone run on real Exness candles returned a non-finite forecast in 16 s and its 1626 MB peak does not fit the 1.5 GiB container. Adapter remains reachable for research only."},
     {"id":"toto","name":"Datadog Toto 2.0-22M","category":"time_series_foundation_model","status":"adapter_integrated_weights_unverified","packages":["toto2"],"endpoint":"POST /research/foundation-forecast","license":"Apache-2.0","notes":"Lazy-loaded smallest Toto 2.0 checkpoint; requires Python 3.12+ and PyTorch 2.5+ per upstream documentation."},
     {"id":"moment","name":"MOMENT","category":"time_series_foundation_model","status":"research_catalog_only","packages":["momentfm"],"notes":"Not loaded; evaluate forecasting/anomaly tasks separately."},
     {"id":"granite_ttm","name":"IBM Granite TinyTimeMixer (TTM)","category":"time_series_foundation_model","status":"adapter_integrated_weights_unverified","packages":["tsfm_public"],"endpoint":"POST /research/ttm-forecast","license":"Apache-2.0 model card for granite-timeseries-ttm-r2; verify before redistribution","notes":"Lazy-loaded optional pretrained checkpoint with offline runtime preflight; 512-point context, CPU default, explicit z-score scaling; forecast-only research; no broker orders; real checkpoint inference remains unverified."},
@@ -56,16 +58,16 @@ def model_registry(ai_providers: dict[str, Any] | None = None) -> dict[str, Any]
         components.append(row)
     return {
         "components":components,
-        "active_eight_engine_ensemble":{
-            "engines":[{**item,"status":"synthetic_blitz_inference_passed_live_market_validation_pending",
-                        "execution_enabled":False} for item in ACTIVE_EIGHT_ENGINES],
+        "active_seven_engine_ensemble":{
+            "engines":[{**item,"status":"real_candle_blitz_inference_passed_live_market_validation_pending",
+                        "execution_enabled":False} for item in ACTIVE_SEVEN_ENGINES],
             "inference_pipeline_integrated":True,
             "inference_endpoint":"POST /research/eight-engine-ensemble",
             "process_isolation":"one dedicated virtualenv subprocess per engine; sequential CPU inference",
             "synthetic_blitz_inference_passed":True,
             "ready_for_live_execution":False,
-            "blocking_reason":"Eight-engine inference passed on synthetic candles on Blitz; Exness live-market evaluation, chronological out-of-sample calibration, transaction-cost validation, complete broker lifecycle/reconciliation, and sustained server stability remain unverified.",
-            "policy":"The pipeline can run research forecasts and build non-executable candidates only. It never enables live trading or sends broker requests; all eight forecasts must succeed before a consensus summary is emitted.",
+            "blocking_reason":"Seven-engine inference runs on Blitz; Exness live-market evaluation, chronological out-of-sample calibration, transaction-cost validation, complete broker lifecycle/reconciliation, and sustained server stability remain unverified.",
+            "policy":"The pipeline can run research forecasts and build non-executable candidates only. It never enables live trading or sends broker requests; all seven approved forecasts must succeed before a consensus summary is emitted.",
         },
         "ai_review_providers":ai_providers or {},
         "counts":{

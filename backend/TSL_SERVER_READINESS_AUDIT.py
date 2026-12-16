@@ -59,9 +59,15 @@ def main():
         report["checks"]["six_strategy_families"]={"pass":len(STRATEGIES)==6 and names==set(STRATEGIES),"count":len(names),"names":sorted(names)}
         if not report["checks"]["six_strategy_families"]["pass"]:
             raise RuntimeError("six_strategy_family_inventory_failed")
-        good={"engines_expected":8,"engines_succeeded":8,"minimum_active_engines":8,
-              "active_engine_ids":list(ENGINE_IDS),"complete":True,"failures":[],
-              "engines":[{"engine_id":x} for x in ENGINE_IDS],"research_direction":"BUY"}
+        approved=list(ENGINE_IDS)
+        source={"instrument":"EURUSD","timeframe":"1m","candle_timestamp":int(candles[-1]["timestamp"]),
+                "candle_count":512,"config_revision":0,"finished_at":now()}
+        good={"engines_expected":len(approved),"engines_succeeded":len(approved),
+              "minimum_active_engines":len(approved),"active_engine_ids":approved,
+              "complete":True,"failures":[],
+              "engines":[{"engine_id":x,"source":dict(source)} for x in approved],
+              "source":source,"live_eligible":False,"execution":"research_only_no_orders_sent",
+              "research_direction":"BUY"}
         aligned=fuse_research_decisions(good,{"direction":"BUY","market_regime":"trend","agreement_ratio":0.8,"score":5})
         blocked=fuse_research_decisions({**good,"complete":False}, {"direction":"BUY","market_regime":"trend"})
         report["checks"]["fusion_fail_closed"]={"pass":aligned["direction"]=="BUY" and blocked["direction"]=="WAIT","aligned":aligned["direction"],"incomplete":blocked["direction"]}
@@ -75,10 +81,10 @@ def main():
             save(report)
             print(json.dumps(report,ensure_ascii=False))
             return 4
-        report["checks"]["eight_engine_inference"]={"started":True,"expected":8}
+        report["checks"]["eight_engine_inference"]={"started":True,"expected":7}
         ensemble=run_eight_engine_ensemble(candles,"1m",prediction_length=3)
         report["engine_results"]=ensemble
-        report["checks"]["eight_engine_inference"]={"pass":ensemble.get("complete") is True and ensemble.get("engines_succeeded")==8,
+        report["checks"]["eight_engine_inference"]={"pass":ensemble.get("complete") is True and ensemble.get("engines_succeeded")==7,
             "succeeded":ensemble.get("engines_succeeded"),"failures":ensemble.get("failures",[])}
         if not report["checks"]["eight_engine_inference"]["pass"]:
             report["status"]="INCOMPLETE"
@@ -91,7 +97,7 @@ def main():
         report["finished_utc"]=now()
         save(report)
         print(json.dumps({"status":report["status"],"strategy_families":len(names),
-            "engines_passed":ensemble.get("engines_succeeded"),"engines_expected":8,
+            "engines_passed":ensemble.get("engines_succeeded"),"engines_expected":len(approved),
             "fusion":report["fusion_current"]["direction"],"live_ready":False,
             "broker_connection_attempted":False,"broker_orders_sent":False,"report":str(REPORT)},ensure_ascii=False))
         return 0 if report["status"]=="RESEARCH_PIPELINE_PASS_NOT_LIVE_READY" else 2

@@ -54,7 +54,7 @@ until a backend event consumer is connected and verified against the deployed Bl
 ## Central AI controller (added in this revision)
 
 `backend/central_ai_controller.py` is the coordination layer exposed to the server-local AI through
-`get_central_ai_controller_status` and `create_demo_learning_proposal`. It reads the eight-engine
+`get_central_ai_controller_status` and `create_demo_learning_proposal`. It reads the seven-engine
 and six-strategy versioned stores, Demo-only closed-trade attribution, and pending approval records.
 It can prepare a versioned strategy-parameter proposal only when the existing evidence gates qualify:
 minimum closed-trade count and observation period, comparable currency, positive net expectancy,
@@ -73,7 +73,7 @@ authorization. Real execution remains disabled.
 
 ## Existing approval workflow reuse and Android control-plane card
 
-The central controller is intentionally read-only. It exposes all eight engine
+The central controller is intentionally read-only. It exposes all seven engine
 configurations and comparable, resolved Demo forward-forecast evidence alongside
 the six strategy families and closed cost-inclusive Demo evidence. The Local AI
 system prompt explicitly directs it to consult this controller before discussing
@@ -102,7 +102,7 @@ learning proposal approval and from broker trade approval.
 The authenticated `POST /research/eight-engine-strategy-consensus` endpoint now
 delegates to `central_ai_controller.run_research_analysis`. The controller loads
 the revisioned engine and strategy configurations, passes the same closed-candle
-window and engine configuration into the sequential eight-engine runtime, evaluates
+window and engine configuration into the sequential seven-engine runtime, evaluates
 the six strategies against that same window, records forward-forecast observations,
 and fuses the two reports fail-closed. The response includes the controller name,
 configuration revisions, ensemble counts, and explicit research-only/no-broker

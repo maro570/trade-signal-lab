@@ -27,8 +27,9 @@ if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
 WINDOW = 512
-ENGINE_IDS = ("chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
-              "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m")
+# One source of truth for the approved engines; the backend module is already on
+# sys.path above, so a retired engine disappears from the harness with the rest.
+from engine_config_store import ENGINE_IDS
 STRATEGY_IDS = ("ema_directional_efficiency_trend", "donchian_atr_breakout",
                 "bollinger_rsi_mean_reversion", "macd_roc_momentum",
                 "volatility_expansion", "liquidity_sweep_reversal")

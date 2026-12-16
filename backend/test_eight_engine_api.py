@@ -33,7 +33,7 @@ def test_eight_engine_research_endpoint_never_claims_execution(monkeypatch):
 
     def fake_run(candles, timeframe, prediction_length, engine_config=None):
         captured.update(count=len(candles), timeframe=timeframe, horizon=prediction_length)
-        return {"complete": True, "engines_succeeded": 8, "live_eligible": False,
+        return {"complete": True, "engines_succeeded": 7, "live_eligible": False,
                 "research_direction": "WAIT", "execution": "research_only_no_orders_sent"}
 
     monkeypatch.setenv("APP_CONFIG_TOKEN", "b" * 40)
