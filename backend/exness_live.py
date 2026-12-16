@@ -132,7 +132,7 @@ class ExnessLiveClient(ExnessReadOnlyClient):
 
     def open_position(self, instrument: str, side: str, volume: str,
                       idempotency_key: str, stop_loss_price: str,
-                      take_profit_price: str) -> dict[str, Any]:
+                      take_profit_price: str, hard_cap: Decimal | None = None) -> dict[str, Any]:
         if not re.fullmatch(r"[A-Za-z0-9._-]{1,11}", instrument):
             raise ValueError("Invalid instrument")
         if side not in {"buy", "sell"}:
@@ -143,7 +143,12 @@ class ExnessLiveClient(ExnessReadOnlyClient):
         conditions = self.read_instrument_conditions(instrument)
         if conditions.get("trade_mode") != "enabled":
             raise ValueError("Exness reports that trading is disabled for this instrument")
-        validate_instrument_volume(volume, conditions)
+        # The caller passes the cap for the account it is submitting to. Without one the
+        # function's own conservative default applies, which is the real-account ceiling.
+        if hard_cap is None:
+            validate_instrument_volume(volume, conditions)
+        else:
+            validate_instrument_volume(volume, conditions, hard_cap=hard_cap)
         validate_price_precision("stop_loss_price", stop_loss_price, conditions)
         validate_price_precision("take_profit_price", take_profit_price, conditions)
         path = f"/v1/trading/accounts/{self.account_id}/positions"

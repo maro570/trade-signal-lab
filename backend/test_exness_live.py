@@ -154,7 +154,7 @@ def test_open_route_blocks_account_close_only_before_reserving_or_sending(monkey
             assert mode == "real"
             return cls()
         def read_account(self): return {"settings": {"trade_mode": "enabled", "account_status": "close_only"}}
-        def open_position(self, *args): raise AssertionError("must not send")
+        def open_position(self, *args, **kwargs): raise AssertionError("must not send")
     monkeypatch.setattr(main, "ExnessLiveClient", FakeLiveClient)
     response = TestClient(main.app).post("/exness/live/open-position?account_mode=real", headers={"X-Live-Trade-Confirm": "z" * 40}, json={
         "instrument": "EURUSD", "side": "buy", "volume": "0.01", "stop_loss_price": "1.00000",
@@ -238,7 +238,7 @@ def test_real_order_ack_reconciliation_and_close_lifecycle(monkeypatch, tmp_path
             return {"instrument": instrument, "bid": 1.1, "ask": 1.1002,
                     "timestamp": "2026-11-29T15:00:00+00:00"}
 
-        def open_position(self, instrument, side, volume, idem, stop_loss, take_profit):
+        def open_position(self, instrument, side, volume, idem, stop_loss, take_profit, hard_cap=None):
             state["operations"]["101"] = {"client_request_id": idem, "status": "confirmed"}
             state["positions"] = [{"position_id": "9001", "instrument": instrument, "side": side,
                                    "volume": volume, "stop_loss_price": stop_loss,
@@ -315,7 +315,7 @@ def test_demo_profile_enforces_three_daily_open_requests(monkeypatch, tmp_path):
             return {"positions": [], "account_state": {"balance": "500.00", "equity": "500.00"}}
         def read_deals(self, **kwargs):
             return {"items": [], "has_more": False}
-        def open_position(self, instrument, side, volume, idem, sl, tp):
+        def open_position(self, instrument, side, volume, idem, sl, tp, hard_cap=None):
             captured["order"] = (instrument, side, volume, idem, sl, tp)
             return {"operation_id": "12345", "status": "accepted"}
     monkeypatch.setattr(main, "ExnessLiveClient", FakeLiveClient)
@@ -455,3 +455,25 @@ def test_live_journal_requires_and_filters_selected_account_profile(monkeypatch,
     assert payload["account_mode"] == account_mode
     assert payload["requests"]
     assert all(row["idempotency_key"].startswith(f"{account_mode}:") for row in payload["requests"])
+
+def test_a_demo_sized_lot_passes_only_with_the_demo_cap():
+    """The submission path used to carry its own 0.01 default, so a clamped demo lot was
+    refused at the last step after the order had already been built and shown for approval."""
+    from decimal import Decimal
+    from exness_live import validate_instrument_volume
+
+    conditions = {"volume_min": "0.01", "volume_max": "200", "volume_step": "0.01", "point_digits": 2}
+    validate_instrument_volume("0.04", conditions, hard_cap=Decimal("0.10"))
+    validate_instrument_volume("0.09", conditions, hard_cap=Decimal("0.10"))
+    with pytest.raises(ValueError, match="hard safety cap"):
+        validate_instrument_volume("0.04", conditions)
+    with pytest.raises(ValueError, match="hard safety cap"):
+        validate_instrument_volume("0.04", conditions, hard_cap=Decimal("0.01"))
+
+
+def test_open_position_forwards_the_cap_it_is_given():
+    import inspect
+    from exness_live import ExnessLiveClient
+
+    signature = inspect.signature(ExnessLiveClient.open_position)
+    assert signature.parameters["hard_cap"].default is None

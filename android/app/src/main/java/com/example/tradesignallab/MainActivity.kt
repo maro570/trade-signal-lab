@@ -2016,11 +2016,18 @@ private fun TradeDashboard() {
                                 .orEmpty()
                     )
                     candidate.optString("volume_clamped").takeIf { it == "minimum" || it == "cap" }?.let { clamped ->
+                        // The clamp is the difference between the number he typed and the money
+                        // that actually goes on the line, so it leads the dialog, not trails it.
                         Text(
-                            "طلبت ${candidate.optString("requested_notional")} ${candidate.optString("account_currency")}، " +
-                                "والأداة تقبل من ${candidate.optString("volume_min")} إلى ${candidate.optString("volume_cap")} لوت، " +
-                                "فالطلب اتحسب على ${candidate.optString("volume")} لوت (الحد ${if (clamped == "minimum") "الأدنى" else "الأقصى"}).",
-                            style = MaterialTheme.typography.bodySmall,
+                            if (clamped == "minimum")
+                                "تنبيه: طلبت ${candidate.optString("requested_notional")} ${candidate.optString("account_currency")}، " +
+                                    "لكن الحد الأدنى للأداة يفتح صفقة بقيمة ${candidate.optString("notional")} ${candidate.optString("account_currency")} " +
+                                    "(${candidate.optString("volume")} لوت). اللي بتوافق عليه هو القيمة دي."
+                            else
+                                "تنبيه: طلبت ${candidate.optString("requested_notional")} ${candidate.optString("account_currency")}، " +
+                                    "لكن سقف الحساب يسمح بـ ${candidate.optString("volume_cap")} لوت، فالطلب اتحسب على ${candidate.optString("notional")} ${candidate.optString("account_currency")}.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
                             color = Color(0xFFFFC36B),
                         )
                     }

@@ -2038,7 +2038,7 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
             )
             result = client.open_position(req.instrument, req.side, req.volume,
                                           req.idempotency_key, req.stop_loss_price,
-                                          req.take_profit_price)
+                                          req.take_profit_price, hard_cap=max_volume)
             update_request(journal_key, "accepted", str(result["operation_id"]), "ACK accepted; final result pending")
         except (ExnessAPIError, ValueError) as exc:
             state = "unknown" if isinstance(exc, ExnessAPIError) and "outcome is unknown" in str(exc).lower() else "rejected"
@@ -3123,7 +3123,8 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
     levels = auto_live.compute_levels(candidate["direction"], candle_rows, digits)
     if abs(float(levels["entry"]) - float(candidate["reference_price"])) > max(float(candidate["strategy_atr"]) * 0.25, 10 ** (-digits)):
         raise ValueError("candidate_reference_price_mismatch")
-    configured_cap = _configured_live_volume_cap(str(candidate.get("account_mode") or state.get("account_mode") or "demo"))
+    # Unknown account means real, the same conservative reading the cap itself uses.
+    configured_cap = _configured_live_volume_cap(str(candidate.get("account_mode") or state.get("account_mode") or "real"))
     sized = auto_live.size_position(
         state.get("position_value", ""), levels["entry"], conditions, currency,
         hard_cap=str(configured_cap),
@@ -3877,7 +3878,9 @@ def exness_live_auto_status(account_mode: str | None = None):
                           "monitoring": "continuous_read_only_reconciliation_and_broker_sl_tp_verification"},
             "automatic_opposite_signal_exit_enabled": os.getenv("LIVE_AUTO_EXIT_ON_OPPOSITE_SIGNAL", "false").strip().lower() == "true",
             "pending_candidate": (json.loads(st["pending_candidate"]) if st.get("pending_candidate") else None),
-            "limits": {"max_volume": "0.01", "max_open_positions": 1, "max_daily_orders": None,
+            "limits": {"max_volume": str(_configured_live_volume_cap(st.get("account_mode") or "real")),
+                       "max_volume_by_account": {mode: str(_configured_live_volume_cap(mode)) for mode in DEFAULT_VOLUME_CAP},
+                       "max_open_positions": 1, "max_daily_orders": None,
                        "app_daily_analysis_request_cap": None, "app_daily_order_request_cap": (_live_daily_open_limit() or None),
                        "max_daily_loss_pct": _live_daily_loss_limit()},
             "demo_auto_allowed": _auto_live_flags("demo") is None,
