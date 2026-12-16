@@ -1,3 +1,10 @@
+## Android 1.34.33 / arming never blocked by notifications, and a sweep estimate that is measured
+- Arming posts the start request even when POST_NOTIFICATIONS is denied: the permission is asked for, and a denial becomes a warning line on the card instead of a refusal that never reached the server.
+- The arm step is `ArmAttempt`, with a test that posts with the permission denied, which is the case that reached the user twice tonight.
+- A cycle that ends in a consensus wait now records how long it took, so `estimated_sweep_minutes` is a measurement instead of a permanent null.
+- Bump to 1.34.33 (versionCode 96) so this build installs over 1.34.32 / 95 rather than sharing its version code.
+- No trading behaviour changes: nothing arms by itself, Real stays locked, and the readiness flag stays unset.
+
 ## Android 1.34.32 / one language per sentence, and a dot that tells the truth
 - Say the account mode in Arabic everywhere it appears in a sentence: the arming hint, the status line, the account-switch notice, the trades and signals lines, the settings file card, the analysis screens and the sync controls. Arabic and Latin run in opposite directions, so a Latin word dropped mid-sentence reordered the words around it. The English copy stays only where it is the whole label or a product name, such as Exness, OHLC or TSL_API_TOKEN.
 - The monitor dot is muted when the monitor is stopped or its state is not yet known, green only when it is running and the last server check succeeded, and red when it is running and the check failed. A stopped monitor showing green was the bug.
