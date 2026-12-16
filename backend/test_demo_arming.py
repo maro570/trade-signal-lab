@@ -127,3 +127,53 @@ def test_real_policy_change_still_needs_the_token():
     response = _client().post("/exness/live/auto/approval-mode",
                               json={"require_trade_approval": True, "account_mode": "real", "confirm": True})
     assert response.status_code == 403
+
+
+def test_arming_records_the_scan_slot_count_not_the_instrument_count(tmp_path, monkeypatch):
+    """A sweep is one slot per instrument per frame, so the status must count slots.
+
+    Storing the instrument count made the status report 11 slots and a five-minute
+    sweep for a curated list that is really 44 slots.
+    """
+    import auto_live
+    import main
+    from fastapi.testclient import TestClient
+    from timeframe_catalog import TIMEFRAMES
+
+    monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "slots.db"))
+    monkeypatch.setenv("APP_CONFIG_TOKEN", "u" * 40)
+    monkeypatch.setattr(main, "_auto_live_flags", lambda mode: None)
+    monkeypatch.setattr(
+        main, "exness_profile_status",
+        lambda: {"demo": {"configured": True}, "real": {"configured": False}},
+    )
+
+    class FakeReadClient:
+        @classmethod
+        def from_profile(cls, mode):
+            return cls()
+
+        def read_account(self):
+            return {"settings": {"currency": "USD", "trade_mode": "enabled",
+                                 "account_status": "active"}}
+
+        def read_snapshot(self):
+            return {"account_state": {"balance": "1000.00", "equity": "1000.00"}}
+
+        def read_deals(self, **kwargs):
+            return {"items": [], "has_more": False}
+
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", FakeReadClient)
+    monkeypatch.setattr(main, "_auto_scan_universe",
+                        lambda client, mode: ["EURUSD", "GBPUSD", "XAUUSD"])
+    response = TestClient(main.app).post(
+        "/exness/live/auto/start",
+        headers={"X-Live-Trade-Confirm": "u" * 40},
+        json={"account_mode": "demo", "instrument": "EURUSD", "timeframe": "5m",
+              "scan_all_assets": True, "confirm": True},
+    )
+    assert response.status_code == 200, response.text
+    expected_slots = 3 * len(TIMEFRAMES)
+    assert auto_live.get_state()["scan_total"] == str(expected_slots)
+    assert response.json()["scan_scope"]["scan_slots"] == expected_slots
+    auto_live.halt("test_cleanup")
