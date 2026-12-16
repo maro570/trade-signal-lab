@@ -3453,6 +3453,19 @@ def _auto_live_cycle_for_active_account() -> dict:
             instrument, timeframe = scan_pairs[cursor]
             scan_context.update({"cursor": cursor, "total": len(scan_pairs)})
             auto_live.set_state(scan_total=len(scan_pairs), scan_cursor=cursor)
+            from scan_universe import slot_is_due
+            try:
+                seen_cursors = json.loads(st.get("scan_candle_cursors", "{}"))
+                if not isinstance(seen_cursors, dict):
+                    seen_cursors = {}
+            except (TypeError, ValueError):
+                seen_cursors = {}
+            last_evaluated = int(seen_cursors.get(f"{instrument}|{timeframe}", 0) or 0)
+            if not slot_is_due(timeframe, last_evaluated, time.time()):
+                # This frame cannot have closed a candle since it was last looked at, so
+                # there is nothing to fetch: spend the slot on the next pair instead.
+                return done("WAIT", "no_new_closed_candle_for_scanned_market",
+                            last_evaluated, advance=True)
         try:
             candles = _auto_live_candles(client, instrument, timeframe, count=513)
         except ExnessAPIError as exc:

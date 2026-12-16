@@ -16,6 +16,8 @@ import os
 import re
 from typing import Iterable
 
+from timeframe_catalog import TIMEFRAME_SECONDS
+
 SCAN_UNIVERSE_ENV = "LIVE_AUTO_SCAN_UNIVERSE"
 SCAN_BATCH_ENV = "LIVE_AUTO_SCAN_BATCH"
 
@@ -60,6 +62,34 @@ def scan_batch_per_cycle() -> int:
     if value < 1:
         return 1
     return min(MAX_SCAN_BATCH, value)
+
+
+def newest_closed_candle_ts(timeframe: str, now_epoch: float) -> int | None:
+    """Open time of the newest candle of [timeframe] that can have closed by now.
+
+    Exness frames open on whole multiples of their interval, so the newest candle that
+    can have closed is the one that opened at the boundary before the one now running.
+    Returns None for a frame this app does not scan.
+    """
+    interval = TIMEFRAME_SECONDS.get(timeframe)
+    if not interval:
+        return None
+    return int(now_epoch) // interval * interval - interval
+
+
+def slot_is_due(timeframe: str, last_evaluated_ts: int, now_epoch: float) -> bool:
+    """Whether a scan slot can have a new closed candle since it was last evaluated.
+
+    A slot whose frame has not closed a candle since the last evaluation cannot produce
+    a decision, and once a sweep got shorter than the slowest frame, most of a sweep was
+    spent fetching candles only to discover that. This answers the question from the wall
+    clock, before the fetch. An unknown frame, or a slot never evaluated, is always due,
+    so a pair is never skipped on a guess.
+    """
+    newest = newest_closed_candle_ts(timeframe, now_epoch)
+    if newest is None:
+        return True
+    return int(last_evaluated_ts or 0) < newest
 
 
 def select_scan_universe(available: Iterable[str], mode: str) -> tuple[list[str], list[str]]:
