@@ -234,7 +234,7 @@ class AnalyzeRequest(BaseModel):
     @model_validator(mode="after")
     def validate_request(self):
         if self.timeframe not in INTERVALS:
-            raise ValueError("Supported timeframes: 1m, 5m, 15m, 30m, 1h, 4h")
+            raise ValueError(f"Supported timeframes: {', '.join(TIMEFRAMES)}")
         if self.mode not in {"forex", "fixed_time"}:
             raise ValueError("mode must be forex or fixed_time")
         if self.account_mode not in {"demo", "real"}:
@@ -336,7 +336,7 @@ class VisionReconstructionRequest(BaseModel):
         if not self.capture_confirmed:
             raise ValueError("User screen-capture consent is required")
         if self.timeframe not in INTERVALS:
-            raise ValueError("Supported timeframes: 1m, 5m, 15m, 30m, 1h, 4h")
+            raise ValueError(f"Supported timeframes: {', '.join(TIMEFRAMES)}")
         return self
 
 
@@ -1119,7 +1119,7 @@ def exness_execution_cost_diagnostics(
         raise HTTPException(status_code=422, detail="account_mode must be demo or real")
     timeframe_map = EXNESS_CANDLE_TIMEFRAMES
     if timeframe not in timeframe_map:
-        raise HTTPException(status_code=422, detail="timeframe must be one of 1m, 5m, 15m, 30m, 1h or 4h")
+        raise HTTPException(status_code=422, detail=f"timeframe must be one of {', '.join(TIMEFRAMES)}")
     if not 120 <= candle_count <= 1000 or not 1 <= deal_limit <= 200:
         raise HTTPException(status_code=422, detail="candle_count must be 120..1000 and deal_limit 1..200")
     if not from_time:
@@ -2540,7 +2540,7 @@ def exness_api_analyze(instrument: str, timeframe: str, start: str,
     """
     timeframe_map = EXNESS_CANDLE_TIMEFRAMES
     if timeframe not in timeframe_map:
-        raise HTTPException(status_code=422, detail="Supported analysis timeframes: 1m, 5m, 15m, 30m, 1h, 4h")
+        raise HTTPException(status_code=422, detail=f"Supported analysis timeframes: {', '.join(TIMEFRAMES)}")
     if mode not in {"forex", "fixed_time"}:
         raise HTTPException(status_code=422, detail="mode must be forex or fixed_time")
     if not isinstance(count, int) or count < 60 or count > 1000:
@@ -3610,7 +3610,7 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
                            x_live_trade_confirm: str = Header(default="", alias="X-Live-Trade-Confirm")):
     if req.account_mode not in {"demo", "real"}:
         raise HTTPException(422, "Select the saved Exness Demo or Real account profile")
-    if req.timeframe not in auto_live.INTERVALS: raise HTTPException(422, "Supported timeframes: 1m, 5m, 15m, 30m, 1h, 4h")
+    if req.timeframe not in auto_live.INTERVALS: raise HTTPException(422, f"Supported timeframes: {', '.join(TIMEFRAMES)}")
     if not _live_confirmation_matches(x_live_trade_confirm):
         raise HTTPException(403, "Explicit live-trade confirmation is required")
     if not exness_profile_status().get(req.account_mode, {}).get("configured"):
@@ -3710,7 +3710,7 @@ def exness_live_auto_research_start(
     if req.account_mode not in {"demo", "real"}:
         raise HTTPException(422, "Select the saved Exness Demo or Real profile")
     if req.timeframe not in auto_live.INTERVALS:
-        raise HTTPException(422, "Supported timeframes: 1m, 5m, 15m, 30m, 1h, 4h")
+        raise HTTPException(422, f"Supported timeframes: {', '.join(TIMEFRAMES)}")
     if not exness_profile_status().get(req.account_mode, {}).get("configured"):
         raise HTTPException(422, f"{req.account_mode} Exness profile is not configured")
     resume = _auto_live_resume_fields(req.account_mode, req.instrument, req.timeframe,
@@ -6830,7 +6830,7 @@ class SignalSafetyRequest(BaseModel):
     @model_validator(mode="after")
     def validate_signal_safety(self):
         if self.timeframe not in INTERVALS:
-            raise ValueError("Supported timeframes: 1m, 5m, 15m, 30m, 1h, 4h")
+            raise ValueError(f"Supported timeframes: {', '.join(TIMEFRAMES)}")
         if self.direction not in {"CALL", "PUT", "BUY", "SELL", "WAIT"}:
             raise ValueError("Unsupported direction")
         if self.market_class not in {"unverified", "real_market", "otc", "composite"}:

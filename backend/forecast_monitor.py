@@ -12,7 +12,10 @@ import sqlite3
 import time
 from pathlib import Path
 from typing import Any
-from timeframe_catalog import TIMEFRAME_SECONDS
+from timeframe_catalog import TIMEFRAME_SECONDS, TIMEFRAMES
+
+# Built from the catalog so a query can never ask for a frame that no longer exists.
+_TIMEFRAME_SQL_IN = ",".join("'%s'" % frame for frame in TIMEFRAMES)
 
 DEFAULT_DB = Path(__file__).parent / "data" / "forecast_monitor.sqlite3"
 
@@ -69,7 +72,7 @@ def research_snapshot(limit: int = 10000, max_age_days: int = 365) -> dict[str, 
                     FROM forecast_observations
                     WHERE actual_close IS NOT NULL AND ensemble_complete=1
                       AND account_mode IN ('demo','real')
-                      AND timeframe IN ('1m','5m','15m','30m','1h','4h')
+                      AND timeframe IN (""" + _TIMEFRAME_SQL_IN + """)
                       AND COALESCE(resolved_at,created_at) >= ?
                     ORDER BY COALESCE(target_timestamp,resolved_at,created_at) DESC
                     LIMIT ?"""

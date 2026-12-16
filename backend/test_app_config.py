@@ -43,7 +43,7 @@ def test_payload_is_stable_and_marks_itself_secret_free():
     assert payload["schema"] == SCHEMA_VERSION
     assert payload["secrets_included"] is False
     assert payload["server_time_utc"] == "2026-12-16T09:30:00Z"
-    assert payload["market"]["timeframes"] == ["1m", "5m", "15m", "30m", "1h", "4h"]
+    assert payload["market"]["timeframes"] == ["1m", "5m", "15m", "1h"]
     assert payload["research"]["engines"] == list(ENGINES)
     assert payload["research"]["strategies"] == list(STRATEGIES)
     assert payload["ai"]["providers"] == [
@@ -117,7 +117,7 @@ def test_config_route_returns_the_payload_without_credentials():
     assert response.status_code == 200
     body = response.json()
     assert body["secrets_included"] is False
-    assert body["market"]["timeframes"] == ["1m", "5m", "15m", "30m", "1h", "4h"]
+    assert body["market"]["timeframes"] == ["1m", "5m", "15m", "1h"]
     assert set(body["accounts"]) == {"demo", "real"}
     body_without_inputs = dict(body)
     body_without_inputs.pop("app_inputs")
