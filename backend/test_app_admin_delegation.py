@@ -65,21 +65,25 @@ def test_admin_route_accepts_app_key_when_delegation_is_on(monkeypatch):
 
 
 EXCLUDED_ROUTES = (
-    ("/exness/api/configure", {}),
-    ("/exness/accounts/demo/configure", {}),
-    ("/ai/configure", {}),
-    ("/ai/supervisor/workflows/run-1/approval", {}),
-    ("/ai/supervisor/optimization/decision", {"proposal_id": "p" * 32, "confirm": True}),
+    ("post", "/exness/api/configure", {}),
+    ("post", "/exness/accounts/demo/configure", {}),
+    ("post", "/ai/configure", {}),
+    ("post", "/ai/supervisor/workflows/run-1/approval", {}),
+    ("post", "/ai/supervisor/optimization/decision", {"proposal_id": "p" * 32, "confirm": True}),
+    ("put", "/research/engine-config", {}),
+    ("post", "/research/engine-config/rollback", {}),
+    ("put", "/research/strategy-config", {}),
+    ("post", "/research/strategy-config/rollback", {}),
 )
 
 
-@pytest.mark.parametrize("path,body", EXCLUDED_ROUTES)
-def test_delegated_caller_is_refused_on_credential_key_and_approval_routes(monkeypatch, path, body):
+@pytest.mark.parametrize("method,path,body", EXCLUDED_ROUTES)
+def test_delegated_caller_is_refused_on_credential_key_weight_and_approval_routes(monkeypatch, method, path, body):
     """The app key ships in every APK; it must never become admin over these."""
     monkeypatch.setenv("TSL_ADMIN_TOKEN", ADMIN)
     monkeypatch.setenv("TSL_APP_DELEGATED_ADMIN", "true")
-    response = _client().post(path, json=body)
-    assert response.status_code in {401, 403}, f"{path} accepted a delegated caller: {response.status_code}"
+    response = getattr(_client(), method)(path, json=body)
+    assert response.status_code in {401, 403}, f"{method.upper()} {path} accepted a delegated caller: {response.status_code}"
 
 
 def test_the_server_admin_token_still_reaches_excluded_routes(monkeypatch):
@@ -93,5 +97,10 @@ def test_capabilities_name_the_excluded_routes(monkeypatch):
     monkeypatch.setenv("TSL_APP_DELEGATED_ADMIN", "true")
     capabilities = _client().get("/app/config").json()["capabilities"]
     assert capabilities["server_admin_delegation"] is True
-    assert "/exness/api/configure" in capabilities["server_admin_delegation_excludes"]
-    assert "/ai/configure" in capabilities["server_admin_delegation_excludes"]
+    excludes = capabilities["server_admin_delegation_excludes"]
+    assert "POST /exness/api/configure" in excludes
+    assert "POST /ai/configure" in excludes
+    assert "PUT /research/engine-config" in excludes
+    assert "PUT /research/strategy-config" in excludes
+    assert "POST /research/engine-config/rollback" in excludes
+    assert "POST /research/strategy-config/rollback" in excludes

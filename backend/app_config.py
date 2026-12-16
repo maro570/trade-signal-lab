@@ -48,15 +48,20 @@ _SECRET_KEY_EXEMPT = {"secrets_included"}
 _SECRET_KEY_EXEMPT_BRANCHES = {"app_inputs"}
 
 
-# Routes that app-key delegation must never reach: they write broker credentials,
-# write provider keys, or change approval state. They keep requiring the server's own
-# admin token even when TSL_APP_DELEGATED_ADMIN is on.
+# Routes that app-key delegation must never reach: they write broker credentials, write
+# provider keys, rewrite the engine or strategy weights behind every signal, or change
+# approval state. They keep requiring the server's own admin token even when
+# TSL_APP_DELEGATED_ADMIN is on.
 DELEGATION_EXCLUDED_ROUTES = (
-    "/exness/api/configure",
-    "/exness/accounts/{account_mode}/configure",
-    "/ai/configure",
-    "/ai/supervisor/workflows/{run_id}/approval",
-    "/ai/supervisor/optimization/decision",
+    "POST /exness/api/configure",
+    "POST /exness/accounts/{account_mode}/configure",
+    "POST /ai/configure",
+    "POST /ai/supervisor/workflows/{run_id}/approval",
+    "POST /ai/supervisor/optimization/decision",
+    "PUT /research/engine-config",
+    "POST /research/engine-config/rollback",
+    "PUT /research/strategy-config",
+    "POST /research/strategy-config/rollback",
 )
 
 

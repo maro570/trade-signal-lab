@@ -4972,7 +4972,7 @@ def get_strategy_config_history(limit: int = 30, account_mode: str = "demo",
 async def update_strategy_config(request: Request, account_mode: str = "demo",
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     """Save an explicit, authenticated user edit to research-only strategy controls."""
-    _require_supervisor_admin(x_admin_token)
+    _require_supervisor_admin(x_admin_token, allow_delegation=False)
     if account_mode not in {"demo", "real"}:
         raise HTTPException(422, "account_mode must be demo or real")
     try:
@@ -4995,7 +4995,7 @@ async def update_strategy_config(request: Request, account_mode: str = "demo",
 @app.post("/research/strategy-config/rollback")
 async def rollback_strategy_config(request: Request, account_mode: str = "demo",
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    _require_supervisor_admin(x_admin_token)
+    _require_supervisor_admin(x_admin_token, allow_delegation=False)
     if account_mode not in {"demo", "real"}:
         raise HTTPException(422, "account_mode must be demo or real")
     try:
@@ -6587,7 +6587,7 @@ def get_engine_config_history(limit: int = 30, account_mode: str = "demo",
 async def update_engine_config(request: Request, account_mode: str = "demo",
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     """Save explicit, authenticated research-only engine weights and timeframe coverage."""
-    _require_supervisor_admin(x_admin_token)
+    _require_supervisor_admin(x_admin_token, allow_delegation=False)
     if account_mode not in {"demo", "real"}:
         raise HTTPException(422, "account_mode must be demo or real")
     try:
@@ -6608,7 +6608,7 @@ async def update_engine_config(request: Request, account_mode: str = "demo",
 @app.post("/research/engine-config/rollback")
 async def rollback_engine_config(request: Request, account_mode: str = "demo",
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    _require_supervisor_admin(x_admin_token)
+    _require_supervisor_admin(x_admin_token, allow_delegation=False)
     if account_mode not in {"demo", "real"}:
         raise HTTPException(422, "account_mode must be demo or real")
     try:
