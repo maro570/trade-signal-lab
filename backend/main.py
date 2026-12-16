@@ -2724,6 +2724,110 @@ def _live_daily_loss_limit() -> float:
     return min(2.0, configured)
 
 
+_DEMO_SINGLE_ENGINE_SWITCH = "LIVE_AUTO_DEMO_SINGLE_ENGINE"
+_DEMO_SINGLE_ENGINE_ID_SWITCH = "LIVE_AUTO_DEMO_ENGINE"
+
+
+def _demo_single_engine_allowed(account_mode: str) -> Optional[str]:
+    """The one approved engine that may drive Demo automatic execution.
+
+    This is the only path that lets Demo run without the full eight-engine
+    batch. It never applies to Real: any mode other than demo gets None, so the
+    ensemble requirement below still decides Real. It needs both
+    LIVE_AUTO_DEMO_SINGLE_ENGINE=true and LIVE_AUTO_DEMO_ENGINE naming an engine
+    in the approved set; anything else leaves the ensemble gate in force.
+    """
+    if account_mode != "demo":
+        return None
+    if os.getenv(_DEMO_SINGLE_ENGINE_SWITCH, "false").strip().lower() != "true":
+        return None
+    engine_id = os.getenv(_DEMO_SINGLE_ENGINE_ID_SWITCH, "").strip()
+    if not engine_id:
+        return None
+    from decision_fusion import APPROVED_ENGINE_IDS
+    return engine_id if engine_id in APPROVED_ENGINE_IDS else None
+
+
+def _run_demo_single_engine(engine_id: str, candles: list, timeframe: str,
+                            instrument: str) -> dict:
+    """Run exactly one approved engine and report it in ensemble shape.
+
+    Demo only. The record says plainly that one engine ran, so nothing
+    downstream can mistake it for an eight-engine ensemble.
+    """
+    from eight_engine_runtime import run_engine_forecast
+    try:
+        result = run_engine_forecast(engine_id, candles, timeframe, prediction_length=3)
+    except Exception as exc:
+        return {"complete": False, "engines_succeeded": 0, "engines_expected": 1,
+                "engine_id": engine_id, "error": str(exc)[:500],
+                "median_return_pct": None, "research_direction": "WAIT",
+                "live_eligible": False, "demo_single_engine": True,
+                "execution": "research_only_no_orders_sent"}
+    return_pct = float(result["return_pct"])
+    direction = "BUY" if return_pct > 0 else "SELL" if return_pct < 0 else "WAIT"
+    return {
+        "complete": True, "engines_succeeded": 1, "engines_expected": 1,
+        "engine_id": engine_id, "active_engine_ids": [engine_id],
+        "engines": [result], "failures": [],
+        "median_return_pct": return_pct, "return_dispersion_pct": 0.0,
+        "research_direction": direction,
+        "instrument": str(instrument or "").strip().upper(), "timeframe": timeframe,
+        "live_eligible": False, "demo_single_engine": True,
+        "live_blockers": ["eight_engine_ensemble_not_integrated_for_live",
+            "chronological_out_of_sample_calibration_not_completed",
+            "spread_commission_slippage_cost_model_not_validated",
+            "forecast_to_trade_thresholds_not_calibrated",
+            "broker_execution_and_reconciliation_not_verified"],
+        "execution": "research_only_no_orders_sent",
+    }
+
+
+def _demo_single_engine_consensus(engine_report: dict, strategy_report: dict,
+                                  engine_id: str) -> dict:
+    """Aligned one-engine consensus for the Demo-only automatic path.
+
+    Same shape as fuse_research_decisions so the candidate and execution steps
+    are unchanged, but engine_count is 1 and the record says it is not an
+    ensemble. live_eligible stays False: this authorizes no order by itself.
+    """
+    from decision_fusion import APPROVED_REGIMES
+    engine_direction = str(engine_report.get("research_direction", "WAIT")).upper()
+    strategy_direction = str(strategy_report.get("direction", "WAIT")).upper()
+    regime = str(strategy_report.get("market_regime", "unknown")).lower()
+    blockers: list[str] = []
+    if engine_report.get("complete") is not True:
+        blockers.append("demo_single_engine_incomplete")
+    if engine_direction not in {"BUY", "SELL"}:
+        blockers.append("demo_single_engine_direction_not_actionable")
+    if strategy_direction not in {"BUY", "SELL"}:
+        blockers.append("strategy_direction_not_actionable")
+    if engine_direction != strategy_direction:
+        blockers.append("engine_strategy_direction_disagreement")
+    if regime not in APPROVED_REGIMES:
+        blockers.append("market_regime_not_approved_for_research_consensus")
+    consensus = engine_direction if not blockers else "WAIT"
+    return {
+        "direction": consensus,
+        "consensus_status": ("aligned_demo_single_engine_signal"
+                             if consensus in {"BUY", "SELL"} else "blocked_wait"),
+        "engine_direction": engine_direction,
+        "engine_id": engine_id,
+        "engine_count": 1,
+        "engine_batch_complete": engine_report.get("complete") is True,
+        "demo_single_engine": True,
+        "strategy_direction": strategy_direction,
+        "strategy_market_regime": regime,
+        "strategy_agreement_ratio": strategy_report.get("agreement_ratio"),
+        "strategy_score": strategy_report.get("score"),
+        "blockers": blockers,
+        "live_eligible": False,
+        "execution": "research_only_no_orders_sent",
+        "warning": ("One approved engine, Demo only: research evidence, not a calibrated "
+                    "probability and not proof of profitability."),
+    }
+
+
 def _auto_live_flags(account_mode: str) -> Optional[str]:
     """Apply independent opt-in execution gates for Demo and Real profiles."""
     if account_mode not in {"demo", "real"}:
@@ -2732,11 +2836,15 @@ def _auto_live_flags(account_mode: str) -> Optional[str]:
     account_flag = "LIVE_TRADING_DEMO_ENABLED" if account_mode == "demo" else "LIVE_TRADING_REAL_ENABLED"
     if not on(account_flag):
         return account_flag + " is not true on the backend"
-    ensemble = model_registry().get("active_eight_engine_ensemble", {})
-    if not ensemble.get("ready_for_live_execution", False):
-        return "Eight-engine live ensemble is not integrated and approved; automatic orders are fail-closed"
-    if not on("LIVE_AUTO_ENGINE_ENSEMBLE_READY"):
-        return "LIVE_AUTO_ENGINE_ENSEMBLE_READY is not true on the backend"
+    # Real always needs the full integrated ensemble. Demo may run one approved
+    # engine only when the explicit Demo-only switch names it; the switch is
+    # ignored for every other mode.
+    if _demo_single_engine_allowed(account_mode) is None:
+        ensemble = model_registry().get("active_eight_engine_ensemble", {})
+        if not ensemble.get("ready_for_live_execution", False):
+            return "Eight-engine live ensemble is not integrated and approved; automatic orders are fail-closed"
+        if not on("LIVE_AUTO_ENGINE_ENSEMBLE_READY"):
+            return "LIVE_AUTO_ENGINE_ENSEMBLE_READY is not true on the backend"
     if account_mode == "real" and not on("LIVE_AUTO_REAL_ENABLED"):
         return "LIVE_AUTO_REAL_ENABLED is not true on the backend (real auto-trading is separately locked)"
     if account_mode == "demo" and not on("LIVE_AUTO_DEMO_ENABLED"):
@@ -3304,26 +3412,38 @@ def _auto_live_cycle_for_active_account() -> dict:
             candles=candles[-512:], strategy_report=strategy_report)
         strategy_report["forward_learning_journal"] = strategy_forward_journal
         strategy_report["strategy_config_revision"] = int(saved_strategy_config["revision"])
-        engine_report = run_eight_engine_ensemble(
-            candles[-512:], timeframe, prediction_length=3,
-            engine_config=engine_config_store.get_config())
-        from forecast_monitor import record_engine_ensemble_forecasts
-        if (engine_report.get("complete") is not True
-                or int(engine_report.get("engines_succeeded", 0)) != 8):
-            # Do not advance the all-assets scanner or candle cursor on a resource
-            # shortage/incomplete ensemble. Retry this exact market and timeframe
-            # on the next bounded server cycle; partial models can never create orders.
-            failure_ids = [
-                str(item.get("engine_id", "unknown")) + ":" + str(item.get("error", "failed"))[:100]
-                for item in engine_report.get("failures", []) if isinstance(item, dict)
-            ]
-            return done("WAIT", "eight_engine_ensemble_incomplete:" + ",".join(failure_ids))
-        # Only complete eight-engine batches enter calibration; partial forecasts
-        # are not comparable to full ensembles and must never pollute the journal.
-        calibration_journal = record_engine_ensemble_forecasts(
-            symbol=instrument, timeframe=timeframe, candles=candles[-512:], ensemble=engine_report,
-            account_mode=mode)
-        consensus = fuse_research_decisions(engine_report, strategy_report)
+        demo_engine_id = _demo_single_engine_allowed(mode)
+        if demo_engine_id:
+            # Demo-only path: one approved engine, no ensemble and no calibration
+            # journal write (a single forecast is not a comparable ensemble).
+            engine_report = _run_demo_single_engine(
+                demo_engine_id, candles[-512:], timeframe, instrument)
+            if engine_report.get("complete") is not True:
+                return done("WAIT", "demo_single_engine_incomplete:"
+                            + str(engine_report.get("error", "failed"))[:120])
+            consensus = _demo_single_engine_consensus(
+                engine_report, strategy_report, demo_engine_id)
+        else:
+            engine_report = run_eight_engine_ensemble(
+                candles[-512:], timeframe, prediction_length=3,
+                engine_config=engine_config_store.get_config())
+            from forecast_monitor import record_engine_ensemble_forecasts
+            if (engine_report.get("complete") is not True
+                    or int(engine_report.get("engines_succeeded", 0)) != 8):
+                # Do not advance the all-assets scanner or candle cursor on a resource
+                # shortage/incomplete ensemble. Retry this exact market and timeframe
+                # on the next bounded server cycle; partial models can never create orders.
+                failure_ids = [
+                    str(item.get("engine_id", "unknown")) + ":" + str(item.get("error", "failed"))[:100]
+                    for item in engine_report.get("failures", []) if isinstance(item, dict)
+                ]
+                return done("WAIT", "eight_engine_ensemble_incomplete:" + ",".join(failure_ids))
+            # Only complete eight-engine batches enter calibration; partial forecasts
+            # are not comparable to full ensembles and must never pollute the journal.
+            calibration_journal = record_engine_ensemble_forecasts(
+                symbol=instrument, timeframe=timeframe, candles=candles[-512:], ensemble=engine_report,
+                account_mode=mode)
+            consensus = fuse_research_decisions(engine_report, strategy_report)
         try:
             exit_result = _auto_live_close_opposite_position(
                 client, mode, instrument, timeframe, candle_ts, consensus, research_only
