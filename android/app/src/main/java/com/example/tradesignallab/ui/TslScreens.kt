@@ -120,44 +120,45 @@ fun TslHomeScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         TslCard {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                Column(horizontalAlignment = Alignment.End, modifier = Modifier.weight(1f)) {
-                    TslLabel("الرصيد")
-                    TslValue.orNull(snapshot?.optString("equity"))?.let { equity ->
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                            // The amount gives way, the currency never does: a three letter code
-                            // squeezed into a narrow column used to wrap one letter per line.
+            // The balance gets the whole card width: three equal columns squeezed the
+            // amount until a five-figure equity had to be truncated beside its currency.
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                TslLabel("الرصيد")
+                TslValue.orNull(snapshot?.optString("equity"))?.let { equity ->
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            equity,
+                            color = TslColors.TextPrimary,
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        TslValue.orNull(currency)?.let { unit ->
+                            Spacer(Modifier.width(5.dp))
                             Text(
-                                equity,
-                                color = TslColors.TextPrimary,
-                                fontSize = 26.sp,
-                                fontWeight = FontWeight.Bold,
+                                unit,
+                                color = TslColors.TextSecondary,
+                                fontSize = 12.sp,
                                 maxLines = 1,
                                 softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
+                                modifier = Modifier.padding(bottom = 3.dp),
                             )
-                            TslValue.orNull(currency)?.let { unit ->
-                                Spacer(Modifier.width(5.dp))
-                                Text(
-                                    unit,
-                                    color = TslColors.TextSecondary,
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.padding(bottom = 3.dp),
-                                )
-                            }
                         }
                     }
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                    TslValue.orNull(snapshot?.optString("free_margin"))?.let { freeMargin ->
+            }
+            TslSpacer(10)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TslValue.orNull(snapshot?.optString("free_margin"))?.let { freeMargin ->
+                    Column(Modifier.weight(1f)) {
                         TslLabel("هامش حر")
-                        Text(freeMargin, color = TslColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Text(freeMargin, color = TslColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
                 }
-                Column(horizontalAlignment = Alignment.Start, modifier = Modifier.weight(1f)) {
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                     TslLabel("آخر تحديث")
                     Text(lastUpdate.orEmpty(), color = TslColors.TextSecondary, fontSize = 12.sp)
                 }
@@ -230,7 +231,7 @@ fun TslHomeScreen(
                 )
             }
             TslSpacer(6)
-            TslLabel("التشغيل بيفتح شاشة التأكيد وفحوص الجاهزية قبل أي صفقة.")
+            TslLabel("Demo بيتفعّل بضغطة واحدة من الكارت، وReal بيفتح شاشة الرمز والفحوص قبل أي صفقة.")
             if (controlNote.isNotBlank()) {
                 TslSpacer(6)
                 TslBody(controlNote, color = TslColors.Warn)
