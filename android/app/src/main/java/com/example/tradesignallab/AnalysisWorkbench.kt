@@ -75,7 +75,7 @@ fun AnalysisWorkbench(
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("مختبر التحليل الموحّد", style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold, color = Color(0xFFEAF3F7))
-                Text("Exness Demo • 512 شمعة مكتملة • 7 محركات + 6 استراتيجيات",
+                Text("Exness Demo • 512 شمعة مكتملة • 8 محركات + 6 استراتيجيات",
                     style = MaterialTheme.typography.bodySmall, color = Color(0xFF9BB2C1))
                 Text("المحركات تعمل بالتتابع على CPU وقد يستغرق التحليل عدة دقائق. التشغيل بحثي فقط ولا يرسل أوامر.",
                     style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFC36B))
@@ -186,7 +186,7 @@ fun AnalysisWorkbench(
                                 indicatorNotice = "تعذر تحميل المؤشرات الإضافية؛ سيستمر تحليل المحركات دون اختلاق قيم."
                             }
                             stageIndex = 3
-                            stage = "المؤشرات حُسمت. جارٍ تشغيل المحركات السبع والاستراتيجيات الستة..."
+                            stage = "المؤشرات حُسمت. جارٍ تشغيل المحركات الثمانية والاستراتيجيات الستة..."
                             val analysisResult = withContext(Dispatchers.IO) {
                                 runCatching {
                                     TradeApiClient.setApiToken(backendApiToken)
@@ -240,7 +240,7 @@ fun AnalysisWorkbench(
                                 .put("quality", if (status == "aligned_research_signal") "research_aligned" else "blocked_wait")
                                 .put("decision", status)
                                 .put("score", strategies.optInt("score", 0))
-                                .put("source", "Exness Demo • 512 completed candles • 7-engine + 6-strategy consensus")
+                                .put("source", "Exness Demo • 512 completed candles • 8-engine + 6-strategy consensus")
                                 .put("data_is_live", false)
                                 .put("candles_received", candles.length())
                                 .put("engine_count", engines.optInt("engines_succeeded", 0))
@@ -280,7 +280,7 @@ fun AnalysisWorkbench(
                         Spacer(Modifier.size(8.dp))
                         Text("جارٍ التحليل")
                     } else {
-                        Text("تشغيل 7 محركات + 6 استراتيجيات")
+                        Text("تشغيل 8 محركات + 6 استراتيجيات")
                     }
                 }
                 AnalysisProgressRail(stageIndex = stageIndex, busy = busy, failed = error.isNotBlank())
@@ -379,7 +379,7 @@ private fun ConsensusResultCard(report: JSONObject) {
                         style = MaterialTheme.typography.titleLarge)
                 }
                 Text(
-                    "${engines.optInt("engines_succeeded", 0)}/${engines.optInt("engines_expected", 7)}",
+                    "${engines.optInt("engines_succeeded", 0)}/${engines.optInt("engines_expected", 8)}",
                     color = accent, fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleLarge
                 )
@@ -456,7 +456,9 @@ private fun ResultMetric(label: String, value: String, modifier: Modifier = Modi
 }
 
 private fun blockerLabel(code: String): String = when (code) {
-    "seven_engine_batch_incomplete_or_invalid_inventory" -> "لم تكتمل المحركات السبع أو لم تطابق هويتها القائمة المعتمدة."
+    "eight_engine_batch_incomplete_or_invalid_inventory" -> "لم تكتمل المحركات الثمانية أو لم تطابق هويتها القائمة المعتمدة."
+    "seven_engine_batch_incomplete_or_invalid_inventory" -> "لم تكتمل المحركات الثمانية أو لم تطابق هويتها القائمة المعتمدة."
+    "eight_engine_direction_not_actionable" -> "اتجاه المحركات غير حاسم."
     "seven_engine_direction_not_actionable" -> "اتجاه المحركات غير حاسم."
     "eight_engine_direction_not_actionable" -> "اتجاه المحركات غير حاسم."
     "strategy_direction_not_actionable" -> "الاستراتيجيات لم تنتج اتجاهًا قابلًا للاعتماد."

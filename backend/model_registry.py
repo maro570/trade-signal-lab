@@ -7,7 +7,7 @@ from __future__ import annotations
 import importlib.util
 from typing import Any
 
-ACTIVE_SEVEN_ENGINES = [
+ACTIVE_EIGHT_ENGINES = [
 {"id":"chronos_bolt_tiny","name":"Chronos Bolt Tiny","environment":"chronos","checkpoint":"/app/data/models/chronos-bolt-tiny","license":"Apache-2.0","license_source":"https://huggingface.co/amazon/chronos-bolt-tiny"},
 {"id":"chronos_2","name":"Chronos-2","environment":"chronos","checkpoint":"/app/data/models/chronos-2","license":"Apache-2.0","license_source":"https://huggingface.co/amazon/chronos-2"},
 {"id":"granite_ttm_r2","name":"Granite TTM R2","environment":"granite","checkpoint":"/app/data/models/granite-ttm-r2","license":"Apache-2.0","license_source":"https://huggingface.co/ibm-granite/granite-timeseries-ttm-r2"},
@@ -15,6 +15,7 @@ ACTIVE_SEVEN_ENGINES = [
 {"id":"toto_2_22m","name":"Toto 2.0 22M","environment":"toto","checkpoint":"/app/data/models/toto-2.0-22m","license":"Apache-2.0","license_source":"https://huggingface.co/Datadog/Toto-2.0-22m"},
 {"id":"toto_2_4m","name":"Toto 2.0 4M","environment":"toto","checkpoint":"/app/data/models/toto-2.0-4m","license":"Apache-2.0","license_source":"https://huggingface.co/Datadog/Toto-2.0-4m"},
 {"id":"tirex","name":"TiRex","environment":"tirex","checkpoint":"/app/data/models/tirex","license":"NXAI Community License","license_source":"https://huggingface.co/NX-AI/TiRex","license_notice":"Commercial use by large enterprises has additional terms; review the license before redistribution or deployment."},
+{"id":"flowstate_r1","name":"IBM Granite FlowState r1","environment":"granite","checkpoint":"/app/data/models/granite-timeseries-flowstate-v1","license":"Apache-2.0","license_source":"https://huggingface.co/ibm-granite/granite-timeseries-flowstate-r1"},
 ]
 # sundial_base_128m was excluded from the approved set on 2026-12-16: it cannot
 # produce a valid forecast from real candles at any memory headroom inside the
@@ -58,16 +59,16 @@ def model_registry(ai_providers: dict[str, Any] | None = None) -> dict[str, Any]
         components.append(row)
     return {
         "components":components,
-        "active_seven_engine_ensemble":{
+        "active_eight_engine_ensemble":{
             "engines":[{**item,"status":"real_candle_blitz_inference_passed_live_market_validation_pending",
-                        "execution_enabled":False} for item in ACTIVE_SEVEN_ENGINES],
+                        "execution_enabled":False} for item in ACTIVE_EIGHT_ENGINES],
             "inference_pipeline_integrated":True,
             "inference_endpoint":"POST /research/eight-engine-ensemble",
             "process_isolation":"one dedicated virtualenv subprocess per engine; sequential CPU inference",
             "synthetic_blitz_inference_passed":True,
             "ready_for_live_execution":False,
-            "blocking_reason":"Seven-engine inference runs on Blitz; Exness live-market evaluation, chronological out-of-sample calibration, transaction-cost validation, complete broker lifecycle/reconciliation, and sustained server stability remain unverified.",
-            "policy":"The pipeline can run research forecasts and build non-executable candidates only. It never enables live trading or sends broker requests; all seven approved forecasts must succeed before a consensus summary is emitted.",
+            "blocking_reason":"Eight-engine inference runs on Blitz; Exness live-market evaluation, chronological out-of-sample calibration, transaction-cost validation, complete broker lifecycle/reconciliation, and sustained server stability remain unverified.",
+            "policy":"The pipeline can run research forecasts and build non-executable candidates only. It never enables live trading or sends broker requests; all eight approved forecasts must succeed before a consensus summary is emitted.",
         },
         "ai_review_providers":ai_providers or {},
         "counts":{

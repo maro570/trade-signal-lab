@@ -1,4 +1,4 @@
-"""Versioned controls for the seven approved isolated forecasting engines.
+"""Versioned controls for the eight approved isolated forecasting engines.
 
 Engine controls affect research inference only. They never authorize orders.
 """
@@ -25,7 +25,7 @@ def account_scope(mode: str):
 from timeframe_catalog import TIMEFRAMES as SUPPORTED_TIMEFRAMES
 
 ENGINE_IDS = ("chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
-              "toto_2_22m", "toto_2_4m", "tirex")
+              "toto_2_22m", "toto_2_4m", "tirex", "flowstate_r1")
 TIMEFRAMES = SUPPORTED_TIMEFRAMES
 
 
@@ -71,11 +71,11 @@ def _validate(payload: dict[str, Any]) -> dict[str, Any]:
     minimum = g["minimum_active_engines"]
     dispersion = g["maximum_dispersion_pct"]
     if isinstance(minimum, bool) or not isinstance(minimum, int) or minimum != len(ENGINE_IDS):
-        raise ValueError("minimum_active_engines_must_equal_7")
+        raise ValueError("minimum_active_engines_must_equal_8")
     if isinstance(dispersion, bool) or not isinstance(dispersion, (int, float)) or not math.isfinite(dispersion) or not 0.1 <= dispersion <= 20:
         raise ValueError("maximum_dispersion_pct_invalid")
     if not isinstance(engines, dict) or set(engines) != set(ENGINE_IDS):
-        raise ValueError("all_seven_known_engines_required")
+        raise ValueError("all_eight_known_engines_required")
     clean = {"global": {"minimum_active_engines": minimum, "maximum_dispersion_pct": float(dispersion)}, "engines": {}}
     for key in ENGINE_IDS:
         row = engines[key]
@@ -84,7 +84,7 @@ def _validate(payload: dict[str, Any]) -> dict[str, Any]:
         weight = row["weight"]
         frames = row["timeframes"]
         if row["enabled"] is not True:
-            raise ValueError("all_seven_engines_must_remain_enabled:" + key)
+            raise ValueError("all_eight_engines_must_remain_enabled:" + key)
         if isinstance(weight, bool) or not isinstance(weight, (int, float)) or not math.isfinite(weight) or not 0 < weight <= 5:
             raise ValueError("invalid_engine_weight:" + key)
         if (not isinstance(frames, list) or not frames or any(not isinstance(x, str) for x in frames)
@@ -145,7 +145,7 @@ def get_config() -> dict[str, Any]:
             now = datetime.now(timezone.utc).isoformat()
             encoded = json.dumps(raw, sort_keys=True, allow_nan=False)
             reasons = [name for name, happened in (
-                ("minimum_active_engines_migrated_to_seven", migrated_minimum),
+                ("minimum_active_engines_migrated_to_eight", migrated_minimum),
                 ("retired_engines_removed_from_config", retired_engines),
             ) if happened] or ["timeframe_scope_sync_to_catalog"]
             db.execute("INSERT INTO engine_config_history VALUES(?,?,?,?)",

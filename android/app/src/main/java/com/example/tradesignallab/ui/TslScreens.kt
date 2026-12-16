@@ -693,7 +693,7 @@ private fun AnalysisTab(
     }
 
     if (analysis == null) {
-        TslFootnote(note.ifBlank { "مفيش تحليل محفوظ لسه · التحليل بيتسجل لما المحركات السبع وعائلات الاستراتيجيات تتفق" })
+        TslFootnote(note.ifBlank { "مفيش تحليل محفوظ لسه · التحليل بيتسجل لما المحركات الثمانية وعائلات الاستراتيجيات تتفق" })
         TslOutlineButton("اسأل المحادثة", onClick = onOpenChat)
     }
 }

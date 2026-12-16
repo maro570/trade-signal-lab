@@ -547,11 +547,11 @@ def test_central_research_does_not_calibrate_partial_engine_ensemble(monkeypatch
     )
 
     assert result["forward_calibration_journal"]["recorded"] == 0
-    assert result["forward_calibration_journal"]["reason"] == "incomplete_seven_engine_ensemble"
+    assert result["forward_calibration_journal"]["reason"] == "incomplete_eight_engine_ensemble"
     assert result["forward_calibration_journal"]["engines_succeeded"] == 7
     assert result["consensus"]["direction"] == "WAIT"
     assert result["consensus"]["live_eligible"] is False
-    assert "seven_engine_ensemble_incomplete" in result["consensus"]["blockers"]
+    assert "eight_engine_ensemble_incomplete" in result["consensus"]["blockers"]
     assert forecast_calls == []
 
 

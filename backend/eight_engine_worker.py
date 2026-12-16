@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Single-model worker for the seven approved local Exness research engines.
+"""Single-model worker for the eight approved local Exness research engines.
 
 Runs in the model's dedicated virtualenv and exits after one inference so memory is
 released before the next engine starts. It never downloads weights or places orders.
@@ -40,7 +40,7 @@ def run(payload):
     if timeframe not in TIMEFRAMES or not 1 <= horizon <= 12:
         raise ValueError("unsupported_timeframe_or_prediction_length")
     if len(candles) < 512:
-        raise ValueError("seven_engine_requires_512_candles")
+        raise ValueError("eight_engine_requires_512_candles")
     timestamps = [int(c.timestamp) for c in candles]
     if any(b <= a for a, b in zip(timestamps, timestamps[1:])):
         raise ValueError("candle_timestamps_not_strictly_increasing")
@@ -77,6 +77,23 @@ def run(payload):
         from ttm_research import run_ttm_forecast
         result = run_ttm_forecast(candles, timeframe, horizon)
         values = finite([row["forecast_close"] for row in result["forecast"]], horizon)
+    elif engine == "flowstate_r1":
+        # State-space encoder with a functional-basis decoder. The card's scale
+        # factor is 24 / (bars per day), 24 being its pretraining seasonality, so
+        # the sampling rate decides it; a wrong factor is a wrong forecast, not a
+        # crash, which is why the frames are listed explicitly.
+        from tsfm_public import FlowStateForPrediction
+        predictor = FlowStateForPrediction.from_pretrained(str(checkpoint), local_files_only=True)
+        predictor.eval()
+        scale_factor = {"1m": 24.0 / 1440, "5m": 24.0 / 288,
+                        "15m": 24.0 / 96, "1h": 24.0 / 24}[timeframe]
+        context = torch.tensor(close_values, dtype=torch.float32).view(-1, 1, 1)
+        with torch.inference_mode():
+            output = predictor(context, scale_factor=scale_factor,
+                               prediction_length=horizon, batch_first=False)
+        quantiles = output.quantile_outputs.detach().to(torch.float32).cpu()
+        median = quantiles[0, quantiles.shape[1] // 2, :, 0].tolist()
+        values = finite(median, horizon)
     elif engine in {"kronos_mini", "toto_2_22m", "toto_2_4m", "tirex"}:
         from foundation_models_research import run_foundation_forecast
         model_key = "kronos" if engine == "kronos_mini" else (

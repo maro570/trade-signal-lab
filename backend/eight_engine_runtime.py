@@ -1,4 +1,4 @@
-"""Sequential, process-isolated inference for the seven approved engines.
+"""Sequential, process-isolated inference for the eight approved engines.
 
 All model imports and weights stay in their dedicated Blitz virtualenvs. This
 module returns research forecasts only; it cannot authorize or send an order.
@@ -25,6 +25,7 @@ ENGINE_SPECS = (
     ("toto_2_22m", "toto", "toto-2.0-22m"),
     ("toto_2_4m", "toto", "toto-2.0-4m"),
     ("tirex", "tirex", "tirex"),
+    ("flowstate_r1", "granite", "granite-timeseries-flowstate-v1"),
 )
 ENGINE_IDS = tuple(row[0] for row in ENGINE_SPECS)
 # Peak RSS per engine, measured 2026-12-16 inside the deployed 1.5 GiB container by
@@ -48,6 +49,9 @@ ENGINE_PEAK_RSS_MB = {
     "toto_2_22m": 991,
     "toto_2_4m": 836,
     "tirex": 930,
+    # Measured 2026-12-16 in the deployed container during the real-candle gate:
+    # one process, one load, 1036 MB peak RSS on 512 real EURUSD candles.
+    "flowstate_r1": 1036,
 }
 _ENSEMBLE_LOCK = threading.Lock()
 _LOGGER = logging.getLogger(__name__)
@@ -71,14 +75,14 @@ def ensemble_execution_order() -> tuple[str, ...]:
 
 def _validated_candles(candles: list[Any]) -> list[dict[str, Any]]:
     if len(candles) < 512:
-        raise ValueError("seven_engine_requires_512_closed_candles")
+        raise ValueError("eight_engine_requires_512_closed_candles")
     rows = []
     previous = None
     for candle in candles[-512:]:
         get = (lambda key: getattr(candle, key)) if not isinstance(candle, dict) else (lambda key: candle[key])
         row = {key: get(key) for key in ("timestamp", "open", "high", "low", "close")}
         if row["timestamp"] is None:
-            raise ValueError("seven_engine_requires_unix_timestamps")
+            raise ValueError("eight_engine_requires_unix_timestamps")
         volume = candle.get("volume") if isinstance(candle, dict) else getattr(candle, "volume", None)
         row["volume"] = float(volume or 0.0)
         if not math.isfinite(row["volume"]) or row["volume"] < 0:
@@ -189,7 +193,7 @@ def run_engine_forecast(engine_id: str, candles: list[Any], timeframe: str,
     if not checkpoint.is_dir():
         raise RuntimeError(engine_id + ": local_checkpoint_missing")
     if not WORKER.is_file():
-        raise RuntimeError("seven_engine_worker_missing")
+        raise RuntimeError("eight_engine_worker_missing")
     env = os.environ.copy()
     env.update({
         "TSL_ENGINE_CHECKPOINT": str(checkpoint),
@@ -338,7 +342,7 @@ def _run_eight_engine_ensemble_locked(candles: list[Any], timeframe: str,
               if rules.get(engine_id, {}).get("enabled", True)
               and timeframe in rules.get(engine_id, {}).get("timeframes", list(TIMEFRAMES))
               and float(rules.get(engine_id, {}).get("weight", 1.0)) > 0]
-    # The production contract is all seven approved engines; persisted legacy settings cannot weaken this gate.
+    # The production contract is all eight approved engines; persisted legacy settings cannot weaken this gate.
     minimum_active = len(ENGINE_IDS)
     outputs, failures, refused = [], [], []
     started = time.monotonic()
@@ -500,9 +504,9 @@ def run_eight_engine_ensemble(candles: list[Any], timeframe: str,
                               prediction_length: int = 3,
                               engine_config: dict[str, Any] | None = None,
                               instrument: str | None = None) -> dict[str, Any]:
-    """Run the seven approved engines in a memory-exclusive window and safely restore local AI."""
+    """Run the eight approved engines in a memory-exclusive window and safely restore local AI."""
     if not _ENSEMBLE_LOCK.acquire(blocking=False):
-        raise RuntimeError("seven_engine_inference_already_running")
+        raise RuntimeError("eight_engine_inference_already_running")
     execution_lock = local_ai_runtime._LOCAL_AI_EXECUTION_LOCK
     if not execution_lock.acquire(blocking=False):
         _ENSEMBLE_LOCK.release()
@@ -518,10 +522,10 @@ def run_eight_engine_ensemble(candles: list[Any], timeframe: str,
         minimum = max(256, int(os.getenv("TSL_ENGINE_MIN_HEADROOM_MB", "450")))
         available = memory_headroom_mb()
         if available is None:
-            raise RuntimeError("seven_engine_memory_headroom_unavailable_fail_closed")
+            raise RuntimeError("eight_engine_memory_headroom_unavailable_fail_closed")
         if available < minimum:
             raise RuntimeError(
-                f"seven_engine_low_memory_headroom:{available}MB_below_{minimum}MB"
+                f"eight_engine_low_memory_headroom:{available}MB_below_{minimum}MB"
             )
         result = _run_eight_engine_ensemble_locked(candles, timeframe, prediction_length, engine_config, instrument)
     finally:

@@ -38,7 +38,7 @@ def stub_local_paths(monkeypatch, tmp_path):
 
 
 def test_approved_engine_set_matches_what_the_runtime_can_load():
-    assert len(runtime.ENGINE_IDS) == 7
+    assert len(runtime.ENGINE_IDS) == 8
     assert set(runtime.ENGINE_IDS) == set(decision_fusion.APPROVED_ENGINE_IDS)
     assert set(runtime.ENGINE_PEAK_RSS_MB) == set(runtime.ENGINE_IDS)
 
@@ -46,7 +46,7 @@ def test_approved_engine_set_matches_what_the_runtime_can_load():
 def test_sundial_is_not_an_approved_engine():
     """It cannot forecast real candles at any headroom, so it must not be counted."""
     assert "sundial_base_128m" not in runtime.ENGINE_IDS
-    assert len(runtime.ENGINE_IDS) == 7
+    assert len(runtime.ENGINE_IDS) == 8
 
 
 def test_every_approved_engine_has_a_worker_code_path():

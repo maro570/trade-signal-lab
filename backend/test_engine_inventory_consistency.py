@@ -1,9 +1,10 @@
 """The approved engine inventory must be the same number everywhere it is claimed.
 
 The ensemble ran eight engines until sundial_base_128m was excluded on 16 December
-2026. This test is the guard against the number drifting apart again: every module
-that owns an inventory must agree with the engine configuration store, and no
-shipped text may still claim eight engines.
+2026, and it went back to eight when FlowState joined. This test is the guard
+against the number drifting apart again: every module that owns an inventory must
+agree with the engine configuration store, and no shipped text may claim a count
+that differs from the approved one.
 """
 import pathlib
 import re
@@ -18,7 +19,8 @@ import model_registry
 import model_runtime_diagnostics
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-APPROVED_COUNT = 7
+# Stated explicitly so adding or removing an engine is a deliberate edit here too.
+EXPECTED_APPROVED_COUNT = 8
 
 # Historical identifiers that legitimately keep the word eight: module names, the
 # stored journal key, the on-disk report names and the published route paths.
@@ -35,35 +37,37 @@ LEGACY_IDENTIFIERS = (
     "eight-engine-manifest",
 )
 
-COUNT_CLAIMS = (
-    r"ثماني",
-    r"\b8\s*-\s*engine",
-    r"\b8\s+engines?\b",
-    r"\beight[\s-]+engines?\b",
-    r"\ball\s+eight\b",
-    r'"engines_expected":\s*8\b',
-    r'"engines_succeeded":\s*8\b',
-    r'"engine_count":\s*8\b',
-    r"engineCount\s*==\s*8",
-    r"/8\"",
+# engines_succeeded and engine_count are live payload values (a run can report
+# fewer than the approved count), so the static scan only looks at stated counts.
+NUMERIC_CLAIMS = (
+    r"\b(\d+)\s*-\s*engine",
+    r"\b(\d+)\s+engines?\b",
+    r"(\d+)\s*محرك",
+    r'"engines_expected":\s*(\d+)',
+    r"engineCount\s*==\s*(\d+)",
+)
+
+WORD_CLAIMS = (
+    ("ثماني", 8),
+    ("سبع", 7),
 )
 
 
 def test_every_inventory_module_agrees_on_the_approved_engines():
     approved = set(engine_config_store.ENGINE_IDS)
-    assert len(approved) == APPROVED_COUNT
+    assert len(approved) == EXPECTED_APPROVED_COUNT
     assert "sundial_base_128m" not in approved
     assert set(eight_engine_runtime.ENGINE_IDS) == approved
     assert set(eight_engine_runtime.ENGINE_PEAK_RSS_MB) == approved
     assert set(decision_fusion.APPROVED_ENGINE_IDS) == approved
-    assert {row["id"] for row in model_registry.ACTIVE_SEVEN_ENGINES} == approved
-    assert {row[0] for row in model_runtime_diagnostics.ACTIVE_SEVEN_ENGINE_ARTIFACTS} == approved
+    assert {row["id"] for row in model_registry.ACTIVE_EIGHT_ENGINES} == approved
+    assert {row[0] for row in model_runtime_diagnostics.ACTIVE_EIGHT_ENGINE_ARTIFACTS} == approved
     assert set(engine_weight_learning.ENGINE_IDS) == approved
     assert set(forecast_monitor.APPROVED_ENGINE_IDS) == approved
-    assert len(eight_engine_runtime.ensemble_execution_order()) == APPROVED_COUNT
+    assert len(eight_engine_runtime.ensemble_execution_order()) == EXPECTED_APPROVED_COUNT
 
 
-def test_shipped_text_never_claims_eight_engines():
+def test_shipped_text_never_claims_a_count_other_than_the_approved_one():
     offenders = []
     paths = [path for path in sorted((REPO / "backend").glob("*.py"))
              if not path.name.startswith("test_")]
@@ -73,14 +77,25 @@ def test_shipped_text_never_claims_eight_engines():
         text = path.read_text(encoding="utf-8")
         for identifier in LEGACY_IDENTIFIERS:
             text = text.replace(identifier, "")
-        for pattern in COUNT_CLAIMS:
+        for pattern in NUMERIC_CLAIMS:
             for match in re.finditer(pattern, text, flags=re.IGNORECASE):
-                line = text[:match.start()].count("\n") + 1
-                offenders.append("%s:%d: %r" % (path.relative_to(REPO), line, match.group(0)))
+                claimed = int(match.group(1))
+                # A single-engine Demo report legitimately says one; every other
+                # stated count must be the approved inventory.
+                if claimed not in (1, EXPECTED_APPROVED_COUNT):
+                    line = text[:match.start()].count("\n") + 1
+                    offenders.append("%s:%d: %r claims %d"
+                                     % (path.relative_to(REPO), line, match.group(0), claimed))
+        for word, count in WORD_CLAIMS:
+            for match in re.finditer(word, text):
+                if count != EXPECTED_APPROVED_COUNT:
+                    line = text[:match.start()].count("\n") + 1
+                    offenders.append("%s:%d: %r means %d"
+                                     % (path.relative_to(REPO), line, word, count))
     assert offenders == [], offenders
 
 
-def test_android_settings_screen_lists_only_approved_engines():
+def test_android_settings_screen_lists_exactly_the_approved_engines():
     source = (REPO / "android/app/src/main/java/com/example/tradesignallab"
               / "StrategyEngineControlCenter.kt").read_text(encoding="utf-8")
     assert "sundial_base_128m" not in source
@@ -95,8 +110,8 @@ def test_incomplete_ensemble_payloads_carry_the_approved_engine_count(tmp_path, 
     monkeypatch.setenv("TSL_ENGINE_CONFIG_DB_PATH", str(tmp_path / "engines.sqlite3"))
     monkeypatch.setenv("TSL_STRATEGY_CONFIG_DB_PATH", str(tmp_path / "strategies.sqlite3"))
     monkeypatch.setattr(eight_engine_runtime, "run_eight_engine_ensemble", lambda *args, **kwargs: {
-        "complete": False, "engines_expected": APPROVED_COUNT,
-        "engines_succeeded": APPROVED_COUNT - 1, "engines": [],
+        "complete": False, "engines_expected": EXPECTED_APPROVED_COUNT,
+        "engines_succeeded": EXPECTED_APPROVED_COUNT - 1, "engines": [],
         "failures": [{"engine_id": "tirex", "error": "test_failure"}],
         "research_direction": "WAIT",
     })
@@ -113,6 +128,6 @@ def test_incomplete_ensemble_payloads_carry_the_approved_engine_count(tmp_path, 
         symbol="EURUSD", timeframe="5m", candles=candles, account_mode="demo")
 
     assert body["consensus"]["direction"] == "WAIT"
-    assert body["consensus"]["engines_expected"] == APPROVED_COUNT
-    assert body["forward_calibration_journal"]["engines_expected"] == APPROVED_COUNT
-    assert body["forward_calibration_journal"]["reason"] == "incomplete_seven_engine_ensemble"
+    assert body["consensus"]["engines_expected"] == EXPECTED_APPROVED_COUNT
+    assert body["forward_calibration_journal"]["engines_expected"] == EXPECTED_APPROVED_COUNT
+    assert body["forward_calibration_journal"]["reason"] == "incomplete_eight_engine_ensemble"

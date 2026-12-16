@@ -5,11 +5,11 @@ import engine_config_store as store
 def test_engine_config_defaults_and_revision_rollback(tmp_path, monkeypatch):
     monkeypatch.setenv("TSL_ENGINE_CONFIG_DB_PATH", str(tmp_path / "engine.sqlite3"))
     original = store.get_config()
-    assert len(original["engines"]) == 7
-    assert original["global"]["minimum_active_engines"] == 7
+    assert len(original["engines"]) == 8
+    assert original["global"]["minimum_active_engines"] == 8
     payload = {"global": original["global"], "engines": original["engines"]}
     payload["engines"]["chronos_2"]["enabled"] = False
-    with pytest.raises(ValueError, match="all_seven_engines_must_remain_enabled"):
+    with pytest.raises(ValueError, match="all_eight_engines_must_remain_enabled"):
         store.save_config(payload, 0)
     payload["engines"]["chronos_2"]["enabled"] = True
     saved = store.save_config(payload, 0)
@@ -25,10 +25,10 @@ def test_engine_config_rejects_unsafe_or_stale_settings(tmp_path, monkeypatch):
     config = store.get_config()
     payload = {"global": config["global"], "engines": config["engines"]}
     payload["global"]["minimum_active_engines"] = 2
-    with pytest.raises(ValueError, match="minimum_active_engines_must_equal_7"):
+    with pytest.raises(ValueError, match="minimum_active_engines_must_equal_8"):
         store.save_config(payload, 0)
     payload = {"global": config["global"], "engines": config["engines"]}
-    payload["global"]["minimum_active_engines"] = 7
+    payload["global"]["minimum_active_engines"] = 8
     payload["engines"]["tirex"]["weight"] = 9
     with pytest.raises(ValueError, match="weight"):
         store.save_config(payload, 0)
@@ -62,12 +62,12 @@ def test_legacy_row_is_migrated_to_the_full_engine_gate_and_current_catalog(tmp_
     migrated = store.get_config()
 
     assert migrated["revision"] == 4
-    assert migrated["global"]["minimum_active_engines"] == 7
+    assert migrated["global"]["minimum_active_engines"] == 8
     for engine in migrated["engines"].values():
         assert engine["timeframes"] == ["1m", "5m", "15m", "1h"]
         for removed in REMOVED_FRAMES:
             assert removed not in engine["timeframes"]
-    assert store.history(5)[0]["reason"] == "minimum_active_engines_migrated_to_seven"
+    assert store.history(5)[0]["reason"] == "minimum_active_engines_migrated_to_eight"
     # A config that still names a removed frame is refused outright, so pruning on
     # read is the only way such a row can reach a saveable state.
     stale = {"global": migrated["global"],
@@ -103,10 +103,11 @@ def test_stored_row_naming_the_retired_engine_is_migrated_not_refused(tmp_path, 
 
     assert "sundial_base_128m" not in migrated["engines"]
     assert set(migrated["engines"]) == set(store.ENGINE_IDS)
-    assert migrated["global"]["minimum_active_engines"] == 7
+    assert migrated["global"]["minimum_active_engines"] == 8
     assert migrated["revision"] == 8
-    assert store.history(3)[0]["reason"] == ("minimum_active_engines_migrated_to_seven,"
-                                             "retired_engines_removed_from_config")
+    # The stored minimum already equals the approved count, so the only migration
+    # this row needs is dropping the retired engine.
+    assert store.history(3)[0]["reason"] == "retired_engines_removed_from_config"
     # The migrated row is saveable again instead of failing on an inventory mismatch.
     saved = store.save_config({"global": migrated["global"], "engines": migrated["engines"]}, 8)
     assert saved["revision"] == 9

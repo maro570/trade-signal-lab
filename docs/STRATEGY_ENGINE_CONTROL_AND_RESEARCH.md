@@ -17,7 +17,7 @@ Send the server's X-Admin-Token: APP_CONFIG_TOKEN header:
 | GET | /research/engine-config/history | List saved engine revisions |
 | POST | /research/engine-config/rollback | Restore a prior engine revision as a new revision |
 | POST | /research/strategy-ensemble | Evaluate strategy signals with the saved configuration |
-| POST | /research/eight-engine-ensemble | Run all seven approved engines for the selected timeframe; incomplete ensembles return WAIT |
+| POST | /research/eight-engine-ensemble | Run all eight approved engines for the selected timeframe; incomplete ensembles return WAIT |
 | POST | /research/walk-forward | Cost-aware chronological holdout evaluation on supplied timestamped OHLC |
 | POST | /research/monte-carlo-risk | Admin-only Demo-return bootstrap stress test with fixed seed 42 and 100–5000 simulations |
 | GET | /ai/supervisor/strategy-family-performance | Demo-only per-strategy/per-instrument/timeframe evidence |
@@ -44,12 +44,12 @@ Global settings control minimum agreement and weighted score. The strategy evalu
 
 ## Engine controls
 
-Each of the seven approved engines has:
-- a mandatory enabled state (all seven must remain enabled);
+Each of the eight approved engines has:
+- a mandatory enabled state (all eight must remain enabled);
 - decision weight greater than 0 and up to 5;
 - one or more allowed timeframes from 1m, 5m, 15m, 30m, 1h, and 4h.
 
-The global `minimum_active_engines` value must equal 7; it cannot be lowered. Every engine must be eligible for the requested timeframe and have a positive weight. The runtime requires 512 validated, closed candles and runs the seven engines sequentially in isolated CPU processes. If any required engine is unavailable, inference fails, memory headroom is insufficient, candles are incomplete, or return dispersion exceeds the configured cap, the research direction is WAIT. The ensemble never sends orders and is never live-eligible.
+The global `minimum_active_engines` value must equal 8; it cannot be lowered. Every engine must be eligible for the requested timeframe and have a positive weight. The runtime requires 512 validated, closed candles and runs the seven engines sequentially in isolated CPU processes. If any required engine is unavailable, inference fails, memory headroom is insufficient, candles are incomplete, or return dispersion exceeds the configured cap, the research direction is WAIT. The ensemble never sends orders and is never live-eligible.
 
 ## Demo learning and proposals
 

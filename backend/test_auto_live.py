@@ -176,7 +176,7 @@ def test_auto_live_real_start_is_blocked_until_ensemble_is_approved(tmp_path, mo
     response = TestClient(main.app).post("/exness/live/auto/start", json={"account_mode": "real", "confirm": True},
                            headers={"X-Live-Trade-Confirm": "z" * 40})
     assert response.status_code == 423
-    assert "Seven-engine" in response.json()["detail"]
+    assert "Eight-engine" in response.json()["detail"]
     assert al.get_state()["armed"] == "0"
 def test_auto_live_cycle_is_blocked_until_ensemble_is_approved(tmp_path, monkeypatch):
     import main
@@ -193,7 +193,7 @@ def test_environment_flag_cannot_fake_eight_engine_readiness(monkeypatch):
     monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
     reason = main._auto_live_flags("demo")
     assert reason is not None
-    assert "Seven-engine" in reason
+    assert "Eight-engine" in reason
 
 
 def test_auto_live_cycle_never_falls_back_to_traditional_analyzer(tmp_path, monkeypatch):
@@ -205,7 +205,7 @@ def test_auto_live_cycle_never_falls_back_to_traditional_analyzer(tmp_path, monk
     al.set_state(armed="1", account_mode="demo")
     result = main._auto_live_cycle()
     assert result["decision"] == "HALTED"
-    assert "Seven-engine" in result["reason"]
+    assert "Eight-engine" in result["reason"]
 def test_approval_mode_cannot_disable_confirmation_before_live_lifecycle_is_ready(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     import main
@@ -247,10 +247,10 @@ def _patch_auto_pipeline(monkeypatch, tmp_path, *, strategy_direction="WAIT"):
     monkeypatch.setattr(main, "_auto_live_candles", lambda *a, **k: candles)
     engine_ids = (
         "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
-        "toto_2_22m", "toto_2_4m", "tirex",
+        "toto_2_22m", "toto_2_4m", "tirex", "flowstate_r1",
     )
-    engine_report = {"complete": True, "engines_expected": 7,
-                     "engines_succeeded": 7, "minimum_active_engines": 7,
+    engine_report = {"complete": True, "engines_expected": 8,
+                     "engines_succeeded": 8, "minimum_active_engines": 8,
                      "active_engine_ids": list(engine_ids),
                      "engines": [{"engine_id": item} for item in engine_ids],
                      "failures": [], "research_direction": "BUY",
@@ -287,10 +287,10 @@ def test_auto_cycle_passes_selected_account_engine_weights_to_ensemble(tmp_path,
     main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="WAIT")
     engine_ids = (
         "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
-        "toto_2_22m", "toto_2_4m", "tirex",
+        "toto_2_22m", "toto_2_4m", "tirex", "flowstate_r1",
     )
     config = {"revision": 17, "account_mode": "real",
-        "global": {"minimum_active_engines": 7, "maximum_dispersion_pct": 2.0},
+        "global": {"minimum_active_engines": 8, "maximum_dispersion_pct": 2.0},
         "engines": {key: {"enabled": True, "weight": 1.25, "timeframes": ["5m"]}
                     for key in engine_ids}}
     monkeypatch.setattr(main.engine_config_store, "get_config", lambda: config)
@@ -557,7 +557,7 @@ def test_incomplete_eight_engine_batch_does_not_advance_candle_cursor(tmp_path, 
     import eight_engine_runtime
     main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
     monkeypatch.setattr(eight_engine_runtime, "run_eight_engine_ensemble", lambda *a, **k: {
-        "complete": False, "engines_expected": 7, "engines_succeeded": 7,
+        "complete": False, "engines_expected": 8, "engines_succeeded": 7,
         "engines": [{}] * 7,
         "failures": [{"engine_id": "chronos_2", "error": "memory_budget_blocked"}],
         "research_direction": "WAIT",
@@ -566,7 +566,7 @@ def test_incomplete_eight_engine_batch_does_not_advance_candle_cursor(tmp_path, 
                  last_candle_ts="0", scan_all="0")
     result = main._auto_live_cycle()
     assert result["decision"] == "WAIT"
-    assert "seven_engine_ensemble_incomplete" in result["reason"]
+    assert "eight_engine_ensemble_incomplete" in result["reason"]
     assert al.get_state()["last_candle_ts"] == "0"
     assert al.get_state()["orders_sent"] == "0"
 
@@ -654,9 +654,9 @@ def test_incomplete_eight_engine_batch_is_not_written_to_calibration_journal(tmp
     _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
     incomplete = {
         "complete": False,
-        "engines_expected": 7,
+        "engines_expected": 8,
         "engines_succeeded": 7,
-        "minimum_active_engines": 7,
+        "minimum_active_engines": 8,
         "active_engine_ids": ["chronos_2"],
         "engines": [{"engine_id": "chronos_2"}],
         "failures": [{"engine_id": "tirex", "error": "memory_guard"}],
@@ -673,7 +673,7 @@ def test_incomplete_eight_engine_batch_is_not_written_to_calibration_journal(tmp
     result = main._auto_live_cycle()
 
     assert result["decision"] == "WAIT"
-    assert "seven_engine_ensemble_incomplete" in result["reason"]
+    assert "eight_engine_ensemble_incomplete" in result["reason"]
     assert journal_calls == []
 
 def test_configured_live_volume_cap_rejects_malformed_or_nonpositive_values(monkeypatch):
