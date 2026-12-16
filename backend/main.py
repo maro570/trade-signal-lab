@@ -2741,47 +2741,75 @@ def _auto_live_flags(account_mode: str) -> Optional[str]:
     return None
 
 
+_CANDLE_PAGE_LIMIT = 4
+
+
 def _auto_live_candles(client, instrument: str, timeframe: str, count: int = 512):
-    """Fetch only closed, correctly spaced, fresh Exness candles for live evaluation."""
+    """Fetch closed, correctly spaced, fresh Exness candles for live evaluation.
+
+    Exness answers a candle request forward from the start it is given, and only
+    with the history the account still holds, so a window that spans a weekend
+    comes back short: 513 bars of 15m is about eight calendar days of market time
+    and the account returns roughly 325. Rather than failing such a pair, walk one
+    window further back at a time until the count is met or the history runs out.
+    """
     if timeframe not in EXNESS_CANDLE_TIMEFRAMES or not isinstance(count, int) or not 60 <= count <= 999:
         raise ValueError("invalid_live_candle_request")
     tf = EXNESS_CANDLE_TIMEFRAMES[timeframe]
     seconds = TIMEFRAME_SECONDS[timeframe]
     now_ts = int(datetime.now(timezone.utc).timestamp())
-    start = (datetime.fromtimestamp(now_ts, timezone.utc) - timedelta(seconds=seconds * (count + 3))).isoformat()
-    # Request one extra bar because Exness may include the currently forming candle.
-    raw = client.read_candles(instrument, tf, start, count + 1, "bid")
-    out = []
-    for item in raw.get("candles", []):
-        if not isinstance(item, dict):
-            raise ValueError("invalid_exness_candle_item")
-        stamp = item.get("timestamp", item.get("time", item.get("datetime")))
-        if isinstance(stamp, str):
-            parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
-            if parsed.tzinfo is None:
-                raise ValueError("exness_candle_timezone_missing")
-            stamp = int(parsed.timestamp())
-        elif isinstance(stamp, (int, float)) and not isinstance(stamp, bool) and math.isfinite(stamp) and stamp > 0:
-            stamp = int(stamp / 1000) if stamp > 10_000_000_000 else int(stamp)
-        else:
-            raise ValueError("exness_candle_timestamp_invalid")
-        if stamp > now_ts + 5:
-            raise ValueError("exness_candle_timestamp_in_future")
-        if stamp + seconds > now_ts:
-            continue
-        # Exness may return flat OHLC fields or nested bid/ask price legs.
-        # The scanner requests bid candles, but accept a nested bid leg as well.
-        prices = item.get("bid") if isinstance(item.get("bid"), dict) else item
-        required_prices = ("open", "high", "low", "close")
-        if any(prices.get(key) is None for key in required_prices):
-            raise ValueError("exness_candle_ohlc_fields_missing")
-        try:
-            ohlc = {key: float(prices[key]) for key in required_prices}
-            volume_raw = item.get("volume")
-            volume = float(volume_raw) if volume_raw is not None else None
-        except (TypeError, ValueError, OverflowError):
-            raise ValueError("exness_candle_numeric_fields_invalid") from None
-        out.append(Candle(timestamp=int(stamp), **ohlc, volume=volume))
+    collected: dict[int, Candle] = {}
+
+    def _merge(items) -> int:
+        added = 0
+        for item in items:
+            if not isinstance(item, dict):
+                raise ValueError("invalid_exness_candle_item")
+            stamp = item.get("timestamp", item.get("time", item.get("datetime")))
+            if isinstance(stamp, str):
+                parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    raise ValueError("exness_candle_timezone_missing")
+                stamp = int(parsed.timestamp())
+            elif isinstance(stamp, (int, float)) and not isinstance(stamp, bool) and math.isfinite(stamp) and stamp > 0:
+                stamp = int(stamp / 1000) if stamp > 10_000_000_000 else int(stamp)
+            else:
+                raise ValueError("exness_candle_timestamp_invalid")
+            if stamp > now_ts + 5:
+                raise ValueError("exness_candle_timestamp_in_future")
+            if stamp + seconds > now_ts:
+                continue
+            # Exness may return flat OHLC fields or nested bid/ask price legs.
+            # The scanner requests bid candles, but accept a nested bid leg as well.
+            prices = item.get("bid") if isinstance(item.get("bid"), dict) else item
+            required_prices = ("open", "high", "low", "close")
+            if any(prices.get(key) is None for key in required_prices):
+                raise ValueError("exness_candle_ohlc_fields_missing")
+            try:
+                ohlc = {key: float(prices[key]) for key in required_prices}
+                volume_raw = item.get("volume")
+                volume = float(volume_raw) if volume_raw is not None else None
+            except (TypeError, ValueError, OverflowError):
+                raise ValueError("exness_candle_numeric_fields_invalid") from None
+            if int(stamp) in collected:
+                continue
+            collected[int(stamp)] = Candle(timestamp=int(stamp), **ohlc, volume=volume)
+            added += 1
+        return added
+
+    window_start_ts = now_ts - seconds * (count + 3)
+    for _ in range(_CANDLE_PAGE_LIMIT):
+        start = datetime.fromtimestamp(window_start_ts, timezone.utc).isoformat()
+        # Request one extra bar because Exness may include the currently forming candle.
+        raw = client.read_candles(instrument, tf, start, count + 1, "bid")
+        added = _merge(raw.get("candles", []))
+        closed = [stamp for stamp in collected if stamp + seconds <= now_ts]
+        if len(closed) >= count or added == 0:
+            break
+        # Ask for the window that ends just before the oldest bar we hold.
+        window_start_ts = min(collected) - seconds * (count + 1)
+
+    out = [collected[stamp] for stamp in sorted(collected)]
     _validate_request_candles(out)
     if len(out) < count:
         raise ValueError("insufficient_completed_exness_candles")
@@ -2795,8 +2823,11 @@ def _auto_live_candles(client, instrument: str, timeframe: str, count: int = 512
             raise ValueError("exness_candle_timeframe_mismatch")
         if delta > seconds * 1.5:
             raise ValueError("exness_recent_candle_gap_detected")
+    # A live feed lags a little. One extra interval of tolerance keeps a normal
+    # delay, which was 31 seconds on the 5m feed, from skipping the pair, while a
+    # feed that has actually stopped is still refused.
     age_after_close = now_ts - (out[-1].timestamp + seconds)
-    if age_after_close < -5 or age_after_close > seconds * 2:
+    if age_after_close < -5 or age_after_close > seconds * 3:
         raise ValueError("exness_latest_closed_candle_is_stale")
     return out[-count:]
 
