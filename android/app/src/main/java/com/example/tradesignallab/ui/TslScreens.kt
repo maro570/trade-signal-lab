@@ -78,7 +78,6 @@ private fun directionColor(direction: String?): Color = when (direction?.upperca
     else -> TslColors.TextSecondary
 }
 
-@Composable
 /**
  * Colour of the dot beside the monitor line. Green is a claim that the monitor is running and
  * the last server check succeeded, so a stopped or not-yet-known monitor never shows green.
@@ -90,6 +89,7 @@ internal fun monitorDotColor(armed: Boolean, armedKnown: Boolean, healthy: Boole
     else -> TslColors.Danger
 }
 
+@Composable
 fun TslHomeScreen(
     accountMode: String,
     currency: String?,
