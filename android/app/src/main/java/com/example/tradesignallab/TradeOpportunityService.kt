@@ -327,8 +327,13 @@ class TradeOpportunityActionReceiver : BroadcastReceiver() {
                 val manager = context.getSystemService(NotificationManager::class.java)
                 when (intent.action) {
                     TradeOpportunityService.ACTION_APPROVE -> {
+                        // Same rule as the in-app path: a Demo approval needs the app key and
+                        // the explicit confirm, a Real approval still needs the saved token.
                         val confirmation = SecureTokenStore.readTradeConfirmation(context)
-                        if (base.isBlank() || confirmation.length < 32) throw IllegalStateException("بيانات الموافقة غير متاحة؛ افتح التطبيق")
+                        if (base.isBlank()) throw IllegalStateException("مفيش اتصال بالخادم؛ افتح التطبيق")
+                        if (accountMode == "real" && confirmation.length < 32) {
+                            throw IllegalStateException("حساب Real يحتاج رمز تأكيد التنفيذ؛ افتح التطبيق")
+                        }
                         val result = TradeApiClient.autoLiveApprove(base, confirmation, id, accountMode)
                         manager.cancel(id.hashCode())
                         prefs.edit().remove("widget_pending_candidate").apply()
