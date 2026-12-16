@@ -30,7 +30,7 @@ def live_confirmation_configured() -> bool:
     return bool(_tokens("TSL_LIVE_CONFIRMATION_TOKEN"))
 
 
-def admin_authorized(supplied: str) -> bool:
+def admin_authorized(supplied: str, *, allow_delegation: bool = True) -> bool:
     """Whether a caller may act with admin authority.
 
     A matching admin token always passes. When the operator explicitly turns on
@@ -38,9 +38,15 @@ def admin_authorized(supplied: str) -> bool:
     token, so the app never holds one. Delegation needs an admin token to exist on
     the server: with none configured there is nothing to delegate and the answer
     stays false.
+
+    ``allow_delegation=False`` keeps a route token-only. Credential writes, provider
+    key writes and approval state changes use it, because the app key ships in every
+    APK and must not become admin over them.
     """
     if admin_token_matches(supplied):
         return True
+    if not allow_delegation:
+        return False
     return app_admin_delegation_enabled() and admin_token_configured()
 
 

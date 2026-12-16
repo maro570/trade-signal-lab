@@ -849,7 +849,7 @@ async def exness_api_configure(request: Request, x_admin_token: str = Header(def
     """Save/change Exness API credentials; never echo secrets. Requires HTTPS and a configured admin token."""
     if not _admin_token_configured():
         raise HTTPException(503, "In-app Exness setup is disabled. Configure TSL_ADMIN_TOKEN (or the legacy APP_CONFIG_TOKEN) on the backend.")
-    if not _admin_authorized(x_admin_token):
+    if not _admin_authorized(x_admin_token, allow_delegation=False):
         raise HTTPException(403, "Invalid app configuration token")
     if not _request_uses_https(request) and (request.client.host if request.client else "") not in {"127.0.0.1", "::1", "testclient"}:
         raise HTTPException(400, "Exness credentials may only be submitted over HTTPS")
@@ -907,7 +907,7 @@ async def exness_account_profile_configure(account_mode: str, request: Request,
         raise HTTPException(422, detail="account_mode must be demo or real")
     if not _admin_token_configured():
         raise HTTPException(503, detail="Admin token is not configured on the backend")
-    if not _admin_authorized(x_admin_token):
+    if not _admin_authorized(x_admin_token, allow_delegation=False):
         raise HTTPException(403, detail="Invalid app configuration token")
     if not _request_uses_https(request) and (request.client.host if request.client else "") not in {"127.0.0.1", "::1", "testclient"}:
         raise HTTPException(400, detail="Exness credentials may only be submitted over HTTPS")
@@ -5200,8 +5200,8 @@ def _ai_supervisor_interval_seconds() -> int:
     return min(3600, max(300, configured))
 
 
-def _require_supervisor_admin(token: str) -> None:
-    if not _admin_authorized(token):
+def _require_supervisor_admin(token: str, allow_delegation: bool = True) -> None:
+    if not _admin_authorized(token, allow_delegation=allow_delegation):
         raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required")
 
 
@@ -5266,7 +5266,7 @@ async def ai_workflow_advance(run_id: str, request: Request,
 @app.post("/ai/supervisor/workflows/{run_id}/approval")
 async def ai_workflow_approval(run_id: str, request: Request,
                                x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    _require_supervisor_admin(x_admin_token)
+    _require_supervisor_admin(x_admin_token, allow_delegation=False)
     try:
         payload = await request.json()
         if not isinstance(payload, dict) or set(payload) != {"decision"}:
@@ -5726,7 +5726,7 @@ class LearningProposalDecisionRequest(BaseModel):
 def decide_ai_learning_proposal(req: LearningProposalDecisionRequest,
         x_admin_token: str = Header(default="", alias="X-Admin-Token")):
     """Apply only an explicitly approved, still-current Demo proposal; never sends orders."""
-    _require_supervisor_admin(x_admin_token)
+    _require_supervisor_admin(x_admin_token, allow_delegation=False)
     try:
         proposal = learning_approval_store.get_proposal(req.proposal_id)
         account_mode = proposal.get("account_mode", "demo")
@@ -6433,7 +6433,7 @@ async def ai_configure_endpoint(request: Request, x_admin_token: str = Header(de
     """
     if not _admin_token_configured():
         raise HTTPException(503, "In-app key setup is disabled. Set TSL_ADMIN_TOKEN (or keep APP_CONFIG_TOKEN during client migration) in backend secrets.")
-    if not _admin_authorized(x_admin_token):
+    if not _admin_authorized(x_admin_token, allow_delegation=False):
         raise HTTPException(403, "Invalid app configuration token")
     try:
         payload = await request.json()

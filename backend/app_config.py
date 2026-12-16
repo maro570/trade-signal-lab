@@ -48,6 +48,18 @@ _SECRET_KEY_EXEMPT = {"secrets_included"}
 _SECRET_KEY_EXEMPT_BRANCHES = {"app_inputs"}
 
 
+# Routes that app-key delegation must never reach: they write broker credentials,
+# write provider keys, or change approval state. They keep requiring the server's own
+# admin token even when TSL_APP_DELEGATED_ADMIN is on.
+DELEGATION_EXCLUDED_ROUTES = (
+    "/exness/api/configure",
+    "/exness/accounts/{account_mode}/configure",
+    "/ai/configure",
+    "/ai/supervisor/workflows/{run_id}/approval",
+    "/ai/supervisor/optimization/decision",
+)
+
+
 def _truthy(name: str) -> bool:
     return os.getenv(name, "").strip().lower() in {"1", "true", "yes", "on"}
 
@@ -66,6 +78,7 @@ def capabilities() -> dict[str, Any]:
     return {
         "server_admin_delegation": app_admin_delegation_enabled(),
         "server_admin_delegation_env": "TSL_APP_DELEGATED_ADMIN",
+        "server_admin_delegation_excludes": list(DELEGATION_EXCLUDED_ROUTES),
         "live_approval": "app_confirmation_required",
         "live_approval_note": (
             "Live actions still require an explicit confirmation in the app for each "

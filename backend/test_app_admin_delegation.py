@@ -1,6 +1,8 @@
 """Admin delegation is opt-in, needs a server-side admin token, and never covers live approval."""
 from __future__ import annotations
 
+import pytest
+
 import auth_tokens
 
 
@@ -60,3 +62,36 @@ def test_admin_route_accepts_app_key_when_delegation_is_on(monkeypatch):
     monkeypatch.setenv("TSL_APP_DELEGATED_ADMIN", "true")
     response = _client().get("/research/engine-config")
     assert response.status_code == 200
+
+
+EXCLUDED_ROUTES = (
+    ("/exness/api/configure", {}),
+    ("/exness/accounts/demo/configure", {}),
+    ("/ai/configure", {}),
+    ("/ai/supervisor/workflows/run-1/approval", {}),
+    ("/ai/supervisor/optimization/decision", {"proposal_id": "p" * 32, "confirm": True}),
+)
+
+
+@pytest.mark.parametrize("path,body", EXCLUDED_ROUTES)
+def test_delegated_caller_is_refused_on_credential_key_and_approval_routes(monkeypatch, path, body):
+    """The app key ships in every APK; it must never become admin over these."""
+    monkeypatch.setenv("TSL_ADMIN_TOKEN", ADMIN)
+    monkeypatch.setenv("TSL_APP_DELEGATED_ADMIN", "true")
+    response = _client().post(path, json=body)
+    assert response.status_code in {401, 403}, f"{path} accepted a delegated caller: {response.status_code}"
+
+
+def test_the_server_admin_token_still_reaches_excluded_routes(monkeypatch):
+    monkeypatch.setenv("TSL_ADMIN_TOKEN", ADMIN)
+    monkeypatch.setenv("TSL_APP_DELEGATED_ADMIN", "true")
+    response = _client().post("/exness/api/configure", json={}, headers={"X-Admin-Token": ADMIN})
+    assert response.status_code not in {401, 403}
+
+
+def test_capabilities_name_the_excluded_routes(monkeypatch):
+    monkeypatch.setenv("TSL_APP_DELEGATED_ADMIN", "true")
+    capabilities = _client().get("/app/config").json()["capabilities"]
+    assert capabilities["server_admin_delegation"] is True
+    assert "/exness/api/configure" in capabilities["server_admin_delegation_excludes"]
+    assert "/ai/configure" in capabilities["server_admin_delegation_excludes"]
