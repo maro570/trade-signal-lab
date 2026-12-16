@@ -3397,9 +3397,13 @@ def _auto_live_cycle_for_active_account() -> dict:
         auto_live.set_state(**updates)
 
     def done(decision: str, reason: str, candle_ts: Optional[int] = None,
-             advance: bool = False):
+             advance: bool = False, worked: bool = False):
         fields = {"last_decision": decision, "last_reason": reason[:200], "last_run_at": now}
-        fields.update(_cycle_seconds_field(cycle_started))
+        # Only a cycle that actually evaluated a market is a measurement of a sweep slot. A
+        # cycle that found no new closed candle took half a second and would otherwise
+        # overwrite the timing and collapse the sweep estimate.
+        if worked:
+            fields.update(_cycle_seconds_field(cycle_started))
         if candle_ts is not None and not scan_context:
             fields["last_candle_ts"] = candle_ts
         auto_live.set_state(**fields)
@@ -3565,7 +3569,7 @@ def _auto_live_cycle_for_active_account() -> dict:
                     str(item.get("engine_id", "unknown")) + ":" + str(item.get("error", "failed"))[:100]
                     for item in engine_report.get("failures", []) if isinstance(item, dict)
                 ]
-                return done("WAIT", "eight_engine_ensemble_incomplete:" + ",".join(failure_ids))
+                return done("WAIT", "eight_engine_ensemble_incomplete:" + ",".join(failure_ids), worked=True)
             # Only complete eight-engine batches enter calibration; partial forecasts
             # are not comparable to full ensembles and must never pollute the journal.
             calibration_journal = record_engine_ensemble_forecasts(
@@ -3583,7 +3587,7 @@ def _auto_live_cycle_for_active_account() -> dict:
             # multiple positions pin the all-assets scanner forever.
             if scan_context:
                 advance_scan(candle_ts)
-            return done("WAIT", "opposite_signal_exit_refused_multiple_positions", candle_ts)
+            return done("WAIT", "opposite_signal_exit_refused_multiple_positions", candle_ts, worked=True)
         if exit_result is not None:
             if scan_context:
                 advance_scan(candle_ts)
@@ -3681,9 +3685,9 @@ def _auto_live_cycle_for_active_account() -> dict:
                         retry_seconds = max(1, min(900, int(retry_match.group(1)))) if retry_match else 30
                         auto_live.set_state(market_data_cooldown_until=str(int(time.time()) + retry_seconds))
                         return done("WAIT", f"exness_rate_limited_retry_in_{retry_seconds}s",
-                                    candle_ts, advance=False)
+                                    candle_ts, advance=False, worked=True)
                     return done("RISK_BLOCKED", "pretrade_gate:" + str(exc)[:160],
-                                candle_ts, advance=bool(scan_context))
+                                candle_ts, advance=bool(scan_context), worked=True)
                 candidate.update({
                     "entry": prepared["entry"], "stop_loss": prepared["stop_loss"],
                     "take_profit": prepared["take_profit"], "volume": prepared["volume"],
