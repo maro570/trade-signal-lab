@@ -126,3 +126,58 @@ def test_runs_inside_headroom_are_not_written_to_the_record(tmp_path, monkeypatc
 
     assert result["memory_budget"]["over_commit"] is False
     assert not record_path.exists()
+
+
+def test_failed_record_write_is_loud_and_counted(tmp_path, monkeypatch, caplog):
+    # A directory where the file should be makes the append fail with OSError.
+    blocked = tmp_path / "memory.jsonl"
+    blocked.mkdir()
+    monkeypatch.setenv("TSL_ENGINE_MEMORY_RECORD_PATH", str(blocked))
+    before = runtime.memory_record_status()
+
+    with caplog.at_level("ERROR"):
+        runtime.record_engine_memory_event({"event": "over_commit_run", "engine_id": "tirex"})
+
+    after = runtime.memory_record_status()
+    assert after["failed"] == before["failed"] + 1
+    assert after["healthy"] is False
+    assert after["last_error"]
+    assert after["last_failure_at"]
+    assert any("engine memory record write failed" in record.message for record in caplog.records)
+
+
+def test_a_run_still_completes_when_the_record_cannot_be_written(tmp_path, monkeypatch):
+    stub_local_paths(monkeypatch, tmp_path)
+    blocked = tmp_path / "memory.jsonl"
+    blocked.mkdir()
+    monkeypatch.setenv("TSL_ENGINE_MEMORY_RECORD_PATH", str(blocked))
+    monkeypatch.setattr(runtime, "memory_headroom_mb", lambda: 900)
+    payload = "TSL_ENGINE_RESULT=" + json.dumps({
+        "engine_id": "chronos_2", "forecast_close": [1.2, 1.3, 1.4], "peak_rss_mb": 1242})
+    monkeypatch.setattr(runtime.subprocess, "run",
+                        lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout=payload))
+
+    result = runtime.run_engine_forecast("chronos_2", candles(), "1m")
+
+    assert result["return_pct"] > 0
+    assert runtime.memory_record_status()["failed"] >= 1
+
+
+def test_successful_writes_are_counted(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_ENGINE_MEMORY_RECORD_PATH", str(tmp_path / "memory.jsonl"))
+    before = runtime.memory_record_status()
+    runtime.record_engine_memory_event({"event": "over_commit_run", "engine_id": "tirex"})
+    after = runtime.memory_record_status()
+    assert after["written"] == before["written"] + 1
+    assert after["path"].endswith("memory.jsonl")
+    assert (tmp_path / "memory.jsonl").exists()
+
+
+def test_health_exposes_the_memory_record_status():
+    from fastapi.testclient import TestClient
+    import main
+
+    body = TestClient(main.app).get("/health").json()
+    assert "engine_memory_record" in body
+    assert "written" in body["engine_memory_record"]
+    assert "failed" in body["engine_memory_record"]
