@@ -98,7 +98,7 @@ fun AnalysisHistoryScreen(
 
         Text("الحساب", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
         Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("all" to "الكل", "system" to "النظام", "demo" to "Demo", "real" to "Real").forEach { (key, label) ->
+            listOf("all" to "الكل", "system" to "النظام", "demo" to "تجريبي", "real" to "حقيقي").forEach { (key, label) ->
                 FilterChip(selected = accountFilter == key, onClick = { accountFilter = key }, label = { Text(label) })
             }
         }

@@ -47,12 +47,12 @@ internal fun HistorySyncControlsCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                "يلزم التحقق من العمولة والرسوم والسواب وعملة الحساب ومطابقة كل إغلاق بصفقته. يظل Demo وReal منفصلين، ولا تُستخدم أرقام تقديرية.",
+                "يلزم التحقق من العمولة والرسوم والسواب وعملة الحساب ومطابقة كل إغلاق بصفقته. يظل التجريبي والحقيقي منفصلين، ولا تُستخدم أرقام تقديرية.",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color(0xFFB8C9D8)
             )
-            Text("حالة Demo: $demoStatus", style = MaterialTheme.typography.labelSmall, color = Color(0xFF9CB5C4))
-            Text("حالة Real: $realStatus", style = MaterialTheme.typography.labelSmall, color = Color(0xFF9CB5C4))
+            Text("حالة الحساب التجريبي: $demoStatus", style = MaterialTheme.typography.labelSmall, color = Color(0xFF9CB5C4))
+            Text("حالة الحساب الحقيقي: $realStatus", style = MaterialTheme.typography.labelSmall, color = Color(0xFF9CB5C4))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = onSyncDemo,
@@ -60,7 +60,7 @@ internal fun HistorySyncControlsCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     if (demoBusy) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
-                    else Text("مزامنة Demo")
+                    else Text("مزامنة الحساب التجريبي")
                 }
                 OutlinedButton(
                     onClick = onSyncReal,
@@ -68,7 +68,7 @@ internal fun HistorySyncControlsCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     if (realBusy) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
-                    else Text("مزامنة Real • قراءة فقط")
+                    else Text("مزامنة الحساب الحقيقي • قراءة فقط")
                 }
             }
         }

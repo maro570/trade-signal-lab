@@ -322,7 +322,7 @@ object TradeApiClient {
             "استخدم HTTPS للخادم الخارجي، أو http://127.0.0.1 عند تشغيل المحرك على الهاتف."
         }
         require(uri.userInfo == null && uri.query == null && uri.fragment == null) {
-            "عنوان الخادم لا يجب أن يحتوي على بيانات دخول أو query أو fragment."
+            "عنوان الخادم لا يجب أن يحتوي على بيانات دخول أو معاملات استعلام أو جزء مرجعي."
         }
         return base
     }
@@ -635,7 +635,7 @@ object TradeApiClient {
 
     fun configureExnessAccountProfile(baseUrl: String, adminToken: String, accountMode: String,
                                       apiKey: String, privateKey: String, accountId: String): JSONObject {
-        require(accountMode in setOf("demo", "real")) { "اختر حساب Exness Demo أو Real." }
+        require(accountMode in setOf("demo", "real")) { "اختر الحساب التجريبي أو الحساب الحقيقي من Exness." }
         require(apiKey.isNotBlank() && privateKey.isNotBlank() &&
             accountId.isNotBlank()) { "أكمل بيانات الحساب ورمز إدارة الخادم." }
         val payload = JSONObject().put("api_key", apiKey.trim())
@@ -663,27 +663,27 @@ object TradeApiClient {
         refresh: Boolean = true,
         probeHistoricalData: Boolean = true
     ): JSONObject {
-        require(accountMode in setOf("demo", "real")) { "اختر حساب Exness Demo أو Real." }
+        require(accountMode in setOf("demo", "real")) { "اختر الحساب التجريبي أو الحساب الحقيقي من Exness." }
         require(cursor >= 0 && batchSize in 1..50) { "بيانات تقسيم فحص الأدوات غير صالحة." }
         val query = "?refresh=$refresh&probe_historical_data=$probeHistoricalData&cursor=$cursor&batch_size=$batchSize"
         return getJson(baseUrl, "/exness/accounts/$accountMode/universe$query")
     }
 
     fun exnessAccountConnectivity(baseUrl: String, accountMode: String): JSONObject {
-        require(accountMode in setOf("demo", "real")) { "اختر حساب Exness Demo أو Real." }
+        require(accountMode in setOf("demo", "real")) { "اختر الحساب التجريبي أو الحساب الحقيقي من Exness." }
         return getJson(baseUrl, "/exness/accounts/$accountMode/connectivity")
     }
 
     fun exnessAccountProfilesStatus(baseUrl: String): JSONObject = getJson(baseUrl, "/exness/accounts/status")
 
     fun autoLiveStatus(baseUrl: String, accountMode: String): JSONObject {
-        require(accountMode in setOf("demo", "real")) { "اختر حساب Exness Demo أو Real." }
+        require(accountMode in setOf("demo", "real")) { "اختر الحساب التجريبي أو الحساب الحقيقي من Exness." }
         return getJson(baseUrl, "/exness/live/auto/status?account_mode=$accountMode")
     }
 
     /** Switch accounts through the server; both sessions are disarmed while saved progress is retained. */
     fun autoLiveSelectAccount(baseUrl: String, accountMode: String): JSONObject {
-        require(accountMode in setOf("demo", "real")) { "اختر حساب Exness Demo أو Real." }
+        require(accountMode in setOf("demo", "real")) { "اختر الحساب التجريبي أو الحساب الحقيقي من Exness." }
         return postJson(baseUrl, "/exness/live/auto/select", JSONObject().put("account_mode", accountMode))
     }
 
@@ -717,7 +717,7 @@ object TradeApiClient {
     /** Demo learning/research is read-only and must not pass through the live-order readiness gates. */
     fun autoLiveResearchStart(baseUrl: String, adminToken: String, accountMode: String, instrument: String,
                               timeframe: String, scanAllAssets: Boolean = true): JSONObject {
-        require(accountMode in setOf("demo", "real")) { "اختر حساب Exness Demo أو Real." }
+        require(accountMode in setOf("demo", "real")) { "اختر الحساب التجريبي أو الحساب الحقيقي من Exness." }
         val payload = JSONObject().put("account_mode", accountMode).put("instrument", instrument.trim())
             .put("timeframe", timeframe).put("scan_all_assets", scanAllAssets)
         val req = request(baseUrl, "/exness/live/auto/research/start")
@@ -733,12 +733,12 @@ object TradeApiClient {
     fun autoLiveStart(baseUrl: String, confirmToken: String, accountMode: String, instrument: String,
                       timeframe: String, minScore: Int, positionValue: String = "100.00", aiProvider: String = "",
                       scanAllAssets: Boolean = false, requireTradeApproval: Boolean = true): JSONObject {
-        require(accountMode in setOf("demo", "real")) { "اختر حساب Exness Demo أو Real." }
+        require(accountMode in setOf("demo", "real")) { "اختر الحساب التجريبي أو الحساب الحقيقي من Exness." }
         // Demo arms with the app key plus the explicit confirm below; Real still needs the
         // confirmation token, so the app says which account is asking for it.
         if (accountMode == "real") {
             require(confirmToken.isNotBlank()) {
-                "حساب Real يحتاج رمز تأكيد التنفيذ قبل التشغيل. حساب Demo بيشتغل من غير الرمز."
+                "الحساب الحقيقي يحتاج رمز تأكيد التنفيذ قبل التشغيل. الحساب التجريبي بيشتغل من غير الرمز."
             }
         }
         val payload = JSONObject().put("account_mode", accountMode).put("instrument", instrument.trim())
@@ -800,7 +800,7 @@ object TradeApiClient {
         limit: Int = 100,
         cursor: String? = null
     ): JSONObject {
-        require(accountMode in setOf("demo", "real")) { "اختر حساب Exness Demo أو Real." }
+        require(accountMode in setOf("demo", "real")) { "اختر الحساب التجريبي أو الحساب الحقيقي من Exness." }
         require(limit in 1..200) { "حد سجل الصفقات يجب أن يكون بين 1 و200." }
         val params = mutableListOf("limit=$limit")
         if (!cursor.isNullOrBlank()) {
@@ -922,7 +922,7 @@ object TradeApiClient {
     }
 
     fun forecastPerformance(baseUrl: String, accountMode: String): JSONObject {
-        require(accountMode in setOf("demo", "real")) { "حدد حساب Demo أو Real لعرض دقة التوقعات." }
+        require(accountMode in setOf("demo", "real")) { "حدد الحساب التجريبي أو الحساب الحقيقي لعرض دقة التوقعات." }
         return getJson(baseUrl, "/research/forecast-performance?account_mode=$accountMode&limit=500&minimum_samples=30")
     }
 
@@ -1184,7 +1184,7 @@ object TradeApiClient {
     }
 
     fun latestResearchEvidence(baseUrl: String, adminToken: String, accountMode: String): JSONObject {
-        require(accountMode in setOf("demo", "real")) { "حدد حساب Demo أو Real لعرض تقرير البحث." }
+        require(accountMode in setOf("demo", "real")) { "حدد الحساب التجريبي أو الحساب الحقيقي لعرض تقرير البحث." }
         requireServerReady(baseUrl)
         val req = request(baseUrl, "/ai/supervisor/research-evidence?account_mode=$accountMode")
             .header("X-Admin-Token", adminToken.trim()).get().build()
@@ -1343,7 +1343,7 @@ object TradeApiClient {
         require(symbol.matches(Regex("[A-Za-z0-9._-]{1,32}"))) { "رمز الأداة غير صالح." }
         require(timeframe in setOf("1m", "5m", "15m", "1h")) { "الفريم غير مدعوم." }
         require(market in setOf("forex", "metals", "energies", "indices", "crypto")) { "تصنيف السوق غير صالح." }
-        require(candles.length() in 120..2000) { "Walk-forward يحتاج 120 إلى 2000 شمعة مؤرخة." }
+        require(candles.length() in 120..2000) { "الاختبار المتدرج يحتاج 120 إلى 2000 شمعة مؤرخة." }
         require(splitRatio in 0.5..0.85) { "نسبة التدريب خارج النطاق المسموح." }
         require(roundTripCostBps.isFinite() && roundTripCostBps in 0.0..500.0) {
             "أدخل تكلفة دورة كاملة صريحة بالنقاط الأساسية؛ لا يتم تخمينها."
@@ -1369,7 +1369,7 @@ object TradeApiClient {
         startingBalance: Double,
         simulations: Int = 1000
     ): JSONObject {
-        require(tradeReturns.length() in 1..10000) { "أدخل عوائد صفقات Demo المغلقة فقط." }
+        require(tradeReturns.length() in 1..10000) { "أدخل عوائد صفقات الحساب التجريبي المغلقة فقط." }
         require(startingBalance.isFinite() && startingBalance > 0) { "الرصيد الابتدائي غير صالح." }
         require(simulations in 100..5000) { "عدد المحاكاة يجب أن يكون بين 100 و5000." }
         requireServerReady(baseUrl)

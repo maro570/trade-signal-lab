@@ -75,7 +75,7 @@ fun AnalysisWorkbench(
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("مختبر التحليل الموحّد", style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold, color = Color(0xFFEAF3F7))
-                Text("Exness Demo • 512 شمعة مكتملة • 8 محركات + 6 استراتيجيات",
+                Text("الحساب التجريبي من Exness • 512 شمعة مكتملة • 8 محركات + 6 استراتيجيات",
                     style = MaterialTheme.typography.bodySmall, color = Color(0xFF9BB2C1))
                 Text("المحركات تعمل بالتتابع على CPU وقد يستغرق التحليل عدة دقائق. التشغيل بحثي فقط ولا يرسل أوامر.",
                     style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFC36B))
@@ -114,7 +114,7 @@ fun AnalysisWorkbench(
                         result = null
                         indicatorResult = null
                         indicatorNotice = ""
-                        stage = "جارٍ بدء دورة المنسّق المركزي وجلب شموع Exness Demo..."
+                        stage = "جارٍ بدء دورة المنسّق المركزي وجلب شموع الحساب التجريبي من Exness..."
                         workflowRunId = ""
                         workflowNotice = ""
                         scope.launch {
@@ -181,7 +181,7 @@ fun AnalysisWorkbench(
                             stageIndex = 2
                             if (indicatorCall.isSuccess) {
                                 indicatorResult = indicatorCall.getOrThrow()
-                                indicatorNotice = "تم حساب المؤشرات من نفس شموع Exness Demo المكتملة."
+                                indicatorNotice = "تم حساب المؤشرات من نفس شموع الحساب التجريبي من Exness المكتملة."
                             } else {
                                 indicatorNotice = "تعذر تحميل المؤشرات الإضافية؛ سيستمر تحليل المحركات دون اختلاق قيم."
                             }
@@ -263,7 +263,7 @@ fun AnalysisWorkbench(
                             }
                             if (saved.isSuccess) {
                                 stageIndex = 5
-                                stage = "اكتمل التحليل وحُفظت النتيجة في سجل Demo."
+                                stage = "اكتمل التحليل وحُفظت النتيجة في سجل الحساب التجريبي."
                                 onAnalysisSaved()
                             } else {
                                 stage = "اكتمل التحليل، لكن تعذر حفظ الحدث في سجل الخادم: ${saved.exceptionOrNull()?.message ?: "خطأ غير معروف"}"
@@ -517,7 +517,7 @@ private fun IndicatorSummaryCard(report: JSONObject) {
                 Text("اكتمل التأكيد بعد إغلاق الشمعة رقم ${confirmation + 1} ضمن العينة.",
                     style = MaterialTheme.typography.labelSmall, color = Color(0xFF9CB5C4))
             }
-            Text("المصدر: شموع Exness Demo نفسها • الحساب بحثي فقط ولا يرسل أوامر.",
+            Text("المصدر: شموع الحساب التجريبي من Exness نفسها • الحساب بحثي فقط ولا يرسل أوامر.",
                 style = MaterialTheme.typography.labelSmall, color = Color(0xFF9CB5C4))
         }
     }

@@ -1,6 +1,7 @@
 from fastapi.testclient import TestClient
 import main
 from main import AnalyzeRequest, Candle, analyze
+from app_version import API_VERSION
 
 def make_candles(n=100):
     out=[]; price=1.1000
@@ -445,7 +446,7 @@ def test_automatic_ai_gate_blocks_neutral_opposing_or_high_risk_reviews():
 def test_engine_info_reports_current_release_and_modes():
     from main import engine_info
     info = engine_info()
-    assert info["version"] == "1.34.31"
+    assert info["version"] == API_VERSION
     assert info["timeframes"] == ["1m", "5m", "15m", "1h"]
     assert info["modes"] == ["forex"]
 

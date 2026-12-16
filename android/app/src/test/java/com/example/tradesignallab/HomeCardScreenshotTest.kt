@@ -59,6 +59,8 @@ class HomeCardScreenshotTest {
                             snapshot = snapshot(),
                             lastUpdate = "20:31:04",
                             monitorLine = if (armed) "المراقبة شغالة · تحديث صحة الخادم ناجح." else "المراقبة متوقفة · في انتظار التشغيل.",
+                            // Deliberately healthy in both states: the dot follows the monitor
+                            // state, so the disarmed render proves a stopped monitor is not green.
                             monitorHealthy = true,
                             candidate = null,
                             candidateNotice = "",

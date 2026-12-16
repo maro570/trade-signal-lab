@@ -283,9 +283,9 @@ private fun TradeDashboard() {
     var appUpdateBusy by remember { mutableStateOf(false) }
     var mlResearchText by remember { mutableStateOf("نموذج ML المحلي اختياري ويتطلب 320 شمعة وتثبيت requirements-ml.txt على الخادم.") }
     var chronosForecastText by remember { mutableStateOf("Chronos-2 اختياري ويتطلب تثبيت requirements-ml-chronos2.txt وتنزيل أوزان النموذج عند أول طلب.") }
-    var ttmForecastText by remember { mutableStateOf("TinyTimeMixer اختياري ويتطلب تثبيت requirements-ml-ttm.txt وتنزيل checkpoint عند أول طلب، ويحتاج 512 شمعة.") }
+    var ttmForecastText by remember { mutableStateOf("TinyTimeMixer اختياري ويتطلب تثبيت requirements-ml-ttm.txt وتنزيل أوزان النموذج عند أول طلب، ويحتاج 512 شمعة.") }
     var unifiedComparisonText by remember { mutableStateOf("المقارنة الموحدة تفصل نماذج تصنيف الاتجاه عن نماذج توقع السعر، ولا تخلط مقاييسهما.") }
-    var forecastEvaluationText by remember { mutableStateOf("تقييم rolling-origin يقارن التوقع بالسعر الذي تحقق لاحقًا باستخدام MAE وsMAPE ودقة الاتجاه.") }
+    var forecastEvaluationText by remember { mutableStateOf("التقييم المتدرج يقارن التوقع بالسعر الذي تحقق لاحقًا باستخدام MAE وsMAPE ودقة الاتجاه.") }
     var exnessApiStatusText by remember { mutableStateOf("لم يتم فحص Exness Trading API بعد.") }
     var serverHealthPayload by remember { mutableStateOf<JSONObject?>(null) }
     var exnessLiveStatusPayload by remember { mutableStateOf<JSONObject?>(null) }
@@ -443,7 +443,7 @@ private fun TradeDashboard() {
         if (!LiveArmingGate.canArm(liveAccountMode, liveConfirmToken, liveBusy, liveArmed,
                 scanAllAssets, liveInstrument, liveTimeframe)) {
             liveStatusText = if (liveAccountMode == "real")
-                "حساب Real يحتاج رمز تأكيد التنفيذ (32 حرفًا على الأقل) قبل التشغيل."
+                "الحساب الحقيقي يحتاج رمز تأكيد التنفيذ (32 حرفًا على الأقل) قبل التشغيل."
             else "اختار أداة أو إطارًا قبل التشغيل."
             return
         }
@@ -635,10 +635,10 @@ private fun TradeDashboard() {
     var aiChatBusy by remember { mutableStateOf(false) }
     var aiChatStatus by remember { mutableStateOf("العقل المحلي على الخادم هو الاختيار الافتراضي. المحادثة استشارية فقط.") }
     var demoHistorySnapshot by remember { mutableStateOf<JSONObject?>(null) }
-    var demoHistoryStatusText by remember { mutableStateOf("سجل Demo لم يُفحص بعد.") }
+    var demoHistoryStatusText by remember { mutableStateOf("سجل الحساب التجريبي لم يُفحص بعد.") }
     var demoHistoryBusy by remember { mutableStateOf(false) }
     var realHistorySnapshot by remember { mutableStateOf<JSONObject?>(null) }
-    var realHistoryStatusText by remember { mutableStateOf("سجل Real لم يُفحص بعد.") }
+    var realHistoryStatusText by remember { mutableStateOf("سجل الحساب الحقيقي لم يُفحص بعد.") }
     var realHistoryBusy by remember { mutableStateOf(false) }
     var historyStatusGeneration by remember { mutableIntStateOf(0) }
 
@@ -710,11 +710,11 @@ private fun TradeDashboard() {
             }
         }
     }
-    var localRealReviewText by remember { mutableStateOf("لم تُشغّل مراجعة Real بالعقل المحلي بعد.") }
+    var localRealReviewText by remember { mutableStateOf("لم تُشغّل مراجعة الحساب الحقيقي بالعقل المحلي بعد.") }
     var localRealReviewBusy by remember { mutableStateOf(false) }
     var localProjectReviewText by remember { mutableStateOf("لم تُشغّل مراجعة المشروع الشاملة بعد.") }
     var localProjectReviewBusy by remember { mutableStateOf(false) }
-    var localStrategyReviewText by remember { mutableStateOf("لم تُشغّل مراجعة العقل المحلي لنتائج Demo بعد.") }
+    var localStrategyReviewText by remember { mutableStateOf("لم تُشغّل مراجعة العقل المحلي لنتائج الحساب التجريبي بعد.") }
     var localStrategyReviewBusy by remember { mutableStateOf(false) }
     var localStrategyReviewCompleted by remember { mutableStateOf(false) }
     var statsAiEvents by remember { mutableStateOf<JSONArray?>(null) }
@@ -787,7 +787,7 @@ private fun TradeDashboard() {
                         allProviders.optJSONObject(key)?.optBoolean("configured", false) == true
                     }
                     val demoSync = payload.optJSONObject("demo_history_sync") ?: JSONObject()
-                    val demoSyncLabel = if (demoSync.optBoolean("enabled", false) && demoSync.optBoolean("demo_profile_configured", false)) "مزامنة سجل Demo مفعلة" else "مزامنة Demo بانتظار إعداد الحساب"
+                    val demoSyncLabel = if (demoSync.optBoolean("enabled", false) && demoSync.optBoolean("demo_profile_configured", false)) "مزامنة سجل الحساب التجريبي مفعلة" else "مزامنة الحساب التجريبي بانتظار إعداد الحساب"
                     supervisorStatusText = when {
                         localReady -> "العقل المحلي جاهز على الخادم • llama.cpp • ${if (localWebSearch) "بحث إنترنت مباشر" else "بحث الإنترنت غير متاح"} • تحليل ومقترحات • التنفيذ بعد موافقتك • $demoSyncLabel"
                         localEnabled -> "العقل المحلي مفعّل لكنه غير جاهز حاليًا: $localReason • $demoSyncLabel"
@@ -797,7 +797,7 @@ private fun TradeDashboard() {
                             "مزودات AI مُعدة، لكن لا يوجد مزود مسموح للمراجعة التلقائية حاليًا. تحقق من سياسة الحصة المجانية • $demoSyncLabel"
                         else -> "سجل المراقبة يعمل • العقل المحلي غير مفعّل ولم يتم إعداد مزود AI • $demoSyncLabel"
                     }
-                    supervisorJournalText = "الأحداث: ${journal.optInt("events_recorded")} • إشارات Demo المرتبطة: ${journal.optInt("demo_candidate_attributions_recorded")} • صفقات Demo المغلقة: ${journal.optInt("demo_closed_trades_recorded")} • الاستراتيجيات: ${journal.optInt("strategies_tracked")} • التخزين الدائم: ${if (journal.optBoolean("durability_confirmed")) "مؤكد" else "غير مؤكد"}"
+                    supervisorJournalText = "الأحداث: ${journal.optInt("events_recorded")} • إشارات الحساب التجريبي المرتبطة: ${journal.optInt("demo_candidate_attributions_recorded")} • صفقات الحساب التجريبي المغلقة: ${journal.optInt("demo_closed_trades_recorded")} • الاستراتيجيات: ${journal.optInt("strategies_tracked")} • التخزين الدائم: ${if (journal.optBoolean("durability_confirmed")) "مؤكد" else "غير مؤكد"}"
                 }
                 if (result.isSuccess) {
                     withContext(Dispatchers.IO) {
@@ -857,8 +857,8 @@ private fun TradeDashboard() {
                                 val details = data.optJSONObject("details") ?: JSONObject()
                                 val component = data.optString("component")
                                 val account = when (item.optString("account_mode")) {
-                                    "demo" -> "Demo"
-                                    "real" -> "Real"
+                                    "demo" -> "التجريبي"
+                                    "real" -> "الحقيقي"
                                     else -> "النظام"
                                 }
                                 val summary = details.optString("summary").ifBlank {
@@ -953,7 +953,7 @@ private fun TradeDashboard() {
                             .onFailure { learningProposalStatus = "تعذر تحميل مقترحات الحساب: ${it.message}" }
                         runCatching { TradeApiClient.realHistoryStatus(baseUrl, adminToken) }
                             .onSuccess { realHistory = it }
-                            .onFailure { realHistoryStatusText = "تعذر تحميل سجل Real: ${it.message}" }
+                            .onFailure { realHistoryStatusText = "تعذر تحميل سجل الحساب الحقيقي: ${it.message}" }
                         runCatching { TradeApiClient.latestResearchEvidence(baseUrl, adminToken, liveAccountMode) }
                             .onSuccess { researchBundle = it }
                     }
@@ -978,10 +978,10 @@ private fun TradeDashboard() {
                 centralControllerStatus = values[12] as? JSONObject
                 realHistorySnapshot?.let { snapshot ->
                     realHistoryStatusText = when (snapshot.optString("status")) {
-                        "skipped_no_real_profile" -> "حساب Real غير مربوط بعد."
+                        "skipped_no_real_profile" -> "الحساب الحقيقي غير مربوط بعد."
                         "blocked_gateway_update_required" -> "عنوان بوابة Exness غير محفوظ أو غير صالح لهذا الحساب. أضِفه من إعدادات الخادم."
-                        "disabled" -> "مزامنة سجل Real معطلة من إعدادات الخادم."
-                        else -> "تم تحميل حالة سجل Real المنفصل؛ المزامنة للقراءة فقط."
+                        "disabled" -> "مزامنة سجل الحساب الحقيقي معطلة من إعدادات الخادم."
+                        else -> "تم تحميل حالة سجل الحساب الحقيقي المنفصل؛ المزامنة للقراءة فقط."
                     }
                 }
                 demoOptimizationStatus = if (demoOptimization != null) "مقترحات تحسين منفصلة للحساب المحدد • لا تغييرات تلقائية" else "لا توجد بيانات كافية أو تعذر تحميل الاقتراحات."
@@ -1136,7 +1136,7 @@ private fun TradeDashboard() {
                     val symbolName = item.optString("instrument", "?")
                     val category = item.optString("category", "unknown")
                     val tradeOk = item.optBoolean("trade_supported_by_conditions", false)
-                    val tradeLabel = if (tradeOk) "الشروط الأساسية متاحة - تحتاج preflight"
+                    val tradeLabel = if (tradeOk) "الشروط الأساسية متاحة - تحتاج فحصًا مسبقًا"
                         else "مستبعد: ${item.optString("trade_reason", "غير معروف")}"
                     "$symbolName | ${item.optString("market_class", "unverified")} | $category | $tradeLabel"
                 }
@@ -1168,13 +1168,13 @@ private fun TradeDashboard() {
                 val live = runCatching { TradeApiClient.autoLiveStatus(baseUrl, liveAccountMode) }.getOrNull()
                 withContext(Dispatchers.Main) {
                     realAccountSummary = real?.let { payload ->
-                        if (!payload.optBoolean("configured", true)) "ملف Exness Real غير مهيأ. Demo يعمل بصورة مستقلة."
-                        else "${payload.optString("account_name", "Exness Real")} • الرصيد ${payload.optString("balance")} ${payload.optString("currency")} • حقوق الملكية ${payload.optString("equity")} • الهامش المستخدم ${payload.optString("used_margin")}"
-                    } ?: "تعذر تحديث حساب Real؛ تحقق من اتصال الخادم."
+                        if (!payload.optBoolean("configured", true)) "ملف الحساب الحقيقي من Exness غير مهيأ. الحساب التجريبي يعمل بصورة مستقلة."
+                        else "${payload.optString("account_name", "الحساب الحقيقي")} • الرصيد ${payload.optString("balance")} ${payload.optString("currency")} • حقوق الملكية ${payload.optString("equity")} • الهامش المستخدم ${payload.optString("used_margin")}"
+                    } ?: "تعذر تحديث الحساب الحقيقي؛ تحقق من اتصال الخادم."
                     demoAccountSummary = demo?.let { payload ->
-                        if (!payload.optBoolean("configured", true)) "ملف Exness Demo غير مهيأ."
-                        else "${payload.optString("account_name", "Exness Demo")} • الرصيد ${payload.optString("balance")} ${payload.optString("currency")} • حقوق الملكية ${payload.optString("equity")}"
-                    } ?: "تعذر تحديث حساب Demo؛ تحقق من اتصال الخادم."
+                        if (!payload.optBoolean("configured", true)) "ملف الحساب التجريبي من Exness غير مهيأ."
+                        else "${payload.optString("account_name", "الحساب التجريبي من Exness")} • الرصيد ${payload.optString("balance")} ${payload.optString("currency")} • حقوق الملكية ${payload.optString("equity")}"
+                    } ?: "تعذر تحديث الحساب التجريبي؛ تحقق من اتصال الخادم."
                     prefs.edit()
                         .putString("widget_balance_demo", demo?.takeIf { it.optBoolean("configured", true) }?.let { "${it.optString("balance")} ${it.optString("currency")}" } ?: "—")
                         .putString("widget_balance_real", real?.takeIf { it.optBoolean("configured", true) }?.let { "${it.optString("balance")} ${it.optString("currency")}" } ?: "—")
@@ -1304,7 +1304,7 @@ private fun TradeDashboard() {
                     pendingTradeCandidate = payload.optJSONObject("candidate")?.let { JSONObject(it.toString()) }
                     pendingTradeMessage = when {
                         payload.optBoolean("pending", false) && pendingTradeCandidate != null -> "فرصة جديدة تتطلب قرارك قبل انتهاء صلاحيتها."
-                        payload.optBoolean("research_only", false) -> "جلسة Demo بحثية للقراءة فقط؛ لا توجد موافقات تنفيذ."
+                        payload.optBoolean("research_only", false) -> "جلسة الحساب التجريبي بحثية للقراءة فقط؛ لا توجد موافقات تنفيذ."
                         payload.optBoolean("expired", false) -> "انتهت صلاحية الفرصة؛ لم يتم إرسال أمر."
                         else -> "لا توجد فرصة تنتظر الموافقة حالياً."
                     }
@@ -1336,7 +1336,7 @@ private fun TradeDashboard() {
                         postLiveTradingNotification(
                             context,
                             "تم قبول طلب تداول من Exness",
-                            "الحساب: ${if (mode == "real") "حقيقي" else "Demo"} • ${status.optString("instrument")} • راجع حالة التنفيذ النهائية في Exness."
+                            "الحساب: ${if (mode == "real") "حقيقي" else "تجريبي"} • ${status.optString("instrument")} • راجع حالة التنفيذ النهائية في Exness."
                         )
                     }
                     if (mode in setOf("demo", "real")) {
@@ -1375,9 +1375,9 @@ private fun TradeDashboard() {
                             .format(java.util.Date())
                     }
                     realAccountSummary = accounts.first?.let { payload ->
-                        if (!payload.optBoolean("configured", true)) "ملف Exness Real غير مهيأ. Demo يعمل بصورة مستقلة."
-                        else "${payload.optString("account_name", "Exness Real")} • الرصيد ${payload.optString("balance")} ${payload.optString("currency")} • حقوق الملكية ${payload.optString("equity")} • الهامش المستخدم ${payload.optString("used_margin")}"
-                    } ?: "تعذر تحديث حساب Real؛ تحقق من اتصال الخادم."
+                        if (!payload.optBoolean("configured", true)) "ملف الحساب الحقيقي من Exness غير مهيأ. الحساب التجريبي يعمل بصورة مستقلة."
+                        else "${payload.optString("account_name", "الحساب الحقيقي")} • الرصيد ${payload.optString("balance")} ${payload.optString("currency")} • حقوق الملكية ${payload.optString("equity")} • الهامش المستخدم ${payload.optString("used_margin")}"
+                    } ?: "تعذر تحديث الحساب الحقيقي؛ تحقق من اتصال الخادم."
 
                     accounts.first?.optString("currency", "")?.takeIf { it.isNotBlank() }?.let {
                         prefs.edit().putString("real_account_currency", it).apply()
@@ -1394,9 +1394,9 @@ private fun TradeDashboard() {
                     }
                     prefs.edit().putString("live_account_currency", liveAccountCurrency).apply()
                     accounts.second?.let {
-                        demoAccountSummary = if (!it.optBoolean("configured", true)) "ملف Exness Demo غير مهيأ."
-                        else "${it.optString("account_name", "Exness Demo")} • الرصيد ${it.optString("balance")} ${it.optString("currency")} • حقوق الملكية ${it.optString("equity")}"
-                    } ?: run { demoAccountSummary = "تعذر تحديث حساب Demo؛ تحقق من اتصال الخادم." }
+                        demoAccountSummary = if (!it.optBoolean("configured", true)) "ملف الحساب التجريبي من Exness غير مهيأ."
+                        else "${it.optString("account_name", "الحساب التجريبي من Exness")} • الرصيد ${it.optString("balance")} ${it.optString("currency")} • حقوق الملكية ${it.optString("equity")}"
+                    } ?: run { demoAccountSummary = "تعذر تحديث الحساب التجريبي؛ تحقق من اتصال الخادم." }
                 }
             }
 
@@ -1725,7 +1725,7 @@ private fun TradeDashboard() {
                     }
                     Text("بيانات الاتصال وحساب Exness.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = exnessAccountMode == "demo", onClick = { exnessAccountMode = "demo"; exnessUniverseNextCursor = prefs.getInt("exness_universe_cursor_demo", 0); exnessUniverseAuditTrigger++ }, label = { Text("Demo") })
+                        FilterChip(selected = exnessAccountMode == "demo", onClick = { exnessAccountMode = "demo"; exnessUniverseNextCursor = prefs.getInt("exness_universe_cursor_demo", 0); exnessUniverseAuditTrigger++ }, label = { Text("تجريبي") })
                         FilterChip(selected = exnessAccountMode == "real", onClick = { exnessAccountMode = "real"; exnessUniverseNextCursor = prefs.getInt("exness_universe_cursor_real", 0); exnessUniverseAuditTrigger++ }, label = { Text("حقيقي") })
                     }
                     Text("الخادم الافتراضي: Cloudflare Worker", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
@@ -1758,7 +1758,7 @@ private fun TradeDashboard() {
                                     exnessUniverseNextCursor = 0
                                     prefs.edit().remove("exness_universe_cursor_${exnessAccountMode}").apply()
                                     exnessUniverseAuditTrigger++
-                                    accountSaveStatus = "تم حفظ ملف ${if (exnessAccountMode == "demo") "Demo" else "Real"} مشفرًا على الخادم. اختبر الاتصال من الزر المنفصل دون إعادة إدخال المفاتيح."
+                                    accountSaveStatus = "تم حفظ ملف الحساب ${if (exnessAccountMode == "demo") "التجريبي" else "الحقيقي"} مشفرًا على الخادم. اختبر الاتصال من الزر المنفصل دون إعادة إدخال المفاتيح."
                                 }.onFailure { error ->
                                     accountSaveStatus = "تعذر حفظ ملف Exness: ${error.message ?: error.javaClass.simpleName}"
                                 }
@@ -1874,13 +1874,13 @@ private fun TradeDashboard() {
                                             prefs.edit().putString("live_account_mode", "demo")
                                                 .putString("live_account_currency", liveAccountCurrency)
                                                 .putBoolean("real_auto_execute_without_approval", realAutoExecuteWithoutApproval).apply()
-                                            liveStatusText = "تم اختيار Demo بأمان. أُوقفت جلستا Demo وReal وحُفظ التقدم؛ أعد التشغيل يدويًا بعد المراجعة. لم تُرسل أي صفقة."
+                                            liveStatusText = "تم اختيار الحساب التجريبي بأمان. أُوقفت الجلستان وحُفظ التقدم؛ أعد التشغيل يدويًا بعد المراجعة. لم تُرسل أي صفقة."
                                         }.onFailure {
-                                            liveStatusText = "تعذر التبديل إلى DEMO: ${it.message ?: "تحقق من إعداد الحساب"}"
+                                            liveStatusText = "تعذر التبديل إلى الحساب التجريبي: ${it.message ?: "تحقق من إعداد الحساب"}"
                                         }
                                         liveBusy = false
                                     }
-                                }, enabled = serverConnected && backendApiToken.isNotBlank() && !liveBusy, label = { Text("Exness Demo") })
+                                }, enabled = serverConnected && backendApiToken.isNotBlank() && !liveBusy, label = { Text("الحساب التجريبي") })
                                 FilterChip(selected = liveAccountMode == "real", onClick = {
                                     if (liveAccountMode != "real" && !liveBusy) scope.launch {
                                         liveBusy = true
@@ -1896,15 +1896,15 @@ private fun TradeDashboard() {
                                             prefs.edit().putString("live_account_mode", "real")
                                                 .putString("live_account_currency", liveAccountCurrency)
                                                 .putBoolean("real_auto_execute_without_approval", realAutoExecuteWithoutApproval).apply()
-                                            liveStatusText = "تم اختيار Real بأمان. أُوقفت جلستا Demo وReal وحُفظ التقدم؛ أعد التشغيل يدويًا بعد المراجعة. لم تُرسل أي صفقة."
+                                            liveStatusText = "تم اختيار الحساب الحقيقي بأمان. أُوقفت الجلستان وحُفظ التقدم؛ أعد التشغيل يدويًا بعد المراجعة. لم تُرسل أي صفقة."
                                         }.onFailure {
-                                            liveStatusText = "تعذر التبديل إلى REAL: ${it.message ?: "تحقق من إعداد الحساب"}"
+                                            liveStatusText = "تعذر التبديل إلى الحساب الحقيقي: ${it.message ?: "تحقق من إعداد الحساب"}"
                                         }
                                         liveBusy = false
                                     }
                                 }, enabled = serverConnected && backendApiToken.isNotBlank() && !liveBusy, label = { Text("Exness Real") })
                             }
-                            Text(if (liveAccountMode == "demo") "حساب Exness Demo" else "حساب Exness Real • فحوص أمان إلزامية", style = MaterialTheme.typography.bodySmall)
+                            Text(if (liveAccountMode == "demo") "الحساب التجريبي من Exness" else "الحساب الحقيقي من Exness • فحوص أمان إلزامية", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -1914,7 +1914,7 @@ private fun TradeDashboard() {
                         }
                         Switch(checked = realAutoExecuteWithoutApproval, enabled = !liveResearchOnly, onCheckedChange = { enabled -> if (enabled) showAutoExecutionConfirm = true else setAutomaticApproval(false) })
                     }
-                    Text(if (liveAccountMode == "real") "Real محمي بفحوص الخادم والمخاطر." else "Demo يخضع لفحوص الخادم والمخاطر.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    Text(if (liveAccountMode == "real") "الحساب الحقيقي محمي بفحوص الخادم والمخاطر." else "الحساب التجريبي يخضع لفحوص الخادم والمخاطر.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     Surface(shape = MaterialTheme.shapes.large, color = Color(0xFF082A2B), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF12C995))) {
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text("المسح والتحسين التلقائي", fontWeight = FontWeight.Bold, color = Color(0xFF35E6A7))
@@ -2070,7 +2070,7 @@ private fun TradeDashboard() {
                         modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(if (liveAccountMode == "real") "حساب Exness الحقيقي" else "حساب Exness التجريبي", fontWeight = FontWeight.Bold, color = Color(0xFFFFD27A))
-                            Text(if (liveAccountMode == "demo") "تشغيل حساب Demo الفعلي على وسيط Exness التجريبي مع موافقة قبل كل صفقة." else "تشغيل Real بعد اجتياز جميع بوابات الخادم والمخاطر.",
+                            Text(if (liveAccountMode == "demo") "تشغيل الحساب التجريبي الفعلي على وسيط Exness التجريبي مع موافقة قبل كل صفقة." else "تشغيل الحساب الحقيقي بعد اجتياز جميع بوابات الخادم والمخاطر.",
                                 style = MaterialTheme.typography.bodySmall, color = Color(0xFFD8E5F0))
                         }
                     }
@@ -2201,7 +2201,7 @@ private fun WorkspaceScreenHero(activeScreen: String, accountMode: String) {
             border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = .38f))
         ) {
             Text(
-                if (accountMode == "real") "REAL" else "DEMO",
+                if (accountMode == "real") "حقيقي" else "تجريبي",
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                 color = accent, style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.ExtraBold
@@ -2489,10 +2489,10 @@ private fun OperationalPipelineCard(
                     Text("حالة التنفيذ", color = Color(0xFFEAF3F7), fontWeight = FontWeight.SemiBold)
                     Text(
                         when {
-                            accountMode == "real" && liveArmed -> "Real مفعّل — تظل موافقات التنفيذ وضوابط الخادم سارية"
-                            accountMode == "real" -> "Real للمتابعة — التنفيذ غير مفعّل"
-                            liveArmed -> "مراقبة Demo مفعّلة"
-                            else -> "Demo — بانتظار بدء المراقبة"
+                            accountMode == "real" && liveArmed -> "الحساب الحقيقي مفعّل — تظل موافقات التنفيذ وضوابط الخادم سارية"
+                            accountMode == "real" -> "الحساب الحقيقي للمتابعة — التنفيذ غير مفعّل"
+                            liveArmed -> "مراقبة الحساب التجريبي مفعّلة"
+                            else -> "الحساب التجريبي — بانتظار بدء المراقبة"
                         },
                         color = Color(0xFF9FB6C5), style = MaterialTheme.typography.labelSmall
                     )

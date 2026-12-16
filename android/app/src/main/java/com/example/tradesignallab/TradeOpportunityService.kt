@@ -328,7 +328,7 @@ class TradeOpportunityActionReceiver : BroadcastReceiver() {
                 val accountMode = intent.getStringExtra("account_mode").orEmpty().lowercase()
                 if (accountMode !in setOf("demo", "real")) throw IllegalStateException("حساب الفرصة غير محدد؛ افتح التطبيق للمراجعة")
                 if (accountMode != "demo") {
-                    throw IllegalStateException("قرارات الإشعار والويدجت متاحة لحساب Demo فقط؛ افتح التطبيق للمراجعة")
+                    throw IllegalStateException("قرارات الإشعار والويدجت متاحة للحساب التجريبي فقط؛ افتح التطبيق للمراجعة")
                 }
                 val prefs = context.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE)
                 val base = prefs.getString("backend_url", "").orEmpty()
@@ -342,7 +342,7 @@ class TradeOpportunityActionReceiver : BroadcastReceiver() {
                         val confirmation = SecureTokenStore.readTradeConfirmation(context)
                         if (base.isBlank()) throw IllegalStateException("مفيش اتصال بالخادم؛ افتح التطبيق")
                         if (accountMode == "real" && confirmation.length < 32) {
-                            throw IllegalStateException("حساب Real يحتاج رمز تأكيد التنفيذ؛ افتح التطبيق")
+                            throw IllegalStateException("الحساب الحقيقي يحتاج رمز تأكيد التنفيذ؛ افتح التطبيق")
                         }
                         val result = TradeApiClient.autoLiveApprove(base, confirmation, id, accountMode)
                         manager.cancel(id.hashCode())
