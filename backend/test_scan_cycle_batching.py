@@ -72,3 +72,22 @@ def test_scan_scope_payload_publishes_no_estimate_without_a_measurement():
     payload = main._scan_scope_payload({"scan_total": "44", "scan_last_cycle_seconds": ""})
     assert payload["last_cycle_seconds"] is None
     assert payload["estimated_sweep_minutes"] is None
+
+def test_a_cycle_records_its_duration_however_it_ends():
+    """The estimate used to stay null for an account whose cycles all ended in a consensus wait.
+
+    The field was written only by done(). Both endings now share one helper, so a WAIT cycle
+    publishes the time it actually took and the sweep estimate becomes a measurement.
+    """
+    import time as _time
+
+    started = _time.monotonic() - 12.5
+    field = main._cycle_seconds_field(started)
+    assert set(field) == {"scan_last_cycle_seconds"}
+    measured = float(field["scan_last_cycle_seconds"])
+    assert 12.0 <= measured <= 20.0
+
+    payload = main._scan_scope_payload({"scan_total": "44", **field})
+    assert payload["last_cycle_seconds"] == measured
+    assert payload["estimated_sweep_minutes"] is not None
+    assert payload["estimated_sweep_minutes"] > 0
