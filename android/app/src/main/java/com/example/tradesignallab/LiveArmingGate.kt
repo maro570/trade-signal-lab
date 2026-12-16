@@ -23,8 +23,11 @@ object LiveArmingGate {
         accountMode.trim().lowercase() != "demo"
 
     /**
-     * A cycle needs a target: either the all-assets scan or one instrument on a frame
-     * the backend accepts. Nothing here can arm while a start is in flight or already armed.
+     * A cycle needs a target: the curated list, the full universe, or one instrument on a
+     * frame the backend accepts. The curated list is the default because a full sweep of
+     * the Exness universe is 612 slots at three per cycle, which is most of a day before the
+     * second instrument is looked at. Nothing here can arm while a start is in flight or
+     * already armed.
      */
     fun canArm(
         accountMode: String,
@@ -41,6 +44,11 @@ object LiveArmingGate {
         ) {
             return false
         }
-        return scanAllAssets || (instrument.isNotBlank() && timeframe in SUPPORTED_TIMEFRAMES)
+        // The curated list is the default scan, so arming no longer needs a chosen
+        // instrument. Naming one narrows the cycle to it, and then its frame must be one
+        // the backend accepts.
+        if (scanAllAssets) return true
+        if (instrument.isBlank()) return true
+        return timeframe in SUPPORTED_TIMEFRAMES
     }
 }

@@ -412,7 +412,8 @@ private fun TradeDashboard() {
             }
         }
     }
-    var scanAllAssets by remember { mutableStateOf(true) }
+    // Curated list by default: the full Exness universe is an explicit opt-in.
+    var scanAllAssets by remember { mutableStateOf(prefs.getBoolean("live_scan_all_assets", false)) }
     var liveMinScore by remember { mutableStateOf("90") }
     var liveVolume by remember { mutableStateOf("100.00") }
     var liveAccountCurrency by remember { mutableStateOf(prefs.getString("live_account_currency", "—") ?: "—") }
@@ -479,7 +480,7 @@ private fun TradeDashboard() {
                 TradeDashboardWidget.updateAll(context)
                 liveStatusText = when {
                     liveResearchOnly -> "تم تشغيل $accountLabel للبحث فقط؛ لا توجد صفقات أو أوامر تداول. ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}"
-                    liveArmed -> "تم تشغيل $accountLabel. ${if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة" else "كل صفقة تنتظر موافقتك قبل الإرسال"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص المحدد مفعّل"}."
+                    liveArmed -> "تم تشغيل $accountLabel. ${if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة" else "كل صفقة تنتظر موافقتك قبل الإرسال"}. ${if (scanAllAssets) "فحص جميع الأصول مفعّل" else "الفحص المختار مفعّل"}."
                     else -> "لم يؤكد الخادم تفعيل المحرك."
                 }
                 if (liveArmed) {
@@ -1727,6 +1728,23 @@ private fun TradeDashboard() {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = exnessAccountMode == "demo", onClick = { exnessAccountMode = "demo"; exnessUniverseNextCursor = prefs.getInt("exness_universe_cursor_demo", 0); exnessUniverseAuditTrigger++ }, label = { Text("تجريبي") })
                         FilterChip(selected = exnessAccountMode == "real", onClick = { exnessAccountMode = "real"; exnessUniverseNextCursor = prefs.getInt("exness_universe_cursor_real", 0); exnessUniverseAuditTrigger++ }, label = { Text("حقيقي") })
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("فحص جميع الأصول", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "الافتراضي قائمة مختارة من الأزواج الرئيسية والذهب والفضة. فحص الكون كاملًا يستغرق ساعات، فلا تفعّله إلا إذا أردته.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = scanAllAssets,
+                            onCheckedChange = {
+                                scanAllAssets = it
+                                prefs.edit().putBoolean("live_scan_all_assets", it).apply()
+                            },
+                        )
                     }
                     Text("الخادم الافتراضي: Cloudflare Worker", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it; prefs.edit().putString("backend_url", it.trim()).apply() }, label = { Text("رابط خادم API") }, singleLine = true, modifier = Modifier.fillMaxWidth())

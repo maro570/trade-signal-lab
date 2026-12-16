@@ -49,8 +49,13 @@ class LiveArmingGateTest {
     }
 
     @Test
-    fun `a single-instrument cycle needs an instrument and a supported frame`() {
-        assertFalse(canArm(scanAllAssets = false, instrument = "", timeframe = "5m"))
+    fun `the curated list is the default scan and needs no instrument`() {
+        assertTrue(canArm(scanAllAssets = false, instrument = "", timeframe = ""))
+        assertTrue(canArm(scanAllAssets = false, instrument = "", timeframe = "5m"))
+    }
+
+    @Test
+    fun `naming an instrument narrows the cycle and then its frame must be supported`() {
         assertFalse(canArm(scanAllAssets = false, instrument = "EURUSD", timeframe = "30m"))
         assertTrue(canArm(scanAllAssets = false, instrument = "EURUSD", timeframe = "1h"))
     }
