@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Trade Signal Lab: comprehensive, non-destructive setup audit for 8 engines + 6 strategies.
+"""Trade Signal Lab: comprehensive, non-destructive setup audit for 7 engines + 6 strategies.
 
 Run on Blitz only: python /app/backend/TSL_COMPREHENSIVE_ENGINE_SETUP.py
 No installs, downloads, deletions, model imports, synthetic candles, historical tests,

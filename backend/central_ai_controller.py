@@ -158,7 +158,7 @@ def _run_research_analysis_for_account(symbol: str, timeframe: str,
             "resolved": 0,
             "skipped": 0,
             "reason": "incomplete_seven_engine_ensemble",
-            "engines_expected": 8,
+            "engines_expected": len(engine_config_store.ENGINE_IDS),
             "engines_succeeded": int(engine_report.get("engines_succeeded", 0) or 0),
         }
     category, _category_source = infer_category(
@@ -193,7 +193,7 @@ def _run_research_analysis_for_account(symbol: str, timeframe: str,
             "live_eligible": False,
             "blockers": ["seven_engine_ensemble_incomplete"],
             "reason": "All seven required engines must succeed on the same closed-candle window.",
-            "engines_expected": 8,
+            "engines_expected": len(engine_config_store.ENGINE_IDS),
             "engines_succeeded": int(engine_report.get("engines_succeeded", 0) or 0),
         }
     return {

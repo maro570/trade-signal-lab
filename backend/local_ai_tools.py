@@ -266,6 +266,12 @@ def _demo_metrics() -> dict[str, Any]:
 
 
 
+def _approved_engine_ids() -> tuple[str, ...]:
+    """The approved inventory, so a retired engine can never be scored again."""
+    from engine_config_store import ENGINE_IDS
+    return tuple(ENGINE_IDS)
+
+
 def _forward_engine_metrics() -> dict[str, Any]:
     """Read resolved forward forecasts only; never initialize or mutate the journal."""
     frames = tuple(timeframe_catalog.TIMEFRAME_SECONDS)
@@ -276,11 +282,10 @@ def _forward_engine_metrics() -> dict[str, Any]:
            WHERE actual_close IS NOT NULL AND resolved_at IS NOT NULL
              AND ensemble_complete=1
              AND timeframe IN ({",".join("?" * len(frames))})
-             AND model IN ('chronos_bolt_tiny','chronos_2','granite_ttm_r2','kronos_mini',
-                           'toto_2_22m','toto_2_4m','tirex','sundial_base_128m')
+             AND model IN ({",".join("?" * len(_approved_engine_ids()))})
              AND account_mode='demo'
            ORDER BY resolved_at DESC LIMIT 3000""",
-        frames,
+        frames + _approved_engine_ids(),
     )
     grouped: dict[tuple[str, str, str, int], list[tuple[float, float, float]]] = defaultdict(list)
     for row in rows:

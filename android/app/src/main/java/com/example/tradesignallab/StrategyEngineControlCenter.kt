@@ -50,7 +50,7 @@ private val TSL_STRATEGIES = listOf(
 )
 private val TSL_ENGINES = listOf(
     "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
-    "toto_2_22m", "toto_2_4m", "tirex", "sundial_base_128m"
+    "toto_2_22m", "toto_2_4m", "tirex"
 )
 
 @Composable

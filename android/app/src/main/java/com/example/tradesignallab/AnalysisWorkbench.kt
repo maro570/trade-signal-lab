@@ -240,7 +240,7 @@ fun AnalysisWorkbench(
                                 .put("quality", if (status == "aligned_research_signal") "research_aligned" else "blocked_wait")
                                 .put("decision", status)
                                 .put("score", strategies.optInt("score", 0))
-                                .put("source", "Exness Demo • 512 completed candles • 8-engine + 6-strategy consensus")
+                                .put("source", "Exness Demo • 512 completed candles • 7-engine + 6-strategy consensus")
                                 .put("data_is_live", false)
                                 .put("candles_received", candles.length())
                                 .put("engine_count", engines.optInt("engines_succeeded", 0))
@@ -379,7 +379,7 @@ private fun ConsensusResultCard(report: JSONObject) {
                         style = MaterialTheme.typography.titleLarge)
                 }
                 Text(
-                    "${engines.optInt("engines_succeeded", 0)}/8",
+                    "${engines.optInt("engines_succeeded", 0)}/${engines.optInt("engines_expected", 7)}",
                     color = accent, fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleLarge
                 )
@@ -457,6 +457,7 @@ private fun ResultMetric(label: String, value: String, modifier: Modifier = Modi
 
 private fun blockerLabel(code: String): String = when (code) {
     "seven_engine_batch_incomplete_or_invalid_inventory" -> "لم تكتمل المحركات السبع أو لم تطابق هويتها القائمة المعتمدة."
+    "seven_engine_direction_not_actionable" -> "اتجاه المحركات غير حاسم."
     "eight_engine_direction_not_actionable" -> "اتجاه المحركات غير حاسم."
     "strategy_direction_not_actionable" -> "الاستراتيجيات لم تنتج اتجاهًا قابلًا للاعتماد."
     "engine_strategy_direction_disagreement" -> "اتجاه المحركات مختلف عن اتجاه الاستراتيجيات."
