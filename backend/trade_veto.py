@@ -28,6 +28,14 @@ VETO_WORDS = {"veto", "vetoed", "block", "blocked", "reject", "rejected", "no", 
 DEFAULT_PROVIDERS = ("groq", "gemini", "zai", "cloudflare")
 LOCAL_PATH = "local"
 
+LOCAL_SYSTEM = (
+    "You answer one question about one trading candidate and nothing else. You are not an "
+    "assistant, you do not chat, you do not explain the market and you do not talk about "
+    "anything outside the candidate you are shown. Answer with JSON only, exactly "
+    "{\"verdict\": \"approve\" or \"veto\", \"reason\": \"one short line\"}. "
+    "Any other answer is treated as no answer."
+)
+
 SYSTEM = (
     "You are the risk veto on an automated trading system. You are shown one candidate "
     "that has already passed an eight-model ensemble, six rule-based strategy families and "
@@ -114,12 +122,11 @@ async def ask_local(evidence: dict[str, Any], timeout: float = 20.0) -> dict[str
 
     import local_ai_runtime
 
-    prompt = ("Decide on this trading candidate. Answer with JSON only, exactly "
-              "{\"verdict\": \"approve\" or \"veto\", \"reason\": \"one short line\"}. "
-              "You may not change the direction, the size, the stop or the target.\n"
+    prompt = ("Candidate:\n"
               + json.dumps(evidence, ensure_ascii=False, allow_nan=False, sort_keys=True))
     answer = await asyncio.wait_for(
-        local_ai_runtime.chat([{"role": "user", "content": prompt}], max_tokens=200),
+        local_ai_runtime.chat([{"role": "user", "content": prompt}], max_tokens=120,
+                              system_prompt=LOCAL_SYSTEM),
         timeout=timeout)
     text = str((answer or {}).get("reply", ""))
     parsed = parse_verdict(text)

@@ -300,7 +300,8 @@ def readiness_sync() -> dict[str, Any]:
     return state
 
 
-async def _chat_unlocked(messages: list[dict[str, str]], *, max_tokens: int = 256) -> dict[str, Any]:
+async def _chat_unlocked(messages: list[dict[str, str]], *, max_tokens: int = 256,
+                         system_prompt: str | None = None) -> dict[str, Any]:
     state = status()
     internet_state = await _probe_internet()
     if not state.get("enabled"):
@@ -311,8 +312,11 @@ async def _chat_unlocked(messages: list[dict[str, str]], *, max_tokens: int = 25
         raise RuntimeError("local_ai_memory_guard_blocked")
     if not isinstance(messages, list) or not messages or len(messages) > MAX_MESSAGES:
         raise ValueError("local_ai_message_count_invalid")
-    clean: list[dict[str, str]] = [{"role": "system", "content": LOCAL_SYSTEM_PROMPT}]
-    total = len(LOCAL_SYSTEM_PROMPT)
+    # A caller with one narrow job can replace the general assistant prompt; the trade
+    # veto does, because a 350M model only earns its place with a single fixed task.
+    chosen_prompt = (system_prompt or LOCAL_SYSTEM_PROMPT)
+    clean: list[dict[str, str]] = [{"role": "system", "content": chosen_prompt}]
+    total = len(chosen_prompt)
     for item in messages:
         if not isinstance(item, dict) or item.get("role") not in {"user", "assistant"}:
             raise ValueError("local_ai_message_invalid")
@@ -414,7 +418,8 @@ async def _chat_unlocked(messages: list[dict[str, str]], *, max_tokens: int = 25
             "advisory_only": True, "tool_calls_used": tool_calls_used, "tool_permissions": "read_only", "can_execute_orders": False,
             "can_change_settings": False, "can_enable_real_trading": False}
 
-async def chat(messages: list[dict[str, str]], *, max_tokens: int = 256) -> dict[str, Any]:
+async def chat(messages: list[dict[str, str]], *, max_tokens: int = 256,
+               system_prompt: str | None = None) -> dict[str, Any]:
     """Serialize chats; defer only when the memory-exclusive engine batch is active."""
     async with _LOCAL_AI_CHAT_LOCK:
         # The async lock queues concurrent chats. Once this request owns that queue,
@@ -430,6 +435,7 @@ async def chat(messages: list[dict[str, str]], *, max_tokens: int = 256) -> dict
                 raise RuntimeError("local_ai_model_file_missing")
             if not state.get("memory_guard_passed"):
                 raise RuntimeError("local_ai_memory_guard_blocked")
-            return await _chat_unlocked(messages, max_tokens=max_tokens)
+            return await _chat_unlocked(messages, max_tokens=max_tokens,
+                                        system_prompt=system_prompt)
         finally:
             _LOCAL_AI_EXECUTION_LOCK.release()

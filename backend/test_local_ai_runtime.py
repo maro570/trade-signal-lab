@@ -293,7 +293,7 @@ def test_local_chat_is_single_flight(monkeypatch):
     active = 0
     peak = 0
 
-    async def fake_unlocked(messages, *, max_tokens=256):
+    async def fake_unlocked(messages, *, max_tokens=256, system_prompt=None):
         nonlocal active, peak
         active += 1
         peak = max(peak, active)

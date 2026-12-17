@@ -168,7 +168,7 @@ def test_the_veto_cannot_outlast_its_budget(monkeypatch):
 
 def test_the_local_model_answers_on_every_candidate_but_never_blocks(monkeypatch):
     """Its verdict is recorded; only the provider veto is enforced."""
-    async def local_chat(messages, *, max_tokens=200):
+    async def local_chat(messages, *, max_tokens=200, system_prompt=None):
         return {"provider": "local", "model": "qwen2.5-0.5b-instruct",
                 "reply": '{"verdict": "veto", "reason": "no clear structure"}'}
     import local_ai_runtime
@@ -183,7 +183,7 @@ def test_the_local_model_answers_on_every_candidate_but_never_blocks(monkeypatch
 
 
 def test_a_local_model_that_cannot_answer_does_not_stop_the_provider_veto(monkeypatch):
-    async def local_chat(messages, *, max_tokens=200):
+    async def local_chat(messages, *, max_tokens=200, system_prompt=None):
         raise RuntimeError("local_ai_busy_engine_batch")
     import local_ai_runtime
     monkeypatch.setattr(local_ai_runtime, "chat", local_chat)
@@ -193,3 +193,41 @@ def test_a_local_model_that_cannot_answer_does_not_stop_the_provider_veto(monkey
     assert result["local"]["status"] == "unavailable"
     assert result["local"]["verdict"] == ""
     assert result["verdict"] == trade_veto.VETO
+
+
+def test_the_local_prompt_carries_only_the_trade_and_the_answer_shape(monkeypatch):
+    """A 350M model only earns its place with one narrow job and a fixed output."""
+    captured = {}
+
+    async def local_chat(messages, *, max_tokens=200, system_prompt=None):
+        captured["messages"] = messages
+        captured["system"] = system_prompt
+        captured["max_tokens"] = max_tokens
+        return {"provider": "local", "model": "m",
+                "reply": '{"verdict": "approve", "reason": "ok"}'}
+    import local_ai_runtime
+    monkeypatch.setattr(local_ai_runtime, "chat", local_chat)
+    monkeypatch.setattr(ai_advisors, "ask_text",
+                        _answer("groq", '{"verdict": "approve", "reason": "ok"}'))
+    trade_veto.evaluate_candidate(_candidate(), _engine(), _strategy())
+    assert captured["system"] == trade_veto.LOCAL_SYSTEM
+    assert "nothing else" in captured["system"]
+    assert "not an assistant" in captured["system"]
+    assert len(captured["messages"]) == 1
+    body = captured["messages"][0]["content"]
+    assert "EURUSD" in body and "stop_loss" in body
+    assert captured["max_tokens"] <= 160
+
+
+def test_a_local_answer_that_is_not_a_verdict_is_treated_as_no_answer(monkeypatch):
+    async def local_chat(messages, *, max_tokens=200, system_prompt=None):
+        return {"provider": "local", "model": "m",
+                "reply": "Gold looks strong here, I would buy it."}
+    import local_ai_runtime
+    monkeypatch.setattr(local_ai_runtime, "chat", local_chat)
+    monkeypatch.setattr(ai_advisors, "ask_text",
+                        _answer("groq", '{"verdict": "approve", "reason": "ok"}'))
+    result = trade_veto.evaluate_candidate(_candidate(), _engine(), _strategy())
+    assert result["local"]["status"] == "unreadable_answer"
+    assert result["local"]["verdict"] == ""
+    assert result["verdict"] == trade_veto.APPROVE
