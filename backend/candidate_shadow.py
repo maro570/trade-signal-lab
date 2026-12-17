@@ -328,6 +328,30 @@ def sample_verdict(settled: int, *, first_read: int = SAMPLE_FOR_A_FIRST_READ,
     }
 
 
+def recent_closes(*, limit: int = 50, path: Path | None = None) -> list[dict[str, Any]]:
+    """The book's settled rows, newest first, in the shape the loss brakes read."""
+    db = _connect(path)
+    try:
+        rows = db.execute(
+            "SELECT instrument, timeframe, status, resolved_at, result_pct, net_result_pct"
+            " FROM shadow_candidates WHERE status != ?"
+            " ORDER BY resolved_at DESC LIMIT ?",
+            (OPEN, max(1, int(limit)))).fetchall()
+    except sqlite3.OperationalError:
+        rows = []
+    finally:
+        db.close()
+    out = []
+    for row in rows:
+        item = dict(row)
+        out.append({"symbol": item.get("instrument", ""), "timeframe": item.get("timeframe", ""),
+                    "status": item.get("status", ""),
+                    "closed_at": float(item.get("resolved_at") or 0),
+                    "result_pct": item.get("result_pct"),
+                    "net_result_pct": item.get("net_result_pct")})
+    return out
+
+
 def summary(path: Path | None = None) -> dict[str, Any]:
     """The running tally: how many candidates, how many targets, how many stops.
 
