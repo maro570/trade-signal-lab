@@ -3822,6 +3822,40 @@ def _idle_replay_pass(client, mode: str, timeframe: str, *, idle_reason: str,
     return report
 
 
+def _demo_auto_approval(account_mode: str) -> bool:
+    """Whether this account may place a candidate without a person approving it first.
+
+    Demo only, and as a property of the account rather than a global switch: the demo exists
+    to produce measurements, and a candidate that waits for a human who is asleep produces a
+    queue instead. The real book is manual forever - this returns False for it whatever the
+    environment says and whatever the state asks for, so no flag can turn real execution on.
+
+    Every gate that already exists still runs on the demo path: cost eligibility, the veto,
+    the loss brake and the pre-trade checks can all still refuse.
+    """
+    if str(account_mode or "").strip().lower() != "demo":
+        return False
+    return os.getenv("LIVE_AUTO_DEMO_AUTO_APPROVE", "true").strip().lower() == "true"
+
+
+def _may_execute_without_human(account_mode: str, state: dict) -> bool:
+    """Whether this account may place a candidate with nobody approving it.
+
+    Demo only, and never the real book. `require_trade_approval=0` plus unattended orders used
+    to execute a real candidate, which contradicted the promise that the real account stays
+    manual: two settings that were each reasonable alone added up to an unattended real book.
+    The unattended branch is now routed through the same mode-aware gate, so those two settings
+    can only ever mean "the demo does not need a person". An unattended real book would have to
+    be written deliberately and reviewed on its own.
+    """
+    if str(account_mode or "").strip().lower() != "demo":
+        return False
+    if _demo_auto_approval(account_mode):
+        return True
+    return (str(state.get("require_trade_approval", "1")) == "0"
+            and os.getenv("LIVE_AUTO_UNATTENDED_ORDERS_ENABLED", "false").strip().lower() == "true")
+
+
 def _auto_live_cycle() -> dict:
     """Run one serialized account cycle with matching isolated engine and strategy settings."""
     from contextlib import ExitStack
@@ -4523,8 +4557,7 @@ def _auto_live_cycle_for_active_account() -> dict:
                     # replacing what he is looking at or freezing the scan behind it.
                     return done("SIGNAL_CANDIDATE", "candidate_recorded_pending_one_exists",
                                 candle_ts, advance=bool(scan_context))
-                unattended_enabled = os.getenv("LIVE_AUTO_UNATTENDED_ORDERS_ENABLED", "false").strip().lower() == "true"
-                if st.get("require_trade_approval", "1") == "1" or not unattended_enabled:
+                if not _may_execute_without_human(mode, st):
                     auto_live.set_state(
                         pending_candidate=json.dumps(candidate, separators=(",", ":"), ensure_ascii=False),
                         pending_expires_at=candidate["expires_at"],
@@ -4555,8 +4588,7 @@ def _auto_live_cycle_for_active_account() -> dict:
             except Exception as exc:
                 # A shadow record is evidence, never a gate: it can never stop a cycle.
                 logging.warning("Candidate shadow record failed: %s", type(exc).__name__)
-            unattended_enabled = os.getenv("LIVE_AUTO_UNATTENDED_ORDERS_ENABLED", "false").strip().lower() == "true"
-            if not research_only and st.get("require_trade_approval", "1") == "0" and unattended_enabled:
+            if not research_only and _may_execute_without_human(mode, st):
                 try:
                     broker_result = _auto_live_execute_candidate(candidate)
                 except Exception as exc:
@@ -4770,6 +4802,8 @@ def exness_live_auto_status(account_mode: str | None = None):
         raise HTTPException(422, "account_mode must be demo or real")
     st = auto_live.get_state(account_mode) if account_mode is not None else auto_live.get_state()
     return {"armed": st["armed"] == "1", "research_only": st.get("research_only", "0") == "1",
+            # Demo places its own candidates; the real book never does, whatever is set.
+            "demo_auto_approval": _demo_auto_approval(st.get("account_mode", "")),
             "account_mode": st["account_mode"], "instrument": st["instrument"],
             "timeframe": st["timeframe"], "scan_all_assets": st.get("scan_all", "0") == "1",
             "scan_cursor": int(st.get("scan_cursor", "0")), "scan_total": int(st.get("scan_total", "0")),
