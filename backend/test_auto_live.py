@@ -276,6 +276,8 @@ def test_approval_mode_cannot_disable_confirmation_before_live_lifecycle_is_read
 
 
 def _patch_auto_pipeline(monkeypatch, tmp_path, *, strategy_direction="BUY"):
+    import candle_cache
+    candle_cache.reset_shared()
     import time
     from types import SimpleNamespace
     import main
@@ -856,8 +858,11 @@ def test_auto_cycle_accepts_a_feed_the_fetch_just_accepted(tmp_path, monkeypatch
 
 def test_auto_cycle_still_refuses_a_dead_feed(tmp_path, monkeypatch):
     import time
+    import candle_cache
+    candle_cache.reset_shared()
     main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
-    # The newest closed bar opened four intervals ago: the feed has stopped.
+    # The newest closed bar opened four intervals ago: the feed has stopped. The candle
+    # cache can mask a dead feed for at most one interval, so this starts from a cold cache.
     candles = _cycle_candles(int(time.time()) - 1201, 300)
     monkeypatch.setattr(main, "_auto_live_candles", lambda *a, **k: candles)
     al.select_account("real")
