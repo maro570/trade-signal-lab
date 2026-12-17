@@ -5,7 +5,17 @@ import json
 import pytest
 
 import ai_advisors
+import ai_provider_router
 import trade_veto
+
+
+@pytest.fixture(autouse=True)
+def _router_grants_the_reservation(monkeypatch):
+    """These tests are about the verdict, not the quota. The veto now reserves through the
+    router before it asks, so the reservation is granted here and the quota behaviour is
+    covered in test_veto_reservation.py."""
+    monkeypatch.setattr(ai_provider_router, "reserve_request", lambda *a, **k: True)
+    monkeypatch.setattr(ai_provider_router, "record_result", lambda *a, **k: None)
 
 
 def _candidate():

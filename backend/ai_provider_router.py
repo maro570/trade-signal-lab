@@ -45,6 +45,7 @@ def _connect() -> sqlite3.Connection:
             output_tokens_today INTEGER NOT NULL DEFAULT 0,
             reserved_requests_today INTEGER NOT NULL DEFAULT 0,
             reserved_tokens_today INTEGER NOT NULL DEFAULT 0,
+            reserved_lane TEXT NOT NULL DEFAULT '',
             last_input_tokens INTEGER NOT NULL DEFAULT 0,
             last_output_tokens INTEGER NOT NULL DEFAULT 0,
             updated_at REAL NOT NULL
@@ -57,6 +58,7 @@ def _connect() -> sqlite3.Connection:
         "output_tokens_today": "INTEGER NOT NULL DEFAULT 0",
         "reserved_requests_today": "INTEGER NOT NULL DEFAULT 0",
         "reserved_tokens_today": "INTEGER NOT NULL DEFAULT 0",
+        "reserved_lane": "TEXT NOT NULL DEFAULT ''",
         "last_input_tokens": "INTEGER NOT NULL DEFAULT 0",
         "last_output_tokens": "INTEGER NOT NULL DEFAULT 0",
     }
@@ -130,6 +132,44 @@ def available_providers(configured: dict[str, dict]) -> list[str]:
     return result
 
 
+def headroom_providers(providers: Iterable[str], now: float | None = None,
+                       lane: str = "general") -> list[str]:
+    """Providers that could still serve a request right now: not cooling down, under cap.
+
+    The review uses this to leave a provider's worth of budget for a veto that arrives
+    after it, instead of spending the free tier down to the last request and leaving the
+    veto to be refused without a single call going out.
+
+    A provider whose reservation is held by the other lane is not headroom: counting it
+    would let the review choose a provider it is about to be refused at reservation.
+    """
+    moment = time.time() if now is None else float(now)
+    day = time.strftime("%Y-%m-%d", time.gmtime(moment))
+    db = _connect()
+    try:
+        rows = {row["provider"]: dict(row) for row in db.execute("SELECT * FROM provider_state")}
+    finally:
+        db.close()
+    result = []
+    for name in providers:
+        if name not in PROVIDER_ORDER or not provider_api_allowed(name):
+            continue
+        row = rows.get(name, {})
+        if float(row.get("cooldown_until", 0) or 0) > moment:
+            continue
+        held_lane = str(row.get("reserved_lane", "") or "")
+        if held_lane and held_lane != lane:
+            continue
+        same_day = row.get("request_day") == day
+        requests = int(row.get("requests_today", 0)) if same_day else 0
+        reserved = int(row.get("reserved_requests_today", 0)) if same_day else 0
+        request_cap = _cap(name, "request")
+        if request_cap and requests + reserved >= request_cap:
+            continue
+        result.append(name)
+    return result
+
+
 def select_provider(providers: Iterable[str], now: float | None = None) -> str | None:
     """Prefer providers with more quota headroom and healthier recent outcomes."""
     candidates = [p for p in providers if p in PROVIDER_ORDER and provider_api_allowed(p)]
@@ -177,8 +217,13 @@ def select_provider(providers: Iterable[str], now: float | None = None) -> str |
 
 
 def reserve_request(provider: str, estimated_tokens: int = 0,
-                    now: float | None = None) -> bool:
-    """Atomically reserve daily request/token headroom before contacting a provider."""
+                    now: float | None = None, lane: str = "general") -> bool:
+    """Atomically reserve daily request/token headroom before contacting a provider.
+
+    `lane` says who is spending the provider. A veto reserves its provider in the "veto"
+    lane, and a general reservation (the supervisor review) will not take a provider that a
+    veto is holding, so the two do not eat each other's budget mid-flight.
+    """
     if provider not in PROVIDER_ORDER or not provider_api_allowed(provider):
         return False
     moment = time.time() if now is None else float(now)
@@ -191,6 +236,10 @@ def reserve_request(provider: str, estimated_tokens: int = 0,
         row = db.execute("SELECT * FROM provider_state WHERE provider=?", (provider,)).fetchone()
         values = dict(row) if row else {}
         if row and float(values.get("cooldown_until", 0) or 0) > moment:
+            db.rollback()
+            return False
+        held_lane = str(values.get("reserved_lane", "") or "")
+        if held_lane == "veto" and lane != "veto":
             db.rollback()
             return False
         same_day = values.get("request_day") == day
@@ -208,18 +257,19 @@ def reserve_request(provider: str, estimated_tokens: int = 0,
             db.execute(
                 """UPDATE provider_state SET request_day=?,
                    requests_today=?, tokens_today=?, input_tokens_today=?, output_tokens_today=?,
-                   reserved_requests_today=?, reserved_tokens_today=?, updated_at=?
+                   reserved_requests_today=?, reserved_tokens_today=?, reserved_lane=?, updated_at=?
                    WHERE provider=?""",
                 (day, requests, tokens, int(values.get("input_tokens_today", 0)) if same_day else 0,
                  int(values.get("output_tokens_today", 0)) if same_day else 0,
-                 reserved_requests + 1, reserved_tokens + estimate, moment, provider)
+                 reserved_requests + 1, reserved_tokens + estimate, str(lane)[:20], moment, provider)
             )
         else:
             db.execute(
                 """INSERT INTO provider_state
-                   (provider,request_day,reserved_requests_today,reserved_tokens_today,updated_at)
-                   VALUES(?,?,?,?,?)""",
-                (provider, day, 1, estimate, moment)
+                   (provider,request_day,reserved_requests_today,reserved_tokens_today,
+                    reserved_lane,updated_at)
+                   VALUES(?,?,?,?,?,?)""",
+                (provider, day, 1, estimate, str(lane)[:20], moment)
             )
         db.commit()
         return True
@@ -257,12 +307,18 @@ def record_result(provider: str, status: str, http_status: int | None = None,
         output_today = int(values.get("output_tokens_today", 0)) if same_day else 0
         reserved_requests = int(values.get("reserved_requests_today", 0)) if same_day else 0
         reserved_tokens = int(values.get("reserved_tokens_today", 0)) if same_day else 0
+        held_lane = str(values.get("reserved_lane", "") or "")
+        # The lane is released when the reservation is consumed. Without this a provider
+        # the veto has ever used stays stamped "veto" and the review is refused on it for
+        # the rest of the day - a slow silent strip of providers out of the review.
+        remaining_requests = max(0, reserved_requests - (1 if reserved else 0))
+        remaining_lane = held_lane if remaining_requests > 0 else ""
         db.execute(
             """INSERT INTO provider_state
             (provider,request_day,requests_today,successes,failures,last_status,last_http_status,
              last_latency_ms,cooldown_until,tokens_today,input_tokens_today,output_tokens_today,
-             reserved_requests_today,reserved_tokens_today,last_input_tokens,last_output_tokens,updated_at)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+             reserved_requests_today,reserved_tokens_today,reserved_lane,last_input_tokens,last_output_tokens,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(provider) DO UPDATE SET
               request_day=excluded.request_day,
               requests_today=excluded.requests_today,
@@ -278,15 +334,16 @@ def record_result(provider: str, status: str, http_status: int | None = None,
               output_tokens_today=excluded.output_tokens_today,
               reserved_requests_today=excluded.reserved_requests_today,
               reserved_tokens_today=excluded.reserved_tokens_today,
+              reserved_lane=excluded.reserved_lane,
               last_input_tokens=excluded.last_input_tokens,
               last_output_tokens=excluded.last_output_tokens,
               updated_at=excluded.updated_at""",
             (provider, day, requests + 1, int(ok), int(not ok), status, http_status,
              max(0, int(latency_ms)) if latency_ms is not None else None, cooldown,
              tokens + counted_tokens, input_today + input_tokens,
-             output_today + output_tokens, max(0, reserved_requests - (1 if reserved else 0)),
+             output_today + output_tokens, remaining_requests,
              max(0, reserved_tokens - estimate) if reserved else reserved_tokens,
-             input_tokens, output_tokens, moment)
+             remaining_lane, input_tokens, output_tokens, moment)
         )
         db.commit()
     finally:

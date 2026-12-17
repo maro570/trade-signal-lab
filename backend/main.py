@@ -1633,6 +1633,17 @@ async def ai_supervisor_demo_history_review(
             if provider not in eligible:
                 reviewers[provider] = {"status": "skipped_free_tier_not_confirmed_or_unavailable"}
                 continue
+            # Leave one provider's worth of budget for the veto. The review spending the
+            # free tier down to the last request is what made every candidate's veto come
+            # back veto_unavailable with four providers circuit_open.
+            others = [name for name in eligible if name != provider]
+            any_headroom = ai_provider_router.headroom_providers(eligible)
+            if any_headroom and not ai_provider_router.headroom_providers(others):
+                # This is the last provider with budget left, so the review leaves it for a
+                # veto that arrives after it. When nothing reports headroom the review
+                # proceeds as before: skipping everything would help nobody.
+                reviewers[provider] = {"status": "skipped_reserved_for_veto"}
+                continue
             if not ai_provider_router.reserve_request(provider, estimated_tokens):
                 reviewers[provider] = {"status": "skipped_quota_or_cooldown"}
                 continue
