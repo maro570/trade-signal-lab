@@ -248,11 +248,54 @@ def _retry_after_seconds(response: httpx.Response) -> int | None:
             return None
 
 
+def extract_json_object(text: str) -> dict[str, Any]:
+    """The first JSON object in a provider's answer, fences and prose included.
+
+    Free-tier models routinely wrap their answer in a sentence or a fenced block, and
+    demanding that the whole reply be JSON turned every one of those into a failure:
+    groq and zai were both failing on this while answering fine.
+    """
+    raw = str(text or "").strip()
+    if not raw:
+        raise ValueError("AI provider returned an empty answer")
+    for candidate in (raw, raw.removeprefix("```json").removeprefix("```").removesuffix("```").strip()):
+        try:
+            data = json.loads(candidate)
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+    start = raw.find("{")
+    while start != -1:
+        depth = 0
+        for index in range(start, len(raw)):
+            char = raw[index]
+            if char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    try:
+                        data = json.loads(raw[start:index + 1])
+                    except Exception:
+                        break
+                    if isinstance(data, dict):
+                        return data
+                    break
+        start = raw.find("{", start + 1)
+    raise ValueError("AI provider did not return valid JSON")
+
+
 def _validate_review(text: str) -> dict[str, Any]:
-    try:
-        data=json.loads(text.strip().removeprefix("```json").removesuffix("```").strip())
-    except Exception as exc:
-        raise ValueError("AI provider did not return valid JSON") from exc
+    data = extract_json_object(text)
+    bias = str(data.get("bias", "")).strip().lower()
+    if bias not in {"bullish", "bearish", "neutral"}:
+        raise ValueError("invalid AI bias")
+    data["bias"] = bias
+    risk = str(data.get("risk_level", data.get("severity", ""))).strip().lower()
+    if risk not in {"low", "medium", "high"}:
+        raise ValueError("invalid AI risk level")
+    data["risk_level"] = risk
     if not isinstance(data, dict): raise ValueError("AI review must be a JSON object")
     if data.get("bias") not in {"bullish", "bearish", "neutral"}: raise ValueError("invalid AI bias")
     if data.get("risk_level") not in {"low", "medium", "high"}: raise ValueError("invalid AI risk level")
@@ -273,33 +316,44 @@ async def review_with_provider(name: str, snapshot: dict[str, Any],
     model=os.getenv("CLOUDFLARE_AI_MODEL" if name == "cloudflare" else name.upper()+"_MODEL", cfg["default_model"])
     review_snapshot = snapshot
     user="Review this sanitized technical snapshot. It is not a request to execute or place a trade:\n"+json.dumps(review_snapshot, ensure_ascii=False, allow_nan=False)
-    headers={"Content-Type":"application/json"}
-    if name=="cloudflare":
-        account_id=os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
+def request_spec(name: str, instructions: str, user: str) -> dict[str, Any]:
+    """Endpoint, headers and body for one provider, or a reason it cannot be called.
+
+    Shared by the supervisor review and the trade veto so both speak to a provider the
+    same way and a fix to one reaches the other.
+    """
+    if name not in PROVIDERS:
+        return {"status": "unsupported_provider"}
+    cfg = PROVIDERS[name]
+    key = os.getenv(cfg["env"], "").strip()
+    if not key:
+        return {"status": "skipped_no_api_key"}
+    model = os.getenv("CLOUDFLARE_AI_MODEL" if name == "cloudflare" else name.upper() + "_MODEL", cfg["default_model"])
+    headers = {"Content-Type": "application/json"}
+    if name == "cloudflare":
+        account_id = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
         if not account_id:
-            return {"provider":name,"configured":False,"status":"skipped_missing_account_id"}
-        headers["Authorization"]="Bearer "+key
-        messages=[{"role":"system","content":instructions},{"role":"user","content":user}]
+            return {"status": "skipped_missing_account_id"}
+        headers["Authorization"] = "Bearer " + key
+        messages = [{"role": "system", "content": instructions}, {"role": "user", "content": user}]
         if _apply_cloudflare_gateway(headers):
-            endpoint=f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions"
-            body={"model":model,"temperature":0,"messages":messages}
+            endpoint = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions"
+            body = {"model": model, "temperature": 0, "messages": messages}
         else:
-            # Direct Workers AI endpoint uses the model-specific schema and does not
-            # require an AI Gateway ID or prepaid AI Gateway credits.
-            endpoint=f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model}"
-            body={"messages":messages,"temperature":0}
-    elif name=="gemini":
-        endpoint="https://generativelanguage.googleapis.com/v1beta/interactions"
-        headers["x-goog-api-key"]=key
-        schema={"type":"object","properties":{
-            "bias":{"type":"string","enum":["bullish","bearish","neutral"]},
-            "risk_level":{"type":"string","enum":["low","medium","high"]},
-            "red_flags":{"type":"array","items":{"type":"string"}},
-            "missing_data":{"type":"array","items":{"type":"string"}},
-            "summary":{"type":"string"}},
-            "required":["bias","risk_level","red_flags","missing_data","summary"]}
-        body={"model":model,"system_instruction":instructions,"input":user,
-              "response_format":{"type":"text","mime_type":"application/json","schema":schema}}
+            endpoint = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model}"
+            body = {"messages": messages, "temperature": 0}
+    elif name == "gemini":
+        endpoint = "https://generativelanguage.googleapis.com/v1beta/interactions"
+        headers["x-goog-api-key"] = key
+        schema = {"type": "object", "properties": {
+            "bias": {"type": "string", "enum": ["bullish", "bearish", "neutral"]},
+            "risk_level": {"type": "string", "enum": ["low", "medium", "high"]},
+            "red_flags": {"type": "array", "items": {"type": "string"}},
+            "missing_data": {"type": "array", "items": {"type": "string"}},
+            "summary": {"type": "string"}},
+            "required": ["bias", "risk_level", "red_flags", "missing_data", "summary"]}
+        body = {"model": model, "system_instruction": instructions, "input": user,
+                "response_format": {"type": "text", "mime_type": "application/json", "schema": schema}}
     elif name == "freellmapi":
         endpoint = _freellmapi_base_url() + "/chat/completions"
         headers["Authorization"] = "Bearer " + key
@@ -308,13 +362,62 @@ async def review_with_provider(name: str, snapshot: dict[str, Any],
                              {"role": "user", "content": user}],
                 "max_tokens": 500}
     else:
-        endpoint=cfg["endpoint"]
-        headers["Authorization"]="Bearer "+key
-        body={"model":model,"temperature":0,
-              "messages":[{"role":"system","content":instructions},{"role":"user","content":user}],
-              "max_tokens":500}
+        endpoint = cfg["endpoint"]
+        headers["Authorization"] = "Bearer " + key
+        body = {"model": model, "temperature": 0,
+                "messages": [{"role": "system", "content": instructions},
+                             {"role": "user", "content": user}],
+                "max_tokens": 500}
+    return {"endpoint": endpoint, "headers": headers, "body": body, "model": model}
+
+
+def extract_text(name: str, payload: dict[str, Any]) -> str:
+    response_payload = _cloudflare_result(payload) if name == "cloudflare" else payload
+    return (_extract_gemini(payload) if name == "gemini" else
+            _extract_cloudflare_text(payload) if name == "cloudflare" else
+            str((response_payload.get("choices") or [{}])[0].get("message", {}).get("content", "")))
+
+
+async def ask_text(name: str, instructions: str, user: str, *, timeout: float = 20.0,
+                   max_tokens: int = 300) -> dict[str, Any]:
+    """One short answer from one provider, returned as text and never interpreted here."""
+    spec = request_spec(name, instructions, user)
+    if "status" in spec:
+        return spec
+    body = dict(spec["body"])
+    if "max_tokens" in body:
+        body["max_tokens"] = max_tokens
     started = time.monotonic()
-    async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=8.0)) as client:
+    async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=8.0)) as client:
+        response = await client.post(spec["endpoint"], headers=spec["headers"], json=body)
+    elapsed_ms = int((time.monotonic() - started) * 1000)
+    if response.status_code >= 400:
+        _record_provider_metric(name, "provider_error", elapsed_ms)
+        return {"provider": name, "status": "provider_error", "http_status": response.status_code,
+                "retry_after_seconds": _retry_after_seconds(response)}
+    payload = response.json()
+    text = extract_text(name, payload)
+    _record_provider_metric(name, "ok", elapsed_ms, _normalized_usage(
+        _cloudflare_result(payload) if name == "cloudflare" else payload))
+    return {"provider": name, "status": "ok", "text": text, "model": spec["model"]}
+
+
+async def review_with_provider(name: str, snapshot: dict[str, Any],
+                               system_prompt: str | None = None) -> dict[str, Any]:
+    if name not in PROVIDERS: raise ValueError("unsupported AI provider")
+    cfg=PROVIDERS[name]
+    instructions = system_prompt or SYSTEM
+    review_snapshot = snapshot
+    user="Review this sanitized technical snapshot. It is not a request to execute or place a trade:\n"+json.dumps(review_snapshot, ensure_ascii=False, allow_nan=False)
+    spec = request_spec(name, instructions, user)
+    if "status" in spec:
+        return {"provider": name, "configured": False, "status": spec["status"]}
+    endpoint, headers, body, model = spec["endpoint"], spec["headers"], spec["body"], spec["model"]
+    started = time.monotonic()
+    # Cloudflare Workers AI answered at 45.1 s on this container and was cut off by a
+    # 45 s read timeout every time, so its timeouts were ours rather than theirs.
+    read_timeout = 90.0 if name == "cloudflare" else 45.0
+    async with httpx.AsyncClient(timeout=httpx.Timeout(read_timeout, connect=8.0)) as client:
         response = await client.post(endpoint, headers=headers, json=body)
     elapsed_ms = int((time.monotonic() - started) * 1000)
     if response.status_code >= 400:
