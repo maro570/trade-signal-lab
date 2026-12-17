@@ -73,23 +73,7 @@ def ensemble_execution_order() -> tuple[str, ...]:
                         key=lambda engine_id: (-ENGINE_PEAK_RSS_MB.get(engine_id, 0), engine_id)))
 
 
-# The engines this container can actually run, chosen by measurement rather than taste.
-# Each engine was run alone through run_engine_forecast on 2026-12-17 with the API idle
-# and the container sampled every half second, confirming the recorded peaks above:
-# kronos_mini 607 MB, toto_2_4m 836, chronos_bolt_tiny 811, granite_ttm_r2 911,
-# toto_2_22m 991, tirex 1035, flowstate_r1 1036, chronos_2 1242.
-#
-# The container is 1561 MB. The guard refuses a pass unless 450 MB stays free beside
-# the API, which leaves about 960 MB for the pass itself, so the set has to keep its
-# worst single peak under that. Keeping the four cheapest does: worst peak 911 MB,
-# about 500 MB left free with the API resident. Each of the four dropped breaks it
-# alone - chronos_2 would leave 169 MB, tirex and flowstate about 370, toto_2_22m 420.
-#
-# This is a capacity decision, not a claim that the reduced set forecasts better. The
-# research has found no demonstrated edge for the ensemble either way; what is at stake
-# is whether the pass can run at all, and a pass that cannot run produces no candidate.
-# Re-measure before changing this: the numbers above decide the set, not preference.
-CAPACITY_ENGINE_IDS = ("kronos_mini", "toto_2_4m", "chronos_bolt_tiny", "granite_ttm_r2")
+from engine_capacity import CAPACITY_ENGINE_IDS, capacity_subset  # noqa: F401 - re-exported
 
 
 def _validated_candles(candles: list[Any]) -> list[dict[str, Any]]:
