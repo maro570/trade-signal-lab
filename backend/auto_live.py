@@ -159,8 +159,14 @@ def atr(candles: list[dict[str, float]], period: int = 14) -> float:
     return sum(trs[-period:]) / min(period, len(trs))
 
 
-def compute_levels(direction: str, candles: list[dict[str, float]], digits: int) -> dict[str, str]:
-    """ATR-based SL (1.5x) and TP (2.0x), quantized to the instrument's price digits."""
+def compute_levels(direction: str, candles: list[dict[str, float]], digits: int,
+                   target_ratio: float = 2.0 / 1.5) -> dict[str, str]:
+    """ATR-based SL (1.5x) and TP (target_ratio x that stop), quantized to price digits.
+
+    The default target_ratio of 4/3 reproduces the shipped TP at 2.0x ATR exactly. A mode may
+    declare a nearer target; the ratio is then a deliberate, named choice rather than a
+    changed default, and the caller records which mode asked for it.
+    """
     if direction not in {"BUY", "SELL"}:
         raise ValueError("direction must be BUY or SELL")
     if not isinstance(digits, int) or not 0 <= digits <= 12:
@@ -175,7 +181,10 @@ def compute_levels(direction: str, candles: list[dict[str, float]], digits: int)
     q = Decimal(1).scaleb(-digits)
     def fmt(x: float) -> str:
         return str(Decimal(repr(x)).quantize(q, rounding=ROUND_HALF_UP))
-    sl, tp = fmt(entry - sign * 1.5 * a), fmt(entry + sign * 2.0 * a)
+    ratio = float(target_ratio)
+    if not math.isfinite(ratio) or ratio <= 0:
+        raise ValueError("invalid_target_ratio")
+    sl, tp = fmt(entry - sign * 1.5 * a), fmt(entry + sign * 1.5 * a * ratio)
     if Decimal(sl) <= 0 or Decimal(tp) <= 0 or sl == tp:
         raise ValueError("invalid_levels")
     return {"entry": fmt(entry), "stop_loss": sl, "take_profit": tp}

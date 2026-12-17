@@ -3177,7 +3177,10 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
         {"open": float(row.open), "high": float(row.high), "low": float(row.low), "close": float(row.close)}
         for row in candles[-512:]
     ]
-    levels = auto_live.compute_levels(candidate["direction"], candle_rows, digits)
+    import entry_modes
+    strategy_mode = str(state.get("strategy_mode", "") or entry_modes.BALANCED)
+    levels = auto_live.compute_levels(candidate["direction"], candle_rows, digits,
+                                      target_ratio=entry_modes.target_multiple(strategy_mode))
     if abs(float(levels["entry"]) - float(candidate["reference_price"])) > max(float(candidate["strategy_atr"]) * 0.25, 10 ** (-digits)):
         raise ValueError("candidate_reference_price_mismatch")
     # A pair that does not quote in the account currency is sizeable when the rate between
@@ -3216,11 +3219,20 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
     validate_price_precision("stop_loss_price", levels["stop_loss"], conditions)
     validate_price_precision("take_profit_price", levels["take_profit"], conditions)
     risk_reward = abs(float(levels["take_profit"]) - float(levels["entry"])) / abs(float(levels["entry"]) - float(levels["stop_loss"]))
-    if not math.isfinite(risk_reward) or risk_reward < 1.25:
-        raise ValueError("risk_reward_below_minimum")
+    # The 1.25 floor stays the builder's own refusal. A mode that deliberately trades a
+    # nearer target for a higher hit rate is the one named exception, and it is recorded on
+    # the candidate so nothing else can acquire a sub-floor target by accident.
+    sub_minimum_exception = ""
+    if not math.isfinite(risk_reward):
+        raise ValueError("risk_reward_not_finite")
+    if risk_reward < 1.25:
+        if not entry_modes.permits_sub_minimum_ratio(strategy_mode):
+            raise ValueError("risk_reward_below_minimum")
+        sub_minimum_exception = "mode_declared_nearer_target:" + strategy_mode
     return {
         "entry": levels["entry"], "stop_loss": levels["stop_loss"],
         "take_profit": levels["take_profit"], "volume": volume,
+        "strategy_mode": strategy_mode, "risk_reward_exception": sub_minimum_exception,
         "notional": notional, "account_currency": currency,
         # What the approval is actually for: the lot that will be sent, what it is worth,
         # the margin it holds, and whether the target was clamped to fit the instrument.

@@ -33,6 +33,7 @@ MODES: dict[str, dict[str, Any]] = {
         # A stricter entry: only the strongest confluence, with near-unanimous agreement.
         "minimum_weighted_score": 4.5,
         "minimum_agreement": 0.8,
+        "permits_sub_minimum_ratio": True,   # the one named exception to the 1.25 floor
         "description": "nearer target, stricter entry",
     },
 }
@@ -49,9 +50,22 @@ def resolve(name: Any) -> dict[str, Any]:
 
 
 def target_multiple(name: Any) -> float:
-    """The multiple of the stop distance used for the target, never below the hard floor."""
-    multiple = float(resolve(name).get("target_multiple") or 0.0)
-    return max(MINIMUM_RISK_REWARD, multiple)
+    """The declared target distance as a multiple of the stop distance.
+
+    Not clamped: a mode that deliberately sits under the builder's 1.25 floor says so here
+    and is only allowed through by permits_sub_minimum_ratio, so the exception is named at
+    the one place that grants it instead of being spread across a lowered global floor.
+    """
+    return float(resolve(name).get("target_multiple") or 0.0)
+
+
+def permits_sub_minimum_ratio(name: Any) -> bool:
+    """True only for a mode that deliberately declares a target under the 1.25 floor."""
+    key = str(name or "").strip()
+    if key not in MODES:
+        return False
+    declared = float(MODES[key].get("target_multiple") or 0.0)
+    return bool(MODES[key].get("permits_sub_minimum_ratio")) and 0.0 < declared < MINIMUM_RISK_REWARD
 
 
 def strategy_overrides(name: Any) -> dict[str, float]:
@@ -78,5 +92,7 @@ def report(rows: list[dict[str, Any]], *, mode: str) -> dict[str, Any]:
         "win_rate": round(wins / len(settled), 4) if settled else None,
         "total_net_result_pct": round(net, 6) if settled else None,
         "average_net_result_pct": round(net / len(settled), 6) if settled else None,
+        "sample_note": (f"measured on {len(settled)} settled trades" if settled
+                        else "no settled trades yet: neither number exists"),
         "note": "win rate and net are reported together; a higher win rate at a lower net is a finding, not a win",
     }
