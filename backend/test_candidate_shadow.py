@@ -52,12 +52,16 @@ def test_a_candidate_stays_open_until_a_level_is_reached(tmp_path):
     assert shadow.summary(path)["open"] == 1
 
 
-def test_a_candidate_past_its_expiry_expires_untouched_at_the_last_close(tmp_path):
-    settled, path = _resolve([_bar(1060, 1.1005, 1.0995, 1.0998)], 2100, tmp_path)
-    assert [row["status"] for row in settled] == [shadow.EXPIRED]
-    assert settled[0]["resolved_price"] == 1.0998
-    assert shadow.summary(path)["expired_untouched"] == 1
-
+def test_a_candidate_past_its_old_expiry_is_not_settled_as_drift_any_more(tmp_path):
+    """The old expiry field no longer decides anything: the stated bar limit does."""
+    path = tmp_path / "shadow.db"
+    shadow.record({"candidate_id": "c-exp-1", "instrument": "EURUSD", "timeframe": "5m",
+                   "direction": "BUY", "entry": "1.1000", "stop_loss": "1.0980",
+                   "take_profit": "1.1040", "candle_timestamp": 1000, "expires_at": 1600},
+                  created_at=1000, path=path)
+    quiet = _bars(3, start=1300)
+    assert shadow.resolve(instrument="EURUSD", timeframe="5m", candles=quiet,
+                          now_epoch=99_999, path=path) == []
 
 def test_candles_before_the_candidate_are_ignored(tmp_path):
     settled, _path = _resolve([_bar(900, 1.1015, 1.0975)], 1500, tmp_path)
@@ -278,3 +282,77 @@ def test_an_existing_ledger_gains_the_new_columns(tmp_path):
     assert row["risk_reward"] == 2.0
     assert row["dominant_strategy"] == "macd_roc_momentum"
     assert shadow.summary(path)["candidates"] == 2
+
+
+def _bars(count, *, start=2000, high=1.1005, low=1.0995, close=1.1000, step=300):
+    return [{"timestamp": start + index * step, "high": high, "low": low, "close": close}
+            for index in range(count)]
+
+
+def test_a_candidate_follows_its_bracket_and_is_not_settled_after_two_bars(tmp_path):
+    """The old rule expired after 2 x interval and recorded drift, not the trade."""
+    path = tmp_path / "shadow.db"
+    candidate = {"candidate_id": "c-bracket-1", "instrument": "EURUSD", "timeframe": "5m",
+                 "direction": "BUY", "entry": "1.1000", "stop_loss": "1.0980",
+                 "take_profit": "1.1040", "candle_timestamp": 1000, "expires_at": 1600}
+    shadow.record(candidate, created_at=1000, path=path)
+    # Three bars that touch neither level: the old expiry would have settled this as drift.
+    quiet = _bars(3, start=1300)
+    settled = shadow.resolve(instrument="EURUSD", timeframe="5m", candles=quiet,
+                             now_epoch=5000, path=path)
+    assert settled == []
+    row = shadow.open_candidates(path=path)[0] if hasattr(shadow, "open_candidates") else None
+    # And the target still settles it when it is reached.
+    reached = _bars(3, start=1300, high=1.1045, low=1.0999, close=1.1040)
+    settled = shadow.resolve(instrument="EURUSD", timeframe="5m", candles=reached,
+                             now_epoch=6000, path=path)
+    assert settled[0]["status"] == "target"
+    assert settled[0]["settlement_rule"] == shadow.SETTLEMENT_RULE
+
+
+def test_the_time_limit_is_a_stated_number_of_bars(tmp_path):
+    path = tmp_path / "shadow.db"
+    candidate = {"candidate_id": "c-limit-1", "instrument": "EURUSD", "timeframe": "5m",
+                 "direction": "BUY", "entry": "1.1000", "stop_loss": "1.0980",
+                 "take_profit": "1.1040", "candle_timestamp": 1000, "expires_at": 1600}
+    shadow.record(candidate, created_at=1000, path=path)
+    short = _bars(shadow.SHADOW_TIME_LIMIT_BARS - 1, start=1300)
+    assert shadow.resolve(instrument="EURUSD", timeframe="5m", candles=short,
+                          now_epoch=9000, path=path) == []
+    long_enough = _bars(shadow.SHADOW_TIME_LIMIT_BARS, start=1300)
+    settled = shadow.resolve(instrument="EURUSD", timeframe="5m", candles=long_enough,
+                             now_epoch=9000, path=path)
+    assert settled[0]["status"] == "expired_untouched"
+    assert settled[0]["bars_to_resolution"] == shadow.SHADOW_TIME_LIMIT_BARS
+    assert settled[0]["resolution_note"] == "time_limit_reached_without_touching_a_level"
+
+
+def test_a_candle_that_touches_both_levels_is_the_loss(tmp_path):
+    path = tmp_path / "shadow.db"
+    candidate = {"candidate_id": "c-both-1", "instrument": "EURUSD", "timeframe": "5m",
+                 "direction": "BUY", "entry": "1.1000", "stop_loss": "1.0980",
+                 "take_profit": "1.1040", "candle_timestamp": 1000, "expires_at": 9000}
+    shadow.record(candidate, created_at=1000, path=path)
+    both = _bars(1, start=1300, high=1.1050, low=1.0970, close=1.1000)
+    settled = shadow.resolve(instrument="EURUSD", timeframe="5m", candles=both,
+                             now_epoch=5000, path=path)
+    assert settled[0]["status"] == "stop"
+    assert settled[0]["resolution_note"] == "both_levels_in_one_candle"
+
+
+def test_rows_settled_before_the_stated_limit_are_marked_legacy(tmp_path):
+    import sqlite3
+    path = tmp_path / "old.db"
+    shadow.record({"candidate_id": "c-old-1", "instrument": "EURUSD", "timeframe": "5m",
+                   "direction": "BUY", "entry": "1.1000", "stop_loss": "1.0980",
+                   "take_profit": "1.1040", "candle_timestamp": 1000, "expires_at": 1600},
+                  created_at=1000, path=path)
+    db = sqlite3.connect(path)
+    db.execute("ALTER TABLE shadow_candidates DROP COLUMN settlement_rule")
+    db.execute("UPDATE shadow_candidates SET status = 'expired_untouched'")
+    db.commit(); db.close()
+    shadow.summary(path)          # any open of the ledger runs the migration
+    db = sqlite3.connect(path)
+    rule = db.execute("SELECT settlement_rule FROM shadow_candidates").fetchone()[0]
+    db.close()
+    assert rule == shadow.LEGACY_SETTLEMENT_RULE

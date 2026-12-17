@@ -21,6 +21,16 @@ OPEN = "open"
 TARGET = "target"
 STOP = "stop"
 EXPIRED = "expired_untouched"
+# The stated time limit for a shadow candidate, in bars of its own frame. It used to be
+# whatever `created_at + 2 x interval` happened to be, which made the settlement a two-bar
+# drift measurement rather than the outcome of the trade the system would place. Twenty-four
+# bars is long enough for a bracket to be reached on every frame we scan, and it is a policy
+# someone chose rather than an artefact of how the expiry was computed.
+SHADOW_TIME_LIMIT_BARS = 24
+# Rows settled before the stated limit existed are marked, so they cannot be mixed with the
+# corrected ones.
+SETTLEMENT_RULE = "bracket_v1_stated_time_limit"
+LEGACY_SETTLEMENT_RULE = "two_bar_drift_v0"
 
 
 def _path() -> Path:
@@ -65,6 +75,7 @@ def _connect(path: Path | None = None) -> sqlite3.Connection:
         cost_basis TEXT,
         net_result_pct REAL,
         resolution_note TEXT,
+        settlement_rule TEXT,
         veto_verdict TEXT,
         veto_provider TEXT,
         veto_reason TEXT,
@@ -98,6 +109,13 @@ def _connect(path: Path | None = None) -> sqlite3.Connection:
         db.execute("ALTER TABLE shadow_candidates ADD COLUMN risk_reward REAL")
     if "dominant_strategy" not in existing:
         db.execute("ALTER TABLE shadow_candidates ADD COLUMN dominant_strategy TEXT")
+    if "settlement_rule" not in existing:
+        db.execute("ALTER TABLE shadow_candidates ADD COLUMN settlement_rule TEXT")
+        # Everything already settled under the old expiry rule was a drift measurement. Mark
+        # it rather than deleting it: it is history, and history that cannot be told apart
+        # from the corrected rows would poison every later comparison.
+        db.execute("UPDATE shadow_candidates SET settlement_rule = ? WHERE status != ?",
+                   (LEGACY_SETTLEMENT_RULE, OPEN))
     if "conviction" not in existing:
         db.execute("ALTER TABLE shadow_candidates ADD COLUMN conviction REAL")
     # Rows settled before result_pct existed carry the raw price move only. It is
@@ -228,15 +246,20 @@ def _resolve_row(row: sqlite3.Row, candles: Iterable[Any], now_epoch: int) -> di
                     "resolved_price": price, "bars_to_resolution": index,
                     "move_pct": round((price - entry) / entry * 100.0, 6) if entry else None,
                     "result_pct": _result_pct(direction, entry, price),
-                    "resolution_note": "both_levels_in_one_candle" if (stop_hit and target_hit) else ""}
-    expires_at = int(row["expires_at"] or 0)
-    if expires_at and now_epoch >= expires_at and bars:
-        stamp, _high, _low, close = bars[-1]
+                    "resolution_note": "both_levels_in_one_candle" if (stop_hit and target_hit) else "",
+                    "settlement_rule": SETTLEMENT_RULE}
+    # The stated limit, counted in bars of this candidate's own frame, not whatever the
+    # expiry field implied.
+    if len(bars) >= SHADOW_TIME_LIMIT_BARS:
+        stamp, _high, _low, close = bars[SHADOW_TIME_LIMIT_BARS - 1]
         return {"status": EXPIRED, "resolved_at": now_epoch, "resolved_candle_ts": stamp,
-                "resolved_price": close, "bars_to_resolution": len(bars),
+                "resolved_price": close, "bars_to_resolution": SHADOW_TIME_LIMIT_BARS,
                 "move_pct": round((close - entry) / entry * 100.0, 6) if entry else None,
                 "result_pct": _result_pct(row["direction"], entry, close),
-                "resolution_note": "expiry_passed_without_touching_a_level"}
+                "resolution_note": "time_limit_reached_without_touching_a_level",
+                "settlement_rule": SETTLEMENT_RULE}
+    # The old expiry field is deliberately no longer consulted: it made the settlement a
+    # two-bar drift measurement. The stated bar limit above is the only time rule now.
     return None
 
 
@@ -260,13 +283,15 @@ def resolve(*, instrument: str, timeframe: str, candles: Iterable[Any],
             db.execute(
                 """UPDATE shadow_candidates SET status = ?, resolved_at = ?,
                    resolved_candle_ts = ?, resolved_price = ?, bars_to_resolution = ?,
-                   move_pct = ?, result_pct = ?, net_result_pct = ?, resolution_note = ?
+                   move_pct = ?, result_pct = ?, net_result_pct = ?, resolution_note = ?,
+                   settlement_rule = ?
                    WHERE candidate_id = ? AND status = ?""",
                 (outcome["status"], outcome["resolved_at"], outcome["resolved_candle_ts"],
                  str(outcome["resolved_price"]), outcome["bars_to_resolution"],
                  outcome["move_pct"], outcome.get("result_pct"),
                  _net_of_cost(outcome.get("result_pct"), row["cost_pct"]),
-                 outcome["resolution_note"], row["candidate_id"], OPEN))
+                 outcome["resolution_note"], outcome.get("settlement_rule", SETTLEMENT_RULE),
+                 row["candidate_id"], OPEN))
             settled.append({"candidate_id": row["candidate_id"], "instrument": instrument,
                             "timeframe": timeframe, **outcome})
         return settled
