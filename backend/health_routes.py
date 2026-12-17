@@ -1,6 +1,7 @@
 """Health and liveness endpoints kept independent from the application module."""
 import os
 import time
+import build_digest
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -68,7 +69,8 @@ def health():
         "version": API_VERSION,
         "android_version_name": ANDROID_VERSION_NAME,
         "android_version_code": ANDROID_VERSION_CODE,
-        "git_commit": os.getenv("TSL_GIT_COMMIT", "unknown").strip() or "unknown",
+        "git_commit": (os.getenv("TSL_GIT_COMMIT", "").strip()
+                        or build_digest.short_digest()),
         "started_at": _STARTED_AT.isoformat(),
         "uptime_seconds": max(0, int(time.monotonic() - _STARTED_MONOTONIC)),
         "journal": _journal_health(),
