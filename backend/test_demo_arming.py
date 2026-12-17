@@ -138,7 +138,7 @@ def test_arming_records_the_scan_slot_count_not_the_instrument_count(tmp_path, m
     import auto_live
     import main
     from fastapi.testclient import TestClient
-    from timeframe_catalog import TIMEFRAMES
+    from timeframe_catalog import scan_timeframes
 
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "slots.db"))
     monkeypatch.setenv("APP_CONFIG_TOKEN", "u" * 40)
@@ -173,7 +173,10 @@ def test_arming_records_the_scan_slot_count_not_the_instrument_count(tmp_path, m
               "scan_all_assets": True, "confirm": True},
     )
     assert response.status_code == 200, response.text
-    expected_slots = 3 * len(TIMEFRAMES)
+    # One slot per instrument per scanned frame. The count is derived from the configured
+    # set, with the default set's arithmetic checked as a literal: 3 instruments x 3 frames.
+    expected_slots = 3 * len(scan_timeframes())
+    assert expected_slots == 9
     assert auto_live.get_state()["scan_total"] == str(expected_slots)
     assert response.json()["scan_scope"]["scan_slots"] == expected_slots
     auto_live.halt("test_cleanup")

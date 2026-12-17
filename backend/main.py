@@ -44,7 +44,8 @@ from security import install_security
 from auth_tokens import live_arming_authorized as _live_arming_authorized, admin_authorized as _admin_authorized, admin_token_matches as _admin_token_matches, live_confirmation_matches as _live_confirmation_matches, admin_token_configured as _admin_token_configured, live_confirmation_configured as _live_confirmation_configured, admin_token_value as _admin_token_value, live_confirmation_value as _live_confirmation_value
 from exness_api import ExnessReadOnlyClient, ExnessConfigError, ExnessAPIError, configuration_status
 from exness_universe import classify_instrument
-from timeframe_catalog import TIMEFRAMES, TIMEFRAME_SECONDS, EXNESS_CANDLE_TIMEFRAMES
+from timeframe_catalog import (TIMEFRAMES, TIMEFRAME_SECONDS, EXNESS_CANDLE_TIMEFRAMES,
+                               scan_timeframes)
 from exness_live import ExnessLiveClient
 from live_execution_store import (reserve_request, update_request, recent_requests, unresolved_requests,
     record_execution_quote, record_execution_fill, execution_cost_observations,
@@ -3056,8 +3057,12 @@ def _auto_scan_universe(client, account_mode: str) -> list[str]:
 
 
 def _auto_scan_pairs(universe: list[str]) -> list[tuple[str, str]]:
-    """Stable account-instrument × supported-timeframe scan order."""
-    return [(symbol, timeframe) for symbol in universe for timeframe in TIMEFRAMES]
+    """Stable account-instrument × configured-timeframe scan order.
+
+    The frames come from configuration, not from every supported frame: a frame the sweep
+    cannot trade profitably is a cycle spent finding that out again.
+    """
+    return [(symbol, timeframe) for symbol in universe for timeframe in scan_timeframes()]
 
 
 # Demo may size for a real sweep; the real account keeps the smallest cap that can still
@@ -4554,8 +4559,8 @@ def _scan_scope_payload(st: dict[str, Any]) -> dict[str, Any]:
         "scanned_instruments": coverage.get("scanned_instruments"),
         "excluded_instruments": coverage.get("excluded_instruments", {}),
         "excluded_sample": coverage.get("excluded_sample", {}),
-        "refresh_interval_minutes": (round(sweep / len(TIMEFRAMES), 1)
-                                     if sweep and len(TIMEFRAMES) else None),
+        "refresh_interval_minutes": (round(sweep / len(scan_timeframes()), 1)
+                                     if sweep and len(scan_timeframes()) else None),
         "coverage_note": ("Every instrument the account offers that can be sized is in the "
                           "scan; the rest are listed with the reason they are out."),
     }
@@ -5834,6 +5839,8 @@ async def exness_api_transaction_events(websocket: WebSocket, account_mode: str 
 @app.get("/engine/info")
 def engine_info():
     return {"version":API_VERSION,"timeframes":list(TIMEFRAMES),
+      # What the sweep actually walks, which is narrower than what the app can analyse.
+      "scan_timeframes":list(scan_timeframes()),
       "modes":["forex"],"risk_profile":"low",
             "strategies":["EMA trend","MACD momentum","RSI filter","Bollinger mean context","Stochastic filter","Pin Bar","Engulfing","Breakout/Retest context","Liquidity sweep heuristic","ADX regime filter","Supertrend","Ichimoku context","CCI momentum","Williams %R filter","Aroon trend","Donchian breakout","Keltner breakout","DeMarker pressure","Bulls/Bears Power","ROC momentum","Awesome Oscillator"],
       "indicator_calculation_endpoint":"indicator_values is included in POST /analyze responses",

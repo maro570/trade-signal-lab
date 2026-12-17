@@ -239,10 +239,16 @@ def test_auto_scan_universe_cache_is_scoped_to_account_identity():
 
 
 
-def test_all_assets_scan_covers_each_instrument_on_exactly_four_frames():
+def test_all_assets_scan_covers_each_instrument_on_every_scanned_frame(monkeypatch):
+    from timeframe_catalog import scan_timeframes
+    monkeypatch.delenv("LIVE_AUTO_SCAN_TIMEFRAMES", raising=False)
     pairs = _auto_scan_pairs(["EURUSD", "XAUUSD"])
-    assert pairs == [
-        ("EURUSD", "1m"), ("EURUSD", "5m"), ("EURUSD", "15m"), ("EURUSD", "1h"),
-        ("XAUUSD", "1m"), ("XAUUSD", "5m"), ("XAUUSD", "15m"), ("XAUUSD", "1h"),
-    ]
+    frames = scan_timeframes()
+    assert pairs == [(symbol, frame) for symbol in ("EURUSD", "XAUUSD") for frame in frames]
+    assert len(pairs) == 2 * 3            # two instruments, the default three frames
     assert all(frame not in {"1d", "1w", "1M"} for _, frame in pairs)
+
+
+def test_one_minute_is_scanned_only_when_it_is_configured(monkeypatch):
+    monkeypatch.setenv("LIVE_AUTO_SCAN_TIMEFRAMES", "1m,5m,15m,1h")
+    assert _auto_scan_pairs(["EURUSD"])[0] == ("EURUSD", "1m")
