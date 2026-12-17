@@ -12,6 +12,7 @@ is recorded on the candidate and in the status rather than hidden.
 from __future__ import annotations
 
 import asyncio
+import re
 from typing import Any, Iterable
 
 import ai_advisors
@@ -27,6 +28,16 @@ VETO_WORDS = {"veto", "vetoed", "block", "blocked", "reject", "rejected", "no", 
 # unavailable, busy or unreadable, fastest first.
 DEFAULT_PROVIDERS = ("groq", "gemini", "zai", "cloudflare")
 LOCAL_PATH = "local"
+
+# A provider's budget has to pay for its thinking before it writes a word: groq's
+# gpt-oss-20b and zai's glm-4.7-flash both returned HTTP 200 with empty content at 200
+# tokens, and answered the same question in under a second at 800.
+VETO_MAX_TOKENS = 800
+# The local model is asked for one short line, so a small budget is enough. It is
+# generous with time because llama.cpp may be finishing another request when the
+# candidate arrives.
+LOCAL_MAX_TOKENS = 80
+LOCAL_TIMEOUT_SECONDS = 25.0
 
 SYSTEM = (
     "You are the risk veto on an automated trading system. You are shown one candidate "
@@ -110,27 +121,80 @@ def _in_cooldown(provider: str, now: float) -> bool:
         return False
 
 
-async def ask_local(evidence: dict[str, Any], timeout: float = 20.0) -> dict[str, Any]:
-    """The local model's verdict. It has no quota, so it is asked first."""
-    import json
+def parse_local_answer(text: str) -> dict[str, Any] | None:
+    """The verdict and the model's own line, or nothing.
 
+    The model is asked for one line, `APPROVE | why` or `VETO | why`. An answer that
+    argues both ways, repeats the instruction back, or says something else entirely is
+    not a decision: it is unreadable, and unreadable is recorded as unavailable rather
+    than parsed into a guess.
+    """
+    cleaned = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not cleaned:
+        return None
+    words = set(re.findall(r"[a-z]+", cleaned.lower()))
+    says_approve = bool(words & APPROVE_WORDS)
+    says_veto = bool(words & VETO_WORDS)
+    if says_approve == says_veto:      # both, or neither
+        return None
+    verdict = APPROVE if says_approve else VETO
+    view = cleaned
+    head, separator, tail = cleaned.partition("|")
+    if separator and tail.strip():
+        view = tail.strip()
+    return {"verdict": verdict, "view": view[:200]}
+
+
+def build_local_prompt(evidence: dict[str, Any]) -> str:
+    """The trade in one line, and one line back.
+
+    The full evidence JSON ran to about 2,500 prompt tokens, which this container's
+    llama.cpp spent 23.5 s on against a 20 s timeout, and the model answered by echoing
+    the JSON template back. What a 350M model needs is the trade, not the dossier.
+    """
+    votes = evidence.get("engine_votes") or {}
+    line = (f"{evidence.get('symbol', '')} {evidence.get('timeframe', '')} "
+            f"{evidence.get('direction', '')}: entry {evidence.get('entry')}, "
+            f"stop {evidence.get('stop_loss')}, target {evidence.get('take_profit')}, "
+            f"risk reward {evidence.get('risk_reward')}. "
+            f"Regime {evidence.get('market_regime')}. "
+            f"Strategy score {evidence.get('strategy_score')} at agreement "
+            f"{evidence.get('strategy_agreement_ratio')}. "
+            f"Engines {votes.get('up')} up, {votes.get('down')} down, {votes.get('flat')} flat.")
+    return ("You are the risk veto on an automated trading system. You may not change the "
+            "direction, the size, the stop or the target; you only say approve or veto. "
+            "Answer in one line, exactly one of these two forms: APPROVE | why, or "
+            "VETO | why.\n" + line)
+
+
+async def ask_local(evidence: dict[str, Any],
+                    timeout: float = LOCAL_TIMEOUT_SECONDS) -> dict[str, Any]:
+    """The local model's verdict. It has no quota, so it is asked first."""
     import local_ai_runtime
 
-    prompt = ("Decide on this trading candidate. Answer with JSON only, exactly "
-              "{\"verdict\": \"approve\" or \"veto\", \"reason\": \"one short line\"}. "
-              "You may not change the direction, the size, the stop or the target.\n"
-              + json.dumps(evidence, ensure_ascii=False, allow_nan=False, sort_keys=True))
+    prompt = build_local_prompt(evidence)
     answer = await asyncio.wait_for(
-        local_ai_runtime.chat([{"role": "user", "content": prompt}], max_tokens=200),
+        local_ai_runtime.chat([{"role": "user", "content": prompt}],
+                              max_tokens=LOCAL_MAX_TOKENS),
         timeout=timeout)
     text = str((answer or {}).get("reply", ""))
-    parsed = parse_verdict(text)
+    model = str((answer or {}).get("model", ""))
+    parsed = parse_local_answer(text)
     if not parsed:
-        return {"provider": LOCAL_PATH, "status": "unreadable_answer",
-                "model": str((answer or {}).get("model", ""))}
-    return {"verdict": parsed["verdict"], "reason": parsed["reason"], "provider": LOCAL_PATH,
-            "status": "ok", "model": str((answer or {}).get("model", "")),
-            "view": parsed.get("view", "")}
+        return {"provider": LOCAL_PATH, "status": "unreadable_answer", "model": model,
+                "reason": "", "view": re.sub(r"\s+", " ", text).strip()[:200]}
+    return {"verdict": parsed["verdict"], "reason": parsed["view"], "provider": LOCAL_PATH,
+            "status": "ok", "model": model, "view": parsed["view"]}
+
+
+def local_failure_status(exc: BaseException) -> str:
+    """Why the local model could not answer, in a word the ledger can group by."""
+    message = str(exc)
+    if isinstance(exc, (asyncio.TimeoutError, TimeoutError)):
+        return "timeout"
+    if "memory_guard" in message:
+        return "blocked_memory"
+    return "unavailable"
 
 
 async def ask_veto(evidence: dict[str, Any], providers: Iterable[str] | None = None,
@@ -155,7 +219,9 @@ async def ask_veto(evidence: dict[str, Any], providers: Iterable[str] | None = N
             attempts.append({"provider": provider, "status": "skipped_cooldown"})
             continue
         try:
-            answer = await ai_advisors.ask_text(provider, SYSTEM, prompt, timeout=timeout, max_tokens=200)
+            answer = await ai_advisors.ask_text(provider, SYSTEM, prompt, timeout=timeout,
+                                                max_tokens=VETO_MAX_TOKENS,
+                                                schema=ai_advisors.VERDICT_SCHEMA)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -165,6 +231,13 @@ async def ask_veto(evidence: dict[str, Any], providers: Iterable[str] | None = N
         if status != "ok":
             attempts.append({"provider": provider, "status": status,
                              "http_status": answer.get("http_status")})
+            continue
+        if not str(answer.get("text", "")).strip():
+            # A 200 with no content is a starved budget, not an opinion. Say so rather
+            # than filing it under an unreadable answer.
+            attempts.append({"provider": provider, "status": "empty_text",
+                             "model": answer.get("model", ""),
+                             "max_tokens": answer.get("max_tokens")})
             continue
         parsed = parse_verdict(str(answer.get("text", "")))
         if not parsed:
@@ -201,15 +274,16 @@ def evaluate_candidate(candidate: dict[str, Any], engine_report: dict[str, Any] 
     """
     evidence = build_evidence(candidate, engine_report, strategy_report)
     local: dict[str, Any] = {"verdict": "", "reason": "", "provider": LOCAL_PATH,
-                             "status": "not_asked", "model": ""}
+                             "status": "not_asked", "model": "", "view": ""}
     if ask_local_model:
         try:
-            local = asyncio.run(ask_local(evidence, timeout=max(timeout * 2, 20.0)))
+            local = asyncio.run(ask_local(evidence, timeout=LOCAL_TIMEOUT_SECONDS))
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             local = {"verdict": "", "reason": "", "provider": LOCAL_PATH, "model": "",
-                     "status": "unavailable", "error_type": type(exc).__name__}
+                     "view": "", "status": local_failure_status(exc),
+                     "error_type": type(exc).__name__}
         if local.get("status") != "ok":
             local = {**local, "verdict": ""}
     provider = _run(ask_veto(evidence, providers=providers, timeout=timeout,
