@@ -3726,13 +3726,19 @@ def _auto_live_cycle_for_active_account() -> dict:
                                 scan_closed_skipped=int(choice.get("closed_skipped") or 0))
             last_evaluated = int(seen_cursors.get(f"{instrument}|{timeframe}", 0) or 0)
         try:
-            candles = _auto_live_candles(client, instrument, timeframe, count=513)
+            # One fetch per series per interval, however many slots touch it. Most of a
+            # slot's cost was re-fetching the same series, which is what the broker
+            # answered with 429.
+            import candle_cache
+            candles = candle_cache.shared(TIMEFRAME_SECONDS).get(
+                instrument, timeframe, 513,
+                lambda: _auto_live_candles(client, instrument, timeframe, count=513))
         except ExnessAPIError as exc:
             message = str(exc)
             if "HTTP 429" in message or "cooldown active" in message.lower():
-                match = re.search(r"retry_after_seconds=(\d+)", message)
-                retry_seconds = int(match.group(1)) if match else 60
-                retry_seconds = max(60, min(900, retry_seconds))
+                import candle_cache
+                candle_cache.shared().note_throttle()
+                retry_seconds = candle_cache.retry_after_seconds(message)
                 auto_live.set_state(market_data_cooldown_until=str(int(time.time()) + retry_seconds))
                 return done("WAIT", f"exness_market_data_rate_limited_retry_in_{retry_seconds}s")
             if any(code in message for code in ("HTTP 400", "HTTP 403", "HTTP 404", "HTTP 422")):
