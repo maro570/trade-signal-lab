@@ -1,6 +1,7 @@
 package com.example.tradesignallab.ui
 
 import com.example.tradesignallab.ChatMarkdown
+import com.example.tradesignallab.SampleWording
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
