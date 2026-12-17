@@ -119,6 +119,27 @@ def _connect(path: Path | None = None) -> sqlite3.Connection:
                    (LEGACY_SETTLEMENT_RULE, OPEN))
     if "conviction" not in existing:
         db.execute("ALTER TABLE shadow_candidates ADD COLUMN conviction REAL")
+    # Cost per R and the eligibility verdict it produces, stored on the row itself so the
+    # flow the rule removes stays visible: an ineligible candidate is evidence, not noise.
+    if "cost_per_r" not in existing:
+        db.execute("ALTER TABLE shadow_candidates ADD COLUMN cost_per_r REAL")
+    if "eligible" not in existing:
+        db.execute("ALTER TABLE shadow_candidates ADD COLUMN eligible INTEGER")
+    if "ineligible_reason" not in existing:
+        db.execute("ALTER TABLE shadow_candidates ADD COLUMN ineligible_reason TEXT")
+    # Backfill from the levels and the spread already on each row: the rule is a function of
+    # what the row itself observed, so old rows can be scored without guessing anything.
+    import trade_cost
+    for row in db.execute("SELECT candidate_id, entry, stop_loss, spread_pct FROM "
+                          "shadow_candidates WHERE cost_per_r IS NULL").fetchall():
+        value = trade_cost.cost_per_r(row[3], row[1], row[2])
+        if value is None:
+            continue
+        db.execute("UPDATE shadow_candidates SET cost_per_r = ?, eligible = ?, "
+                   "ineligible_reason = ? WHERE candidate_id = ?",
+                   (value, int(value <= trade_cost.MAX_COST_PER_R),
+                    "" if value <= trade_cost.MAX_COST_PER_R else "cost_per_r_above_ceiling",
+                    row[0]))
     # Rows settled before result_pct existed carry the raw price move only. It is
     # recoverable exactly from the levels, so fill it in rather than leaving a column
     # that means something different for the old half of the ledger.
@@ -168,6 +189,11 @@ def record(candidate: dict[str, Any], *, created_at: int | None = None,
     risk_distance = abs(entry - stop)
     planned_risk_reward = (round(abs(target - entry) / risk_distance, 6)
                            if risk_distance else None)
+    # Cost per R from this row's own spread and its own stop distance. The ledger scores it
+    # itself rather than trusting a caller, so a candidate recorded from any path carries the
+    # same verdict the scan applies.
+    import trade_cost
+    cost_per_r = trade_cost.cost_per_r((cost or {}).get("spread_pct"), entry, stop)
     db = _connect(path)
     try:
         db.execute(
@@ -179,8 +205,9 @@ def record(candidate: dict[str, Any], *, created_at: int | None = None,
                 veto_attempts,
                 local_verdict, local_model, local_reason, local_status, local_view,
                 spread_pct, commission_pct, cost_pct, cost_basis,
-                risk_reward, dominant_strategy, conviction)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                risk_reward, dominant_strategy, conviction,
+                cost_per_r, eligible, ineligible_reason)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (candidate_id, str(candidate.get("account_mode") or "demo"),
              str(candidate.get("instrument") or ""), str(candidate.get("timeframe") or ""),
              direction, str(candidate.get("entry")), str(candidate.get("stop_loss")),
@@ -199,7 +226,10 @@ def record(candidate: dict[str, Any], *, created_at: int | None = None,
              _number((cost or {}).get("spread_pct")), _number((cost or {}).get("commission_pct")),
              _number((cost or {}).get("cost_pct")), str((cost or {}).get("basis", "") or "")[:40],
              planned_risk_reward, str(dominant_strategy or "").strip()[:64],
-             _number(conviction_score)),
+             _number(conviction_score),
+             cost_per_r, (None if cost_per_r is None
+                          else int(cost_per_r <= trade_cost.MAX_COST_PER_R)),
+             str(candidate.get("ineligible_reason") or "")[:64]),
         )
         row = db.execute("SELECT * FROM shadow_candidates WHERE candidate_id = ?",
                          (candidate_id,)).fetchone()

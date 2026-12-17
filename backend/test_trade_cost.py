@@ -57,3 +57,40 @@ def test_the_net_never_turns_an_unknown_cost_into_a_free_trade():
 def test_a_cost_can_turn_a_win_into_a_loss():
     """The case that started this: a 0.03% move against a spread that eats it."""
     assert trade_cost.net_result(0.03, 0.05) < 0
+
+
+# Cost per R: the spread against the risk the row's own stop distance defines. A candidate
+# whose cost is a large fraction of that risk is not a trade worth recording as tradeable.
+def test_cost_per_r_is_the_spread_measured_against_the_stop_distance():
+    # Gold at 1m: entry 1000, stop 990 (1% of price), spread 0.664% -> 0.664 R.
+    assert trade_cost.cost_per_r(0.664, 1000.0, 990.0) == 0.664
+    # FX at 1h: entry 1.10000, stop 1.09900 (0.0909%), spread 0.011% -> 0.121 R.
+    assert trade_cost.cost_per_r(0.011, 1.10000, 1.09900) == 0.121
+
+
+def test_cost_per_r_uses_the_side_the_stop_is_on_either_way():
+    buy = trade_cost.cost_per_r(0.05, 100.0, 99.0)
+    sell = trade_cost.cost_per_r(0.05, 100.0, 101.0)
+    assert buy == sell == 0.05
+
+
+def test_an_unobserved_spread_is_not_a_cheap_trade():
+    assert trade_cost.cost_per_r(None, 1000.0, 990.0) is None
+    assert trade_cost.cost_per_r("", 1000.0, 990.0) is None
+
+
+def test_a_stop_at_the_entry_defines_no_risk_to_measure_against():
+    assert trade_cost.cost_per_r(0.05, 100.0, 100.0) is None
+    assert trade_cost.cost_per_r(0.05, 0.0, -1.0) is None
+
+
+def test_the_ceiling_is_a_fifth_of_the_risk_and_is_inclusive():
+    assert trade_cost.MAX_COST_PER_R == 0.20          # the arithmetic check
+    assert trade_cost.cost_per_r(0.10, 100.0, 99.5) == 0.20
+    assert trade_cost.cost_per_r(0.101, 100.0, 99.5) > trade_cost.MAX_COST_PER_R
+
+
+def test_the_rule_needs_no_instrument_or_frame_list():
+    # The same numbers score the same wherever they appear: no metals carve-out, no
+    # per-timeframe threshold, so a new instrument needs no new entry in a list.
+    assert trade_cost.cost_per_r(0.30, 50.0, 45.0) == trade_cost.cost_per_r(0.30, 5000.0, 4500.0)
