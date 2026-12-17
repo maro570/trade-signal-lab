@@ -75,7 +75,8 @@ def _connect(path: Path | None = None) -> sqlite3.Connection:
         local_status TEXT,
         local_view TEXT,
         risk_reward REAL,
-        dominant_strategy TEXT
+        dominant_strategy TEXT,
+        conviction REAL
     )""")
     # The live ledger already exists, so new columns are added rather than assumed.
     existing = {row[1] for row in db.execute("PRAGMA table_info(shadow_candidates)")}
@@ -97,6 +98,8 @@ def _connect(path: Path | None = None) -> sqlite3.Connection:
         db.execute("ALTER TABLE shadow_candidates ADD COLUMN risk_reward REAL")
     if "dominant_strategy" not in existing:
         db.execute("ALTER TABLE shadow_candidates ADD COLUMN dominant_strategy TEXT")
+    if "conviction" not in existing:
+        db.execute("ALTER TABLE shadow_candidates ADD COLUMN conviction REAL")
     # Rows settled before result_pct existed carry the raw price move only. It is
     # recoverable exactly from the levels, so fill it in rather than leaving a column
     # that means something different for the old half of the ledger.
@@ -128,6 +131,7 @@ def record(candidate: dict[str, Any], *, created_at: int | None = None,
            local_veto: dict[str, Any] | None = None,
            cost: dict[str, Any] | None = None,
            dominant_strategy: str = "",
+           conviction_score: float | None = None,
            path: Path | None = None) -> dict[str, Any]:
     """Store one built candidate. Recording the same candidate twice changes nothing."""
     candidate_id = str(candidate.get("candidate_id") or "").strip()
@@ -155,8 +159,8 @@ def record(candidate: dict[str, Any], *, created_at: int | None = None,
                 expires_at, status, veto_verdict, veto_provider, veto_reason, veto_status,
                 local_verdict, local_model, local_reason, local_status, local_view,
                 spread_pct, commission_pct, cost_pct, cost_basis,
-                risk_reward, dominant_strategy)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                risk_reward, dominant_strategy, conviction)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (candidate_id, str(candidate.get("account_mode") or "demo"),
              str(candidate.get("instrument") or ""), str(candidate.get("timeframe") or ""),
              direction, str(candidate.get("entry")), str(candidate.get("stop_loss")),
@@ -173,7 +177,8 @@ def record(candidate: dict[str, Any], *, created_at: int | None = None,
              str((local_veto or {}).get("view", "") or "")[:200],
              _number((cost or {}).get("spread_pct")), _number((cost or {}).get("commission_pct")),
              _number((cost or {}).get("cost_pct")), str((cost or {}).get("basis", "") or "")[:40],
-             planned_risk_reward, str(dominant_strategy or "").strip()[:64]),
+             planned_risk_reward, str(dominant_strategy or "").strip()[:64],
+             _number(conviction_score)),
         )
         row = db.execute("SELECT * FROM shadow_candidates WHERE candidate_id = ?",
                          (candidate_id,)).fetchone()
