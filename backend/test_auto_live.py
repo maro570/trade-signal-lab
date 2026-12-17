@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from datetime import datetime, timezone
 import auto_live as al
@@ -273,7 +275,7 @@ def test_approval_mode_cannot_disable_confirmation_before_live_lifecycle_is_read
     assert state["pending_candidate"] == '{"candidate_id":"real-EURUSD-5m-123-buy"}'
 
 
-def _patch_auto_pipeline(monkeypatch, tmp_path, *, strategy_direction="WAIT"):
+def _patch_auto_pipeline(monkeypatch, tmp_path, *, strategy_direction="BUY"):
     import time
     from types import SimpleNamespace
     import main
@@ -321,8 +323,8 @@ def _patch_auto_pipeline(monkeypatch, tmp_path, *, strategy_direction="WAIT"):
     return main, calls
 
 
-def test_auto_cycle_runs_all_eight_engines_even_when_strategy_direction_is_wait(tmp_path, monkeypatch):
-    main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="WAIT")
+def test_auto_cycle_runs_the_ensemble_when_a_strategy_took_a_side(tmp_path, monkeypatch):
+    main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
     al.select_account("real")
     al.set_state(armed="1", instrument="EURUSD", timeframe="5m")
     result = main._auto_live_cycle()
@@ -330,8 +332,24 @@ def test_auto_cycle_runs_all_eight_engines_even_when_strategy_direction_is_wait(
     assert result["decision"] == "WAIT"
 
 
-def test_auto_cycle_passes_selected_account_engine_weights_to_ensemble(tmp_path, monkeypatch):
+def test_a_slot_with_no_strategy_direction_is_evaluated_without_the_ensemble(tmp_path, monkeypatch):
+    """A WAIT direction blocks fusion, so the ensemble cannot produce a candidate here.
+
+    The slot is still an evaluation: it advances the candle cursor and increments the
+    no-signal counter, so "nothing was there" stays distinguishable from "we stopped
+    looking".
+    """
     main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="WAIT")
+    al.select_account("real")
+    al.set_state(armed="1", instrument="EURUSD", timeframe="5m")
+    result = main._auto_live_cycle()
+    assert calls["engine"] == 0
+    assert result["decision"] == "WAIT"
+    assert "evaluated_no_strategy_signal" in str(result.get("reason", ""))
+
+
+def test_auto_cycle_passes_selected_account_engine_weights_to_ensemble(tmp_path, monkeypatch):
+    main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
     engine_ids = (
         "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
         "toto_2_22m", "toto_2_4m", "tirex", "flowstate_r1",
@@ -821,7 +839,7 @@ def _cycle_candles(last_open, interval, count=512):
 
 def test_auto_cycle_accepts_a_feed_the_fetch_just_accepted(tmp_path, monkeypatch):
     import time
-    main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="WAIT")
+    main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
     # 5m: the newest closed bar opened 1195 seconds ago, which is 895 seconds after
     # its close, just inside the fetch's three-interval lag allowance. The gate sits
     # behind the fetch, so it must not refuse what the fetch has just accepted.
@@ -838,7 +856,7 @@ def test_auto_cycle_accepts_a_feed_the_fetch_just_accepted(tmp_path, monkeypatch
 
 def test_auto_cycle_still_refuses_a_dead_feed(tmp_path, monkeypatch):
     import time
-    main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="WAIT")
+    main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
     # The newest closed bar opened four intervals ago: the feed has stopped.
     candles = _cycle_candles(int(time.time()) - 1201, 300)
     monkeypatch.setattr(main, "_auto_live_candles", lambda *a, **k: candles)
@@ -874,15 +892,17 @@ def test_a_scan_slot_that_cannot_have_a_new_candle_skips_before_the_fetch(tmp_pa
     from scan_universe import newest_closed_candle_ts
 
     main, fetches = _patch_scan_slot_cycle(monkeypatch, tmp_path)
-    newest = newest_closed_candle_ts("1h", int(time.time()))
+    now = int(time.time())
+    # Every frame of this instrument has already been looked at since its last close, so
+    # there is nothing to fetch anywhere in the set.
+    seen = {f"EURUSD|{frame}": newest_closed_candle_ts(frame, now)
+            for frame in ("1m", "5m", "15m", "1h")}
     al.set_state(armed="1", account_mode="demo", instrument="EURUSD", timeframe="1h",
                  scan_all="1", scan_cursor="3", scan_total="4",
-                 scan_candle_cursors='{"EURUSD|1h": %d}' % newest)
+                 scan_candle_cursors=json.dumps(seen))
     result = main._auto_live_cycle()
-    assert result["reason"] == "no_new_closed_candle_for_scanned_market"
+    assert result["reason"] == "no_due_slot_this_cycle"
     assert fetches == []
-    # The slot still advances, so the sweep moves on instead of stalling on one pair.
-    assert al.get_state()["scan_cursor"] == "0"
 
 
 def test_a_scan_slot_that_is_due_fetches_its_candles(tmp_path, monkeypatch):

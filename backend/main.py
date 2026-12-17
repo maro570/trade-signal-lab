@@ -3403,6 +3403,33 @@ def _scan_slot_can_continue(outcome: Any) -> bool:
                    ("rate_limited", "cooldown", "halted", "unavailable_fail_closed"))
 
 
+_INSTRUMENT_OPEN_CACHE: dict[str, tuple[float, bool]] = {}
+
+
+def _instrument_is_open(client, instrument: str, *, ttl_seconds: float = 300.0) -> bool:
+    """Whether the broker's own calendar has this instrument trading right now.
+
+    A shut instrument cannot produce a new candle, so spending a cycle on it is a slot
+    spent on nothing. When the calendar cannot be read the instrument is treated as open:
+    a missing calendar must never quietly remove coverage.
+    """
+    name = str(instrument or "").strip().upper()
+    if not name:
+        return True
+    now = time.monotonic()
+    cached = _INSTRUMENT_OPEN_CACHE.get(name)
+    if cached and now - cached[0] < ttl_seconds:
+        return cached[1]
+    try:
+        import market_calendar
+        sessions = market_calendar.sessions_for(client, name)
+        is_open = True if sessions is None else market_calendar.is_open(sessions, time.time())
+    except Exception:
+        is_open = True
+    _INSTRUMENT_OPEN_CACHE[name] = (now, is_open)
+    return is_open
+
+
 def _cycle_seconds_field(cycle_started: float) -> dict[str, str]:
     """The measured duration of one cycle, as the status payload reads it.
 
@@ -3656,22 +3683,39 @@ def _auto_live_cycle_for_active_account() -> dict:
             cursor = int(st.get("scan_cursor", "0"))
             if cursor >= len(scan_pairs):
                 cursor = 0
-            instrument, timeframe = scan_pairs[cursor]
-            scan_context.update({"cursor": cursor, "total": len(scan_pairs)})
-            auto_live.set_state(scan_total=len(scan_pairs), scan_cursor=cursor)
-            from scan_universe import slot_is_due
             try:
                 seen_cursors = json.loads(st.get("scan_candle_cursors", "{}"))
                 if not isinstance(seen_cursors, dict):
                     seen_cursors = {}
             except (TypeError, ValueError):
                 seen_cursors = {}
+            # Round robin gives a 1m slot the same attention as a 1h slot, which is how a
+            # 172-slot sweep ends up looking at a 1m pair once every eighty minutes. Spend
+            # each cycle on the stalest due slot instead, and never on a shut instrument.
+            import scan_scheduler
+            try:
+                choice = scan_scheduler.next_slot(
+                    scan_pairs, seen_cursors, time.time(),
+                    is_open=lambda name: _instrument_is_open(client, name),
+                    order_start=cursor)
+            except Exception as exc:
+                logging.warning("Scan scheduler unavailable: %s", type(exc).__name__)
+                choice = {"due": True, "instrument": scan_pairs[cursor][0],
+                          "timeframe": scan_pairs[cursor][1], "cursor": cursor,
+                          "closed_skipped": 0}
+            if not choice.get("due"):
+                # Nothing is due or nothing is open. The cycle is not dead: it says which.
+                auto_live.set_state(scan_total=len(scan_pairs), scan_cursor=cursor,
+                                    scan_closed_skipped=int(choice.get("closed_skipped") or 0))
+                return done("WAIT", "no_due_slot_this_cycle")
+            instrument, timeframe = choice["instrument"], choice["timeframe"]
+            cursor = int(choice["cursor"])
+            scan_context.update({"cursor": cursor, "total": len(scan_pairs),
+                                 "staleness_ratio": choice.get("staleness_ratio"),
+                                 "closed_skipped": choice.get("closed_skipped")})
+            auto_live.set_state(scan_total=len(scan_pairs), scan_cursor=cursor,
+                                scan_closed_skipped=int(choice.get("closed_skipped") or 0))
             last_evaluated = int(seen_cursors.get(f"{instrument}|{timeframe}", 0) or 0)
-            if not slot_is_due(timeframe, last_evaluated, time.time()):
-                # This frame cannot have closed a candle since it was last looked at, so
-                # there is nothing to fetch: spend the slot on the next pair instead.
-                return done("WAIT", "no_new_closed_candle_for_scanned_market",
-                            last_evaluated, advance=True)
         try:
             candles = _auto_live_candles(client, instrument, timeframe, count=513)
         except ExnessAPIError as exc:
@@ -3764,6 +3808,33 @@ def _auto_live_cycle_for_active_account() -> dict:
             candles=candles[-512:], strategy_report=strategy_report)
         strategy_report["forward_learning_journal"] = strategy_forward_journal
         strategy_report["strategy_config_revision"] = int(saved_strategy_config["revision"])
+        # The ensemble confirms a signal; it does not invent one. Six strategy families cost
+        # about four milliseconds here, the eight-engine batch about twenty seconds, so a
+        # candle nothing voted on is recorded as evaluated with no signal instead of
+        # spending the cycle. The count of those stays visible as scan_no_signal.
+        try:
+            import scan_scheduler
+            prefilter = scan_scheduler.prefilter(strategy_report)
+        except Exception as exc:
+            logging.warning("Strategy pre-filter unavailable: %s", type(exc).__name__)
+            prefilter = {"run_ensemble": True, "reason": "prefilter_unavailable", "votes": 0}
+        # A fixed share of WAIT slots still gets an ensemble pass, recorded and never acted
+        # on, so the calibration journal keeps filling at a twentieth of the cost and we can
+        # still tell later whether the ensemble was ever right on those slots.
+        record_only_forecast = False
+        if not prefilter["run_ensemble"]:
+            if scan_context:
+                auto_live.set_state(scan_no_signal=int(st.get("scan_no_signal", "0")) + 1)
+            try:
+                sample = scan_scheduler.wait_sample_decision(instrument, timeframe, candle_ts)
+            except Exception:
+                sample = {"sample": False, "rate": 0.0}
+            if not sample.get("sample"):
+                return done("WAIT", "evaluated_no_strategy_signal:" + str(prefilter["reason"]),
+                            advance=bool(scan_context))
+            record_only_forecast = True
+            auto_live.set_state(
+                scan_wait_forecast_sampled=int(st.get("scan_wait_forecast_sampled", "0")) + 1)
         demo_engine_id = _demo_single_engine_allowed(mode)
         if demo_engine_id:
             # Demo-only path: one approved engine, no ensemble and no calibration
@@ -3779,6 +3850,10 @@ def _auto_live_cycle_for_active_account() -> dict:
             engine_report = run_eight_engine_ensemble(
                 candles[-512:], timeframe, prediction_length=3,
                 engine_config=engine_config_store.get_config())
+            if record_only_forecast:
+                # Recorded for calibration, never fused and never made into a candidate.
+                return done("WAIT", "wait_slot_forecast_recorded_for_calibration",
+                            advance=bool(scan_context))
             from forecast_monitor import record_engine_ensemble_forecasts
             if (engine_report.get("complete") is not True
                     or int(engine_report.get("engines_succeeded", 0))
@@ -4150,22 +4225,43 @@ def _scan_scope_payload(st: dict[str, Any]) -> dict[str, Any]:
     The estimate uses the last measured cycle time and is None until one exists, so the
     number on screen is a reading rather than a guess.
     """
-    from scan_universe import estimate_sweep_minutes, scan_batch_per_cycle, scan_mode
+    from scan_universe import estimate_sweep_minutes, scan_mode
+    import scan_scheduler
     slots = int(st.get("scan_total", "0") or 0)
-    batch = scan_batch_per_cycle()
     try:
         measured = float(st.get("scan_last_cycle_seconds", "") or 0)
     except (TypeError, ValueError):
         measured = 0.0
+    # The loop spends one cycle on one slot, measured from the cursor it advances. The old
+    # payload reported three slots per cycle and charged each of them the whole cycle time.
+    per_cycle = 1
     poll_seconds = float(max(10, int(os.getenv("LIVE_AUTO_POLL_SECONDS", "30"))))
     coverage = _scan_coverage_meta(str(st.get("account_mode") or "demo"))
-    sweep = estimate_sweep_minutes(slots, measured, batch, poll_seconds)
+    sweep = estimate_sweep_minutes(slots, measured, per_cycle, poll_seconds)
+    try:
+        seen = json.loads(st.get("scan_candle_cursors", "{}"))
+        if not isinstance(seen, dict):
+            seen = {}
+    except (TypeError, ValueError):
+        seen = {}
+    cached_universe: list[str] = []
+    for key, (cached_at, symbols) in list(_AUTO_SCAN_UNIVERSE_CACHE.items()):
+        if key.startswith(f"{st.get('account_mode') or 'demo'}:"):
+            cached_universe = list(symbols or [])
+            break
+    pairs = _auto_scan_pairs(cached_universe)
+    staleness = scan_scheduler.staleness_report(pairs, seen, time.time()) if pairs else {}
     return {
         "scan_universe_mode": scan_mode(),
         "scan_slots": slots,
-        "scan_slots_per_cycle": batch,
+        "scan_slots_per_cycle": per_cycle,
         "last_cycle_seconds": measured or None,
         "estimated_sweep_minutes": sweep,
+        # The number that decides whether a 1m slot is worth having: how stale the oldest
+        # look is in each frame, in seconds and in units of that frame's own interval.
+        "staleness": staleness,
+        "scan_no_signal": int(st.get("scan_no_signal", "0") or 0),
+        "scan_closed_skipped": int(st.get("scan_closed_skipped", "0") or 0),
         # What is being scanned, what is out and why, and how stale a market gets. A
         # bigger universe is only honest if the refresh interval is visible with it.
         "account_instruments": coverage.get("account_instruments"),
