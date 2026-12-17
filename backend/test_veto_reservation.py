@@ -61,3 +61,27 @@ def test_ask_veto_says_so_when_the_router_refuses_the_reservation(tmp_path, monk
     result = asyncio.run(trade_veto.ask_veto({"instrument": "EURUSD"}))
     assert result["status"] == "veto_unavailable"
     assert result["attempts"][0]["status"] == "skipped_quota_or_cooldown"
+
+
+def test_a_veto_reservation_is_released_when_the_veto_finishes(tmp_path, monkeypatch):
+    """The bug the reviewer found: a finished veto must not keep the provider stamped.
+
+    Without the release, every provider the veto ever used stayed held by the "veto" lane
+    and the supervisor review was refused on it for the rest of the day - a slow silent
+    strip of providers out of the review.
+    """
+    _fresh(tmp_path, monkeypatch, {"groq": 10})
+    assert router.reserve_request("groq", 900, now=1_800_000_000, lane="veto")
+    router.record_result("groq", "ok", now=1_800_000_001, estimated_tokens=900, reserved=True)
+    # The veto is done, so the provider is the review's again.
+    assert router.reserve_request("groq", 100, now=1_800_000_002, lane="general")
+
+
+def test_a_provider_held_by_the_other_lane_is_not_counted_as_headroom(tmp_path, monkeypatch):
+    _fresh(tmp_path, monkeypatch, {"groq": 10, "gemini": 10})
+    assert router.reserve_request("groq", 900, now=1_800_000_000, lane="veto")
+    # The review cannot count the veto's provider, and the veto can still see its own
+    # reservation plus the free one.
+    assert router.headroom_providers(["groq", "gemini"], now=1_800_000_001) == ["gemini"]
+    assert router.headroom_providers(["groq", "gemini"], now=1_800_000_001,
+                                     lane="veto") == ["groq", "gemini"]

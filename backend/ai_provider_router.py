@@ -132,12 +132,16 @@ def available_providers(configured: dict[str, dict]) -> list[str]:
     return result
 
 
-def headroom_providers(providers: Iterable[str], now: float | None = None) -> list[str]:
+def headroom_providers(providers: Iterable[str], now: float | None = None,
+                       lane: str = "general") -> list[str]:
     """Providers that could still serve a request right now: not cooling down, under cap.
 
     The review uses this to leave a provider's worth of budget for a veto that arrives
     after it, instead of spending the free tier down to the last request and leaving the
     veto to be refused without a single call going out.
+
+    A provider whose reservation is held by the other lane is not headroom: counting it
+    would let the review choose a provider it is about to be refused at reservation.
     """
     moment = time.time() if now is None else float(now)
     day = time.strftime("%Y-%m-%d", time.gmtime(moment))
@@ -152,6 +156,9 @@ def headroom_providers(providers: Iterable[str], now: float | None = None) -> li
             continue
         row = rows.get(name, {})
         if float(row.get("cooldown_until", 0) or 0) > moment:
+            continue
+        held_lane = str(row.get("reserved_lane", "") or "")
+        if held_lane and held_lane != lane:
             continue
         same_day = row.get("request_day") == day
         requests = int(row.get("requests_today", 0)) if same_day else 0
@@ -300,12 +307,18 @@ def record_result(provider: str, status: str, http_status: int | None = None,
         output_today = int(values.get("output_tokens_today", 0)) if same_day else 0
         reserved_requests = int(values.get("reserved_requests_today", 0)) if same_day else 0
         reserved_tokens = int(values.get("reserved_tokens_today", 0)) if same_day else 0
+        held_lane = str(values.get("reserved_lane", "") or "")
+        # The lane is released when the reservation is consumed. Without this a provider
+        # the veto has ever used stays stamped "veto" and the review is refused on it for
+        # the rest of the day - a slow silent strip of providers out of the review.
+        remaining_requests = max(0, reserved_requests - (1 if reserved else 0))
+        remaining_lane = held_lane if remaining_requests > 0 else ""
         db.execute(
             """INSERT INTO provider_state
             (provider,request_day,requests_today,successes,failures,last_status,last_http_status,
              last_latency_ms,cooldown_until,tokens_today,input_tokens_today,output_tokens_today,
-             reserved_requests_today,reserved_tokens_today,last_input_tokens,last_output_tokens,updated_at)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+             reserved_requests_today,reserved_tokens_today,reserved_lane,last_input_tokens,last_output_tokens,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(provider) DO UPDATE SET
               request_day=excluded.request_day,
               requests_today=excluded.requests_today,
@@ -321,15 +334,16 @@ def record_result(provider: str, status: str, http_status: int | None = None,
               output_tokens_today=excluded.output_tokens_today,
               reserved_requests_today=excluded.reserved_requests_today,
               reserved_tokens_today=excluded.reserved_tokens_today,
+              reserved_lane=excluded.reserved_lane,
               last_input_tokens=excluded.last_input_tokens,
               last_output_tokens=excluded.last_output_tokens,
               updated_at=excluded.updated_at""",
             (provider, day, requests + 1, int(ok), int(not ok), status, http_status,
              max(0, int(latency_ms)) if latency_ms is not None else None, cooldown,
              tokens + counted_tokens, input_today + input_tokens,
-             output_today + output_tokens, max(0, reserved_requests - (1 if reserved else 0)),
+             output_today + output_tokens, remaining_requests,
              max(0, reserved_tokens - estimate) if reserved else reserved_tokens,
-             input_tokens, output_tokens, moment)
+             remaining_lane, input_tokens, output_tokens, moment)
         )
         db.commit()
     finally:
