@@ -296,7 +296,8 @@ def summary(path: Path | None = None) -> dict[str, Any]:
     try:
         rows = [dict(row) for row in db.execute(
             "SELECT status, move_pct, result_pct, net_result_pct, cost_pct, cost_basis, "
-            "bars_to_resolution, veto_verdict, local_verdict FROM shadow_candidates")]
+            "bars_to_resolution, veto_verdict, local_verdict, local_status "
+            "FROM shadow_candidates")]
     finally:
         db.close()
     counts = {OPEN: 0, TARGET: 0, STOP: 0, EXPIRED: 0}
@@ -305,6 +306,10 @@ def summary(path: Path | None = None) -> dict[str, Any]:
     nets: list[float] = []
     cost_basis: dict[str, int] = {}
     by_opinion: dict[str, dict[str, dict[str, Any]]] = {"local": {}, "provider": {}}
+    # An absent local opinion is not an opinion and not a fault. Counting it by reason keeps
+    # the sample clean and still shows why the model did not answer.
+    local_absent: dict[str, int] = {}
+    local_answered = 0
     for row in rows:
         counts[row["status"]] = counts.get(row["status"], 0) + 1
         if row["status"] != OPEN and row["move_pct"] is not None:
@@ -313,6 +318,11 @@ def summary(path: Path | None = None) -> dict[str, Any]:
             results.append(float(row["result_pct"]))
         if row["status"] != OPEN and row["net_result_pct"] is not None:
             nets.append(float(row["net_result_pct"]))
+        if str(row.get("local_verdict") or "").strip():
+            local_answered += 1
+        else:
+            absence = str(row.get("local_status") or "").strip() or "not_recorded"
+            local_absent[absence] = local_absent.get(absence, 0) + 1
         basis = str(row.get("cost_basis") or "") or "unobserved"
         cost_basis[basis] = cost_basis.get(basis, 0) + 1
         for opinion, column in (("local", "local_verdict"), ("provider", "veto_verdict")):
@@ -365,4 +375,6 @@ def summary(path: Path | None = None) -> dict[str, Any]:
         "net_sample": len(nets),
         "cost_basis": cost_basis,
         "by_opinion": by_opinion,
+        "local_answered": local_answered,
+        "local_absent": local_absent,
     }

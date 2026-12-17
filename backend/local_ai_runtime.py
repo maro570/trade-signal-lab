@@ -429,16 +429,55 @@ def failure_detail(exc: BaseException) -> dict[str, Any]:
     memory = state.get("memory") if isinstance(state.get("memory"), dict) else {}
     available = memory.get("available_bytes")
     minimum = state.get("minimum_headroom_bytes")
+    footprint = memory.get("current_bytes")
+    ceiling = memory.get("maximum_bytes")
+    message = str(exc)
+    # A memory-guard refusal is the expected state on a container this size: the app's own
+    # footprint is allowed to win, and the refusal is not a fault. Everything else is.
+    expected = "memory_guard" in message
+    shortfall = (minimum - available) if isinstance(minimum, int) and isinstance(available, int) else None
     return {
         "error_type": type(exc).__name__,
-        "error_message": str(exc)[:200],
+        "error_message": message[:200],
         "guard_reason": state.get("reason"),
         "memory_guard_passed": state.get("memory_guard_passed"),
         "available_mb": round(available / (1024 * 1024), 1) if isinstance(available, int) else None,
         "minimum_headroom_mb": round(minimum / (1024 * 1024), 1) if isinstance(minimum, int) else None,
+        "footprint_mb": round(footprint / (1024 * 1024), 1) if isinstance(footprint, int) else None,
+        "ceiling_mb": round(ceiling / (1024 * 1024), 1) if isinstance(ceiling, int) else None,
+        "headroom_short_mb": round(shortfall / (1024 * 1024), 1) if isinstance(shortfall, int) else None,
         "busy": (state.get("inference_control") or {}).get("busy"),
         "model_configured": state.get("model_configured"),
+        "expected": expected,
     }
+
+
+_REFUSAL_LOGGED_AT: dict[str, float] = {}
+
+
+def refusal_log_due(component: str, *, now: float | None = None,
+                    interval_seconds: float | None = None) -> bool:
+    """True at most once per interval for each component, so a standing refusal stays quiet.
+
+    A guard refusal repeats every cycle by design. Logging it every time buries the faults
+    that matter, so the numbers go out on a slow beat instead.
+    """
+    if interval_seconds is None:
+        try:
+            interval_seconds = float(os.environ.get("TSL_LOCAL_AI_REFUSAL_LOG_SECONDS", "3600"))
+        except (TypeError, ValueError):
+            interval_seconds = 3600.0
+    moment = time.time() if now is None else float(now)
+    last = _REFUSAL_LOGGED_AT.get(component)
+    if last is not None and moment - last < interval_seconds:
+        return False
+    _REFUSAL_LOGGED_AT[component] = moment
+    return True
+
+
+def reset_refusal_log() -> None:
+    """Clear the rate-limit memory. Tests and a runtime restart start from a clean beat."""
+    _REFUSAL_LOGGED_AT.clear()
 
 
 async def chat(messages: list[dict[str, str]], *, max_tokens: int = 256) -> dict[str, Any]:
