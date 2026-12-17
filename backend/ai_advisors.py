@@ -316,11 +316,30 @@ async def review_with_provider(name: str, snapshot: dict[str, Any],
     model=os.getenv("CLOUDFLARE_AI_MODEL" if name == "cloudflare" else name.upper()+"_MODEL", cfg["default_model"])
     review_snapshot = snapshot
     user="Review this sanitized technical snapshot. It is not a request to execute or place a trade:\n"+json.dumps(review_snapshot, ensure_ascii=False, allow_nan=False)
-def request_spec(name: str, instructions: str, user: str) -> dict[str, Any]:
+# The answer shape belongs to the question, not to the provider. A caller that asks a
+# different question passes its own schema; anything else would force gemini to answer
+# the supervisor review's bias/risk fields to a yes-or-no veto question.
+REVIEW_SCHEMA = {"type": "object", "properties": {
+    "bias": {"type": "string", "enum": ["bullish", "bearish", "neutral"]},
+    "risk_level": {"type": "string", "enum": ["low", "medium", "high"]},
+    "red_flags": {"type": "array", "items": {"type": "string"}},
+    "missing_data": {"type": "array", "items": {"type": "string"}},
+    "summary": {"type": "string"}},
+    "required": ["bias", "risk_level", "red_flags", "missing_data", "summary"]}
+
+VERDICT_SCHEMA = {"type": "object", "properties": {
+    "verdict": {"type": "string", "enum": ["approve", "veto"]},
+    "reason": {"type": "string"}},
+    "required": ["verdict", "reason"]}
+
+
+def request_spec(name: str, instructions: str, user: str,
+                 schema: dict[str, Any] | None = None) -> dict[str, Any]:
     """Endpoint, headers and body for one provider, or a reason it cannot be called.
 
     Shared by the supervisor review and the trade veto so both speak to a provider the
-    same way and a fix to one reaches the other.
+    same way and a fix to one reaches the other. The JSON shape is the caller's: the
+    review asks for its bias fields, the veto asks for a verdict.
     """
     if name not in PROVIDERS:
         return {"status": "unsupported_provider"}
@@ -345,15 +364,9 @@ def request_spec(name: str, instructions: str, user: str) -> dict[str, Any]:
     elif name == "gemini":
         endpoint = "https://generativelanguage.googleapis.com/v1beta/interactions"
         headers["x-goog-api-key"] = key
-        schema = {"type": "object", "properties": {
-            "bias": {"type": "string", "enum": ["bullish", "bearish", "neutral"]},
-            "risk_level": {"type": "string", "enum": ["low", "medium", "high"]},
-            "red_flags": {"type": "array", "items": {"type": "string"}},
-            "missing_data": {"type": "array", "items": {"type": "string"}},
-            "summary": {"type": "string"}},
-            "required": ["bias", "risk_level", "red_flags", "missing_data", "summary"]}
         body = {"model": model, "system_instruction": instructions, "input": user,
-                "response_format": {"type": "text", "mime_type": "application/json", "schema": schema}}
+                "response_format": {"type": "text", "mime_type": "application/json",
+                                    "schema": schema or REVIEW_SCHEMA}}
     elif name == "freellmapi":
         endpoint = _freellmapi_base_url() + "/chat/completions"
         headers["Authorization"] = "Bearer " + key
@@ -379,9 +392,9 @@ def extract_text(name: str, payload: dict[str, Any]) -> str:
 
 
 async def ask_text(name: str, instructions: str, user: str, *, timeout: float = 20.0,
-                   max_tokens: int = 300) -> dict[str, Any]:
+                   max_tokens: int = 300, schema: dict[str, Any] | None = None) -> dict[str, Any]:
     """One short answer from one provider, returned as text and never interpreted here."""
-    spec = request_spec(name, instructions, user)
+    spec = request_spec(name, instructions, user, schema=schema)
     if "status" in spec:
         return spec
     body = dict(spec["body"])
@@ -399,7 +412,8 @@ async def ask_text(name: str, instructions: str, user: str, *, timeout: float = 
     text = extract_text(name, payload)
     _record_provider_metric(name, "ok", elapsed_ms, _normalized_usage(
         _cloudflare_result(payload) if name == "cloudflare" else payload))
-    return {"provider": name, "status": "ok", "text": text, "model": spec["model"]}
+    return {"provider": name, "status": "ok", "text": text, "model": spec["model"],
+            "max_tokens": max_tokens}
 
 
 async def review_with_provider(name: str, snapshot: dict[str, Any],
