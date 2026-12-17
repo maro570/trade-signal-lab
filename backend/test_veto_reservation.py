@@ -85,3 +85,24 @@ def test_a_provider_held_by_the_other_lane_is_not_counted_as_headroom(tmp_path, 
     assert router.headroom_providers(["groq", "gemini"], now=1_800_000_001) == ["gemini"]
     assert router.headroom_providers(["groq", "gemini"], now=1_800_000_001,
                                      lane="veto") == ["groq", "gemini"]
+
+
+def test_a_provider_that_raises_releases_its_reservation(tmp_path, monkeypatch):
+    """The leak the reviewer found: a raising ask_text never reached record_result, so the
+    reservation stayed held with its lane stamped and the other lane could never use it."""
+    _fresh(tmp_path, monkeypatch, {"groq": 10})
+
+    async def boom(name, instructions, user, *, timeout=20.0, max_tokens=300, schema=None):
+        raise RuntimeError("provider exploded")
+
+    monkeypatch.setattr(trade_veto.ai_advisors, "ask_text", boom)
+    monkeypatch.setattr(trade_veto, "default_providers", lambda: ("groq",))
+
+    result = asyncio.run(trade_veto.ask_veto({"instrument": "EURUSD"}))
+    assert result["status"] == "veto_unavailable"
+    assert result["attempts"][0]["status"] == "error"
+
+    state = router.status()["groq"]
+    assert int(state.get("reserved_requests_today", 0) or 0) == 0
+    # And the provider is usable by the other lane straight away.
+    assert router.reserve_request("groq", 100, lane="general")

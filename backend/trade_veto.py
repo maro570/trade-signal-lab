@@ -267,6 +267,7 @@ async def ask_veto(evidence: dict[str, Any], providers: Iterable[str] | None = N
             attempts.append({"provider": provider, "status": "skipped_quota_or_cooldown"})
             continue
         started_ms = _time.monotonic()
+        answer: dict[str, Any] = {}
         try:
             answer = await ai_advisors.ask_text(provider, SYSTEM, prompt, timeout=timeout,
                                                 max_tokens=VETO_MAX_TOKENS,
@@ -276,12 +277,18 @@ async def ask_veto(evidence: dict[str, Any], providers: Iterable[str] | None = N
         except Exception as exc:
             attempts.append({"provider": provider, "status": "error", "error_type": type(exc).__name__})
             continue
+        finally:
+            # The reservation is released on every path, including the one that raised.
+            # record_result is what decrements reserved_requests_today and clears
+            # reserved_lane; without this a provider whose ask_text throws keeps its lane
+            # stamped for the rest of the day and the other lane can never use it.
+            ai_provider_router.record_result(
+                provider, str(answer.get("status", "error") if answer else "provider_error"),
+                http_status=answer.get("http_status"),
+                latency_ms=int((_time.monotonic() - started_ms) * 1000),
+                usage=answer.get("usage"), estimated_tokens=estimated_tokens, reserved=True,
+                retry_after_seconds=answer.get("retry_after_seconds"))
         status = str(answer.get("status", "unknown"))
-        ai_provider_router.record_result(
-            provider, status, http_status=answer.get("http_status"),
-            latency_ms=int((_time.monotonic() - started_ms) * 1000),
-            usage=answer.get("usage"), estimated_tokens=estimated_tokens, reserved=True,
-            retry_after_seconds=answer.get("retry_after_seconds"))
         if status != "ok":
             attempts.append({"provider": provider, "status": status,
                              "http_status": answer.get("http_status")})
