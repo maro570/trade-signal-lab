@@ -23,6 +23,12 @@ from typing import Any
 
 MIN_SCORED_ROWS = 8
 
+# The feed measurement is the primary source: the spread is observable whether or not a
+# candidate appears, so it answers in one sweep what the ledger answers in a week. A pass is
+# one hour's opinion, so an instrument is only cut once it has been measured across several
+# distinct session hours - a spread at 3am Cairo is not a spread at the London open.
+MIN_SESSION_HOURS = 3
+
 
 def profile(path=None) -> dict[str, dict[str, Any]]:
     """Per instrument: scored rows, median cost per R, and the pruning verdict."""
@@ -46,6 +52,95 @@ def profile(path=None) -> dict[str, dict[str, Any]]:
     return out
 
 
+
+
+def feed_and_ledger(path=None) -> dict[str, dict[str, Any]]:
+    """Both measurements side by side, per instrument, with their agreement stated.
+
+    The ledger stays as the cross-check rather than the source: where both exist they should
+    agree, and where they disagree the difference is reported instead of one silently winning.
+    """
+    import candidate_shadow
+    import cost_probe
+    import trade_cost
+
+    ceiling = trade_cost.MAX_COST_PER_R
+    feed = cost_probe.feed_profile()
+    ledger = candidate_shadow.cost_stats_by_instrument(path=path)
+    out: dict[str, dict[str, Any]] = {}
+    for instrument in sorted(set(feed) | set(ledger)):
+        feed_row = feed.get(instrument)
+        ledger_row = ledger.get(instrument)
+        pruned_by_feed = bool(feed_row and feed_row["enough_hours"]
+                              and feed_row["median_cost_per_r"] > ceiling)
+        pruned_by_ledger = bool(ledger_row and ledger_row["scored"] >= MIN_SCORED_ROWS
+                                and ledger_row["median_cost_per_r"] > ceiling)
+        agreement = None
+        if feed_row and ledger_row:
+            feed_side = feed_row["median_cost_per_r"] > ceiling
+            ledger_side = ledger_row["median_cost_per_r"] > ceiling
+            agreement = "agree" if feed_side == ledger_side else "disagree"
+        out[instrument] = {
+            "ceiling": ceiling,
+            "feed": feed_row,
+            "ledger": ledger_row,
+            "pruned": pruned_by_feed or pruned_by_ledger,
+            "pruned_by": ("feed" if pruned_by_feed else "") + ("ledger" if pruned_by_ledger else ""),
+            "agreement": agreement,
+            "thresholds": {"feed_session_hours": MIN_SESSION_HOURS,
+                           "ledger_scored_rows": MIN_SCORED_ROWS},
+        }
+    return out
+
+
 def pruned_instruments(path=None) -> dict[str, dict[str, Any]]:
-    """Only the instruments the measurement has pruned, with the numbers behind each."""
-    return {name: row for name, row in profile(path=path).items() if row["pruned"]}
+    """Instruments the measurement has cut, with the numbers behind each decision."""
+    return {name: row for name, row in feed_and_ledger(path=path).items() if row["pruned"]}
+
+
+def slot_verdicts(path=None) -> dict[str, dict[str, Any]]:
+    """Per slot: both measurements, the pruning verdict, and which source produced it.
+
+    The slot is the unit that can pay or not. The same instrument is cheap on the hour and
+    expensive on five minutes, because the stop shrinks with the frame and the spread does
+    not, so pruning an instrument across every frame would throw away the frame it can pay on.
+    """
+    import candidate_shadow
+    import cost_probe
+    import trade_cost
+
+    ceiling = trade_cost.MAX_COST_PER_R
+    feed = cost_probe.feed_slot_profile()
+    ledger = candidate_shadow.cost_stats_by_slot(path=path)
+    out: dict[str, dict[str, Any]] = {}
+    for key in sorted(set(feed) | set(ledger)):
+        feed_row = feed.get(key)
+        ledger_row = ledger.get(key)
+        pruned_by_feed = bool(feed_row and feed_row["enough_hours"]
+                              and feed_row["median_cost_per_r"] > ceiling)
+        pruned_by_ledger = bool(ledger_row and ledger_row["scored"] >= MIN_SCORED_ROWS
+                                and ledger_row["median_cost_per_r"] > ceiling)
+        agreement = None
+        if feed_row and ledger_row:
+            feed_side = feed_row["median_cost_per_r"] > ceiling
+            ledger_side = ledger_row["median_cost_per_r"] > ceiling
+            agreement = "agree" if feed_side == ledger_side else "disagree"
+        instrument, frame = key.split("|", 1)
+        out[key] = {
+            "instrument": instrument,
+            "timeframe": frame,
+            "ceiling": ceiling,
+            "feed": feed_row,
+            "ledger": ledger_row,
+            "pruned": pruned_by_feed or pruned_by_ledger,
+            "pruned_by": ("feed" if pruned_by_feed else "") + ("ledger" if pruned_by_ledger else ""),
+            "agreement": agreement,
+            "thresholds": {"feed_session_hours": MIN_SESSION_HOURS,
+                           "ledger_scored_rows": MIN_SCORED_ROWS},
+        }
+    return out
+
+
+def pruned_slots(path=None) -> dict[str, dict[str, Any]]:
+    """The slots the measurement has cut, with the numbers behind each decision."""
+    return {key: row for key, row in slot_verdicts(path=path).items() if row["pruned"]}

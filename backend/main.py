@@ -3088,25 +3088,35 @@ def _auto_live_candles(client, instrument: str, timeframe: str, count: int = 512
 _AUTO_SCAN_UNIVERSE_META: dict[str, dict[str, Any]] = {}
 
 
-def _apply_cost_profile(selected: list[str]) -> tuple[list[str], dict[str, dict[str, Any]]]:
-    """Drop the instruments the measured profile has pruned, and say which and why.
+def _apply_cost_profile(pairs: list[tuple[str, str]]
+                        ) -> tuple[list[tuple[str, str]], dict[str, dict[str, Any]]]:
+    """Drop the slots the measured profile has pruned, and say which and why.
 
-    An instrument that cannot pay at any frame we scan costs a cycle and a fetch to
-    rediscover every pass. The profile is measured from the ledger and recomputed each time,
-    so pruning is reversible: an instrument whose median falls back inside the ceiling
-    returns by itself. A profile that cannot be read prunes nothing - a missing measurement
-    is not evidence against an instrument.
+    The slot is the unit: an instrument can pay on the hour and not on five minutes, so the
+    sweep keeps the frame that earns its place and drops the one that does not. The profile is
+    measured from the feed and recomputed each time, so pruning is reversible - a slot whose
+    spread tightens comes back on its own numbers, with no list to edit. A profile that cannot
+    be read prunes nothing, because a missing measurement is not evidence against a slot.
     """
     try:
         import instrument_cost_profile
-        pruned = instrument_cost_profile.pruned_instruments()
+        pruned = instrument_cost_profile.pruned_slots()
     except Exception as exc:
         logging.error("Instrument cost profile unavailable (no pruning applied): %s: %s",
                       type(exc).__name__, str(exc)[:160])
-        return list(selected), {}
+        return list(pairs), {}
     if not pruned:
-        return list(selected), {}
-    return [name for name in selected if name not in pruned], pruned
+        return list(pairs), {}
+    _SCAN_SLOT_PRUNE_META.clear()
+    _SCAN_SLOT_PRUNE_META.update({
+        key: {"instrument": row["instrument"], "timeframe": row["timeframe"],
+              "median_cost_per_r": (row["feed"] or row["ledger"] or {}).get("median_cost_per_r"),
+              "pruned_by": row["pruned_by"]}
+        for key, row in pruned.items()})
+    return [pair for pair in pairs if f"{pair[0]}|{pair[1]}" not in pruned], pruned
+
+
+_SCAN_SLOT_PRUNE_META: dict[str, dict[str, Any]] = {}
 
 
 def _auto_scan_universe(client, account_mode: str) -> list[str]:
@@ -3164,7 +3174,6 @@ def _auto_scan_universe(client, account_mode: str) -> list[str]:
             # Fail visibly: a curated list that matches nothing means the account's symbol
             # names changed, and silently scanning the whole universe instead would hide it.
             raise ValueError("curated_scan_universe_matches_no_account_instrument")
-    selected, pruned = _apply_cost_profile(selected)
     _AUTO_SCAN_UNIVERSE_META[cache_key] = {
         "scan_universe_mode": mode,
         "account_instruments": len(universe),
@@ -3172,10 +3181,6 @@ def _auto_scan_universe(client, account_mode: str) -> list[str]:
         "curated_missing": missing,
         "excluded_instruments": {reason: len(symbols) for reason, symbols in excluded.items()},
         "excluded_sample": {reason: symbols[:6] for reason, symbols in excluded.items()},
-        "cost_profile_pruned": {name: {"scored": row["scored"],
-                                       "median_cost_per_r": row["median_cost_per_r"],
-                                       "threshold_rows": row["threshold_rows"]}
-                                for name, row in pruned.items()},
     }
     _AUTO_SCAN_UNIVERSE_CACHE[cache_key] = (time.time(), selected)
     return selected
@@ -3187,7 +3192,8 @@ def _auto_scan_pairs(universe: list[str]) -> list[tuple[str, str]]:
     The frames come from configuration, not from every supported frame: a frame the sweep
     cannot trade profitably is a cycle spent finding that out again.
     """
-    return [(symbol, timeframe) for symbol in universe for timeframe in scan_timeframes()]
+    pairs = [(symbol, timeframe) for symbol in universe for timeframe in scan_timeframes()]
+    return _apply_cost_profile(pairs)[0]
 
 
 # Demo may size for a real sweep; the real account keeps the smallest cap that can still
@@ -4038,6 +4044,16 @@ def _auto_live_cycle_for_active_account() -> dict:
                 return done("SKIPPED", "invalid_market_candle_payload:"
                             + type(exc).__name__ + ":" + reason_detail)
             raise
+        # What this slot costs, measured from the feed rather than from a candidate that may
+        # never appear: a sample of ticks against the stop the strategy would actually place.
+        # A failed probe is not a reason to skip the slot - it just leaves the slot unmeasured.
+        if os.getenv("LIVE_AUTO_COST_PROBE_ENABLED", "true").strip().lower() == "true":
+            try:
+                import cost_probe
+                cost_probe.measure_slot(client, instrument, timeframe, candles)
+            except Exception as exc:
+                logging.warning("Slot cost probe failed for %s %s: %s: %s",
+                                instrument, timeframe, type(exc).__name__, str(exc)[:120])
         interval = auto_live.INTERVALS[timeframe]
         now_epoch = int(time.time())
         closed_candles = [
@@ -4687,6 +4703,8 @@ def _scan_scope_payload(st: dict[str, Any]) -> dict[str, Any]:
         # How many bars the sweep asked the broker for, split by path: the number that
         # decides whether the 429s stop.
         "candle_fetch_stats": candle_fetch_stats(),
+        # Slots the measured cost profile has cut, with the median that cut them.
+        "cost_profile_pruned_slots": dict(_SCAN_SLOT_PRUNE_META),
         "refresh_interval_minutes": (round(sweep / len(scan_timeframes()), 1)
                                      if sweep and len(scan_timeframes()) else None),
         "coverage_note": ("Every instrument the account offers that can be sized is in the "
@@ -4710,8 +4728,9 @@ def exness_live_auto_cost_profile():
     import instrument_cost_profile
     import trade_cost
     return {"ceiling": trade_cost.MAX_COST_PER_R,
-            "threshold_rows": instrument_cost_profile.MIN_SCORED_ROWS,
-            "instruments": instrument_cost_profile.profile()}
+            "thresholds": {"feed_session_hours": instrument_cost_profile.MIN_SESSION_HOURS,
+                           "ledger_scored_rows": instrument_cost_profile.MIN_SCORED_ROWS},
+            "instruments": instrument_cost_profile.feed_and_ledger()}
 
 
 @app.get("/exness/live/auto/status")
