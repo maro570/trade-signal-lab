@@ -2,16 +2,29 @@
 import conviction
 
 
-def test_the_score_is_the_stated_mix_of_engine_and_strategy_agreement():
-    # 6 of 8 engines agree (0.75), strategies agree fully (1.0): 0.6*0.75 + 0.4*1.0.
-    assert conviction.score(engines_agreeing=6, engines_total=8, strategy_agreement_ratio=1.0) == 0.85
-    assert conviction.score(engines_agreeing=0, engines_total=8, strategy_agreement_ratio=0.0) == 0.0
+def test_the_score_is_forecast_magnitude_against_atr_plus_the_margin_over_the_floor():
+    # Forecast equals the ATR (magnitude term 1.0), confluence at 6.0 against a 3.0 floor
+    # (margin term 1.0): 0.6 + 0.4.
+    assert conviction.score(forecast_pct=0.02, atr_pct=0.02, strategy_score=6.0) == 1.0
+    # A small forecast barely above the floor scores near zero.
+    assert conviction.score(forecast_pct=0.001, atr_pct=0.02, strategy_score=3.1) < 0.05
 
 
 def test_an_unmeasured_score_is_none_rather_than_zero():
-    assert conviction.score(engines_agreeing=0, engines_total=0, strategy_agreement_ratio=1.0) is None
-    assert conviction.score(engines_agreeing=2, engines_total=8, strategy_agreement_ratio=None) is None
-    assert conviction.score(engines_agreeing=2, engines_total=8, strategy_agreement_ratio="x") is None
+    assert conviction.score(forecast_pct=0.01, atr_pct=0.0, strategy_score=4.0) is None
+    assert conviction.score(forecast_pct=None, atr_pct=0.01, strategy_score=4.0) is None
+    assert conviction.score(forecast_pct=0.01, atr_pct=0.01, strategy_score="x") is None
+
+
+def test_agreement_is_kept_as_context_and_is_not_the_score():
+    context = conviction.agreement_context(engines_agreeing=8, engines_total=8,
+                                           strategy_agreement_ratio=1.0)
+    assert context == {"engine_share": 1.0, "strategy_share": 1.0}
+    # Two candidates that differ only in magnitude score differently despite identical
+    # agreement, which is the whole point of moving the score off agreement.
+    low = conviction.score(forecast_pct=0.002, atr_pct=0.02, strategy_score=3.5)
+    high = conviction.score(forecast_pct=0.02, atr_pct=0.02, strategy_score=3.5)
+    assert high > low
 
 
 def test_agreement_is_read_from_the_engines_when_they_report_a_direction():

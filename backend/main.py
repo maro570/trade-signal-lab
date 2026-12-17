@@ -3973,7 +3973,15 @@ def _auto_live_cycle_for_active_account() -> dict:
                 # selectable line. The line ships at zero, so nothing is filtered yet; it is
                 # drawn from settled rows once the sample can carry it.
                 import conviction
+                # Scored on the quantities that vary - forecast size against the instrument's
+                # own ATR, and how far the confluence cleared its floor. Agreement is recorded
+                # as context: it is a precondition for a candidate existing, so it measured
+                # 1.0 on every recorded candidate and separates nothing.
                 conviction_score = conviction.score(
+                    forecast_pct=engine_report.get("median_return_pct"),
+                    atr_pct=strategy_report.get("atr_pct"),
+                    strategy_score=strategy_report.get("score"))
+                conviction_agreement = conviction.agreement_context(
                     engines_agreeing=conviction.engines_agreeing(engine_report, candidate.get("direction")),
                     engines_total=conviction.engines_total(engine_report),
                     strategy_agreement_ratio=candidate.get("strategy_agreement_ratio"))

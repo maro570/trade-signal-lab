@@ -17,10 +17,16 @@ from __future__ import annotations
 
 from typing import Any
 
-# The weights are a stated choice, not a measurement: the ensemble is the independent
-# evidence, the strategy families are the correlated one, so the ensemble carries more.
-ENGINE_WEIGHT = 0.6
-STRATEGY_WEIGHT = 0.4
+# The score is built on the two quantities that actually vary across our candidates. The
+# agreement terms are recorded as context but are not scored: agreement is a precondition for
+# a candidate existing at all, so it measured 1.0 on every recorded candidate and separated
+# nothing.
+MAGNITUDE_WEIGHT = 0.6
+MARGIN_WEIGHT = 0.4
+# A forecast as large as the instrument's own ATR is the point where magnitude stops adding
+# information about conviction.
+MAGNITUDE_SATURATION = 1.0
+CONFLUENCE_FLOOR = 3.0
 # Below this many settled rows, any threshold is taste wearing a number's clothes.
 MIN_SETTLED_FOR_LEARNED_THRESHOLD = 30
 
@@ -29,28 +35,48 @@ def _clamp(value: float) -> float:
     return 0.0 if value < 0.0 else 1.0 if value > 1.0 else value
 
 
-def score(*, engines_agreeing: int, engines_total: int, strategy_agreement_ratio: Any) -> float | None:
+def score(*, forecast_pct: Any, atr_pct: Any, strategy_score: Any,
+          confluence_floor: float = CONFLUENCE_FLOOR) -> float | None:
     """0 to 1, or None when the inputs cannot support a number.
 
-    None is not zero: a candidate whose agreement was never measured has no conviction
+    Two terms, both measured from what the ensemble and the confluence already produce:
+    how large the forecast is against the instrument's own ATR, and how far the confluence
+    sat above the floor it had to clear. None is not zero: an unmeasured candidate has no
     score, and pretending it scored zero would quietly rank it last.
+    """
+    try:
+        forecast = abs(float(forecast_pct))
+        atr = abs(float(atr_pct))
+        confluence = float(strategy_score)
+    except (TypeError, ValueError):
+        return None
+    if not (forecast == forecast and atr == atr and confluence == confluence):
+        return None                                  # NaN
+    if atr <= 0.0:
+        return None
+    magnitude = _clamp((forecast / atr) / MAGNITUDE_SATURATION)
+    margin = _clamp((confluence - float(confluence_floor)) / max(1.0, float(confluence_floor)))
+    return round(MAGNITUDE_WEIGHT * magnitude + MARGIN_WEIGHT * margin, 6)
+
+
+def agreement_context(*, engines_agreeing: int, engines_total: int,
+                      strategy_agreement_ratio: Any) -> dict[str, Any]:
+    """The agreement terms, recorded beside the score rather than scored.
+
+    They are a precondition for a candidate existing - fusion already requires all eight
+    engines and a matching strategy direction - so they measured 1.0 on every recorded
+    candidate. Kept as context because a future change to that precondition would show up
+    here first.
     """
     try:
         total = int(engines_total)
         agreeing = int(engines_agreeing)
     except (TypeError, ValueError):
-        return None
-    if total <= 0 or agreeing < 0:
-        return None
-    try:
-        strategy_share = float(strategy_agreement_ratio)
-    except (TypeError, ValueError):
-        return None
-    if strategy_share != strategy_share:            # NaN
-        return None
-    engine_share = _clamp(agreeing / total)
-    strategy_share = _clamp(strategy_share)
-    return round(ENGINE_WEIGHT * engine_share + STRATEGY_WEIGHT * strategy_share, 6)
+        return {"engine_share": None, "strategy_share": None}
+    return {"engine_share": round(_clamp(agreeing / total), 6) if total > 0 else None,
+            "strategy_share": (round(_clamp(float(strategy_agreement_ratio)), 6)
+                               if isinstance(strategy_agreement_ratio, (int, float))
+                               and not isinstance(strategy_agreement_ratio, bool) else None)}
 
 
 def engines_agreeing(engine_report: dict[str, Any] | None, direction: str) -> int | None:
