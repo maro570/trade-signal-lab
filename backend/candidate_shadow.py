@@ -59,6 +59,11 @@ def _connect(path: Path | None = None) -> sqlite3.Connection:
         bars_to_resolution INTEGER,
         move_pct REAL,
         result_pct REAL,
+        spread_pct REAL,
+        commission_pct REAL,
+        cost_pct REAL,
+        cost_basis TEXT,
+        net_result_pct REAL,
         resolution_note TEXT,
         veto_verdict TEXT,
         veto_provider TEXT,
@@ -79,6 +84,11 @@ def _connect(path: Path | None = None) -> sqlite3.Connection:
             db.execute(f"ALTER TABLE shadow_candidates ADD COLUMN {column} TEXT")
     if "result_pct" not in existing:
         db.execute("ALTER TABLE shadow_candidates ADD COLUMN result_pct REAL")
+    for column in ("spread_pct", "commission_pct", "cost_pct", "net_result_pct"):
+        if column not in existing:
+            db.execute(f"ALTER TABLE shadow_candidates ADD COLUMN {column} REAL")
+    if "cost_basis" not in existing:
+        db.execute("ALTER TABLE shadow_candidates ADD COLUMN cost_basis TEXT")
     # Rows settled before result_pct existed carry the raw price move only. It is
     # recoverable exactly from the levels, so fill it in rather than leaving a column
     # that means something different for the old half of the ledger.
@@ -108,6 +118,7 @@ def _ohlc(candle: Any) -> tuple[int, float, float, float]:
 def record(candidate: dict[str, Any], *, created_at: int | None = None,
            market_regime: str = "", veto: dict[str, Any] | None = None,
            local_veto: dict[str, Any] | None = None,
+           cost: dict[str, Any] | None = None,
            path: Path | None = None) -> dict[str, Any]:
     """Store one built candidate. Recording the same candidate twice changes nothing."""
     candidate_id = str(candidate.get("candidate_id") or "").strip()
@@ -129,8 +140,9 @@ def record(candidate: dict[str, Any], *, created_at: int | None = None,
                 stop_loss, take_profit, volume, notional, strategy_score,
                 strategy_agreement, market_regime, candle_timestamp, created_at,
                 expires_at, status, veto_verdict, veto_provider, veto_reason, veto_status,
-                local_verdict, local_model, local_reason, local_status, local_view)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                local_verdict, local_model, local_reason, local_status, local_view,
+                spread_pct, commission_pct, cost_pct, cost_basis)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (candidate_id, str(candidate.get("account_mode") or "demo"),
              str(candidate.get("instrument") or ""), str(candidate.get("timeframe") or ""),
              direction, str(candidate.get("entry")), str(candidate.get("stop_loss")),
@@ -144,13 +156,21 @@ def record(candidate: dict[str, Any], *, created_at: int | None = None,
              str((local_veto or {}).get("verdict", "") or ""), str((local_veto or {}).get("model", "") or ""),
              str((local_veto or {}).get("reason", "") or "")[:200],
              str((local_veto or {}).get("status", "") or ""),
-             str((local_veto or {}).get("view", "") or "")[:200]),
+             str((local_veto or {}).get("view", "") or "")[:200],
+             _number((cost or {}).get("spread_pct")), _number((cost or {}).get("commission_pct")),
+             _number((cost or {}).get("cost_pct")), str((cost or {}).get("basis", "") or "")[:40]),
         )
         row = db.execute("SELECT * FROM shadow_candidates WHERE candidate_id = ?",
                          (candidate_id,)).fetchone()
         return dict(row)
     finally:
         db.close()
+
+
+def _net_of_cost(result_pct: Any, cost_pct: Any) -> float | None:
+    """The result after cost. An unknown cost leaves the net unknown, never equal to gross."""
+    import trade_cost
+    return trade_cost.net_result(result_pct, cost_pct)
 
 
 def _result_pct(direction: Any, entry: float | None, price: float | None) -> float | None:
@@ -220,12 +240,13 @@ def resolve(*, instrument: str, timeframe: str, candles: Iterable[Any],
             db.execute(
                 """UPDATE shadow_candidates SET status = ?, resolved_at = ?,
                    resolved_candle_ts = ?, resolved_price = ?, bars_to_resolution = ?,
-                   move_pct = ?, result_pct = ?, resolution_note = ?
+                   move_pct = ?, result_pct = ?, net_result_pct = ?, resolution_note = ?
                    WHERE candidate_id = ? AND status = ?""",
                 (outcome["status"], outcome["resolved_at"], outcome["resolved_candle_ts"],
                  str(outcome["resolved_price"]), outcome["bars_to_resolution"],
-                 outcome["move_pct"], outcome.get("result_pct"), outcome["resolution_note"],
-                 row["candidate_id"], OPEN))
+                 outcome["move_pct"], outcome.get("result_pct"),
+                 _net_of_cost(outcome.get("result_pct"), row["cost_pct"]),
+                 outcome["resolution_note"], row["candidate_id"], OPEN))
             settled.append({"candidate_id": row["candidate_id"], "instrument": instrument,
                             "timeframe": timeframe, **outcome})
         return settled
@@ -245,13 +266,15 @@ def summary(path: Path | None = None) -> dict[str, Any]:
     db = _connect(path)
     try:
         rows = [dict(row) for row in db.execute(
-            "SELECT status, move_pct, result_pct, bars_to_resolution, veto_verdict, local_verdict "
-            "FROM shadow_candidates")]
+            "SELECT status, move_pct, result_pct, net_result_pct, cost_pct, cost_basis, "
+            "bars_to_resolution, veto_verdict, local_verdict FROM shadow_candidates")]
     finally:
         db.close()
     counts = {OPEN: 0, TARGET: 0, STOP: 0, EXPIRED: 0}
     moves: list[float] = []
     results: list[float] = []
+    nets: list[float] = []
+    cost_basis: dict[str, int] = {}
     by_opinion: dict[str, dict[str, dict[str, Any]]] = {"local": {}, "provider": {}}
     for row in rows:
         counts[row["status"]] = counts.get(row["status"], 0) + 1
@@ -259,13 +282,17 @@ def summary(path: Path | None = None) -> dict[str, Any]:
             moves.append(float(row["move_pct"]))
         if row["status"] != OPEN and row["result_pct"] is not None:
             results.append(float(row["result_pct"]))
+        if row["status"] != OPEN and row["net_result_pct"] is not None:
+            nets.append(float(row["net_result_pct"]))
+        basis = str(row.get("cost_basis") or "") or "unobserved"
+        cost_basis[basis] = cost_basis.get(basis, 0) + 1
         for opinion, column in (("local", "local_verdict"), ("provider", "veto_verdict")):
             verdict = str(row.get(column) or "").strip().lower()
             if not verdict:
                 continue
             bucket = by_opinion[opinion].setdefault(verdict, {
                 "candidates": 0, "settled": 0, TARGET: 0, STOP: 0, EXPIRED: 0, OPEN: 0,
-                "move_pct": [], "result_pct": []})
+                "move_pct": [], "result_pct": [], "net_result_pct": []})
             bucket["candidates"] += 1
             bucket[row["status"]] = bucket.get(row["status"], 0) + 1
             if row["status"] != OPEN:
@@ -274,6 +301,8 @@ def summary(path: Path | None = None) -> dict[str, Any]:
                     bucket["move_pct"].append(float(row["move_pct"]))
                 if row["result_pct"] is not None:
                     bucket["result_pct"].append(float(row["result_pct"]))
+                if row["net_result_pct"] is not None:
+                    bucket["net_result_pct"].append(float(row["net_result_pct"]))
     for opinion in by_opinion:
         for verdict, bucket in by_opinion[opinion].items():
             bucket["average_move_pct"] = (round(sum(bucket["move_pct"]) / len(bucket["move_pct"]), 6)
@@ -282,8 +311,12 @@ def summary(path: Path | None = None) -> dict[str, Any]:
                                             if bucket["result_pct"] else None)
             bucket["total_result_pct"] = (round(sum(bucket["result_pct"]), 6)
                                           if bucket["result_pct"] else None)
+            bucket["average_net_result_pct"] = (round(sum(bucket["net_result_pct"]) / len(bucket["net_result_pct"]), 6)
+                                                if bucket["net_result_pct"] else None)
+            bucket["net_sample"] = len(bucket["net_result_pct"])
             bucket.pop("move_pct", None)
             bucket.pop("result_pct", None)
+            bucket.pop("net_result_pct", None)
     return {
         "candidates": len(rows),
         "open": counts.get(OPEN, 0),
@@ -295,5 +328,10 @@ def summary(path: Path | None = None) -> dict[str, Any]:
         "total_move_pct": round(sum(moves), 6) if moves else None,
         "average_result_pct": round(sum(results) / len(results), 6) if results else None,
         "total_result_pct": round(sum(results), 6) if results else None,
+        # The money, after the spread and any commission that was actually observed.
+        "average_net_result_pct": round(sum(nets) / len(nets), 6) if nets else None,
+        "total_net_result_pct": round(sum(nets), 6) if nets else None,
+        "net_sample": len(nets),
+        "cost_basis": cost_basis,
         "by_opinion": by_opinion,
     }
