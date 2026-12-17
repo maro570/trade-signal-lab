@@ -12,8 +12,18 @@ require(publicEdgeUrl.isEmpty() || publicEdgeUrl.startsWith("https://", ignoreCa
 }
 val publicEdgeBuildConfig = publicEdgeUrl.replace("\\", "\\\\").replace("\"", "\\\"")
 
+val versionFile = rootProject.file("../backend/version.properties")
 val tslVersion = Properties().apply {
-    rootProject.file("../backend/version.properties").inputStream().use { load(it) }
+    versionFile.inputStream().use { load(it) }
+}
+// The version is read at configuration time, which Gradle does not track by itself: the
+// merged manifest does not know it depends on this file, so a cached one could be served
+// back with an older versionCode than the file. Declaring the file as an input is what
+// makes the cache key move with the version.
+tasks.configureEach {
+    if (name.startsWith("process") && name.endsWith("Manifest")) {
+        inputs.file(versionFile).withPathSensitivity(PathSensitivity.NONE)
+    }
 }
 android {
     namespace = "com.example.tradesignallab"
