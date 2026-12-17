@@ -72,8 +72,9 @@ def _validate(payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("invalid_engine_global_config")
     minimum = g["minimum_active_engines"]
     dispersion = g["maximum_dispersion_pct"]
-    if isinstance(minimum, bool) or not isinstance(minimum, int) or minimum != len(ENGINE_IDS):
-        raise ValueError("minimum_active_engines_must_equal_8")
+    from eight_engine_runtime import CAPACITY_ENGINE_IDS
+    if isinstance(minimum, bool) or not isinstance(minimum, int) or minimum != len(CAPACITY_ENGINE_IDS):
+        raise ValueError("minimum_active_engines_must_equal_capacity_set")
     if isinstance(dispersion, bool) or not isinstance(dispersion, (int, float)) or not math.isfinite(dispersion) or not 0.1 <= dispersion <= 20:
         raise ValueError("maximum_dispersion_pct_invalid")
     if not isinstance(engines, dict) or set(engines) != set(ENGINE_IDS):

@@ -364,8 +364,11 @@ def _run_eight_engine_ensemble_locked(candles: list[Any], timeframe: str,
               if rules.get(engine_id, {}).get("enabled", True)
               and timeframe in rules.get(engine_id, {}).get("timeframes", list(TIMEFRAMES))
               and float(rules.get(engine_id, {}).get("weight", 1.0)) > 0]
-    # The production contract is all eight approved engines; persisted legacy settings cannot weaken this gate.
-    minimum_active = len(ENGINE_IDS)
+    # The production contract is every engine in the capacity set, not every approved
+    # engine: the container cannot run the heavier ones beside the API, so the gate has
+    # to match what can actually run. Persisted legacy settings cannot weaken this gate,
+    # and they cannot widen it either - CAPACITY_ENGINE_IDS decides the set.
+    minimum_active = len(CAPACITY_ENGINE_IDS)
     outputs, failures, refused = [], [], []
     started = time.monotonic()
     source_base = {

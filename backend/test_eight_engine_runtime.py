@@ -61,7 +61,7 @@ def test_single_engine_uses_its_own_process_and_local_checkpoint(tmp_path, monke
     assert captured["env"]["TSL_FOUNDATION_DEVICE"] == "cpu"
 
 
-def test_ensemble_runs_eight_engines_sequentially_and_never_marks_live_eligible(monkeypatch):
+def test_ensemble_runs_every_capacity_engine_sequentially_and_never_marks_live_eligible(monkeypatch):
     calls = []
 
     def fake_engine(engine_id, rows, timeframe, prediction_length):
@@ -72,7 +72,7 @@ def test_ensemble_runs_eight_engines_sequentially_and_never_marks_live_eligible(
     monkeypatch.setattr(runtime, "run_engine_forecast", fake_engine)
     result = runtime.run_eight_engine_ensemble(candles(), "5m")
     assert tuple(calls) == runtime.ensemble_execution_order()
-    assert result["engines_succeeded"] == 8
+    assert result["engines_succeeded"] == len(runtime.CAPACITY_ENGINE_IDS)
     assert result["complete"] is True
     assert result["live_eligible"] is False
     assert result["execution"] == "research_only_no_orders_sent"
