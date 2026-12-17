@@ -114,3 +114,54 @@ def test_an_unreadable_profile_prunes_nothing(monkeypatch):
 def test_nothing_is_pruned_when_no_instrument_has_earned_it(monkeypatch):
     kept, pruned = _universe(monkeypatch, {})
     assert kept == ["EURUSD", "PLNJPY", "MXNJPY"] and pruned == {}
+
+
+# The feed measurement is the primary source; the ledger is the cross-check.
+def _feed(tmp_path, instrument, cost_per_r, hours=(3, 9, 15)):
+    import cost_probe
+    path = tmp_path / "feed.sqlite3"
+    for hour in hours:
+        cost_probe.record(instrument, "5m", spread_pct=cost_per_r * 1.0, stop_pct=1.0,
+                          samples=3, sampled_at=1_800_000_000 + hour * 3600, path=path)
+    return path
+
+
+def test_the_feed_prunes_on_measured_hours_not_on_candidate_rows(tmp_path, monkeypatch):
+    import cost_probe
+    feed_path = _feed(tmp_path, "PLNJPY", 32.0)
+    monkeypatch.setattr(cost_probe, "_path", lambda: feed_path)
+    monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
+    row = instrument_cost_profile.feed_and_ledger(path=tmp_path / "ledger.sqlite3")["PLNJPY"]
+    assert row["pruned"] is True and row["pruned_by"] == "feed"
+    assert row["feed"]["session_hours"] == 3
+    assert row["ledger"] is None
+
+
+def test_one_session_hour_does_not_prune_however_wide(tmp_path, monkeypatch):
+    import cost_probe
+    feed_path = _feed(tmp_path, "PLNJPY", 32.0, hours=(9,))
+    monkeypatch.setattr(cost_probe, "_path", lambda: feed_path)
+    row = instrument_cost_profile.feed_and_ledger(path=tmp_path / "ledger.sqlite3")["PLNJPY"]
+    assert row["pruned"] is False
+    assert row["feed"]["enough_hours"] is False
+
+
+def test_the_two_sources_are_compared_and_their_disagreement_is_reported(tmp_path, monkeypatch):
+    import cost_probe
+    feed_path = _feed(tmp_path, "EURUSD", 0.02)          # the feed says cheap
+    monkeypatch.setattr(cost_probe, "_path", lambda: feed_path)
+    ledger_path = tmp_path / "ledger.sqlite3"
+    _enough(ledger_path, "EURUSD", 3.0)                  # the ledger says expensive
+    row = instrument_cost_profile.feed_and_ledger(path=ledger_path)["EURUSD"]
+    assert row["agreement"] == "disagree"
+    assert row["pruned"] is True and row["pruned_by"] == "ledger"
+
+
+def test_agreement_is_stated_when_both_sources_exist_and_agree(tmp_path, monkeypatch):
+    import cost_probe
+    feed_path = _feed(tmp_path, "EURUSD", 0.02)
+    monkeypatch.setattr(cost_probe, "_path", lambda: feed_path)
+    ledger_path = tmp_path / "ledger.sqlite3"
+    _enough(ledger_path, "EURUSD", 0.02)
+    row = instrument_cost_profile.feed_and_ledger(path=ledger_path)["EURUSD"]
+    assert row["agreement"] == "agree" and row["pruned"] is False

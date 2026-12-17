@@ -4038,6 +4038,16 @@ def _auto_live_cycle_for_active_account() -> dict:
                 return done("SKIPPED", "invalid_market_candle_payload:"
                             + type(exc).__name__ + ":" + reason_detail)
             raise
+        # What this slot costs, measured from the feed rather than from a candidate that may
+        # never appear: a sample of ticks against the stop the strategy would actually place.
+        # A failed probe is not a reason to skip the slot - it just leaves the slot unmeasured.
+        if os.getenv("LIVE_AUTO_COST_PROBE_ENABLED", "true").strip().lower() == "true":
+            try:
+                import cost_probe
+                cost_probe.measure_slot(client, instrument, timeframe, candles)
+            except Exception as exc:
+                logging.warning("Slot cost probe failed for %s %s: %s: %s",
+                                instrument, timeframe, type(exc).__name__, str(exc)[:120])
         interval = auto_live.INTERVALS[timeframe]
         now_epoch = int(time.time())
         closed_candles = [
@@ -4710,8 +4720,9 @@ def exness_live_auto_cost_profile():
     import instrument_cost_profile
     import trade_cost
     return {"ceiling": trade_cost.MAX_COST_PER_R,
-            "threshold_rows": instrument_cost_profile.MIN_SCORED_ROWS,
-            "instruments": instrument_cost_profile.profile()}
+            "thresholds": {"feed_session_hours": instrument_cost_profile.MIN_SESSION_HOURS,
+                           "ledger_scored_rows": instrument_cost_profile.MIN_SCORED_ROWS},
+            "instruments": instrument_cost_profile.feed_and_ledger()}
 
 
 @app.get("/exness/live/auto/status")
