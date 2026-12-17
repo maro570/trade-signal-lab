@@ -17,6 +17,10 @@ def test_the_stop_is_hit_before_the_target_is_checked(tmp_path):
     result = pm.evaluate("p-1", {"high": 1.1050, "low": 1.0970, "close": 1.1000}, now=2000, path=path)
     assert result["action"] == pm.CLOSE
     assert result["reason"] == "stop"
+    # The decision does not close by itself: the exit is executed first, then recorded.
+    assert pm.open_positions(path) != []
+    pm.close("p-1", reason=result["reason"], now=2000, path=path)
+    assert pm.open_positions(path) == []
 
 
 def test_the_target_closes_the_position(tmp_path):
@@ -59,6 +63,7 @@ def test_an_already_closed_position_is_not_evaluated_again(tmp_path):
     path = tmp_path / "p.db"
     _open(path)
     pm.evaluate("p-1", {"high": 1.1045, "low": 1.0999, "close": 1.1040}, now=2000, path=path)
+    pm.close("p-1", reason="target", now=2000, path=path)
     again = pm.evaluate("p-1", {"high": 1.1045, "low": 1.0970, "close": 1.0980}, now=2100, path=path)
     assert again["already_closed"] is True
     assert again["reason"] == "target"
