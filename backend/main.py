@@ -3969,6 +3969,18 @@ def _auto_live_cycle_for_active_account() -> dict:
                     logging.warning("Candidate cost observation failed: %s", type(exc).__name__)
                     cost = {"spread_pct": None, "commission_pct": None,
                             "cost_pct": None, "basis": "unobserved"}
+                # How much the evidence agreed, and whether this candidate clears the
+                # selectable line. The line ships at zero, so nothing is filtered yet; it is
+                # drawn from settled rows once the sample can carry it.
+                import conviction
+                conviction_score = conviction.score(
+                    engines_agreeing=conviction.engines_agreeing(engine_report, candidate.get("direction")),
+                    engines_total=conviction.engines_total(engine_report),
+                    strategy_agreement_ratio=candidate.get("strategy_agreement_ratio"))
+                if not conviction.passes(conviction_score, float(st.get("conviction_threshold", "0") or 0)):
+                    auto_live.set_state(
+                        scan_below_conviction=int(st.get("scan_below_conviction", "0")) + 1)
+                    return done("WAIT", "candidate_below_conviction_threshold", advance=bool(scan_context))
                 try:
                     import candidate_shadow
                     # Which family actually fired: the strongest strategy voting the
@@ -3984,6 +3996,7 @@ def _auto_live_cycle_for_active_account() -> dict:
                         market_regime=str(strategy_report.get("market_regime", "")),
                         veto=ai_veto, local_veto=ai_veto.get("local"),
                         cost=cost, dominant_strategy=dominant,
+                        conviction_score=conviction_score,
                     )
                 except Exception as exc:
                     logging.warning("Candidate shadow record failed: %s", type(exc).__name__)
