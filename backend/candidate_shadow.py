@@ -58,8 +58,17 @@ def _connect(path: Path | None = None) -> sqlite3.Connection:
         resolved_price TEXT,
         bars_to_resolution INTEGER,
         move_pct REAL,
-        resolution_note TEXT
+        resolution_note TEXT,
+        veto_verdict TEXT,
+        veto_provider TEXT,
+        veto_reason TEXT,
+        veto_status TEXT
     )""")
+    # The live ledger already exists, so new columns are added rather than assumed.
+    existing = {row[1] for row in db.execute("PRAGMA table_info(shadow_candidates)")}
+    for column in ("veto_verdict", "veto_provider", "veto_reason", "veto_status"):
+        if column not in existing:
+            db.execute(f"ALTER TABLE shadow_candidates ADD COLUMN {column} TEXT")
     return db
 
 
@@ -77,7 +86,8 @@ def _ohlc(candle: Any) -> tuple[int, float, float, float]:
 
 
 def record(candidate: dict[str, Any], *, created_at: int | None = None,
-           market_regime: str = "", path: Path | None = None) -> dict[str, Any]:
+           market_regime: str = "", veto: dict[str, Any] | None = None,
+           path: Path | None = None) -> dict[str, Any]:
     """Store one built candidate. Recording the same candidate twice changes nothing."""
     candidate_id = str(candidate.get("candidate_id") or "").strip()
     if not candidate_id:
@@ -97,8 +107,8 @@ def record(candidate: dict[str, Any], *, created_at: int | None = None,
                (candidate_id, account_mode, instrument, timeframe, direction, entry,
                 stop_loss, take_profit, volume, notional, strategy_score,
                 strategy_agreement, market_regime, candle_timestamp, created_at,
-                expires_at, status)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                expires_at, status, veto_verdict, veto_provider, veto_reason, veto_status)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (candidate_id, str(candidate.get("account_mode") or "demo"),
              str(candidate.get("instrument") or ""), str(candidate.get("timeframe") or ""),
              direction, str(candidate.get("entry")), str(candidate.get("stop_loss")),
@@ -106,7 +116,9 @@ def record(candidate: dict[str, Any], *, created_at: int | None = None,
              str(candidate.get("notional") or ""), _number(candidate.get("strategy_score")),
              _number(candidate.get("strategy_agreement_ratio")), market_regime,
              int(candidate.get("candle_timestamp") or 0), int(created_at or time.time()),
-             int(candidate.get("expires_at") or 0), OPEN),
+             int(candidate.get("expires_at") or 0), OPEN,
+             str((veto or {}).get("verdict", "") or ""), str((veto or {}).get("provider", "") or ""),
+             str((veto or {}).get("reason", "") or "")[:200], str((veto or {}).get("status", "") or "")),
         )
         row = db.execute("SELECT * FROM shadow_candidates WHERE candidate_id = ?",
                          (candidate_id,)).fetchone()

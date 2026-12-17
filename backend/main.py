@@ -3317,7 +3317,7 @@ def _verify_daily_loss_when_due(client, mode: str) -> None:
             logging.warning("Daily loss guard failure could not be recorded")
 
 
-_SCAN_CONTINUING_DECISIONS = {"WAIT", "SKIPPED"}
+_SCAN_CONTINUING_DECISIONS = {"WAIT", "SKIPPED", "VETOED"}
 
 
 def _scan_slot_can_continue(outcome: Any) -> bool:
@@ -3724,6 +3724,34 @@ def _auto_live_cycle_for_active_account() -> dict:
                     "broker_execution": "awaiting_explicit_trade_approval",
                     "expires_at": int(time.time()) + interval * 2,
                 })
+                # One provider opinion, and only as a veto: it can refuse this candidate
+                # and cannot create one, redirect it or resize it. A provider that errors
+                # or times out fails open with its state on the record.
+                try:
+                    import trade_veto
+                    ai_veto = trade_veto.evaluate_candidate(candidate, engine_report, strategy_report)
+                except Exception as exc:
+                    ai_veto = {"verdict": "approve", "reason": "", "provider": "",
+                               "status": "veto_unavailable", "error_type": type(exc).__name__}
+                candidate["ai_veto"] = {
+                    "verdict": str(ai_veto.get("verdict", "approve")),
+                    "provider": str(ai_veto.get("provider", "")),
+                    "reason": str(ai_veto.get("reason", ""))[:200],
+                    "status": str(ai_veto.get("status", "")),
+                }
+                try:
+                    import candidate_shadow
+                    candidate_shadow.record(
+                        candidate, created_at=int(time.time()),
+                        market_regime=str(strategy_report.get("market_regime", "")),
+                        veto=ai_veto,
+                    )
+                except Exception as exc:
+                    logging.warning("Candidate shadow record failed: %s", type(exc).__name__)
+                if candidate["ai_veto"]["verdict"] == "veto":
+                    return done("VETOED",
+                                "ai_veto:" + (candidate["ai_veto"]["reason"] or "provider veto")[:150],
+                                candle_ts, advance=bool(scan_context))
                 unattended_enabled = os.getenv("LIVE_AUTO_UNATTENDED_ORDERS_ENABLED", "false").strip().lower() == "true"
                 if st.get("require_trade_approval", "1") == "1" or not unattended_enabled:
                     auto_live.set_state(
