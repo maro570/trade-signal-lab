@@ -86,17 +86,20 @@ def test_the_profile_counts_only_scored_rows(tmp_path):
     assert row["scored"] == 5 and row["pruned"] is False
 
 
-def _universe(monkeypatch, pruned):
+def _pairs(monkeypatch, pruned):
     import main
     import instrument_cost_profile
-    monkeypatch.setattr(instrument_cost_profile, "pruned_instruments", lambda *a, **k: pruned)
-    return main._apply_cost_profile(["EURUSD", "PLNJPY", "MXNJPY"])
+    monkeypatch.setattr(instrument_cost_profile, "pruned_slots", lambda *a, **k: pruned)
+    return main._apply_cost_profile([("EURUSD", "5m"), ("EURUSD", "1h"), ("PLNJPY", "5m")])
 
 
-def test_the_sweep_drops_a_pruned_instrument_and_keeps_the_rest(monkeypatch):
-    kept, pruned = _universe(monkeypatch, {"PLNJPY": {"scored": 8, "median_cost_per_r": 32.46}})
-    assert kept == ["EURUSD", "MXNJPY"]
-    assert pruned["PLNJPY"]["median_cost_per_r"] == 32.46
+def test_the_sweep_drops_a_pruned_slot_and_keeps_the_frame_that_pays(monkeypatch):
+    kept, pruned = _pairs(monkeypatch, {"EURUSD|5m": {
+        "instrument": "EURUSD", "timeframe": "5m", "pruned_by": "feed",
+        "feed": {"median_cost_per_r": 0.24}, "ledger": None}})
+    # The same instrument stays on the hour: the frame is what was pruned, not the name.
+    assert kept == [("EURUSD", "1h"), ("PLNJPY", "5m")]
+    assert pruned["EURUSD|5m"]["pruned_by"] == "feed"
 
 
 def test_an_unreadable_profile_prunes_nothing(monkeypatch):
@@ -106,14 +109,15 @@ def test_an_unreadable_profile_prunes_nothing(monkeypatch):
     def _broken(*args, **kwargs):
         raise RuntimeError("ledger unavailable")
 
-    monkeypatch.setattr(instrument_cost_profile, "pruned_instruments", _broken)
-    kept, pruned = main._apply_cost_profile(["EURUSD", "PLNJPY"])
-    assert kept == ["EURUSD", "PLNJPY"] and pruned == {}
+    monkeypatch.setattr(instrument_cost_profile, "pruned_slots", _broken)
+    pairs = [("EURUSD", "5m"), ("PLNJPY", "5m")]
+    kept, pruned = main._apply_cost_profile(pairs)
+    assert kept == pairs and pruned == {}
 
 
-def test_nothing_is_pruned_when_no_instrument_has_earned_it(monkeypatch):
-    kept, pruned = _universe(monkeypatch, {})
-    assert kept == ["EURUSD", "PLNJPY", "MXNJPY"] and pruned == {}
+def test_nothing_is_pruned_when_no_slot_has_earned_it(monkeypatch):
+    kept, pruned = _pairs(monkeypatch, {})
+    assert kept == [("EURUSD", "5m"), ("EURUSD", "1h"), ("PLNJPY", "5m")] and pruned == {}
 
 
 # The feed measurement is the primary source; the ledger is the cross-check.
@@ -165,3 +169,27 @@ def test_agreement_is_stated_when_both_sources_exist_and_agree(tmp_path, monkeyp
     _enough(ledger_path, "EURUSD", 0.02)
     row = instrument_cost_profile.feed_and_ledger(path=ledger_path)["EURUSD"]
     assert row["agreement"] == "agree" and row["pruned"] is False
+
+
+# The slot is the pruning unit: the same instrument can pay on one frame and not another.
+def test_a_slot_is_pruned_on_its_own_frame_numbers(tmp_path, monkeypatch):
+    import cost_probe
+    path = tmp_path / "feed.sqlite3"
+    for hour in (3, 9, 15):
+        cost_probe.record("EURUSD", "5m", spread_pct=0.30, stop_pct=1.0, samples=3,
+                          sampled_at=1_800_000_000 + hour * 3600, path=path)
+        cost_probe.record("EURUSD", "1h", spread_pct=0.05, stop_pct=1.0, samples=3,
+                          sampled_at=1_800_000_000 + hour * 3600, path=path)
+    monkeypatch.setattr(cost_probe, "_path", lambda: path)
+    pruned = instrument_cost_profile.pruned_slots(path=tmp_path / "ledger.sqlite3")
+    assert list(pruned) == ["EURUSD|5m"]
+    assert pruned["EURUSD|5m"]["feed"]["median_cost_per_r"] == 0.3
+
+
+def test_a_slot_with_too_few_session_hours_is_kept(tmp_path, monkeypatch):
+    import cost_probe
+    path = tmp_path / "feed.sqlite3"
+    cost_probe.record("EURUSD", "5m", spread_pct=0.90, stop_pct=1.0, samples=3,
+                      sampled_at=1_800_000_000, path=path)
+    monkeypatch.setattr(cost_probe, "_path", lambda: path)
+    assert instrument_cost_profile.pruned_slots(path=tmp_path / "ledger.sqlite3") == {}

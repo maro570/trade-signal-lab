@@ -177,3 +177,36 @@ def measure_slot(client, instrument: str, timeframe: str, candles: list[Any], *,
     reading = sample_spread(client, instrument, samples=samples, sleep=sleep)
     return record(instrument, timeframe, spread_pct=reading["spread_pct"],
                   stop_pct=stop_pct, samples=reading["samples"], path=path)
+
+
+def feed_slot_profile(*, path: Path | None = None,
+                      min_hours: int = MIN_SESSION_HOURS) -> dict[str, dict[str, Any]]:
+    """Per slot - instrument and frame - the measured cost per R and its session hours.
+
+    A slot is the unit that can pay or not: the same instrument is cheap on the hour and
+    expensive on the five-minute frame, because the stop shrinks and the spread does not.
+    """
+    db = _connect(path)
+    try:
+        rows = [dict(row) for row in db.execute(
+            "SELECT instrument, timeframe, utc_hour, cost_per_r FROM feed_cost_samples")]
+    finally:
+        db.close()
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        grouped.setdefault(f"{row['instrument']}|{row['timeframe']}", []).append(row)
+    out: dict[str, dict[str, Any]] = {}
+    for key, samples in grouped.items():
+        values = [row["cost_per_r"] for row in samples]
+        hours = sorted({row["utc_hour"] for row in samples})
+        out[key] = {
+            "instrument": samples[0]["instrument"],
+            "timeframe": samples[0]["timeframe"],
+            "samples": len(values),
+            "session_hours": len(hours),
+            "median_cost_per_r": round(_median(values), 4),
+            "min_cost_per_r": round(min(values), 4),
+            "max_cost_per_r": round(max(values), 4),
+            "enough_hours": len(hours) >= min_hours,
+        }
+    return out

@@ -288,6 +288,35 @@ def cost_stats_by_instrument(*, path: Path | None = None) -> dict[str, dict[str,
     return out
 
 
+def cost_stats_by_slot(*, path: Path | None = None) -> dict[str, dict[str, Any]]:
+    """Scored rows per slot - instrument and frame - with the median cost per R."""
+    db = _connect(path)
+    try:
+        rows = db.execute("SELECT instrument, timeframe, cost_per_r FROM shadow_candidates "
+                          "WHERE cost_per_r IS NOT NULL").fetchall()
+    finally:
+        db.close()
+    grouped: dict[str, list[float]] = {}
+    for row in rows:
+        name = str(row["instrument"] or "").strip().upper()
+        frame = str(row["timeframe"] or "").strip()
+        if not name or not frame:
+            continue
+        grouped.setdefault(f"{name}|{frame}", []).append(float(row["cost_per_r"]))
+    out: dict[str, dict[str, Any]] = {}
+    for key, values in grouped.items():
+        values.sort()
+        middle = len(values) // 2
+        median = (values[middle] if len(values) % 2
+                  else (values[middle - 1] + values[middle]) / 2.0)
+        name, frame = key.split("|", 1)
+        out[key] = {"instrument": name, "timeframe": frame, "scored": len(values),
+                    "median_cost_per_r": round(median, 4),
+                    "min_cost_per_r": round(values[0], 4),
+                    "max_cost_per_r": round(values[-1], 4)}
+    return out
+
+
 def _net_of_cost(result_pct: Any, cost_pct: Any) -> float | None:
     """The result after cost. An unknown cost leaves the net unknown, never equal to gross."""
     import trade_cost
