@@ -26,7 +26,26 @@ VETO_WORDS = {"veto", "vetoed", "block", "blocked", "reject", "rejected", "no", 
 # The local model answers first: it has no quota, cannot run out and costs nothing, which
 # is the whole reason it was downloaded. Providers are the fallback for when it is
 # unavailable, busy or unreadable, fastest first.
+# The preference order, not the list of providers that can actually serve. Which of these
+# hold a credential is read at call time: cloudflare has no key in this deployment, and a
+# provider with no key should not appear in the attempts list at all.
 DEFAULT_PROVIDERS = ("groq", "gemini", "zai", "cloudflare")
+
+
+def default_providers() -> tuple[str, ...]:
+    """The providers that could serve a veto right now, in preference order.
+
+    Read at call time from the same status the rest of the app uses, so a provider whose
+    credential is absent drops out of the list instead of being attempted and failing.
+    """
+    try:
+        import ai_advisors
+        import ai_provider_router
+        available = ai_provider_router.available_providers(ai_advisors.provider_status())
+    except Exception:
+        return DEFAULT_PROVIDERS
+    ordered = tuple(name for name in DEFAULT_PROVIDERS if name in available)
+    return ordered or tuple(available) or DEFAULT_PROVIDERS
 LOCAL_PATH = "local"
 
 # A provider's budget has to pay for its thinking before it writes a word: groq's
@@ -226,17 +245,28 @@ async def ask_veto(evidence: dict[str, Any], providers: Iterable[str] | None = N
     import json
     import time as _time
 
+    import ai_provider_router
+
     prompt = ("Candidate for your veto decision:\n"
               + json.dumps(evidence, ensure_ascii=False, allow_nan=False, sort_keys=True))
     attempts: list[dict[str, Any]] = []
     started = _time.monotonic()
-    for provider in (providers or DEFAULT_PROVIDERS):
+    for provider in (providers or default_providers()):
         if _time.monotonic() - started > budget_seconds:
             attempts.append({"provider": provider, "status": "skipped_budget_exhausted"})
             continue
         if _in_cooldown(provider, _time.time()):
             attempts.append({"provider": provider, "status": "skipped_cooldown"})
             continue
+        # Reserve before asking, exactly as the supervisor review does. Without this the
+        # veto only ever checked the cooldown, so the review spent the free tier down and
+        # every candidate found four providers circuit_open and was refused without a
+        # single request going out.
+        estimated_tokens = 900
+        if not ai_provider_router.reserve_request(provider, estimated_tokens, lane="veto"):
+            attempts.append({"provider": provider, "status": "skipped_quota_or_cooldown"})
+            continue
+        started_ms = _time.monotonic()
         try:
             answer = await ai_advisors.ask_text(provider, SYSTEM, prompt, timeout=timeout,
                                                 max_tokens=VETO_MAX_TOKENS,
@@ -247,6 +277,11 @@ async def ask_veto(evidence: dict[str, Any], providers: Iterable[str] | None = N
             attempts.append({"provider": provider, "status": "error", "error_type": type(exc).__name__})
             continue
         status = str(answer.get("status", "unknown"))
+        ai_provider_router.record_result(
+            provider, status, http_status=answer.get("http_status"),
+            latency_ms=int((_time.monotonic() - started_ms) * 1000),
+            usage=answer.get("usage"), estimated_tokens=estimated_tokens, reserved=True,
+            retry_after_seconds=answer.get("retry_after_seconds"))
         if status != "ok":
             attempts.append({"provider": provider, "status": status,
                              "http_status": answer.get("http_status")})
