@@ -1,4 +1,14 @@
-"""The ensemble must fit the container it runs in, not the other way round."""
+"""The ensemble must fit the container it runs in, not the other way round.
+
+How the rest of the suite should assert this, so a capacity change costs one pass and not
+ten: assert the property, not the number. "Every engine in the capacity set is required",
+"a stored row can only narrow and never widen", and "the kept set's worst peak plus the
+app plus the guard fits the container" are invariants that survive the next change. "There
+are eight" and "there are four" are just today's values of one of them, and each of those
+literals fails again the moment an engine is added or comes back. The arithmetic check
+below is the one place a number is allowed to be asserted, so a change in the set still
+has to be argued for somewhere.
+"""
 import os
 
 import eight_engine_runtime as runtime
