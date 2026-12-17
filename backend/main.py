@@ -2975,7 +2975,7 @@ def _auto_scan_universe(client, account_mode: str) -> list[str]:
     time is more than a day per sweep. LIVE_AUTO_SCAN_UNIVERSE=full restores the whole
     universe for anyone who wants it.
     """
-    from scan_universe import scan_mode, select_scan_universe
+    from scan_universe import AVAILABLE, eligible_universe, scan_mode, select_scan_universe
     mode = scan_mode()
     cache_key = f"{account_mode}:{getattr(client, 'account_id', '') or 'legacy'}:{mode}"
     cached = _AUTO_SCAN_UNIVERSE_CACHE.get(cache_key)
@@ -3007,16 +3007,28 @@ def _auto_scan_universe(client, account_mode: str) -> list[str]:
                       if is_market_data_scan_candidate(symbol))
     if not universe:
         raise ValueError("Exness returned no supported instrument symbols in recognized market categories for this account")
-    selected, missing = select_scan_universe(universe, mode)
-    if mode != "full" and not selected:
-        # Fail visibly: a curated list that matches nothing means the account's symbol
-        # names changed, and silently scanning 612 slots instead would hide that.
-        raise ValueError("curated_scan_universe_matches_no_account_instrument")
+    excluded: dict[str, list[str]] = {}
+    if mode == AVAILABLE:
+        # Everything the account offers, minus what this app cannot size, with the reason
+        # kept per instrument. The universe is allowed to be empty: a weekend or a fully
+        # filtered set is a state to report, not an error to raise.
+        account_currency = str(auto_live.get_state(account_mode).get("account_currency")
+                               or os.getenv("TSL_ACCOUNT_CURRENCY", "USD")).upper()
+        selected, excluded = eligible_universe(universe, account_currency)
+        missing = []
+    else:
+        selected, missing = select_scan_universe(universe, mode)
+        if mode == "curated" and not selected:
+            # Fail visibly: a curated list that matches nothing means the account's symbol
+            # names changed, and silently scanning the whole universe instead would hide it.
+            raise ValueError("curated_scan_universe_matches_no_account_instrument")
     _AUTO_SCAN_UNIVERSE_META[cache_key] = {
         "scan_universe_mode": mode,
         "account_instruments": len(universe),
         "scanned_instruments": len(selected),
         "curated_missing": missing,
+        "excluded_instruments": {reason: len(symbols) for reason, symbols in excluded.items()},
+        "excluded_sample": {reason: symbols[:6] for reason, symbols in excluded.items()},
     }
     _AUTO_SCAN_UNIVERSE_CACHE[cache_key] = (time.time(), selected)
     return selected
@@ -3455,9 +3467,28 @@ def _auto_live_cycle_for_active_account() -> dict:
         client = ExnessReadOnlyClient.from_profile(mode)
         _verify_daily_loss_when_due(client, mode)
         if st.get("scan_all", "0") == "1":
+            # A closed market is left alone until it opens, and the sweep resumes where it
+            # stopped instead of walking a hundred dead slots to arrive back here.
+            try:
+                import session_filter
+                closed = session_filter.session_state(datetime.now(timezone.utc))
+            except Exception as exc:
+                logging.warning("Session filter unavailable: %s", type(exc).__name__)
+                closed = {"open": True, "session": "unknown", "reason": ""}
+            if not closed.get("open", True):
+                return done("WAIT", "market_closed:" + str(closed.get("reason", ""))[:80])
             universe = _auto_scan_universe(client, mode)
             if not universe:
-                return done("WAIT", "exness_instrument_universe_empty")
+                # Everything the account offers was filtered out. That is a state to report
+                # with its reasons, not an error, and the loop keeps polling for when it
+                # changes.
+                coverage = _scan_coverage_meta(mode)
+                excluded = coverage.get("excluded_instruments") or {}
+                reason = ("no_tradeable_instrument:" + ",".join(
+                    f"{name}={count}" for name, count in sorted(excluded.items()))
+                ) if excluded else "exness_instrument_universe_empty"
+                auto_live.set_state(scan_total=0, scan_cursor=0)
+                return done("WAIT", reason[:200])
             scan_pairs = _auto_scan_pairs(universe)
             cursor = int(st.get("scan_cursor", "0"))
             if cursor >= len(scan_pairs):
@@ -3942,6 +3973,14 @@ def exness_live_auto_select(req: AutoLiveAccountSelectRequest):
     return result
 
 
+def _scan_coverage_meta(account_mode: str) -> dict[str, Any]:
+    """What the universe looked like the last time it was resolved for this account."""
+    for key, meta in list(_AUTO_SCAN_UNIVERSE_META.items()):
+        if key.startswith(f"{account_mode}:"):
+            return dict(meta)
+    return {}
+
+
 def _scan_scope_payload(st: dict[str, Any]) -> dict[str, Any]:
     """What the scan walks, how many slots that is, and how long a sweep takes.
 
@@ -3956,12 +3995,24 @@ def _scan_scope_payload(st: dict[str, Any]) -> dict[str, Any]:
     except (TypeError, ValueError):
         measured = 0.0
     poll_seconds = float(max(10, int(os.getenv("LIVE_AUTO_POLL_SECONDS", "30"))))
+    coverage = _scan_coverage_meta(str(st.get("account_mode") or "demo"))
+    sweep = estimate_sweep_minutes(slots, measured, batch, poll_seconds)
     return {
         "scan_universe_mode": scan_mode(),
         "scan_slots": slots,
         "scan_slots_per_cycle": batch,
         "last_cycle_seconds": measured or None,
-        "estimated_sweep_minutes": estimate_sweep_minutes(slots, measured, batch, poll_seconds),
+        "estimated_sweep_minutes": sweep,
+        # What is being scanned, what is out and why, and how stale a market gets. A
+        # bigger universe is only honest if the refresh interval is visible with it.
+        "account_instruments": coverage.get("account_instruments"),
+        "scanned_instruments": coverage.get("scanned_instruments"),
+        "excluded_instruments": coverage.get("excluded_instruments", {}),
+        "excluded_sample": coverage.get("excluded_sample", {}),
+        "refresh_interval_minutes": (round(sweep / len(TIMEFRAMES), 1)
+                                     if sweep and len(TIMEFRAMES) else None),
+        "coverage_note": ("Every instrument the account offers that can be sized is in the "
+                          "scan; the rest are listed with the reason they are out."),
     }
 
 

@@ -5,6 +5,8 @@ from timeframe_catalog import TIMEFRAMES
 
 from scan_universe import (
     CURATED_LIQUID_INSTRUMENTS,
+    eligible_universe,
+    quote_currency_of,
     DEFAULT_SCAN_BATCH,
     MAX_SCAN_BATCH,
     estimate_sweep_minutes,
@@ -19,9 +21,11 @@ FULL_UNIVERSE = ["AUDCAD", "AUDCHF", "AUDJPY", "EURUSD", "GBPUSD", "USDJPY", "US
                  "USOIL", "BTCUSD"]
 
 
-def test_curated_is_the_default_scope(monkeypatch):
+def test_everything_sizeable_is_the_default_scope(monkeypatch):
+    """A hand-picked list hid instruments the account trades; the default is now the
+    account's own set, with the filters deciding."""
     monkeypatch.delenv("LIVE_AUTO_SCAN_UNIVERSE", raising=False)
-    assert scan_mode() == "curated"
+    assert scan_mode() == "available"
 
 
 def test_full_universe_is_an_explicit_opt_in(monkeypatch):
@@ -29,9 +33,9 @@ def test_full_universe_is_an_explicit_opt_in(monkeypatch):
     assert scan_mode() == "full"
 
 
-def test_an_unknown_scope_setting_falls_back_to_curated(monkeypatch):
+def test_an_unknown_scope_setting_falls_back_to_available(monkeypatch):
     monkeypatch.setenv("LIVE_AUTO_SCAN_UNIVERSE", "everything")
-    assert scan_mode() == "curated"
+    assert scan_mode() == "available"
 
 
 def test_curated_selection_keeps_its_priority_order():
@@ -123,3 +127,35 @@ def test_a_slot_never_evaluated_or_on_an_unknown_frame_is_always_due():
     assert slot_is_due("1h", 0, now) is True
     assert newest_closed_candle_ts("4h", now) is None
     assert slot_is_due("4h", now, now) is True
+
+
+def test_available_scope_walks_everything_the_account_offers():
+    selected, missing = select_scan_universe(FULL_UNIVERSE, "available")
+    assert selected == sorted(set(FULL_UNIVERSE))
+    assert missing == []
+
+
+def test_a_symbols_quote_currency_is_read_from_its_name():
+    assert quote_currency_of("EURUSD") == "USD"
+    assert quote_currency_of("XAUUSD") == "USD"
+    assert quote_currency_of("USDJPY") == "JPY"
+    assert quote_currency_of("EURJPY") == "JPY"
+    assert quote_currency_of("USOIL") is None
+    assert quote_currency_of("US30") is None
+
+
+def test_the_universe_excludes_what_it_cannot_size_and_says_why():
+    eligible, excluded = eligible_universe(FULL_UNIVERSE, "USD")
+    assert "EURUSD" in eligible and "XAUUSD" in eligible and "BTCUSD" in eligible
+    assert "EURJPY" not in eligible
+    assert "USDJPY" not in eligible
+    assert set(excluded["quote_currency_not_the_account_currency"]) >= {"EURJPY", "USDJPY", "GBPJPY"}
+    assert set(excluded["quote_currency_unreadable"]) >= {"USOIL"}
+
+
+def test_every_instrument_is_either_scanned_or_excluded_with_a_reason():
+    eligible, excluded = eligible_universe(FULL_UNIVERSE, "USD")
+    counted = set(eligible)
+    for symbols in excluded.values():
+        counted.update(symbols)
+    assert counted == set(FULL_UNIVERSE)
