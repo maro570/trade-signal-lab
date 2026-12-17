@@ -943,3 +943,65 @@ def test_an_ai_approve_leaves_the_candidate_on_the_queue(tmp_path, monkeypatch):
     pending = json.loads(al.get_state()["pending_candidate"])
     assert pending["ai_veto"]["verdict"] == "approve"
     assert pending["volume"] == "0.04"
+
+
+def _patch_pending_cycle(monkeypatch, tmp_path, *, pending_expires_in=600):
+    import json as _json
+    import time as _time
+
+    main, _calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
+    monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(main, "_auto_scan_universe", lambda client, mode: ["EURUSD"])
+    monkeypatch.setattr(main, "_auto_live_prepare_order", lambda *a, **k: {
+        "entry": "1.10000", "stop_loss": "1.09850", "take_profit": "1.10200",
+        "volume": "0.04", "notional": "4266.60", "account_currency": "USD",
+        "requested_notional": "5000.00", "volume_clamped": "none",
+        "volume_min": "0.01", "volume_cap": "0.10", "leverage": "2000",
+        "margin": "2.13", "risk_reward": 1.33,
+        "status": "pretrade_checks_passed_waiting_for_explicit_approval"})
+    import trade_veto
+    monkeypatch.setattr(trade_veto, "evaluate_candidate", lambda *a, **k: {
+        "verdict": "approve", "reason": "ok", "provider": "groq", "status": "ok",
+        "attempts": [], "local": {"verdict": "approve", "reason": "ok", "status": "ok",
+                                  "model": "m", "view": "clean trend continuation"}})
+    held = {"candidate_id": "held-1", "account_mode": "demo", "instrument": "EURUSD",
+            "timeframe": "5m", "direction": "SELL", "entry": "1.10000",
+            "stop_loss": "1.10100", "take_profit": "1.09800", "volume": "0.04",
+            "expires_at": int(_time.time()) + pending_expires_in}
+    al.set_state(armed="1", account_mode="demo", instrument="EURUSD", timeframe="5m",
+                 position_value="1100", scan_all="1", scan_cursor="1", scan_total="4",
+                 pending_candidate=_json.dumps(held),
+                 pending_expires_at=str(held["expires_at"]), pending_candidate_id="held-1")
+    return main, held
+
+
+def test_a_pending_candidate_no_longer_freezes_the_scan(tmp_path, monkeypatch):
+    import json as _json
+    import sqlite3
+
+    main, held = _patch_pending_cycle(monkeypatch, tmp_path)
+    result = main._auto_live_cycle()
+    assert result["decision"] == "SIGNAL_CANDIDATE"
+    assert result["reason"] == "candidate_recorded_pending_one_exists"
+    # What he is looking at does not change, and the sweep keeps moving.
+    state = al.get_state()
+    assert _json.loads(state["pending_candidate"])["candidate_id"] == held["candidate_id"]
+    assert state["scan_cursor"] == "2"
+    # The extra signal is still evidence, so it lands in the ledger.
+    db = sqlite3.connect(tmp_path / "candidate_shadow.sqlite3")
+    db.row_factory = sqlite3.Row
+    rows = [dict(row) for row in db.execute("SELECT * FROM shadow_candidates")]
+    db.close()
+    assert len(rows) == 1
+    assert rows[0]["local_view"] == "clean trend continuation"
+
+
+def test_an_expired_pending_candidate_is_replaced_by_the_new_one(tmp_path, monkeypatch):
+    import json as _json
+
+    main, _held = _patch_pending_cycle(monkeypatch, tmp_path, pending_expires_in=-60)
+    result = main._auto_live_cycle()
+    assert result["decision"] == "AWAITING_APPROVAL"
+    pending = _json.loads(al.get_state()["pending_candidate"])
+    assert pending["candidate_id"] != "held-1"
+    assert pending["volume"] == "0.04"

@@ -122,12 +122,12 @@ def test_the_parser_ignores_every_field_it_is_not_allowed_to_use():
     parsed = trade_veto.parse_verdict(
         '{"verdict": "veto", "reason": "thin evidence", "volume": "5.0", '
         '"direction": "BUY", "take_profit": "1.20000"}')
-    assert parsed == {"verdict": "veto", "reason": "thin evidence"}
+    assert parsed == {"verdict": "veto", "reason": "thin evidence", "view": ""}
 
 
 def test_the_parser_reads_json_inside_prose():
     assert trade_veto.parse_verdict('Sure. {"verdict":"approve","reason":"fine"} Hope that helps.') \
-        == {"verdict": "approve", "reason": "fine"}
+        == {"verdict": "approve", "reason": "fine", "view": ""}
 
 
 def test_a_verdict_carries_no_power_to_create_or_resize_a_candidate(monkeypatch):
@@ -136,7 +136,7 @@ def test_a_verdict_carries_no_power_to_create_or_resize_a_candidate(monkeypatch)
     result = trade_veto.evaluate_candidate(_candidate(), _engine(), _strategy())
     assert set(result) <= {"verdict", "reason", "provider", "status", "attempts", "local"}
     assert "volume" not in result and "direction" not in result
-    assert set(result["local"]) <= {"verdict", "reason", "status", "model"}
+    assert set(result["local"]) <= {"verdict", "reason", "status", "model", "view"}
 
 
 def test_no_provider_answering_fails_open_rather_than_blocking(monkeypatch):
@@ -193,3 +193,17 @@ def test_a_local_model_that_cannot_answer_does_not_stop_the_provider_veto(monkey
     assert result["local"]["status"] == "unavailable"
     assert result["local"]["verdict"] == ""
     assert result["verdict"] == trade_veto.VETO
+
+
+def test_the_local_view_is_recorded_beside_the_verdict_and_never_acted_on(monkeypatch):
+    async def local_chat(messages, *, max_tokens=200, system_prompt=None):
+        return {"provider": "local", "model": "m",
+                "reply": '{"verdict": "approve", "reason": "ok", "view": "trend continuation after a pullback"}'}
+    import local_ai_runtime
+    monkeypatch.setattr(local_ai_runtime, "chat", local_chat)
+    monkeypatch.setattr(ai_advisors, "ask_text",
+                        _answer("groq", '{"verdict": "approve", "reason": "ok"}'))
+    result = trade_veto.evaluate_candidate(_candidate(), _engine(), _strategy())
+    assert result["local"]["view"] == "trend continuation after a pullback"
+    assert result["verdict"] == trade_veto.APPROVE
+    assert set(result["local"]) == {"verdict", "reason", "status", "model", "view"}

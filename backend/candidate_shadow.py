@@ -66,12 +66,14 @@ def _connect(path: Path | None = None) -> sqlite3.Connection:
         local_verdict TEXT,
         local_model TEXT,
         local_reason TEXT,
-        local_status TEXT
+        local_status TEXT,
+        local_view TEXT
     )""")
     # The live ledger already exists, so new columns are added rather than assumed.
     existing = {row[1] for row in db.execute("PRAGMA table_info(shadow_candidates)")}
     for column in ("veto_verdict", "veto_provider", "veto_reason", "veto_status",
-                   "local_verdict", "local_model", "local_reason", "local_status"):
+                   "local_verdict", "local_model", "local_reason", "local_status",
+                   "local_view"):
         if column not in existing:
             db.execute(f"ALTER TABLE shadow_candidates ADD COLUMN {column} TEXT")
     return db
@@ -114,8 +116,8 @@ def record(candidate: dict[str, Any], *, created_at: int | None = None,
                 stop_loss, take_profit, volume, notional, strategy_score,
                 strategy_agreement, market_regime, candle_timestamp, created_at,
                 expires_at, status, veto_verdict, veto_provider, veto_reason, veto_status,
-                local_verdict, local_model, local_reason, local_status)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                local_verdict, local_model, local_reason, local_status, local_view)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (candidate_id, str(candidate.get("account_mode") or "demo"),
              str(candidate.get("instrument") or ""), str(candidate.get("timeframe") or ""),
              direction, str(candidate.get("entry")), str(candidate.get("stop_loss")),
@@ -128,7 +130,8 @@ def record(candidate: dict[str, Any], *, created_at: int | None = None,
              str((veto or {}).get("reason", "") or "")[:200], str((veto or {}).get("status", "") or ""),
              str((local_veto or {}).get("verdict", "") or ""), str((local_veto or {}).get("model", "") or ""),
              str((local_veto or {}).get("reason", "") or "")[:200],
-             str((local_veto or {}).get("status", "") or "")),
+             str((local_veto or {}).get("status", "") or ""),
+             str((local_veto or {}).get("view", "") or "")[:200]),
         )
         row = db.execute("SELECT * FROM shadow_candidates WHERE candidate_id = ?",
                          (candidate_id,)).fetchone()

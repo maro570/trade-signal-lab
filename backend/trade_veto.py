@@ -96,7 +96,9 @@ def parse_verdict(text: str) -> dict[str, Any] | None:
     else:
         return None
     reason = str(data.get("reason", data.get("summary", ""))).strip().replace("\n", " ")[:200]
-    return {"verdict": verdict, "reason": reason}
+    # A line on the signal itself, recorded beside the verdict and never acted on.
+    view = str(data.get("view", "")).strip().replace("\n", " ")[:200]
+    return {"verdict": verdict, "reason": reason, "view": view}
 
 
 def _in_cooldown(provider: str, now: float) -> bool:
@@ -127,7 +129,8 @@ async def ask_local(evidence: dict[str, Any], timeout: float = 20.0) -> dict[str
         return {"provider": LOCAL_PATH, "status": "unreadable_answer",
                 "model": str((answer or {}).get("model", ""))}
     return {"verdict": parsed["verdict"], "reason": parsed["reason"], "provider": LOCAL_PATH,
-            "status": "ok", "model": str((answer or {}).get("model", ""))}
+            "status": "ok", "model": str((answer or {}).get("model", "")),
+            "view": parsed.get("view", "")}
 
 
 async def ask_veto(evidence: dict[str, Any], providers: Iterable[str] | None = None,
@@ -218,5 +221,6 @@ def evaluate_candidate(candidate: dict[str, Any], engine_report: dict[str, Any] 
         "status": provider.get("status", "veto_unavailable"),
         "attempts": provider.get("attempts", []),
         "local": {"verdict": local.get("verdict", ""), "reason": local.get("reason", ""),
-                  "status": local.get("status", ""), "model": local.get("model", "")},
+                  "status": local.get("status", ""), "model": local.get("model", ""),
+                  "view": local.get("view", "")},
     }
