@@ -58,6 +58,7 @@ def _connect(path: Path | None = None) -> sqlite3.Connection:
         resolved_price TEXT,
         bars_to_resolution INTEGER,
         move_pct REAL,
+        result_pct REAL,
         resolution_note TEXT,
         veto_verdict TEXT,
         veto_provider TEXT,
@@ -76,6 +77,18 @@ def _connect(path: Path | None = None) -> sqlite3.Connection:
                    "local_view"):
         if column not in existing:
             db.execute(f"ALTER TABLE shadow_candidates ADD COLUMN {column} TEXT")
+    if "result_pct" not in existing:
+        db.execute("ALTER TABLE shadow_candidates ADD COLUMN result_pct REAL")
+    # Rows settled before result_pct existed carry the raw price move only. It is
+    # recoverable exactly from the levels, so fill it in rather than leaving a column
+    # that means something different for the old half of the ledger.
+    for row in db.execute("SELECT candidate_id, direction, entry, resolved_price FROM "
+                          "shadow_candidates WHERE result_pct IS NULL AND resolved_price IS NOT NULL"
+                          ).fetchall():
+        result = _result_pct(row["direction"], _number(row["entry"]), _number(row["resolved_price"]))
+        if result is not None:
+            db.execute("UPDATE shadow_candidates SET result_pct = ? WHERE candidate_id = ?",
+                       (result, row["candidate_id"]))
     return db
 
 
@@ -140,6 +153,21 @@ def record(candidate: dict[str, Any], *, created_at: int | None = None,
         db.close()
 
 
+def _result_pct(direction: Any, entry: float | None, price: float | None) -> float | None:
+    """The trade's outcome in percent: positive when the move was in its favour.
+
+    move_pct is the raw price change, which reads backwards on a SELL: a stopped SELL
+    shows a positive move and a SELL that reached its target shows a negative one. Any
+    column used to compare outcomes has to be signed by the trade's own direction.
+    """
+    if not entry or price is None:
+        return None
+    move = (price - entry) / entry * 100.0
+    if str(direction).upper() == "SELL":
+        move = -move
+    return round(move, 6)
+
+
 def _resolve_row(row: sqlite3.Row, candles: Iterable[Any], now_epoch: int) -> dict[str, Any] | None:
     """Which level this candidate reached first, walking the candles after its own."""
     entry = float(row["entry"])
@@ -159,6 +187,7 @@ def _resolve_row(row: sqlite3.Row, candles: Iterable[Any], now_epoch: int) -> di
             return {"status": status, "resolved_at": now_epoch, "resolved_candle_ts": stamp,
                     "resolved_price": price, "bars_to_resolution": index,
                     "move_pct": round((price - entry) / entry * 100.0, 6) if entry else None,
+                    "result_pct": _result_pct(direction, entry, price),
                     "resolution_note": "both_levels_in_one_candle" if (stop_hit and target_hit) else ""}
     expires_at = int(row["expires_at"] or 0)
     if expires_at and now_epoch >= expires_at and bars:
@@ -166,6 +195,7 @@ def _resolve_row(row: sqlite3.Row, candles: Iterable[Any], now_epoch: int) -> di
         return {"status": EXPIRED, "resolved_at": now_epoch, "resolved_candle_ts": stamp,
                 "resolved_price": close, "bars_to_resolution": len(bars),
                 "move_pct": round((close - entry) / entry * 100.0, 6) if entry else None,
+                "result_pct": _result_pct(row["direction"], entry, close),
                 "resolution_note": "expiry_passed_without_touching_a_level"}
     return None
 
@@ -190,11 +220,12 @@ def resolve(*, instrument: str, timeframe: str, candles: Iterable[Any],
             db.execute(
                 """UPDATE shadow_candidates SET status = ?, resolved_at = ?,
                    resolved_candle_ts = ?, resolved_price = ?, bars_to_resolution = ?,
-                   move_pct = ?, resolution_note = ?
+                   move_pct = ?, result_pct = ?, resolution_note = ?
                    WHERE candidate_id = ? AND status = ?""",
                 (outcome["status"], outcome["resolved_at"], outcome["resolved_candle_ts"],
                  str(outcome["resolved_price"]), outcome["bars_to_resolution"],
-                 outcome["move_pct"], outcome["resolution_note"], row["candidate_id"], OPEN))
+                 outcome["move_pct"], outcome.get("result_pct"), outcome["resolution_note"],
+                 row["candidate_id"], OPEN))
             settled.append({"candidate_id": row["candidate_id"], "instrument": instrument,
                             "timeframe": timeframe, **outcome})
         return settled
@@ -203,46 +234,66 @@ def resolve(*, instrument: str, timeframe: str, candles: Iterable[Any],
 
 
 def summary(path: Path | None = None) -> dict[str, Any]:
-    """The running tally: how many candidates, how many targets, how many stops."""
+    """The running tally: how many candidates, how many targets, how many stops.
+
+    Two different numbers, and they are not interchangeable. move_pct is the raw price
+    change, which is what the levels did. result_pct is the same move signed by the
+    candidate's own direction, which is what the trade did: positive when it went the
+    candidate's way. Only result_pct may be read as performance, and it is the only one
+    averaged into average_result_pct.
+    """
     db = _connect(path)
     try:
         rows = [dict(row) for row in db.execute(
-            "SELECT status, move_pct, bars_to_resolution, veto_verdict, local_verdict "
+            "SELECT status, move_pct, result_pct, bars_to_resolution, veto_verdict, local_verdict "
             "FROM shadow_candidates")]
     finally:
         db.close()
     counts = {OPEN: 0, TARGET: 0, STOP: 0, EXPIRED: 0}
     moves: list[float] = []
+    results: list[float] = []
     by_opinion: dict[str, dict[str, dict[str, Any]]] = {"local": {}, "provider": {}}
     for row in rows:
         counts[row["status"]] = counts.get(row["status"], 0) + 1
         if row["status"] != OPEN and row["move_pct"] is not None:
             moves.append(float(row["move_pct"]))
+        if row["status"] != OPEN and row["result_pct"] is not None:
+            results.append(float(row["result_pct"]))
         for opinion, column in (("local", "local_verdict"), ("provider", "veto_verdict")):
             verdict = str(row.get(column) or "").strip().lower()
             if not verdict:
                 continue
             bucket = by_opinion[opinion].setdefault(verdict, {
                 "candidates": 0, "settled": 0, TARGET: 0, STOP: 0, EXPIRED: 0, OPEN: 0,
-                "move_pct": [], })
+                "move_pct": [], "result_pct": []})
             bucket["candidates"] += 1
             bucket[row["status"]] = bucket.get(row["status"], 0) + 1
             if row["status"] != OPEN:
                 bucket["settled"] += 1
                 if row["move_pct"] is not None:
                     bucket["move_pct"].append(float(row["move_pct"]))
+                if row["result_pct"] is not None:
+                    bucket["result_pct"].append(float(row["result_pct"]))
     for opinion in by_opinion:
         for verdict, bucket in by_opinion[opinion].items():
             bucket["average_move_pct"] = (round(sum(bucket["move_pct"]) / len(bucket["move_pct"]), 6)
                                           if bucket["move_pct"] else None)
+            bucket["average_result_pct"] = (round(sum(bucket["result_pct"]) / len(bucket["result_pct"]), 6)
+                                            if bucket["result_pct"] else None)
+            bucket["total_result_pct"] = (round(sum(bucket["result_pct"]), 6)
+                                          if bucket["result_pct"] else None)
             bucket.pop("move_pct", None)
+            bucket.pop("result_pct", None)
     return {
         "candidates": len(rows),
         "open": counts.get(OPEN, 0),
+        "settled": sum(counts.get(key, 0) for key in (TARGET, STOP, EXPIRED)),
         "targets_hit": counts.get(TARGET, 0),
         "stops_hit": counts.get(STOP, 0),
         "expired_untouched": counts.get(EXPIRED, 0),
         "average_move_pct": round(sum(moves) / len(moves), 6) if moves else None,
         "total_move_pct": round(sum(moves), 6) if moves else None,
+        "average_result_pct": round(sum(results) / len(results), 6) if results else None,
+        "total_result_pct": round(sum(results), 6) if results else None,
         "by_opinion": by_opinion,
     }

@@ -111,3 +111,71 @@ def test_the_tally_splits_settled_outcomes_by_each_opinion(tmp_path):
     assert summary["by_opinion"]["local"]["veto"][shadow.TARGET] == 1
     assert summary["by_opinion"]["local"]["veto"]["settled"] == 1
     assert summary["by_opinion"]["local"]["veto"]["average_move_pct"] is not None
+
+
+def test_a_sell_that_reaches_its_target_is_a_win_and_a_stop_is_a_loss(tmp_path):
+    """The raw price move reads backwards on a SELL, so the result is signed by direction."""
+    target_path = tmp_path / "target.sqlite3"
+    shadow.record(_candidate(), created_at=1100, path=target_path)
+    settled = shadow.resolve(instrument="EURUSD", timeframe="5m",
+                             candles=[_bar(1060, 1.0995, 1.0975, 1.0980)],
+                             now_epoch=1100, path=target_path)[0]
+    assert settled["status"] == shadow.TARGET
+    assert settled["move_pct"] < 0            # the price fell
+    assert settled["result_pct"] > 0          # which is what a SELL wanted
+
+    stop_path = tmp_path / "stop.sqlite3"
+    shadow.record(_candidate(), created_at=1100, path=stop_path)
+    settled = shadow.resolve(instrument="EURUSD", timeframe="5m",
+                             candles=[_bar(1060, 1.1015, 1.0990)],
+                             now_epoch=1100, path=stop_path)[0]
+    assert settled["status"] == shadow.STOP
+    assert settled["move_pct"] > 0            # the price rose
+    assert settled["result_pct"] < 0          # which is a loss for a SELL
+
+
+def test_a_buy_that_reaches_its_target_is_a_win_in_both_numbers(tmp_path):
+    buy = _candidate(candidate_id="cand-buy", direction="BUY",
+                     stop_loss="1.09900", take_profit="1.10200")
+    settled, _path = _resolve([_bar(1060, 1.1025, 1.0995)], 1100, tmp_path, candidate=buy)
+    assert settled[0]["status"] == shadow.TARGET
+    assert settled[0]["move_pct"] > 0 and settled[0]["result_pct"] > 0
+
+
+def test_the_summary_separates_the_price_distance_from_the_trade_result(tmp_path):
+    """A win and a loss must not average into a number that reads like performance.
+
+    One SELL reaches a target 0.18% away, one SELL is stopped 0.27% away. The raw price
+    moves average positive, the trade results average negative: the old column would
+    have reported the losing ledger as the stronger one.
+    """
+    path = tmp_path / "shadow.sqlite3"
+    shadow.record(_candidate(candidate_id="cand-win"), created_at=1100, path=path)
+    shadow.resolve(instrument="EURUSD", timeframe="5m",
+                   candles=[_bar(1060, 1.0995, 1.0975, 1.0980)], now_epoch=1100, path=path)
+    shadow.record(_candidate(candidate_id="cand-loss", stop_loss="1.10300",
+                             take_profit="1.09800"), created_at=1200, path=path)
+    shadow.resolve(instrument="EURUSD", timeframe="5m",
+                   candles=[_bar(1060, 1.1035, 1.0990, 1.1025)], now_epoch=1300, path=path)
+    summary = shadow.summary(path)
+    assert summary["settled"] == 2
+    assert summary["targets_hit"] == 1 and summary["stops_hit"] == 1
+    assert summary["average_move_pct"] > 0
+    assert summary["average_result_pct"] < 0
+    assert summary["total_result_pct"] < 0
+
+
+def test_an_old_row_settled_before_result_pct_existed_is_backfilled(tmp_path):
+    path = tmp_path / "shadow.sqlite3"
+    shadow.record(_candidate(), created_at=1100, path=path)
+    shadow.resolve(instrument="EURUSD", timeframe="5m",
+                   candles=[_bar(1060, 1.1015, 1.0990)], now_epoch=1100, path=path)
+    db = shadow._connect(path)
+    try:
+        db.execute("UPDATE shadow_candidates SET result_pct = NULL")
+    finally:
+        db.close()
+    reopened = shadow.summary(path)          # _connect fills the column back in
+    assert reopened["stops_hit"] == 1
+    assert reopened["average_result_pct"] is not None
+    assert reopened["average_result_pct"] < 0
