@@ -92,6 +92,20 @@ class _RequestBodyTooLarge(Exception):
     """Raised when streamed request bytes exceed the configured perimeter cap."""
 
 
+def _carries_body_too_large(exc: BaseException) -> bool:
+    """True when the error is the body cap, including inside an exception group.
+
+    Starlette's BaseHTTPMiddleware reads the request inside an anyio task group, so a
+    raise from receive() arrives here wrapped in a BaseExceptionGroup rather than as
+    the bare exception. Unwrapping it is what keeps the 413 a 413 instead of a 500.
+    """
+    if isinstance(exc, _RequestBodyTooLarge):
+        return True
+    if isinstance(exc, BaseExceptionGroup):
+        return any(_carries_body_too_large(inner) for inner in exc.exceptions)
+    return False
+
+
 class _RequestBodyLimitMiddleware:
     """Enforce the request cap while ASGI body chunks are consumed, not just by header."""
 
@@ -124,8 +138,8 @@ class _RequestBodyLimitMiddleware:
 
         try:
             await self.app(scope, limited_receive, tracking_send)
-        except _RequestBodyTooLarge:
-            if response_started:
+        except BaseException as exc:
+            if response_started or not _carries_body_too_large(exc):
                 raise
             response = JSONResponse(
                 _error_payload(413, "payload_too_large", "Request body too large"),
