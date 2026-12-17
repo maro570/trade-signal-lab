@@ -59,8 +59,19 @@ def staleness(instrument: str, timeframe: str, last_evaluated: int, now_ts: floa
 
 def next_slot(pairs: Iterable[tuple[str, str]], last_evaluated: dict[str, int], now_ts: float, *,
               is_open: Callable[[str], bool] | None = None,
-              order_start: int = 0) -> dict[str, Any]:
-    """The most stale due slot, or a reason there is none to spend the cycle on."""
+              order_start: int = 0,
+              last_looked: dict[str, int] | None = None) -> dict[str, Any]:
+    """The most stale due slot, or a reason there is none to spend the cycle on.
+
+    Two different questions, deliberately kept apart:
+
+    * `last_evaluated` is the newest candle we have judged for the slot. It decides whether
+      the slot is *due*, because a slot with no new closed candle has nothing to judge.
+    * `last_looked` is when we last spent a cycle on the slot at all. It decides the *order*,
+      because a slot that was looked at and returned WAIT has been served, and ranking by
+      the candle instead froze the sweep: a WAIT never writes a candle timestamp, so the
+      slot stayed the stalest and was picked again forever.
+    """
     items = [(str(instrument).strip().upper(), str(timeframe).strip()) for instrument, timeframe in pairs]
     closed_skipped = 0
     candidates: list[tuple[float, int, int, str, str]] = []
@@ -68,10 +79,13 @@ def next_slot(pairs: Iterable[tuple[str, str]], last_evaluated: dict[str, int], 
         if is_open is not None and not is_open(instrument):
             closed_skipped += 1
             continue
-        last = int(last_evaluated.get(slot_key(instrument, timeframe), 0) or 0)
+        key = slot_key(instrument, timeframe)
+        last = int(last_evaluated.get(key, 0) or 0)
         if not slot_is_due(timeframe, last, now_ts):
             continue
-        age, ratio = staleness(instrument, timeframe, last, now_ts)
+        looked = int((last_looked or {}).get(key, 0) or 0)
+        # A slot that has been looked at is ranked by when, not by which candle it saw.
+        age, ratio = staleness(instrument, timeframe, looked or last, now_ts)
         # Position from the requested start keeps ties stable instead of random.
         relative = (position - int(order_start)) % max(1, len(items))
         candidates.append((-ratio, relative, position, instrument, timeframe))
@@ -79,8 +93,10 @@ def next_slot(pairs: Iterable[tuple[str, str]], last_evaluated: dict[str, int], 
         return {"due": False, "closed_skipped": closed_skipped}
     candidates.sort()
     neg_ratio, _relative, position, instrument, timeframe = candidates[0]
+    key = slot_key(instrument, timeframe)
+    looked = int((last_looked or {}).get(key, 0) or 0)
     age, ratio = staleness(instrument, timeframe,
-                           int(last_evaluated.get(slot_key(instrument, timeframe), 0) or 0), now_ts)
+                           looked or int(last_evaluated.get(key, 0) or 0), now_ts)
     return {"due": True, "instrument": instrument, "timeframe": timeframe,
             "cursor": position, "staleness_seconds": round(age, 1),
             "staleness_ratio": round(ratio, 3), "closed_skipped": closed_skipped}

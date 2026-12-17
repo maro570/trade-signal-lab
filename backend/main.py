@@ -3702,6 +3702,19 @@ def _auto_live_cycle_for_active_account() -> dict:
             "scan_last_instrument": instrument,
             "scan_last_timeframe": timeframe,
         }
+        # When this slot was last spent a cycle on, whatever the outcome. This is what the
+        # scheduler ranks by; the candle map below only says which candle we judged, and a
+        # WAIT path has no new candle to record, which is what froze the sweep.
+        try:
+            looked = json.loads(st.get("scan_slot_looked_at", "{}"))
+            if not isinstance(looked, dict):
+                looked = {}
+        except (TypeError, ValueError):
+            looked = {}
+        looked[f"{instrument}|{timeframe}"] = int(time.time())
+        if len(looked) > 3000:
+            looked = dict(list(looked.items())[-2500:])
+        updates["scan_slot_looked_at"] = json.dumps(looked, separators=(",", ":"))
         if candle_ts is not None:
             try:
                 seen = json.loads(st.get("scan_candle_cursors", "{}"))
@@ -3817,6 +3830,12 @@ def _auto_live_cycle_for_active_account() -> dict:
                     seen_cursors = {}
             except (TypeError, ValueError):
                 seen_cursors = {}
+            try:
+                looked_cursors = json.loads(st.get("scan_slot_looked_at", "{}"))
+                if not isinstance(looked_cursors, dict):
+                    looked_cursors = {}
+            except (TypeError, ValueError):
+                looked_cursors = {}
             # Round robin gives a 1m slot the same attention as a 1h slot, which is how a
             # 172-slot sweep ends up looking at a 1m pair once every eighty minutes. Spend
             # each cycle on the stalest due slot instead, and never on a shut instrument.
@@ -3825,7 +3844,7 @@ def _auto_live_cycle_for_active_account() -> dict:
                 choice = scan_scheduler.next_slot(
                     scan_pairs, seen_cursors, time.time(),
                     is_open=lambda name: _instrument_is_open(client, name),
-                    order_start=cursor)
+                    order_start=cursor, last_looked=looked_cursors)
             except Exception as exc:
                 logging.warning("Scan scheduler unavailable: %s", type(exc).__name__)
                 choice = {"due": True, "instrument": scan_pairs[cursor][0],
@@ -3902,7 +3921,10 @@ def _auto_live_cycle_for_active_account() -> dict:
         candle_ts = int(latest.timestamp)
         age = now_epoch - candle_ts
         if age > _auto_live_market_data_age_limit(timeframe):
-            return done("WAIT", "market_data_stale", advance=bool(scan_context))
+            # The candle the feed actually gave us, even though it is too old to trade on:
+            # freshness should be measured from the feed, not from pick order.
+            return done("WAIT", "market_data_stale", candle_ts=candle_ts,
+                        advance=bool(scan_context))
         if scan_context:
             try:
                 seen = json.loads(st.get("scan_candle_cursors", "{}"))
@@ -3965,7 +3987,7 @@ def _auto_live_cycle_for_active_account() -> dict:
                 sample = {"sample": False, "rate": 0.0}
             if not sample.get("sample"):
                 return done("WAIT", "evaluated_no_strategy_signal:" + str(prefilter["reason"]),
-                            advance=bool(scan_context))
+                            candle_ts=candle_ts, advance=bool(scan_context))
             record_only_forecast = True
             auto_live.set_state(
                 scan_wait_forecast_sampled=int(st.get("scan_wait_forecast_sampled", "0")) + 1)
@@ -5089,6 +5111,37 @@ def _fail_closed_after_backend_restart() -> None:
 
 
 @app.on_event("startup")
+def _book_has_open_position() -> bool:
+    """Whether either book holds a position right now.
+
+    The supervisor review costs provider quota, and the veto needs that quota. With no
+    position open the review has nothing to supervise, so the quota stays with the veto
+    instead of being spent auditing an empty book.
+    """
+    try:
+        import position_manager
+        if position_manager.open_positions():
+            return True
+    except Exception:
+        pass
+    for mode in ("demo", "real"):
+        try:
+            if int(auto_live.get_state(mode).get("lifecycle_positions_count", "0") or 0) > 0:
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def _supervisor_review_allowed(provider_names: list[str]) -> tuple[bool, str]:
+    """Whether this tick should spend provider quota on a supervision review."""
+    if not provider_names:
+        return False, "no_provider_configured"
+    if not _book_has_open_position():
+        return False, "flat_book_nothing_to_supervise"
+    return True, "open_position"
+
+
 async def _ai_supervisor_start_loop():
     """Run periodic read-only operations reviews through the quota-aware provider router."""
     global _ai_supervisor_task
@@ -5145,7 +5198,20 @@ async def _ai_supervisor_start_loop():
 
             configured_providers = ai_provider_status()
             provider_names = ai_provider_router.available_providers(configured_providers)
-            if provider_names:
+            allowed, why = _supervisor_review_allowed(provider_names)
+            if not allowed:
+                # Recorded so a quiet provider stays visible rather than looking broken:
+                # a flat book skips the review on purpose and keeps the quota for the veto.
+                try:
+                    ai_supervisor.record_event(
+                        event_id=f"ai-supervisor-skip:{time.time_ns()}",
+                        account_mode="system", event_type="ai_review",
+                        payload={"status": "skipped", "component": "ai_supervisor_review",
+                                 "reason": why,
+                                 "details": {"providers_available": list(provider_names)}})
+                except Exception:
+                    pass
+            if allowed:
                 try:
                     snapshot = {
                         "journal": ai_supervisor.status(),
