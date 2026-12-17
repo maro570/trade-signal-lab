@@ -3317,7 +3317,7 @@ def _verify_daily_loss_when_due(client, mode: str) -> None:
             logging.warning("Daily loss guard failure could not be recorded")
 
 
-_SCAN_CONTINUING_DECISIONS = {"WAIT", "SKIPPED", "VETOED"}
+_SCAN_CONTINUING_DECISIONS = {"WAIT", "SKIPPED", "VETOED", "SIGNAL_CANDIDATE"}
 
 
 def _scan_slot_can_continue(outcome: Any) -> bool:
@@ -3364,12 +3364,17 @@ def _auto_live_cycle_for_active_account() -> dict:
                 "retry_after_seconds": cooldown_until - int(time.time()),
                 "orders_sent": False}
     # Keep an existing opportunity available until it is accepted, rejected, or expires.
+    # It no longer stops the scan: a pending 1h candidate used to freeze the whole sweep
+    # for two hours, so the cursor now keeps moving and any further signal is recorded in
+    # the shadow ledger instead of being queued. One candidate is shown at a time.
+    pending_held = False
     if st.get("pending_candidate"):
         try:
             pending = json.loads(st["pending_candidate"])
             if int(time.time()) <= int(pending.get("expires_at", 0)):
-                return {"decision": "AWAITING_APPROVAL", "candidate": pending}
-            auto_live.set_state(pending_candidate="", pending_expires_at="0", pending_candidate_id="")
+                pending_held = True
+            else:
+                auto_live.set_state(pending_candidate="", pending_expires_at="0", pending_candidate_id="")
         except (TypeError, ValueError):
             auto_live.set_state(pending_candidate="", pending_expires_at="0", pending_candidate_id="")
     now = datetime.now(timezone.utc).isoformat()
@@ -3752,6 +3757,12 @@ def _auto_live_cycle_for_active_account() -> dict:
                 if candidate["ai_veto"]["verdict"] == "veto":
                     return done("VETOED",
                                 "ai_veto:" + (candidate["ai_veto"]["reason"] or "provider veto")[:150],
+                                candle_ts, advance=bool(scan_context))
+                if pending_held:
+                    # The queue already holds one candidate he has not answered. This one
+                    # is recorded in the shadow ledger and the sweep moves on, rather than
+                    # replacing what he is looking at or freezing the scan behind it.
+                    return done("SIGNAL_CANDIDATE", "candidate_recorded_pending_one_exists",
                                 candle_ts, advance=bool(scan_context))
                 unattended_enabled = os.getenv("LIVE_AUTO_UNATTENDED_ORDERS_ENABLED", "false").strip().lower() == "true"
                 if st.get("require_trade_approval", "1") == "1" or not unattended_enabled:
