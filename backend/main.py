@@ -3282,6 +3282,105 @@ def _auto_live_execute_candidate(candidate: dict) -> dict:
     return exness_live_open_position(order, mode, _live_confirmation_value())
 
 
+def _position_supervisor_close(client, account_mode: str, position: dict, reason: str) -> dict:
+    """Close one managed position through the same journal discipline as every other exit.
+
+    The request id is derived from the position and the reason, so a retry after a restart
+    sends the same idempotent close instead of a second one - the safety lives at the broker,
+    not only in our own table.
+    """
+    from exness_live import ExnessLiveClient
+    position_id = str(position.get("position_id", "")).strip()
+    if not re.fullmatch(r"[0-9]{1,20}", position_id):
+        raise ValueError("position_close_invalid_position_id")
+    instrument = str(position.get("symbol", "")).strip().upper()
+    reason_code = re.sub(r"[^a-z0-9_]", "", str(reason or "unknown").lower())[:16] or "unknown"
+    request_id = f"tsl-posclose-{account_mode}-{position_id}-{reason_code}"
+    journal_key = _exness_journal_key(account_mode, request_id)
+    reserve_request(journal_key, {"action": "close", "position_id": position_id,
+                                  "instrument": instrument,
+                                  "reason": "position_supervisor:" + reason_code,
+                                  "timeframe": str(position.get("timeframe", ""))}, 3)
+    live_client = ExnessLiveClient.from_profile(account_mode)
+    requested_price = None
+    try:
+        tick = live_client.read_tick(instrument)
+        requested_price = tick.get("bid") if str(position.get("direction")).upper() == "BUY" else tick.get("ask")
+    except Exception as quote_exc:
+        logging.warning("Position close quote unavailable: %s", type(quote_exc).__name__)
+    requested_at = time.time()
+    try:
+        result = live_client.close_position(position_id, request_id)
+        update_request(journal_key, "accepted", str(result.get("operation_id", "")),
+                       "Position supervisor close accepted; final broker confirmation pending")
+    except Exception as exc:
+        update_request(journal_key, "rejected", detail=str(exc)[:300])
+        raise
+    filled_at = time.time()
+    try:
+        import execution_quality
+        execution_quality.record(
+            record_id=request_id, account_mode=account_mode, instrument=instrument,
+            action="exit", side=str(position.get("direction", "")), requested_price=requested_price,
+            filled_price=(result or {}).get("price"), requested_at=requested_at,
+            filled_at=filled_at, order_id=str((result or {}).get("operation_id", "")),
+            source="position_supervisor")
+    except Exception as record_exc:
+        logging.warning("Exit execution-quality record failed: %s", type(record_exc).__name__)
+    return {"position_id": position_id, "reason": reason_code,
+            "operation_id": str((result or {}).get("operation_id", ""))}
+
+
+def _position_supervisor_pass(client, account_mode: str, timeframe: str) -> dict:
+    """Register what the broker holds, then let every open position be evaluated once.
+
+    The broker's own snapshot is the source of truth for what is open, so a position opened
+    before a restart - or by another path - is picked up and managed rather than forgotten.
+    """
+    import candle_cache
+    import position_manager
+    import position_supervisor
+    registered: list[str] = []
+    try:
+        snapshot = client.read_snapshot()
+        positions = snapshot.get("positions") if isinstance(snapshot, dict) else None
+    except Exception as exc:
+        logging.warning("Position supervisor snapshot unavailable: %s", type(exc).__name__)
+        positions = None
+    if isinstance(positions, list):
+        managed = {row["position_id"] for row in position_manager.open_positions()}
+        for raw in positions:
+            if not isinstance(raw, dict):
+                continue
+            position_id = str(raw.get("position_id", "")).strip()
+            if not position_id or position_id in managed:
+                continue
+            side = str(raw.get("direction", raw.get("side", ""))).strip().upper()
+            try:
+                position_manager.open_position(
+                    position_id=position_id, symbol=str(raw.get("instrument", "")).upper(),
+                    timeframe=str(raw.get("timeframe", "") or timeframe or "5m"), direction=side,
+                    entry=raw.get("price", raw.get("entry_price")),
+                    stop_loss=raw.get("stop_loss"), take_profit=raw.get("take_profit"),
+                    opened_at=int(time.time()))
+                registered.append(position_id)
+            except Exception as exc:
+                logging.warning("Position %s could not be registered: %s", position_id,
+                                type(exc).__name__)
+    report = position_supervisor.run_pass(
+        fetch_candles=lambda symbol, frame: candle_cache.shared(TIMEFRAME_SECONDS).get(
+            symbol, frame, 200,
+            lambda: _auto_live_candles(client, symbol, frame, count=200)),
+        close_position=lambda position, reason: _position_supervisor_close(
+            client, account_mode, position, reason))
+    report["registered"] = registered
+    if report.get("closed") or report.get("errors"):
+        logging.info("Position supervisor (%s): registered=%s closed=%s held=%s errors=%s",
+                     account_mode, registered, report.get("closed"), report.get("held"),
+                     sorted(report.get("errors", {})))
+    return report
+
+
 def _auto_live_close_opposite_position(client, account_mode: str, instrument: str,
                                        timeframe: str, candle_timestamp: int,
                                        consensus: dict, research_only: bool = False) -> Optional[dict]:
@@ -3653,6 +3752,13 @@ def _auto_live_cycle_for_active_account() -> dict:
 
         client = ExnessReadOnlyClient.from_profile(mode)
         _verify_daily_loss_when_due(client, mode)
+        # Watch what is already open before looking for anything new. A failing pass is
+        # reported and the cycle carries on: an exit failure raises inside the pass, and that
+        # must be visible rather than swallowed, so it is logged at error level here.
+        try:
+            _position_supervisor_pass(client, mode, st.get("timeframe", ""))
+        except Exception as exc:
+            logging.error("Position supervisor pass failed: %s: %s", type(exc).__name__, str(exc)[:200])
         if st.get("scan_all", "0") == "1":
             # A closed market is left alone until it opens, and the sweep resumes where it
             # stopped instead of walking a hundred dead slots to arrive back here.
