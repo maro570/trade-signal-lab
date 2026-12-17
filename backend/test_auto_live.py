@@ -953,6 +953,10 @@ def test_a_scan_slot_that_is_due_fetches_its_candles(tmp_path, monkeypatch):
 
 
 def _patch_veto_cycle(monkeypatch, tmp_path, verdict, reason="too stretched"):
+    # These tests walk the queue mechanics, so demo auto-approval is off here: a candidate
+    # that places itself never reaches the queue. The auto-approval path is covered in
+    # test_demo_auto_approval.py.
+    monkeypatch.setenv("LIVE_AUTO_DEMO_AUTO_APPROVE", "false")
     main, _calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
     monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(main, "_auto_live_prepare_order", lambda *a, **k: {
@@ -1049,6 +1053,10 @@ def test_a_candidate_inside_the_ceiling_is_queued_with_its_cost_per_r(tmp_path, 
 
 
 def _patch_pending_cycle(monkeypatch, tmp_path, *, pending_expires_in=600):
+    # These tests walk the queue mechanics, so demo auto-approval is off here: a candidate
+    # that places itself never reaches the queue. The auto-approval path is covered in
+    # test_demo_auto_approval.py.
+    monkeypatch.setenv("LIVE_AUTO_DEMO_AUTO_APPROVE", "false")
     import json as _json
     # These tests walk the sweep's cursor arithmetic, which was written against four frames.
     # They pin the frame set explicitly so the default set can change without moving them;
