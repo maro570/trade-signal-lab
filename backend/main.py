@@ -5123,13 +5123,34 @@ def _fail_closed_after_backend_restart() -> None:
 LIFECYCLE_FRESH_SECONDS = 900
 
 
-def _book_state() -> tuple[str, str]:
-    """open, flat or unknown - never a bare boolean.
+def _profile_configured(mode: str, state: dict) -> bool:
+    """Whether this book exists at all - the profile is the source of truth for that.
 
-    A supervisor that cannot see the broker is not supervising, and a gate that reads a stale
-    zero as "flat" would skip the review on exactly the cycle that mattered. Only a snapshot
-    that came back and said "nothing open" is flat; anything else is unknown, and unknown is
-    supervised.
+    `lifecycle_status` cannot answer it. A profile that was never configured has no
+    reconciliation to write `not_configured`, so its state sits at the default `not_checked`;
+    read as unknown that keeps the review running on a book that provably does not exist.
+    The profile's own configuration is the only thing that says whether there is an account
+    behind the name.
+
+    The state is accepted for signature symmetry and to keep the caller's intent obvious.
+    """
+    del state
+    try:
+        return bool(exness_profile_status().get(mode, {}).get("configured", False))
+    except Exception:
+        # If the profile status cannot be read, assume the book exists. Guessing "absent"
+        # would turn a broken status call into a permanently skipped review.
+        return True
+
+
+def _book_state() -> tuple[str, str]:
+    """open, flat or unknown across the books that exist - never a bare boolean.
+
+    Per book: not_configured is absent and contributes nothing; a configured book with a
+    fresh check contributes its count; anything else is unknown. Overall: any open book is
+    open, any unknown book is unknown, and flat means every existing book was confirmed
+    empty. Unknown is supervised, because "we could not look" is not "there is nothing
+    there" - and an absent book is not unknown, because there is nothing there to look at.
     """
     try:
         import position_manager
@@ -5138,27 +5159,39 @@ def _book_state() -> tuple[str, str]:
     except Exception:
         return "unknown", "position_manager_unavailable"
     now = int(time.time())
+    unknown_reason = ""
+    configured_books = 0
     for mode in ("demo", "real"):
         try:
             state = auto_live.get_state(mode)
         except Exception:
             return "unknown", f"{mode}_state_unavailable"
+        if not _profile_configured(mode, state):
+            continue
+        configured_books += 1
         try:
             count = int(state.get("lifecycle_positions_count", "0") or 0)
         except (TypeError, ValueError):
-            return "unknown", f"{mode}_count_unreadable"
+            unknown_reason = unknown_reason or f"{mode}_count_unreadable"
+            continue
         if count > 0:
             return "open", f"{mode}_lifecycle_count"
         status = str(state.get("lifecycle_status", "") or "")
         if status not in {"healthy", "pending"}:
-            return "unknown", f"{mode}_lifecycle_{status or 'not_checked'}"
+            unknown_reason = unknown_reason or f"{mode}_lifecycle_{status or 'not_checked'}"
+            continue
         checked = str(state.get("lifecycle_last_check_at", "") or "")
         try:
             age = now - int(datetime.fromisoformat(checked).timestamp())
         except (TypeError, ValueError):
-            return "unknown", f"{mode}_lifecycle_check_time_unreadable"
+            unknown_reason = unknown_reason or f"{mode}_lifecycle_check_time_unreadable"
+            continue
         if age > LIFECYCLE_FRESH_SECONDS:
-            return "unknown", f"{mode}_lifecycle_check_stale_{age}s"
+            unknown_reason = unknown_reason or f"{mode}_lifecycle_check_stale_{age}s"
+    if unknown_reason:
+        return "unknown", unknown_reason
+    if not configured_books:
+        return "flat", "no_configured_book"
     return "flat", "snapshot_confirmed_empty"
 
 
