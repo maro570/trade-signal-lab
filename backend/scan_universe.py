@@ -23,6 +23,11 @@ SCAN_BATCH_ENV = "LIVE_AUTO_SCAN_BATCH"
 
 CURATED = "curated"
 FULL = "full"
+# Everything the account offers that this app can actually size and trade, with the
+# filters deciding rather than a hand-picked list. This is the default: a short list
+# chosen by hand was hiding instruments the account trades, and it made "why is this
+# pair not scanned" unanswerable.
+AVAILABLE = "available"
 
 # Liquid majors and the two metals that trade around the clock, all quoted in USD.
 # Order is deliberate: the scan starts at the top, so a stopped sweep still covered the
@@ -42,9 +47,51 @@ MAX_SCAN_BATCH = 5
 
 
 def scan_mode() -> str:
-    """The configured scan scope. Anything unrecognised falls back to curated."""
-    raw = os.getenv(SCAN_UNIVERSE_ENV, CURATED).strip().lower()
-    return FULL if raw == FULL else CURATED
+    """The configured scan scope. Anything unrecognised falls back to available."""
+    raw = os.getenv(SCAN_UNIVERSE_ENV, AVAILABLE).strip().lower()
+    if raw == FULL:
+        return FULL
+    if raw == CURATED:
+        return CURATED
+    return AVAILABLE
+
+
+# A symbol's quote currency is what its price is denominated in, and sizing turns a
+# target notional into lots only when that currency is the account's. Anything else
+# needs a conversion rate this app does not fetch yet, so the slot would be spent on a
+# market that cannot produce an order.
+QUOTE_CURRENCIES = ("USD", "EUR", "GBP", "JPY", "CHF", "AUD", "NZD", "CAD")
+
+
+def quote_currency_of(symbol: str) -> str | None:
+    """The quote currency a symbol's price is denominated in, or None if unreadable."""
+    text = str(symbol or "").strip().upper()
+    for currency in QUOTE_CURRENCIES:
+        if text.endswith(currency) and len(text) > len(currency):
+            return currency
+    return None
+
+
+def eligible_universe(available: Iterable[str],
+                      account_currency: str = "USD") -> tuple[list[str], dict[str, list[str]]]:
+    """The instruments this app can size and trade, and why the rest are out.
+
+    The exclusion list is the point: an instrument missing from the scan should have a
+    reason attached, so the universe can be seen shrinking on purpose rather than by
+    accident. Nothing here judges a signal; it only decides what is worth a slot.
+    """
+    currency = str(account_currency or "USD").strip().upper()
+    eligible: list[str] = []
+    excluded: dict[str, list[str]] = {}
+    for raw in sorted({str(symbol).strip().upper() for symbol in available if str(symbol).strip()}):
+        quote = quote_currency_of(raw)
+        if quote is None:
+            excluded.setdefault("quote_currency_unreadable", []).append(raw)
+        elif quote != currency:
+            excluded.setdefault("quote_currency_not_the_account_currency", []).append(raw)
+        else:
+            eligible.append(raw)
+    return eligible, excluded
 
 
 def scan_batch_per_cycle() -> int:
@@ -100,6 +147,8 @@ def select_scan_universe(available: Iterable[str], mode: str) -> tuple[list[str]
     """
     symbols = {str(symbol).strip().upper() for symbol in available if str(symbol).strip()}
     if mode == FULL:
+        return sorted(symbols), []
+    if mode == AVAILABLE:
         return sorted(symbols), []
     selected = [symbol for symbol in CURATED_LIQUID_INSTRUMENTS if symbol in symbols]
     missing = [symbol for symbol in CURATED_LIQUID_INSTRUMENTS if symbol not in symbols]

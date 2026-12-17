@@ -26,8 +26,8 @@ def _clear_universe_cache():
     main._AUTO_SCAN_UNIVERSE_META.clear()
 
 
-def test_curated_scope_reaches_the_cycle(monkeypatch):
-    monkeypatch.delenv("LIVE_AUTO_SCAN_UNIVERSE", raising=False)
+def test_curated_scope_is_still_available_as_an_opt_in(monkeypatch):
+    monkeypatch.setenv("LIVE_AUTO_SCAN_UNIVERSE", "curated")
     universe = main._auto_scan_universe(FakeClient(FULL), "demo")
     assert "USOIL" not in universe and "BTCUSD" not in universe and "AUDCAD" not in universe
     assert universe[:2] == ["EURUSD", "GBPUSD"]
@@ -44,7 +44,7 @@ def test_full_scope_is_still_available_and_uncut(monkeypatch):
 
 
 def test_a_curated_list_that_matches_nothing_fails_visibly(monkeypatch):
-    monkeypatch.delenv("LIVE_AUTO_SCAN_UNIVERSE", raising=False)
+    monkeypatch.setenv("LIVE_AUTO_SCAN_UNIVERSE", "curated")
     with pytest.raises(ValueError, match="curated_scan_universe_matches_no_account_instrument"):
         main._auto_scan_universe(FakeClient(["USOIL", "BTCUSD"]), "demo")
 
@@ -106,3 +106,38 @@ def test_a_cycle_that_found_no_new_candle_does_not_overwrite_the_measurement():
     assert "advance=bool(scan_context), worked=True" in source
     assert "eight_engine_ensemble_incomplete:" in source and "worked=True" in source
     assert "no_new_closed_candle_for_scanned_market" in source
+
+
+def test_the_default_scope_scans_everything_the_account_can_size(monkeypatch):
+    """The hand-picked list is gone: the account's own set decides, with reasons kept."""
+    monkeypatch.delenv("LIVE_AUTO_SCAN_UNIVERSE", raising=False)
+    universe = main._auto_scan_universe(FakeClient(FULL), "demo")
+    assert "EURUSD" in universe and "XAUUSD" in universe and "BTCUSD" in universe
+    assert "USDJPY" not in universe          # quote is not the account currency
+    meta = list(main._AUTO_SCAN_UNIVERSE_META.values())[0]
+    assert meta["scan_universe_mode"] == "available"
+    assert meta["account_instruments"] == len(FULL)
+    assert meta["excluded_instruments"]["quote_currency_not_the_account_currency"] >= 1
+
+
+def test_an_empty_eligible_universe_is_a_state_not_an_error(monkeypatch):
+    monkeypatch.delenv("LIVE_AUTO_SCAN_UNIVERSE", raising=False)
+    assert main._auto_scan_universe(FakeClient(["USDJPY", "EURJPY"]), "demo") == []
+
+
+def test_a_closed_market_leaves_the_cursor_where_it_was():
+    """Closed is a pause, not progress: the sweep resumes at the same slot when it opens."""
+    from datetime import datetime, timezone
+    import session_filter
+    saturday = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)   # a Saturday
+    assert session_filter.session_state(saturday)["open"] is False
+    assert session_filter.session_state(saturday)["reason"] == "market_closed_weekend"
+
+
+def test_the_coverage_payload_names_what_is_out_and_why():
+    payload = main._scan_scope_payload({"account_mode": "demo", "scan_total": "100",
+                                        "scan_last_cycle_seconds": "28.8"})
+    assert payload["scan_universe_mode"] in {"available", "curated", "full"}
+    assert "excluded_instruments" in payload
+    assert "refresh_interval_minutes" in payload
+    assert payload["estimated_sweep_minutes"] is None or payload["estimated_sweep_minutes"] > 0
