@@ -2948,18 +2948,28 @@ def _auto_live_candles(client, instrument: str, timeframe: str, count: int = 512
     for previous, current in zip(out, out[1:]):
         if current.timestamp - previous.timestamp < seconds * 0.9:
             raise ValueError("exness_candle_timeframe_mismatch")
+    # Judge a hole against the instrument's own trading calendar. Metals are shut daily,
+    # so a two-hour hole in a one-hour series is the session, not missing data; a pair that
+    # trades continuously has no closed seconds and keeps the strict allowance.
+    import market_calendar
+    sessions = market_calendar.sessions_for(client, instrument)
     recent = out[-3:]
     for previous, current in zip(recent, recent[1:]):
         delta = current.timestamp - previous.timestamp
         if delta < seconds * 0.9:
             raise ValueError("exness_candle_timeframe_mismatch")
-        if delta > seconds * 1.5:
+        allowance = seconds * 1.5 + market_calendar.closed_seconds(
+            sessions, previous.timestamp, current.timestamp)
+        if delta > allowance:
             raise ValueError("exness_recent_candle_gap_detected")
     # A live feed lags a little. One extra interval of tolerance keeps a normal
     # delay, which was 31 seconds on the 5m feed, from skipping the pair, while a
-    # feed that has actually stopped is still refused.
+    # feed that has actually stopped is still refused. A break extends the allowance by
+    # exactly the closed time since that candle finished.
     age_after_close = now_ts - (out[-1].timestamp + seconds)
-    if age_after_close < -5 or age_after_close > seconds * 3:
+    age_allowance = seconds * 3 + market_calendar.closed_seconds(
+        sessions, out[-1].timestamp + seconds, now_ts)
+    if age_after_close < -5 or age_after_close > age_allowance:
         raise ValueError("exness_latest_closed_candle_is_stale")
     return out[-count:]
 
