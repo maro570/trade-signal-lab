@@ -100,3 +100,15 @@ def test_measuring_a_slot_stores_the_spread_against_the_strategy_stop(tmp_path):
     assert stored["spread_pct"] == pytest.approx(0.02)
     assert stored["stop_pct"] == 1.5
     assert stored["cost_per_r"] == 0.0133
+
+
+def test_a_seeded_pass_counts_as_its_own_session_hour(tmp_path):
+    path = tmp_path / "feed.sqlite3"
+    rows = [{"instrument": "EURUSD", "timeframe": "5m", "spread_pct": 0.3, "stop_pct": 1.0,
+             "samples": 3, "sampled_at": 1_800_000_000},
+            {"instrument": "PLNJPY", "timeframe": "1h", "spread_pct": None, "stop_pct": 1.0,
+             "samples": 0, "sampled_at": 1_800_000_000}]
+    assert cost_probe.seed(rows, path=path) == {"stored": 1, "skipped": 1}
+    profile = cost_probe.feed_profile(path=path)
+    assert list(profile) == ["EURUSD"]
+    assert profile["EURUSD"]["session_hours"] == 1

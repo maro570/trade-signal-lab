@@ -210,3 +210,28 @@ def feed_slot_profile(*, path: Path | None = None,
             "enough_hours": len(hours) >= min_hours,
         }
     return out
+
+
+def seed(rows: list[dict[str, Any]], *, path: Path | None = None) -> dict[str, int]:
+    """Load measurements taken outside the sweep, so a completed pass counts as a session hour.
+
+    A pass over every slot is real measurement, not an estimate: discarding it so the rule can
+    rediscover the same numbers over the next few hours would only spend hours scanning slots
+    already known not to pay. Rows carry their own sampling time, so a seeded pass lands in the
+    session hour it was actually taken in and the three-hour rule still means three hours.
+    """
+    stored = skipped = 0
+    for row in rows:
+        instrument = str(row.get("instrument") or "").strip().upper()
+        timeframe = str(row.get("timeframe") or "").strip()
+        if not instrument or not timeframe:
+            skipped += 1
+            continue
+        result = record(instrument, timeframe, spread_pct=row.get("spread_pct"),
+                        stop_pct=row.get("stop_pct"), samples=int(row.get("samples") or 0),
+                        sampled_at=row.get("sampled_at"), path=path)
+        if result is None:
+            skipped += 1
+        else:
+            stored += 1
+    return {"stored": stored, "skipped": skipped}
