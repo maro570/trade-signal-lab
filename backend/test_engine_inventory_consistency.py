@@ -64,7 +64,10 @@ def test_every_inventory_module_agrees_on_the_approved_engines():
     assert {row[0] for row in model_runtime_diagnostics.ACTIVE_EIGHT_ENGINE_ARTIFACTS} == approved
     assert set(engine_weight_learning.ENGINE_IDS) == approved
     assert set(forecast_monitor.APPROVED_ENGINE_IDS) == approved
-    assert len(eight_engine_runtime.ensemble_execution_order()) == EXPECTED_APPROVED_COUNT
+    assert len(eight_engine_runtime.ENGINE_IDS) == EXPECTED_APPROVED_COUNT
+    # The catalogue still holds every approved engine; the execution order holds the
+    # subset this container can run. test_engine_capacity_set owns that decision.
+    assert set(eight_engine_runtime.ensemble_execution_order()) <= set(eight_engine_runtime.ENGINE_IDS)
 
 
 def test_shipped_text_never_claims_a_count_other_than_the_approved_one():

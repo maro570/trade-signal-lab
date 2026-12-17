@@ -42,7 +42,9 @@ def _path() -> Path:
 
 
 def _defaults() -> dict[str, Any]:
-    return {"global": {"minimum_active_engines": len(ENGINE_IDS), "maximum_dispersion_pct": 2.0},
+    from eight_engine_runtime import CAPACITY_ENGINE_IDS
+    return {"global": {"minimum_active_engines": len(CAPACITY_ENGINE_IDS),
+                       "maximum_dispersion_pct": 2.0},
             "engines": {key: {"enabled": True, "weight": 1.0, "timeframes": list(TIMEFRAMES)}
                         for key in ENGINE_IDS}}
 

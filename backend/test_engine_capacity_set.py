@@ -1,0 +1,51 @@
+"""The ensemble must fit the container it runs in, not the other way round."""
+import os
+
+import eight_engine_runtime as runtime
+import engine_config_store
+
+CONTAINER_MB = 1561          # measured cgroup limit of the deployed container
+API_RESIDENT_MB = 150        # uvicorn with the app loaded, measured at ~118 MB RSS
+
+
+def guard_mb() -> int:
+    return int(os.getenv("TSL_ENGINE_MIN_HEADROOM_MB", "450"))
+
+
+def free_after(engine_id: str) -> int:
+    return CONTAINER_MB - runtime.ENGINE_PEAK_RSS_MB[engine_id] - API_RESIDENT_MB
+
+
+def test_the_runnable_set_fits_beside_the_api_and_the_guard():
+    worst = max(runtime.ENGINE_PEAK_RSS_MB[e] for e in runtime.CAPACITY_ENGINE_IDS)
+    assert CONTAINER_MB - worst - API_RESIDENT_MB >= guard_mb(), (
+        f"worst kept engine peaks at {worst} MB, which leaves "
+        f"{CONTAINER_MB - worst - API_RESIDENT_MB} MB, under the {guard_mb()} MB guard")
+
+
+def test_every_engine_left_out_breaks_the_rule_on_its_own():
+    dropped = [e for e in runtime.ENGINE_IDS if e not in runtime.CAPACITY_ENGINE_IDS]
+    assert dropped, "nothing was dropped, so this test is not testing the decision"
+    for engine_id in dropped:
+        assert free_after(engine_id) < guard_mb(), (
+            f"{engine_id} leaves {free_after(engine_id)} MB, so it could have been kept")
+
+
+def test_the_set_is_the_cheapest_engines_that_fit():
+    dropped = {e for e in runtime.ENGINE_IDS if e not in runtime.CAPACITY_ENGINE_IDS}
+    kept_worst = max(runtime.ENGINE_PEAK_RSS_MB[e] for e in runtime.CAPACITY_ENGINE_IDS)
+    for engine_id in dropped:
+        assert runtime.ENGINE_PEAK_RSS_MB[engine_id] >= kept_worst, (
+            f"{engine_id} is cheaper than a kept engine and was dropped anyway")
+
+
+def test_execution_order_runs_only_the_capacity_set_heaviest_first():
+    order = runtime.ensemble_execution_order()
+    assert set(order) == set(runtime.CAPACITY_ENGINE_IDS)
+    peaks = [runtime.ENGINE_PEAK_RSS_MB[e] for e in order]
+    assert peaks == sorted(peaks, reverse=True)
+
+
+def test_default_config_asks_for_exactly_the_engines_that_can_run():
+    defaults = engine_config_store._defaults()
+    assert defaults["global"]["minimum_active_engines"] == len(runtime.CAPACITY_ENGINE_IDS)
