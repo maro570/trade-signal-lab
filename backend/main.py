@@ -4153,18 +4153,39 @@ def _auto_live_cycle_for_active_account() -> dict:
                 # moment the candidate was built. A gross number can hide a spread that
                 # eats the whole move, so the ledger records the cost with its basis and
                 # leaves it unobserved rather than guessing when the quote is unavailable.
+                # The spread at the moment the candidate is built, from the broker's own bid
+                # and ask. The tick is the direct measurement; the candle form is a fallback.
+                # An unobserved cost is logged at error level and counted, because a net
+                # number computed from a missing cost is a gross number wearing a label.
+                cost = {"spread_pct": None, "commission_pct": None,
+                        "cost_pct": None, "basis": "unobserved"}
                 try:
                     import trade_cost
-                    quoted = client.read_candles(
-                        instrument, EXNESS_CANDLE_TIMEFRAMES[timeframe],
-                        (datetime.now(timezone.utc) - timedelta(seconds=interval * 3)).isoformat(),
-                        1, "both")
-                    cost = trade_cost.describe(
-                        spread_pct=trade_cost.spread_pct_from_candles(quoted, float(latest.close)))
+                    spread_pct = None
+                    try:
+                        tick = client.read_tick(instrument)
+                        bid, ask = float(tick["bid"]), float(tick["ask"])
+                        if bid > 0 and ask >= bid:
+                            spread_pct = (ask - bid) / bid * 100.0
+                    except Exception:
+                        spread_pct = None
+                    if spread_pct is None:
+                        quoted = client.read_candles(
+                            instrument, EXNESS_CANDLE_TIMEFRAMES[timeframe],
+                            (datetime.now(timezone.utc) - timedelta(seconds=interval * 3)).isoformat(),
+                            1, "both")
+                        spread_pct = trade_cost.spread_pct_from_candles(quoted, float(latest.close))
+                    if spread_pct is not None:
+                        cost = trade_cost.describe(spread_pct=spread_pct)
                 except Exception as exc:
-                    logging.warning("Candidate cost observation failed: %s", type(exc).__name__)
-                    cost = {"spread_pct": None, "commission_pct": None,
-                            "cost_pct": None, "basis": "unobserved"}
+                    logging.error("Candidate cost observation failed for %s: %s: %s",
+                                  instrument, type(exc).__name__, str(exc)[:160])
+                if cost.get("spread_pct") is None:
+                    auto_live.set_state(
+                        candidates_without_cost=int(st.get("candidates_without_cost", "0")) + 1)
+                    logging.error(
+                        "Candidate written with an unobserved cost (%s %s): its net result is "
+                        "unknown, not zero", instrument, timeframe)
                 import conviction
                 conviction_score = conviction.score(
                     forecast_pct=engine_report.get("median_return_pct"),
