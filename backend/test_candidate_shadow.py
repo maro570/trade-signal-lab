@@ -179,3 +179,45 @@ def test_an_old_row_settled_before_result_pct_existed_is_backfilled(tmp_path):
     assert reopened["stops_hit"] == 1
     assert reopened["average_result_pct"] is not None
     assert reopened["average_result_pct"] < 0
+
+
+def test_the_cost_is_recorded_with_the_candidate_and_taken_off_the_result(tmp_path):
+    """A gross move is not money until the spread comes off it."""
+    path = tmp_path / "shadow.sqlite3"
+    shadow.record(_candidate(), created_at=1100, path=path,
+                  cost={"spread_pct": 0.02, "commission_pct": None, "cost_pct": 0.02,
+                        "basis": "observed_spread_only"})
+    settled = shadow.resolve(instrument="EURUSD", timeframe="5m",
+                             candles=[_bar(1060, 1.0995, 1.0975, 1.0980)],
+                             now_epoch=1100, path=path)[0]
+    assert settled["result_pct"] > 0
+    summary = shadow.summary(path)
+    assert summary["net_sample"] == 1
+    assert summary["average_net_result_pct"] < summary["average_result_pct"]
+    assert summary["cost_basis"] == {"observed_spread_only": 1}
+
+
+def test_an_unobserved_cost_leaves_the_net_unknown_rather_than_free(tmp_path):
+    path = tmp_path / "shadow.sqlite3"
+    shadow.record(_candidate(), created_at=1100, path=path)
+    shadow.resolve(instrument="EURUSD", timeframe="5m",
+                   candles=[_bar(1060, 1.0995, 1.0975, 1.0980)], now_epoch=1100, path=path)
+    summary = shadow.summary(path)
+    assert summary["settled"] == 1
+    assert summary["average_result_pct"] is not None
+    assert summary["average_net_result_pct"] is None      # not the gross number relabelled
+    assert summary["net_sample"] == 0
+    assert summary["cost_basis"] == {"unobserved": 1}
+
+
+def test_a_cost_bigger_than_the_move_turns_a_win_into_a_loss(tmp_path):
+    path = tmp_path / "shadow.sqlite3"
+    shadow.record(_candidate(), created_at=1100, path=path,
+                  cost={"spread_pct": 0.5, "commission_pct": None, "cost_pct": 0.5,
+                        "basis": "observed_spread_only"})
+    shadow.resolve(instrument="EURUSD", timeframe="5m",
+                   candles=[_bar(1060, 1.0995, 1.0975, 1.0980)], now_epoch=1100, path=path)
+    summary = shadow.summary(path)
+    assert summary["targets_hit"] == 1
+    assert summary["average_result_pct"] > 0
+    assert summary["average_net_result_pct"] < 0

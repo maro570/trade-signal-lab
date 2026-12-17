@@ -3745,12 +3745,29 @@ def _auto_live_cycle_for_active_account() -> dict:
                     "status": str(ai_veto.get("status", "")),
                     "local": dict(ai_veto.get("local") or {}),
                 }
+                # What this trade costs, taken from the broker's own bid and ask at the
+                # moment the candidate was built. A gross number can hide a spread that
+                # eats the whole move, so the ledger records the cost with its basis and
+                # leaves it unobserved rather than guessing when the quote is unavailable.
+                try:
+                    import trade_cost
+                    quoted = client.read_candles(
+                        instrument, EXNESS_CANDLE_TIMEFRAMES[timeframe],
+                        (datetime.now(timezone.utc) - timedelta(seconds=interval * 3)).isoformat(),
+                        1, "both")
+                    cost = trade_cost.describe(
+                        spread_pct=trade_cost.spread_pct_from_candles(quoted, float(latest.close)))
+                except Exception as exc:
+                    logging.warning("Candidate cost observation failed: %s", type(exc).__name__)
+                    cost = {"spread_pct": None, "commission_pct": None,
+                            "cost_pct": None, "basis": "unobserved"}
                 try:
                     import candidate_shadow
                     candidate_shadow.record(
                         candidate, created_at=int(time.time()),
                         market_regime=str(strategy_report.get("market_regime", "")),
                         veto=ai_veto, local_veto=ai_veto.get("local"),
+                        cost=cost,
                     )
                 except Exception as exc:
                     logging.warning("Candidate shadow record failed: %s", type(exc).__name__)
