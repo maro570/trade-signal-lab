@@ -1,8 +1,10 @@
 from fastapi.testclient import TestClient
 
+import central_ai_controller
 import eight_engine_runtime
 import strategy_engine
 from main import app
+from engine_capacity import CAPACITY_ENGINE_IDS
 
 
 def _candles(count=512):
@@ -21,17 +23,16 @@ def _candles(count=512):
 
 def _engines(direction="BUY"):
     ids = (
-        "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
-        "toto_2_22m", "toto_2_4m", "tirex", "flowstate_r1",
+        CAPACITY_ENGINE_IDS
     )
     source = {"instrument": "EURUSD", "timeframe": "1m", "candle_timestamp": 1700000000,
               "candle_count": 512, "config_revision": 0, "finished_at": "2026-12-14T18:00:00+00:00"}
     return {
         "source": source,
         "execution": "research_only_no_orders_sent",
-        "engines_expected": 8,
-        "engines_succeeded": 8,
-        "minimum_active_engines": 8,
+        "engines_expected": len(CAPACITY_ENGINE_IDS),
+        "engines_succeeded": len(CAPACITY_ENGINE_IDS),
+        "minimum_active_engines": len(CAPACITY_ENGINE_IDS),
         "active_engine_ids": list(ids),
         "complete": True,
         "engines": [{"engine_id": name, "source": dict(source)} for name in ids],
@@ -74,11 +75,11 @@ def test_consensus_endpoint_integrates_both_layers_and_remains_research_only(mon
     body = response.json()
     assert body["consensus"]["direction"] == "BUY"
     assert body["consensus"]["consensus_status"] == "aligned_research_signal"
-    assert body["eight_engine_ensemble"]["engines_succeeded"] == 8
+    assert body["eight_engine_ensemble"]["engines_succeeded"] == len(CAPACITY_ENGINE_IDS)
     assert body["six_strategy_ensemble"]["market_regime"] == "trend"
     assert body["execution"] == "research_only_no_orders_sent"
     assert body["central_controller"]["controller"] == "central_ai_supervisor"
-    assert body["central_controller"]["engine_count"] == 8
+    assert body["central_controller"]["engine_count"] == len(central_ai_controller.engine_config_store.ENGINE_IDS)
     assert body["central_controller"]["strategy_count"] == 6
     assert body["central_controller"]["fusion_fail_closed"] is True
     assert body["central_controller"]["broker_execution"] is False

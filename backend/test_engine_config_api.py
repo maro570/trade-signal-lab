@@ -1,6 +1,7 @@
 from fastapi.testclient import TestClient
 import main
 import engine_config_store
+from engine_capacity import CAPACITY_ENGINE_IDS
 
 
 def test_engine_control_api_requires_admin_and_supports_rollback(tmp_path, monkeypatch):
@@ -11,17 +12,17 @@ def test_engine_control_api_requires_admin_and_supports_rollback(tmp_path, monke
     headers = {"X-Admin-Token": "e" * 40}
     config = client.get("/research/engine-config", headers=headers).json()
     payload = {"global": config["global"], "engines": config["engines"]}
-    payload["engines"]["chronos_2"]["weight"] = 1.5
+    payload["engines"][CAPACITY_ENGINE_IDS[0]]["weight"] = 1.5
     saved = client.put("/research/engine-config", headers=headers,
         json={**payload, "expected_revision": 0})
     assert saved.status_code == 200
     assert saved.json()["revision"] == 1
-    assert saved.json()["engines"]["chronos_2"]["weight"] == 1.5
+    assert saved.json()["engines"][CAPACITY_ENGINE_IDS[0]]["weight"] == 1.5
     rolled = client.post("/research/engine-config/rollback", headers=headers,
         json={"revision": 0, "expected_revision": 1})
     assert rolled.status_code == 200
     assert rolled.json()["revision"] == 2
-    assert rolled.json()["engines"]["chronos_2"]["weight"] == 1.0
+    assert rolled.json()["engines"][CAPACITY_ENGINE_IDS[0]]["weight"] == 1.0
     assert all(item["enabled"] is True for item in rolled.json()["engines"].values())
 
 
@@ -45,13 +46,13 @@ def test_engine_config_api_rejects_disabling_required_engine(tmp_path, monkeypat
     headers = {"X-Admin-Token": "d" * 40}
     config = client.get("/research/engine-config", headers=headers).json()
     payload = {"global": config["global"], "engines": config["engines"]}
-    payload["engines"]["chronos_2"]["enabled"] = False
+    payload["engines"][CAPACITY_ENGINE_IDS[0]]["enabled"] = False
     saved = client.put("/research/engine-config", headers=headers,
         json={**payload, "expected_revision": 0})
     assert saved.status_code == 422
     unchanged = client.get("/research/engine-config", headers=headers).json()
     assert unchanged["revision"] == 0
-    assert unchanged["engines"]["chronos_2"]["enabled"] is True
+    assert unchanged["engines"][CAPACITY_ENGINE_IDS[0]]["enabled"] is True
 
 
 def test_engine_config_api_rejects_zero_weight_for_required_engine(tmp_path, monkeypatch):
@@ -61,10 +62,10 @@ def test_engine_config_api_rejects_zero_weight_for_required_engine(tmp_path, mon
     headers = {"X-Admin-Token": "z" * 40}
     config = client.get("/research/engine-config", headers=headers).json()
     payload = {"global": config["global"], "engines": config["engines"]}
-    payload["engines"]["chronos_2"]["weight"] = 0.0
+    payload["engines"][CAPACITY_ENGINE_IDS[0]]["weight"] = 0.0
     saved = client.put("/research/engine-config", headers=headers,
         json={**payload, "expected_revision": 0})
     assert saved.status_code == 422
     unchanged = client.get("/research/engine-config", headers=headers).json()
     assert unchanged["revision"] == 0
-    assert unchanged["engines"]["chronos_2"]["weight"] == 1.0
+    assert unchanged["engines"][CAPACITY_ENGINE_IDS[0]]["weight"] == 1.0

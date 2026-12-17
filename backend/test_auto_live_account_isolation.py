@@ -144,7 +144,7 @@ def test_engine_and_strategy_configs_are_separate_by_account(monkeypatch, tmp_pa
         demo_strategy = strategy_config_store.get_config()
         changed_engine = {"global": demo_engine["global"], "engines": {
             key: dict(value) for key, value in demo_engine["engines"].items()}}
-        changed_engine["engines"]["chronos_2"]["weight"] = 1.25
+        changed_engine["engines"]["kronos_mini"]["weight"] = 1.25
         engine_config_store.save_config(changed_engine, demo_engine["revision"], "demo_test")
         changed_strategy = {"global": demo_strategy["global"], "strategies": {
             key: dict(value) for key, value in demo_strategy["strategies"].items()}}
@@ -154,13 +154,13 @@ def test_engine_and_strategy_configs_are_separate_by_account(monkeypatch, tmp_pa
     with engine_config_store.account_scope("real"), strategy_config_store.account_scope("real"):
         real_engine = engine_config_store.get_config()
         real_strategy = strategy_config_store.get_config()
-        assert real_engine["engines"]["chronos_2"]["weight"] == 1.0
+        assert real_engine["engines"]["kronos_mini"]["weight"] == 1.0
         assert real_strategy["strategies"]["macd_roc_momentum"]["weight"] == 1.0
         assert real_engine["revision"] == 0
         assert real_strategy["revision"] == 0
 
     with engine_config_store.account_scope("demo"), strategy_config_store.account_scope("demo"):
-        assert engine_config_store.get_config()["engines"]["chronos_2"]["weight"] == 1.25
+        assert engine_config_store.get_config()["engines"]["kronos_mini"]["weight"] == 1.25
         assert strategy_config_store.get_config()["strategies"]["macd_roc_momentum"]["weight"] == 1.2
 
 
@@ -170,7 +170,7 @@ def test_forward_forecast_evidence_is_account_attributed(monkeypatch, tmp_path):
     monkeypatch.setenv("TSL_RESEARCH_DB", str(tmp_path / "forecasts.sqlite3"))
     for mode in ("demo", "real"):
         row = forecast_monitor.record_forecast(
-            symbol="EURUSD", timeframe="5m", model="chronos_2",
+            symbol="EURUSD", timeframe="5m", model="kronos_mini",
             horizon_candles=1, origin_close=1.1, forecast_close=1.101,
             target_timestamp=1000, source_key=f"{mode}-unique-forecast",
             account_mode=mode, ensemble_complete=True)
@@ -193,21 +193,21 @@ def test_real_forward_engine_learning_never_consumes_demo_or_unknown_rows():
         origin = 1.1
         actual = 1.101 + index * 0.000001
         real_records.append({"account_mode": "real", "symbol": "EURUSD", "timeframe": "5m",
-            "horizon_candles": 1, "model": "chronos_2", "origin_close": origin,
+            "horizon_candles": 1, "model": "kronos_mini", "origin_close": origin,
             "forecast_close": actual, "actual_close": actual})
         real_records.append({"account_mode": "real", "symbol": "EURUSD", "timeframe": "5m",
             "horizon_candles": 1, "model": "granite_ttm_r2", "origin_close": origin,
             "forecast_close": actual + 0.01, "actual_close": actual})
     real_only_proposed, real_only_suggestions = suggest_engine_weights(real_records, config, 30, "real")
     assert any(item["action"].startswith("suggest_") for item in real_only_suggestions)
-    assert real_only_proposed["engines"]["chronos_2"]["weight"] > 1.0
+    assert real_only_proposed["engines"]["kronos_mini"]["weight"] > 1.0
 
     contaminants = []
     for mode in ("demo", "unknown"):
         for index in range(30):
             actual = 1.101 + index * 0.000001
             for model, forecast in (
-                ("chronos_2", actual - 0.01),
+                ("kronos_mini", actual - 0.01),
                 ("granite_ttm_r2", actual + 0.000001),
             ):
                 contaminants.append({
@@ -522,7 +522,7 @@ def test_central_research_does_not_calibrate_partial_engine_ensemble(monkeypatch
         "complete": False,
         "engines_expected": 7,
         "engines_succeeded": 7,
-        "engines": [{"engine_id": "chronos_2"}],
+        "engines": [{"engine_id": "kronos_mini"}],
         "failures": [{"engine_id": "tirex", "error": "memory_guard"}],
         "research_direction": "WAIT",
     }

@@ -7,6 +7,7 @@ from typing import Any
 # same moment it disappears from the ensemble, or a journaled sundial row would
 # raise KeyError here instead of being skipped.
 from engine_config_store import ENGINE_IDS
+from engine_capacity import CAPACITY_ENGINE_IDS
 
 
 def suggest_engine_weights(records: list[dict[str, Any]], current: dict[str, Any],
@@ -67,7 +68,9 @@ def suggest_engine_weights(records: list[dict[str, Any]], current: dict[str, Any
             samples[model].append((smape, directional, len(rows), len(directional_rows)))
 
     suggestions = []
-    for engine in ENGINE_IDS:
+    # Only the engines the container can run appear in the saved config, so suggestions
+    # are made for those. The approved catalogue is wider than the runnable set.
+    for engine in CAPACITY_ENGINE_IDS:
         groups = samples.get(engine, [])
         weight = float(current["engines"][engine]["weight"])
         if not groups:

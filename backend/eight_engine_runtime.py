@@ -61,7 +61,7 @@ _MEMORY_RECORD_STATE = {"path": "", "written": 0, "failed": 0,
                         "last_error": "", "last_failure_at": ""}
 
 def ensemble_execution_order() -> tuple[str, ...]:
-    """Engines in the order the batch runs them: largest measured peak first.
+    """The capacity set, in the order the batch runs them: largest measured peak first.
 
     The biggest engine gets the freshest container. Running it last left it with
     about 1300 MB of headroom where it needs closer to 1450, and it then produced
@@ -69,8 +69,11 @@ def ensemble_execution_order() -> tuple[str, ...]:
     preference: the table above decides it, and an engine with no measured peak
     sorts last so it cannot push a measured one later in the queue.
     """
-    return tuple(sorted(ENGINE_IDS,
+    return tuple(sorted(CAPACITY_ENGINE_IDS,
                         key=lambda engine_id: (-ENGINE_PEAK_RSS_MB.get(engine_id, 0), engine_id)))
+
+
+from engine_capacity import CAPACITY_ENGINE_IDS, capacity_subset  # noqa: F401 - re-exported
 
 
 def _validated_candles(candles: list[Any]) -> list[dict[str, Any]]:
@@ -345,8 +348,11 @@ def _run_eight_engine_ensemble_locked(candles: list[Any], timeframe: str,
               if rules.get(engine_id, {}).get("enabled", True)
               and timeframe in rules.get(engine_id, {}).get("timeframes", list(TIMEFRAMES))
               and float(rules.get(engine_id, {}).get("weight", 1.0)) > 0]
-    # The production contract is all eight approved engines; persisted legacy settings cannot weaken this gate.
-    minimum_active = len(ENGINE_IDS)
+    # The production contract is every engine in the capacity set, not every approved
+    # engine: the container cannot run the heavier ones beside the API, so the gate has
+    # to match what can actually run. Persisted legacy settings cannot weaken this gate,
+    # and they cannot widen it either - CAPACITY_ENGINE_IDS decides the set.
+    minimum_active = len(CAPACITY_ENGINE_IDS)
     outputs, failures, refused = [], [], []
     started = time.monotonic()
     source_base = {

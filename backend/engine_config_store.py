@@ -22,11 +22,11 @@ def account_scope(mode: str):
     finally:
         _ACCOUNT_MODE.reset(token)
 
-from timeframe_catalog import TIMEFRAMES as SUPPORTED_TIMEFRAMES
+from timeframe_catalog import TIMEFRAMES
+from engine_capacity import CAPACITY_ENGINE_IDS
 
 ENGINE_IDS = ("chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
               "toto_2_22m", "toto_2_4m", "tirex", "flowstate_r1")
-TIMEFRAMES = SUPPORTED_TIMEFRAMES
 
 
 def _path() -> Path:
@@ -42,9 +42,10 @@ def _path() -> Path:
 
 
 def _defaults() -> dict[str, Any]:
-    return {"global": {"minimum_active_engines": len(ENGINE_IDS), "maximum_dispersion_pct": 2.0},
+    return {"global": {"minimum_active_engines": len(CAPACITY_ENGINE_IDS),
+                       "maximum_dispersion_pct": 2.0},
             "engines": {key: {"enabled": True, "weight": 1.0, "timeframes": list(TIMEFRAMES)}
-                        for key in ENGINE_IDS}}
+                        for key in CAPACITY_ENGINE_IDS}}
 
 
 def _connect():
@@ -70,14 +71,15 @@ def _validate(payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("invalid_engine_global_config")
     minimum = g["minimum_active_engines"]
     dispersion = g["maximum_dispersion_pct"]
-    if isinstance(minimum, bool) or not isinstance(minimum, int) or minimum != len(ENGINE_IDS):
-        raise ValueError("minimum_active_engines_must_equal_8")
+    from eight_engine_runtime import CAPACITY_ENGINE_IDS
+    if isinstance(minimum, bool) or not isinstance(minimum, int) or minimum != len(CAPACITY_ENGINE_IDS):
+        raise ValueError("minimum_active_engines_must_equal_capacity_set")
     if isinstance(dispersion, bool) or not isinstance(dispersion, (int, float)) or not math.isfinite(dispersion) or not 0.1 <= dispersion <= 20:
         raise ValueError("maximum_dispersion_pct_invalid")
-    if not isinstance(engines, dict) or set(engines) != set(ENGINE_IDS):
+    if not isinstance(engines, dict) or set(engines) != set(CAPACITY_ENGINE_IDS):
         raise ValueError("all_eight_known_engines_required")
     clean = {"global": {"minimum_active_engines": minimum, "maximum_dispersion_pct": float(dispersion)}, "engines": {}}
-    for key in ENGINE_IDS:
+    for key in CAPACITY_ENGINE_IDS:
         row = engines[key]
         if not isinstance(row, dict) or set(row) != {"enabled", "weight", "timeframes"}:
             raise ValueError("invalid_engine_fields:" + key)
@@ -111,12 +113,12 @@ def get_config() -> dict[str, Any]:
         retired_engines = False
         seeded_engines = False
         global_rules = raw.get("global")
-        if isinstance(global_rules, dict) and global_rules.get("minimum_active_engines") != len(ENGINE_IDS):
+        if isinstance(global_rules, dict) and global_rules.get("minimum_active_engines") != len(CAPACITY_ENGINE_IDS):
             # A row written when fewer engines existed can carry a lower gate. The
             # runtime and decision_fusion both require every engine to take part, and
             # save_config refuses anything but that count, so a legacy row can never be
             # saved again until it is migrated here.
-            global_rules["minimum_active_engines"] = len(ENGINE_IDS)
+            global_rules["minimum_active_engines"] = len(CAPACITY_ENGINE_IDS)
             changed = True
             migrated_minimum = True
         stored_engines = raw.get("engines")
@@ -125,7 +127,7 @@ def get_config() -> dict[str, Any]:
             # (sundial_base_128m was excluded). Drop it here so the row stays
             # readable and the next save passes the inventory check instead of
             # failing on a mismatch no caller can fix from the API.
-            for retired in [key for key in stored_engines if key not in ENGINE_IDS]:
+            for retired in [key for key in stored_engines if key not in CAPACITY_ENGINE_IDS]:
                 stored_engines.pop(retired, None)
                 changed = True
                 retired_engines = True
@@ -133,7 +135,7 @@ def get_config() -> dict[str, Any]:
             # absent from it. Seed it with defaults here, because the validator
             # requires the full inventory, so without this the row can never be
             # saved again and the app cannot show or edit the new engine.
-            for engine_id in ENGINE_IDS:
+            for engine_id in CAPACITY_ENGINE_IDS:
                 if engine_id not in stored_engines:
                     stored_engines[engine_id] = {
                         "enabled": True, "weight": 1.0,
@@ -158,7 +160,7 @@ def get_config() -> dict[str, Any]:
             now = datetime.now(timezone.utc).isoformat()
             encoded = json.dumps(raw, sort_keys=True, allow_nan=False)
             reasons = [name for name, happened in (
-                ("minimum_active_engines_migrated_to_eight", migrated_minimum),
+                ("minimum_active_engines_migrated_to_capacity_set", migrated_minimum),
                 ("retired_engines_removed_from_config", retired_engines),
                 ("approved_engine_seeded_into_config", seeded_engines),
             ) if happened] or ["timeframe_scope_sync_to_catalog"]

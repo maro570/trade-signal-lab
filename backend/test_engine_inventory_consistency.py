@@ -17,6 +17,7 @@ import engine_weight_learning
 import forecast_monitor
 import model_registry
 import model_runtime_diagnostics
+from engine_capacity import CAPACITY_ENGINE_IDS
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 # Stated explicitly so adding or removing an engine is a deliberate edit here too.
@@ -64,7 +65,10 @@ def test_every_inventory_module_agrees_on_the_approved_engines():
     assert {row[0] for row in model_runtime_diagnostics.ACTIVE_EIGHT_ENGINE_ARTIFACTS} == approved
     assert set(engine_weight_learning.ENGINE_IDS) == approved
     assert set(forecast_monitor.APPROVED_ENGINE_IDS) == approved
-    assert len(eight_engine_runtime.ensemble_execution_order()) == EXPECTED_APPROVED_COUNT
+    assert len(eight_engine_runtime.ENGINE_IDS) == EXPECTED_APPROVED_COUNT
+    # The catalogue still holds every approved engine; the execution order holds the
+    # subset this container can run. test_engine_capacity_set owns that decision.
+    assert set(eight_engine_runtime.ensemble_execution_order()) <= set(eight_engine_runtime.ENGINE_IDS)
 
 
 def test_shipped_text_never_claims_a_count_other_than_the_approved_one():
@@ -128,6 +132,6 @@ def test_incomplete_ensemble_payloads_carry_the_approved_engine_count(tmp_path, 
         symbol="EURUSD", timeframe="5m", candles=candles, account_mode="demo")
 
     assert body["consensus"]["direction"] == "WAIT"
-    assert body["consensus"]["engines_expected"] == EXPECTED_APPROVED_COUNT
-    assert body["forward_calibration_journal"]["engines_expected"] == EXPECTED_APPROVED_COUNT
+    assert body["consensus"]["engines_expected"] == len(CAPACITY_ENGINE_IDS)
+    assert body["forward_calibration_journal"]["engines_expected"] == len(CAPACITY_ENGINE_IDS)
     assert body["forward_calibration_journal"]["reason"] == "incomplete_eight_engine_ensemble"

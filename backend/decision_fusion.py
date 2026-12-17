@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 from timeframe_catalog import TIMEFRAMES
+from engine_capacity import CAPACITY_ENGINE_IDS
 
 
 DIRECTIONS = {"BUY", "SELL"}
@@ -45,20 +46,20 @@ def fuse_research_decisions(engine_report: dict[str, Any],
     )
     expected_count = engine_report.get("engines_expected")
     active_ids = engine_report.get("active_engine_ids", reported_ids)
-    minimum_active = engine_report.get("minimum_active_engines", len(APPROVED_ENGINE_IDS))
+    minimum_active = engine_report.get("minimum_active_engines", len(CAPACITY_ENGINE_IDS))
     engine_inventory_valid = (
         isinstance(engine_rows, list)
         and isinstance(expected_count, int) and not isinstance(expected_count, bool)
         and isinstance(minimum_active, int) and not isinstance(minimum_active, bool)
-        and minimum_active == len(APPROVED_ENGINE_IDS)
-        and expected_count == len(APPROVED_ENGINE_IDS)
-        and len(engine_rows) == len(APPROVED_ENGINE_IDS)
-        and len(reported_ids) == len(APPROVED_ENGINE_IDS)
-        and isinstance(active_ids, list) and len(active_ids) == len(APPROVED_ENGINE_IDS)
+        and minimum_active == len(CAPACITY_ENGINE_IDS)
+        and expected_count == len(CAPACITY_ENGINE_IDS)
+        and len(engine_rows) == len(CAPACITY_ENGINE_IDS)
+        and len(reported_ids) == len(CAPACITY_ENGINE_IDS)
+        and isinstance(active_ids, list) and len(active_ids) == len(CAPACITY_ENGINE_IDS)
         and all(isinstance(engine_id, str) for engine_id in active_ids)
         and all(isinstance(engine_id, str) for engine_id in reported_ids)
-        and set(reported_ids) == APPROVED_ENGINE_IDS
-        and set(active_ids) == APPROVED_ENGINE_IDS
+        and set(reported_ids) == set(CAPACITY_ENGINE_IDS)
+        and set(active_ids) == set(CAPACITY_ENGINE_IDS)
         and row_sources_valid
     )
     engine_complete = (
