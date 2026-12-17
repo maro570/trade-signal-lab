@@ -342,12 +342,36 @@ def test_a_slot_with_no_strategy_direction_is_evaluated_without_the_ensemble(tmp
     looking".
     """
     main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="WAIT")
+    # One WAIT slot in twenty is deliberately re-run through the ensemble so the
+    # calibration journal keeps filling. Which slot falls in that share is decided by a
+    # hash of the slot and the candle timestamp, and these fixtures stamp their candles
+    # from the wall clock, so without pinning the sampler this test fails about one run
+    # in twenty for a reason that has nothing to do with the pre-filter.
+    import scan_scheduler
+    monkeypatch.setattr(scan_scheduler, "wait_sample_decision",
+                        lambda *a, **k: {"sample": False, "rate": 0.0, "fraction": None})
     al.select_account("real")
     al.set_state(armed="1", instrument="EURUSD", timeframe="5m")
     result = main._auto_live_cycle()
     assert calls["engine"] == 0
     assert result["decision"] == "WAIT"
     assert "evaluated_no_strategy_signal" in str(result.get("reason", ""))
+
+
+def test_a_sampled_wait_slot_runs_the_ensemble_for_the_journal_only(tmp_path, monkeypatch):
+    """The twentieth-of-the-cost pass records a forecast and never becomes a candidate."""
+    main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="WAIT")
+    import scan_scheduler
+    monkeypatch.setattr(scan_scheduler, "wait_sample_decision",
+                        lambda *a, **k: {"sample": True, "rate": 0.05, "fraction": 0.01})
+    al.select_account("real")
+    al.set_state(armed="1", instrument="EURUSD", timeframe="5m")
+    result = main._auto_live_cycle()
+    assert calls["engine"] == 1
+    assert result["decision"] == "WAIT"
+    assert not result.get("candidate")
+    assert al.get_state().get("pending_candidate") in (None, "")
+    assert int(al.get_state().get("scan_wait_forecast_sampled", "0")) == 1
 
 
 def test_auto_cycle_passes_selected_account_engine_weights_to_ensemble(tmp_path, monkeypatch):
