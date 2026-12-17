@@ -3838,6 +3838,24 @@ def _demo_auto_approval(account_mode: str) -> bool:
     return os.getenv("LIVE_AUTO_DEMO_AUTO_APPROVE", "true").strip().lower() == "true"
 
 
+def _may_execute_without_human(account_mode: str, state: dict) -> bool:
+    """Whether this account may place a candidate with nobody approving it.
+
+    Demo only, and never the real book. `require_trade_approval=0` plus unattended orders used
+    to execute a real candidate, which contradicted the promise that the real account stays
+    manual: two settings that were each reasonable alone added up to an unattended real book.
+    The unattended branch is now routed through the same mode-aware gate, so those two settings
+    can only ever mean "the demo does not need a person". An unattended real book would have to
+    be written deliberately and reviewed on its own.
+    """
+    if str(account_mode or "").strip().lower() != "demo":
+        return False
+    if _demo_auto_approval(account_mode):
+        return True
+    return (str(state.get("require_trade_approval", "1")) == "0"
+            and os.getenv("LIVE_AUTO_UNATTENDED_ORDERS_ENABLED", "false").strip().lower() == "true")
+
+
 def _auto_live_cycle() -> dict:
     """Run one serialized account cycle with matching isolated engine and strategy settings."""
     from contextlib import ExitStack
@@ -4539,9 +4557,7 @@ def _auto_live_cycle_for_active_account() -> dict:
                     # replacing what he is looking at or freezing the scan behind it.
                     return done("SIGNAL_CANDIDATE", "candidate_recorded_pending_one_exists",
                                 candle_ts, advance=bool(scan_context))
-                unattended_enabled = os.getenv("LIVE_AUTO_UNATTENDED_ORDERS_ENABLED", "false").strip().lower() == "true"
-                if (not _demo_auto_approval(mode)
-                        and (st.get("require_trade_approval", "1") == "1" or not unattended_enabled)):
+                if not _may_execute_without_human(mode, st):
                     auto_live.set_state(
                         pending_candidate=json.dumps(candidate, separators=(",", ":"), ensure_ascii=False),
                         pending_expires_at=candidate["expires_at"],
@@ -4572,10 +4588,7 @@ def _auto_live_cycle_for_active_account() -> dict:
             except Exception as exc:
                 # A shadow record is evidence, never a gate: it can never stop a cycle.
                 logging.warning("Candidate shadow record failed: %s", type(exc).__name__)
-            unattended_enabled = os.getenv("LIVE_AUTO_UNATTENDED_ORDERS_ENABLED", "false").strip().lower() == "true"
-            auto_approved = _demo_auto_approval(mode)
-            if not research_only and (auto_approved or (
-                    st.get("require_trade_approval", "1") == "0" and unattended_enabled)):
+            if not research_only and _may_execute_without_human(mode, st):
                 try:
                     broker_result = _auto_live_execute_candidate(candidate)
                 except Exception as exc:
