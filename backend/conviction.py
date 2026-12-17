@@ -31,18 +31,35 @@ CONFLUENCE_FLOOR = 3.0
 MIN_SETTLED_FOR_LEARNED_THRESHOLD = 30
 
 
+def _observed_cost(cost_pct: Any) -> float:
+    """The instrument's own observed cost, or zero when it was never observed."""
+    try:
+        value = abs(float(cost_pct))
+    except (TypeError, ValueError):
+        return 0.0
+    return value if value == value else 0.0
+
+
 def _clamp(value: float) -> float:
     return 0.0 if value < 0.0 else 1.0 if value > 1.0 else value
 
 
 def score(*, forecast_pct: Any, atr_pct: Any, strategy_score: Any,
-          confluence_floor: float = CONFLUENCE_FLOOR) -> float | None:
+          confluence_floor: float = CONFLUENCE_FLOOR,
+          cost_pct: Any = None) -> float | None:
     """0 to 1, or None when the inputs cannot support a number.
 
     Two terms, both measured from what the ensemble and the confluence already produce:
     how large the forecast is against the instrument's own ATR, and how far the confluence
     sat above the floor it had to clear. None is not zero: an unmeasured candidate has no
     score, and pretending it scored zero would quietly rank it last.
+
+    `cost_pct` is what this instrument actually costs to trade, observed from its own bid
+    and ask. It is subtracted from the forecast before the magnitude term, because a move
+    that the spread eats is not magnitude. Passing it is not optional in the live path:
+    XAGUSD observed 0.0396% on the same 1m frame where AUDJPY observed 0.0106%, so a
+    single shared cost assumption is wrong for at least one of them. When it is None the
+    score is the gross one and `describe` says so rather than assuming a cost.
     """
     try:
         forecast = abs(float(forecast_pct))
@@ -54,7 +71,8 @@ def score(*, forecast_pct: Any, atr_pct: Any, strategy_score: Any,
         return None                                  # NaN
     if atr <= 0.0:
         return None
-    magnitude = _clamp((forecast / atr) / MAGNITUDE_SATURATION)
+    cost = _observed_cost(cost_pct)
+    magnitude = _clamp(((forecast - cost) / atr) / MAGNITUDE_SATURATION)
     margin = _clamp((confluence - float(confluence_floor)) / max(1.0, float(confluence_floor)))
     return round(MAGNITUDE_WEIGHT * magnitude + MARGIN_WEIGHT * margin, 6)
 
@@ -149,3 +167,24 @@ def learned_threshold(settled: list[dict[str, Any]], *, minimum_settled: int | N
     return {"learned": True, "threshold": round(float(ordered[cut - 1]["conviction"]), 6),
             "settled": len(ordered), "required": max(1, floor), "top_share": top_share,
             "reason": "learned_from_settled_rows"}
+
+
+def describe(*, forecast_pct: Any, atr_pct: Any, strategy_score: Any,
+             confluence_floor: float = CONFLUENCE_FLOOR,
+             cost_pct: Any = None) -> dict[str, Any]:
+    """The score with the inputs it was made from, so the ledger can show the arithmetic.
+
+    Gross and net are both recorded: a candidate whose cost ate most of its forecast should
+    be visible as that, not as a mysteriously low score.
+    """
+    score_value = score(forecast_pct=forecast_pct, atr_pct=atr_pct,
+                        strategy_score=strategy_score, confluence_floor=confluence_floor,
+                        cost_pct=cost_pct)
+    try:
+        gross = abs(float(forecast_pct))
+    except (TypeError, ValueError):
+        gross = None
+    cost = _observed_cost(cost_pct)
+    return {"score": score_value, "forecast_pct": gross, "cost_pct": cost,
+            "net_forecast_pct": None if gross is None else round(max(0.0, gross - cost), 6),
+            "cost_applied": cost_pct is not None and cost > 0.0}

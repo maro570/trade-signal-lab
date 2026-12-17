@@ -4189,10 +4189,19 @@ def _auto_live_cycle_for_active_account() -> dict:
                         "Candidate written with an unobserved cost (%s %s): its net result is "
                         "unknown, not zero", instrument, timeframe)
                 import conviction
-                conviction_score = conviction.score(
+                # Net of what this instrument actually costs to trade: the spread observed
+                # above, for this symbol, at this moment. Silver's observed spread runs about
+                # four times a yen pair's on the same frame, so a shared constant would be
+                # wrong for one of them.
+                conviction_detail = conviction.describe(
                     forecast_pct=engine_report.get("median_return_pct"),
                     atr_pct=strategy_report.get("atr_pct"),
-                    strategy_score=strategy_report.get("score"))
+                    strategy_score=strategy_report.get("score"),
+                    cost_pct=cost.get("cost_pct"))
+                conviction_score = conviction_detail["score"]
+                candidate["conviction_cost_pct"] = conviction_detail["cost_pct"]
+                candidate["conviction_net_forecast_pct"] = conviction_detail["net_forecast_pct"]
+                candidate["conviction_cost_applied"] = conviction_detail["cost_applied"]
                 # The loss brakes, before anything is emitted: a run of stop-outs, a bad day
                 # or a symbol that just closed blocks a new entry. Exits are never checked
                 # here - the position supervisor owns those and cannot be blocked by this.
