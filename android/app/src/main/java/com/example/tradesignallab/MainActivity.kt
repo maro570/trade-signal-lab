@@ -514,11 +514,6 @@ private fun TradeDashboard() {
                     prefs.edit().putBoolean("live_auto_monitor_enabled", true)
                         .putBoolean("live_scan_all_assets", scanAllAssets).apply()
                     TradeOpportunityService.start(context)
-                    val notificationBody = if (liveResearchOnly)
-                        "وضع بحث فقط؛ لا توجد أوامر تداول. السبب: ${liveExecutionBlocker.ifBlank { "بوابة التنفيذ غير مستوفاة" }}"
-                    else if (realAutoExecuteWithoutApproval) "التنفيذ تلقائي للفرص المؤهلة بعد اجتياز جميع فحوص الخادم."
-                    else "كل صفقة تنتظر موافقتك قبل إرسالها."
-                    postLiveTradingNotification(context, "حالة المحرك · $accountLabel", notificationBody)
                 }
             }.onFailure { error ->
                 liveStatusText = when {
@@ -867,51 +862,11 @@ private fun TradeDashboard() {
                             }
                             diagnosis.onSuccess { result ->
                                 newestId = result.optString("event_id").ifBlank { newestId }
-                                val reply = result.optString("reply").take(900)
-                                if (reply.isNotBlank()) {
-                                    postAISupervisorEventNotification(
-                                        context, "local-ai-error-diagnosis:$newestId",
-                                        "تشخيص خطأ بواسطة العقل المحلي", reply
-                                    )
-                                }
                             }
                         }
-                        // Notify for every new actionable journal event. Periodic server-health
-                        // heartbeats are intentionally excluded to avoid a notification every minute.
-                        // Deliver oldest-first and do not silently discard bursts of learning/review events.
-                        fresh.asReversed().filter { it.optString("event_type") != "server_health" }
-                            .takeLast(40).forEach { item ->
-                                val kind = item.optString("event_type")
-                                val data = item.optJSONObject("payload") ?: JSONObject()
-                                val details = data.optJSONObject("details") ?: JSONObject()
-                                val component = data.optString("component")
-                                val account = when (item.optString("account_mode")) {
-                                    "demo" -> "التجريبي"
-                                    "real" -> "الحقيقي"
-                                    else -> "النظام"
-                                }
-                                val summary = details.optString("summary").ifBlank {
-                                    details.optString("findings").ifBlank {
-                                        data.optString("reason").ifBlank {
-                                            data.optString("status").ifBlank { "تم تسجيل حدث جديد." }
-                                        }
-                                    }
-                                }
-                                val title = when {
-                                    component.startsWith("local_ai_") -> "العقل المحلي • $account"
-                                    kind == "risk_gate" -> "تنبيه بوابة المخاطر • $account"
-                                    kind == "engine_health" -> "حالة المحركات • $account"
-                                    kind == "analysis" -> "نتيجة تحليل جديدة • $account"
-                                    kind == "exception" -> "خطأ يحتاج المراجعة • $account"
-                                    kind == "reconciliation" -> "مراجعة سجل الصفقات • $account"
-                                    kind == "execution_status" -> "تحديث حالة التشغيل • $account"
-                                    kind == "ai_review" -> "مراجعة الذكاء الاصطناعي • $account"
-                                    else -> "تحديث Trade Signal Lab • $account"
-                                }
-                                postAISupervisorEventNotification(
-                                    context, item.optString("event_id"), title, summary
-                                )
-                            }
+                        // The supervisor's events stay recorded and readable in the app; they are
+                        // no longer pushed. The only notification besides the status line is the
+                        // one that asks him to decide on a trade.
                         if (newestId.isNotBlank()) statePrefs.edit().putString("last_ai_supervisor_notification_event", newestId).apply()
                     }
                 }
@@ -1249,11 +1204,7 @@ private fun TradeDashboard() {
             connectionProbeDone = true
             result.onSuccess { latency ->
                 connectionNeedsFix = false
-                val hadConnectionState = prefs.contains("last_server_connected")
-                val wasConnected = prefs.getBoolean("last_server_connected", false)
                 serverConnected = true
-                prefs.edit().putBoolean("blitz_wake_notification_shown", false).apply()
-                if (!hadConnectionState || !wasConnected) postConnectionNotification(context, true)
                 prefs.edit().putBoolean("last_server_connected", true).apply()
                 connectionNotificationState = true
                 serverLatencyMs = latency
@@ -1274,7 +1225,6 @@ private fun TradeDashboard() {
                     serverStatusTitle = "جارٍ تجهيز الخادم"
                     serverStatusDetail = BlitzSleepGate.USER_MESSAGE
                 }
-                if (prefs.getBoolean("last_server_connected", false)) postConnectionNotification(context, false)
                 prefs.edit().putBoolean("last_server_connected", false).apply()
                 if (connectionNotificationState != null) connectionNotificationState = false
                 serverConnected = false
@@ -1361,13 +1311,6 @@ private fun TradeDashboard() {
                         ).apply()
                     }
 
-                    if (previous >= 0 && orders > previous) {
-                        postLiveTradingNotification(
-                            context,
-                            "تم قبول طلب تداول من Exness",
-                            "الحساب: ${if (mode == "real") "حقيقي" else "تجريبي"} • ${status.optString("instrument")} • راجع حالة التنفيذ النهائية في Exness."
-                        )
-                    }
                     if (mode in setOf("demo", "real")) {
                         prefs.edit().putInt(orderCounterKey, orders).apply()
                     }
@@ -1501,6 +1444,54 @@ private fun TradeDashboard() {
             val activeCurrency = activeSnapshot?.optString("currency")
                 ?.takeIf { it.isNotBlank() }
                 ?: liveAccountCurrency.takeIf { it.isNotBlank() && it != "—" }
+            // One decision path for the approval card, wherever he taps it: the home screen or
+            // the pending tab of the trades screen.
+            val approvePendingCandidate: () -> Unit = {
+                val candidate = pendingTradeCandidate
+                if (candidate != null && !tradeDecisionBusy) {
+                    tradeDecisionBusy = true
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) { runCatching {
+                            TradeApiClient.setApiToken(backendApiToken)
+                            TradeApiClient.autoLiveApprove(
+                                baseUrl, liveConfirmToken,
+                                candidate.optString("candidate_id"),
+                                CandidateAccountMode.resolve(candidate.optString("account_mode"), liveAccountMode),
+                            )
+                        } }
+                        result.onSuccess {
+                            pendingTradeCandidate = null
+                            pendingTradeMessage = "تم إرسال الموافقة إلى الخادم؛ راجع سجل التنفيذ."
+                        }.onFailure {
+                            pendingTradeMessage = "تعذرت الموافقة: " + (it.message ?: "خطأ اتصال")
+                        }
+                        tradeDecisionBusy = false
+                    }
+                }
+            }
+            val rejectPendingCandidate: () -> Unit = {
+                val candidate = pendingTradeCandidate
+                if (candidate != null && !tradeDecisionBusy) {
+                    tradeDecisionBusy = true
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) { runCatching {
+                            TradeApiClient.setApiToken(backendApiToken)
+                            TradeApiClient.autoLiveReject(
+                                baseUrl,
+                                candidate.optString("candidate_id"),
+                                CandidateAccountMode.resolve(candidate.optString("account_mode"), liveAccountMode),
+                            )
+                        } }
+                        result.onSuccess {
+                            pendingTradeCandidate = null
+                            pendingTradeMessage = "تم رفض الفرصة؛ لم يُرسل أي أمر."
+                        }.onFailure {
+                            pendingTradeMessage = "تعذر الرفض: " + (it.message ?: "خطأ اتصال")
+                        }
+                        tradeDecisionBusy = false
+                    }
+                }
+            }
             when {
                 activeScreen == "ai" -> TslChatScreen(
                     messages = aiChatMessages,
@@ -1574,52 +1565,8 @@ private fun TradeDashboard() {
                         tradesCount = brokerDealItems.size.takeIf { it > 0 },
                         chatUnread = 0,
                         sleepNote = serverStatusDetail.ifBlank { "الاتصال بيتفحص تلقائيًا." },
-                        onApprove = {
-                            val candidate = pendingTradeCandidate
-                            if (candidate != null && !tradeDecisionBusy) {
-                                tradeDecisionBusy = true
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) { runCatching {
-                                        TradeApiClient.setApiToken(backendApiToken)
-                                        TradeApiClient.autoLiveApprove(
-                                            baseUrl, liveConfirmToken,
-                                            candidate.optString("candidate_id"),
-                                            CandidateAccountMode.resolve(candidate.optString("account_mode"), liveAccountMode),
-                                        )
-                                    } }
-                                    result.onSuccess {
-                                        pendingTradeCandidate = null
-                                        pendingTradeMessage = "تم إرسال الموافقة إلى الخادم؛ راجع سجل التنفيذ."
-                                    }.onFailure {
-                                        pendingTradeMessage = "تعذرت الموافقة: " + (it.message ?: "خطأ اتصال")
-                                    }
-                                    tradeDecisionBusy = false
-                                }
-                            }
-                        },
-                        onReject = {
-                            val candidate = pendingTradeCandidate
-                            if (candidate != null && !tradeDecisionBusy) {
-                                tradeDecisionBusy = true
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) { runCatching {
-                                        TradeApiClient.setApiToken(backendApiToken)
-                                        TradeApiClient.autoLiveReject(
-                                            baseUrl,
-                                            candidate.optString("candidate_id"),
-                                            CandidateAccountMode.resolve(candidate.optString("account_mode"), liveAccountMode),
-                                        )
-                                    } }
-                                    result.onSuccess {
-                                        pendingTradeCandidate = null
-                                        pendingTradeMessage = "تم رفض الفرصة؛ لم يُرسل أي أمر."
-                                    }.onFailure {
-                                        pendingTradeMessage = "تعذر الرفض: " + (it.message ?: "خطأ اتصال")
-                                    }
-                                    tradeDecisionBusy = false
-                                }
-                            }
-                        },
+                        onApprove = approvePendingCandidate,
+                        onReject = rejectPendingCandidate,
                         onOpenTrades = { activeScreen = "trades" },
                         onOpenPerformance = { activeScreen = "stats" },
                         onOpenChat = { activeScreen = "ai" },
@@ -1650,6 +1597,11 @@ private fun TradeDashboard() {
                     accountMode = liveAccountMode,
                     snapshot = activeSnapshot,
                     pendingCount = if (pendingTradeCandidate != null) 1 else 0,
+                    pendingCandidate = pendingTradeCandidate,
+                    pendingNotice = pendingTradeMessage,
+                    pendingBusy = tradeDecisionBusy,
+                    onApprovePending = approvePendingCandidate,
+                    onRejectPending = rejectPendingCandidate,
                     openPositions = (0 until (activeSnapshot?.optJSONArray("open_positions")?.length() ?: 0))
                         .mapNotNull { activeSnapshot?.optJSONArray("open_positions")?.optJSONObject(it) },
                     closedItems = brokerDealItems,
@@ -2272,83 +2224,15 @@ private fun tradeAppPendingIntent(context: Context): PendingIntent {
     )
 }
 
-private fun ensureTradeNotificationsChannel(context: Context) {
-    val manager = context.getSystemService(NotificationManager::class.java)
-    val channel = NotificationChannel("tsl_events", "حالة النظام والصفقات", NotificationManager.IMPORTANCE_HIGH).apply {
-        description = "إشعارات الاتصال وفتح وإغلاق الصفقات فقط"
-        enableVibration(true)
-    }
-    manager.createNotificationChannel(channel)
-}
 
 private const val NOTIFICATION_PERMISSION_REQUEST = 4101
 
 private fun canPostTradeNotifications(context: Context): Boolean =
     Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
-fun postServerWakeRequiredNotification(context: Context, baseUrl: String) {
-    val statePrefs = context.getSharedPreferences("trade_signal_settings", Context.MODE_PRIVATE)
-    if (statePrefs.getBoolean("blitz_wake_notification_shown", false)) return
-    if (!canPostTradeNotifications(context)) return
-    statePrefs.edit().putBoolean("blitz_wake_notification_shown", true).apply()
-    ensureTradeNotificationsChannel(context)
-    val wakeUri = android.net.Uri.parse(baseUrl.trim().trimEnd('/') + "/health")
-    val wakeIntent = Intent(Intent.ACTION_VIEW, wakeUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    val pending = PendingIntent.getActivity(context, 7303, wakeIntent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-    val notification = NotificationCompat.Builder(context, "tsl_events")
-        .setSmallIcon(android.R.drawable.stat_notify_sync)
-        .setContentTitle("خادم Blitz يحتاج إلى إيقاظ")
-        .setContentText("اضغط لفتح صفحة الخادم في المتصفح. سيستأنف التطبيق الفحص تلقائيًا بعد عودته.")
-        .setStyle(NotificationCompat.BigTextStyle().bigText("خطة Blitz الحالية لا تسمح بإيقاظ الخادم بطلب برمجي. افتح صفحة الصحة في المتصفح، وسيواصل التطبيق التحقق من الجاهزية."))
-        .setContentIntent(pending).setAutoCancel(true).setPriority(NotificationCompat.PRIORITY_HIGH).build()
-    context.getSystemService(NotificationManager::class.java).notify(7303, notification)
-}
 
-fun postConnectionNotification(context: Context, connected: Boolean) {
-    if (!canPostTradeNotifications(context)) return
-    ensureTradeNotificationsChannel(context)
-    val manager = context.getSystemService(NotificationManager::class.java)
-    val title = if (connected) "تم الاتصال بالخادم" else "انقطع الاتصال بالخادم"
-    val body = if (connected) "عاد الاتصال بمحرك Trade Signal Lab." else "فقد التطبيق الاتصال بمحرك Trade Signal Lab. تم تعليق الاعتماد على بيانات السوق حتى عودة الاتصال."
-    val notification = NotificationCompat.Builder(context, "tsl_events")
-        .setSmallIcon(android.R.drawable.stat_notify_sync)
-        .setContentTitle(title).setContentText(body).setContentIntent(tradeAppPendingIntent(context)).setAutoCancel(true)
-        .setPriority(NotificationCompat.PRIORITY_HIGH).build()
-    manager.notify(7302, notification)
-}
 
-fun postLiveTradingNotification(context: Context, title: String, body: String) {
-    if (!canPostTradeNotifications(context)) return
-    ensureTradeNotificationsChannel(context)
-    val notification = NotificationCompat.Builder(context, "tsl_events")
-        .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
-        .setContentTitle(title).setContentText(body)
-        .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-        .setContentIntent(tradeAppPendingIntent(context)).setAutoCancel(true)
-        .setPriority(NotificationCompat.PRIORITY_HIGH).build()
-    context.getSystemService(NotificationManager::class.java).notify(7501, notification)
-}
 
-fun postAISupervisorEventNotification(context: Context, eventId: String, title: String, body: String) {
-    if (!canPostTradeNotifications(context)) return
-    ensureTradeNotificationsChannel(context)
-    val notification = NotificationCompat.Builder(context, "tsl_events")
-        .setSmallIcon(android.R.drawable.stat_notify_sync)
-        .setContentTitle(title.take(90)).setContentText(body.take(180))
-        .setStyle(NotificationCompat.BigTextStyle().bigText(body.take(900)))
-        .setContentIntent(PendingIntent.getActivity(
-            context, 7600 + (eventId.hashCode() and 0x0fffffff),
-            Intent(context, MainActivity::class.java)
-                .putExtra("open_screen", "notifications")
-                .putExtra("event_id", eventId)
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )).setAutoCancel(true)
-        .setPriority(NotificationCompat.PRIORITY_HIGH).build()
-    context.getSystemService(NotificationManager::class.java)
-        .notify(7600 + (eventId.hashCode() and 0x0fffffff), notification)
-}
 
 private fun saveExportToDownloads(context: Context, bytes: ByteArray, filename: String, mimeType: String): String {
     require(bytes.isNotEmpty()) { "الملف المُصدّر فارغ." }

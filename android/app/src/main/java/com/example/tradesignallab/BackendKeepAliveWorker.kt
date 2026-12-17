@@ -32,8 +32,6 @@ class BackendKeepAliveWorker(
         prefs.edit().putLong("backend_keepalive_last_attempt", System.currentTimeMillis()).apply()
         try {
             TradeApiClient.ensureServerReady(base)
-            val hadState = prefs.contains("last_server_connected")
-            val wasConnected = prefs.getBoolean("last_server_connected", false)
             prefs.edit()
                 .putBoolean("backend_keepalive_last_success", true)
                 .putLong("backend_keepalive_last_success_at", System.currentTimeMillis())
@@ -41,17 +39,14 @@ class BackendKeepAliveWorker(
                 .putBoolean("blitz_wake_notification_shown", false)
                 .remove("backend_keepalive_last_error")
                 .apply()
-            if (!hadState || !wasConnected) postConnectionNotification(applicationContext, true)
             runCatching { pollSupervisorEvents(base, prefs) }
                 .onFailure { Log.w("TSLKeepAlive", "Supervisor event polling failed; dashboard will retry", it) }
             Result.success()
         } catch (error: Exception) {
-            val wasConnected = prefs.getBoolean("last_server_connected", false)
             prefs.edit()
                 .putBoolean("backend_keepalive_last_success", false)
                 .putBoolean("last_server_connected", false)
                 .apply()
-            if (wasConnected) postConnectionNotification(applicationContext, false)
             if (error.message == BlitzSleepGate.USER_MESSAGE || error is BlitzServerAsleepException) {
                 prefs.edit().putString("backend_keepalive_last_error", BlitzSleepGate.USER_MESSAGE).apply()
                 Log.i("TSLKeepAlive", "Blitz wake window ended; foreground UI will retry")
@@ -82,41 +77,8 @@ class BackendKeepAliveWorker(
             if (item.optString("event_id") == previousId) break
             fresh.add(item)
         }
-        // Background delivery mirrors the foreground feed: every actionable event
-        // is notified; routine health heartbeats are suppressed to prevent spam.
-        fresh.asReversed().filter { it.optString("event_type") != "server_health" }
-            .takeLast(40).forEach { item ->
-                val kind = item.optString("event_type")
-                val data = item.optJSONObject("payload") ?: org.json.JSONObject()
-                val details = data.optJSONObject("details") ?: org.json.JSONObject()
-                val component = data.optString("component")
-                val account = when (item.optString("account_mode")) {
-                    "demo" -> "التجريبي"
-                    "real" -> "الحقيقي"
-                    else -> "النظام"
-                }
-                val summary = details.optString("summary").ifBlank {
-                    details.optString("findings").ifBlank {
-                        data.optString("reason").ifBlank {
-                            data.optString("status").ifBlank { "تم تسجيل حدث جديد." }
-                        }
-                    }
-                }
-                val title = when {
-                    component.startsWith("local_ai_") -> "العقل المحلي • $account"
-                    kind == "risk_gate" -> "تنبيه بوابة المخاطر • $account"
-                    kind == "engine_health" -> "حالة المحركات • $account"
-                    kind == "analysis" -> "نتيجة تحليل جديدة • $account"
-                    kind == "exception" -> "خطأ يحتاج المراجعة • $account"
-                    kind == "reconciliation" -> "مراجعة سجل الصفقات • $account"
-                    kind == "execution_status" -> "تحديث حالة التشغيل • $account"
-                    kind == "ai_review" -> "مراجعة الذكاء الاصطناعي • $account"
-                    else -> "تحديث Trade Signal Lab • $account"
-                }
-                postAISupervisorEventNotification(
-                    applicationContext, item.optString("event_id"), title, summary
-                )
-            }
+        // Events are recorded and readable in the app; the background worker no longer
+        // pushes them. One status line plus the approval request is the whole feed.
         if (newestId.isNotBlank()) prefs.edit().putString("last_ai_supervisor_notification_event", newestId).apply()
     }
 
