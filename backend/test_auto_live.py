@@ -901,6 +901,10 @@ def test_auto_cycle_still_refuses_a_dead_feed(tmp_path, monkeypatch):
 
 def _patch_scan_slot_cycle(monkeypatch, tmp_path):
     """Just enough of the cycle to reach the scan slot decision."""
+    # These tests walk the sweep's cursor arithmetic, which was written against four frames.
+    # They pin the frame set explicitly so the default set can change without moving them;
+    # the frame set itself is covered in test_scan_timeframes.py.
+    monkeypatch.setenv("LIVE_AUTO_SCAN_TIMEFRAMES", "1m,5m,15m,1h")
     import main
     import eight_engine_runtime
 
@@ -1046,6 +1050,10 @@ def test_a_candidate_inside_the_ceiling_is_queued_with_its_cost_per_r(tmp_path, 
 
 def _patch_pending_cycle(monkeypatch, tmp_path, *, pending_expires_in=600):
     import json as _json
+    # These tests walk the sweep's cursor arithmetic, which was written against four frames.
+    # They pin the frame set explicitly so the default set can change without moving them;
+    # the frame set itself is covered in test_scan_timeframes.py.
+    monkeypatch.setenv("LIVE_AUTO_SCAN_TIMEFRAMES", "1m,5m,15m,1h")
     import time as _time
 
     main, _calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
