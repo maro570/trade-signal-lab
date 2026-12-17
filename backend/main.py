@@ -3021,8 +3021,14 @@ def _auto_live_candles_delta(client, instrument: str, timeframe: str, count: int
     last_held = held[-1].timestamp
     if last_held + seconds > now_ts:
         raise ValueError("candle_delta_held_bar_not_closed")
+    newest_closed = (now_ts // seconds) * seconds - seconds
+    if last_held >= newest_closed:
+        # Nothing has closed since the newest bar we hold: no request at all. Asking anyway
+        # would come back empty and send us to a full window for no reason.
+        _CANDLE_FETCH_STATS["delta_series"] += 1
+        return held[-count:]
     # How many bars have closed since the newest one we hold.
-    missing = (now_ts - (last_held + seconds)) // seconds + 1
+    missing = (newest_closed - last_held) // seconds
     if missing > _CANDLE_DELTA_MAX_MISSING:
         # Too far behind to chain safely: a gap this size is cheaper to answer whole.
         raise ValueError(f"candle_delta_too_far_behind:{missing}")
