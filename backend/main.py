@@ -3177,7 +3177,10 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
         {"open": float(row.open), "high": float(row.high), "low": float(row.low), "close": float(row.close)}
         for row in candles[-512:]
     ]
-    levels = auto_live.compute_levels(candidate["direction"], candle_rows, digits)
+    import entry_modes
+    strategy_mode = str(state.get("strategy_mode", "") or entry_modes.BALANCED)
+    levels = auto_live.compute_levels(candidate["direction"], candle_rows, digits,
+                                      target_ratio=entry_modes.target_multiple(strategy_mode))
     if abs(float(levels["entry"]) - float(candidate["reference_price"])) > max(float(candidate["strategy_atr"]) * 0.25, 10 ** (-digits)):
         raise ValueError("candidate_reference_price_mismatch")
     # A pair that does not quote in the account currency is sizeable when the rate between
@@ -3216,11 +3219,20 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
     validate_price_precision("stop_loss_price", levels["stop_loss"], conditions)
     validate_price_precision("take_profit_price", levels["take_profit"], conditions)
     risk_reward = abs(float(levels["take_profit"]) - float(levels["entry"])) / abs(float(levels["entry"]) - float(levels["stop_loss"]))
-    if not math.isfinite(risk_reward) or risk_reward < 1.25:
-        raise ValueError("risk_reward_below_minimum")
+    # The 1.25 floor stays the builder's own refusal. A mode that deliberately trades a
+    # nearer target for a higher hit rate is the one named exception, and it is recorded on
+    # the candidate so nothing else can acquire a sub-floor target by accident.
+    sub_minimum_exception = ""
+    if not math.isfinite(risk_reward):
+        raise ValueError("risk_reward_not_finite")
+    if risk_reward < 1.25:
+        if not entry_modes.permits_sub_minimum_ratio(strategy_mode):
+            raise ValueError("risk_reward_below_minimum")
+        sub_minimum_exception = "mode_declared_nearer_target:" + strategy_mode
     return {
         "entry": levels["entry"], "stop_loss": levels["stop_loss"],
         "take_profit": levels["take_profit"], "volume": volume,
+        "strategy_mode": strategy_mode, "risk_reward_exception": sub_minimum_exception,
         "notional": notional, "account_currency": currency,
         # What the approval is actually for: the lot that will be sent, what it is worth,
         # the margin it holds, and whether the target was clamped to fit the instrument.
@@ -3969,6 +3981,26 @@ def _auto_live_cycle_for_active_account() -> dict:
                     logging.warning("Candidate cost observation failed: %s", type(exc).__name__)
                     cost = {"spread_pct": None, "commission_pct": None,
                             "cost_pct": None, "basis": "unobserved"}
+                # How much the evidence agreed, and whether this candidate clears the
+                # selectable line. The line ships at zero, so nothing is filtered yet; it is
+                # drawn from settled rows once the sample can carry it.
+                import conviction
+                # Scored on the quantities that vary - forecast size against the instrument's
+                # own ATR, and how far the confluence cleared its floor. Agreement is recorded
+                # as context: it is a precondition for a candidate existing, so it measured
+                # 1.0 on every recorded candidate and separates nothing.
+                conviction_score = conviction.score(
+                    forecast_pct=engine_report.get("median_return_pct"),
+                    atr_pct=strategy_report.get("atr_pct"),
+                    strategy_score=strategy_report.get("score"))
+                conviction_agreement = conviction.agreement_context(
+                    engines_agreeing=conviction.engines_agreeing(engine_report, candidate.get("direction")),
+                    engines_total=conviction.engines_total(engine_report),
+                    strategy_agreement_ratio=candidate.get("strategy_agreement_ratio"))
+                if not conviction.passes(conviction_score, float(st.get("conviction_threshold", "0") or 0)):
+                    auto_live.set_state(
+                        scan_below_conviction=int(st.get("scan_below_conviction", "0")) + 1)
+                    return done("WAIT", "candidate_below_conviction_threshold", advance=bool(scan_context))
                 try:
                     import candidate_shadow
                     # Which family actually fired: the strongest strategy voting the
@@ -3984,6 +4016,7 @@ def _auto_live_cycle_for_active_account() -> dict:
                         market_regime=str(strategy_report.get("market_regime", "")),
                         veto=ai_veto, local_veto=ai_veto.get("local"),
                         cost=cost, dominant_strategy=dominant,
+                        conviction_score=conviction_score,
                     )
                 except Exception as exc:
                     logging.warning("Candidate shadow record failed: %s", type(exc).__name__)
