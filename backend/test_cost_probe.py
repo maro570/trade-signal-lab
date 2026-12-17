@@ -112,3 +112,30 @@ def test_a_seeded_pass_counts_as_its_own_session_hour(tmp_path):
     profile = cost_probe.feed_profile(path=path)
     assert list(profile) == ["EURUSD"]
     assert profile["EURUSD"]["session_hours"] == 1
+
+
+def test_a_slot_is_probed_at_most_once_an_hour(tmp_path):
+    path = tmp_path / "feed.sqlite3"
+    client = FakeTicks([{"bid": "100", "ask": "100.02"}])
+    first = cost_probe.measure_slot(client, "EURUSD", "5m", _candles(), samples=1,
+                                    path=path, now=1_800_000_100)
+    assert first is not None
+    reads_after_first = client.reads
+    again = cost_probe.measure_slot(client, "EURUSD", "5m", _candles(), samples=1,
+                                    path=path, now=1_800_000_200)
+    assert again is None                       # same hour: no work, no requests
+    assert client.reads == reads_after_first
+    later = cost_probe.measure_slot(client, "EURUSD", "5m", _candles(), samples=1,
+                                    path=path, now=1_800_003_700)
+    assert later is not None                   # next hour: measured again
+    assert client.reads > reads_after_first
+
+
+def test_the_hourly_gate_can_be_forced_for_a_deliberate_re_measure(tmp_path):
+    path = tmp_path / "feed.sqlite3"
+    client = FakeTicks([{"bid": "100", "ask": "100.02"}])
+    cost_probe.measure_slot(client, "EURUSD", "5m", _candles(), samples=1, path=path,
+                            now=1_800_000_100)
+    forced = cost_probe.measure_slot(client, "EURUSD", "5m", _candles(), samples=1,
+                                     path=path, now=1_800_000_200, force=True)
+    assert forced is not None

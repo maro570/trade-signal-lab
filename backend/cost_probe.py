@@ -167,16 +167,45 @@ def feed_profile(*, path: Path | None = None,
     return out
 
 
+def sampled_this_hour(instrument: str, timeframe: str, *, now: int | None = None,
+                      path: Path | None = None) -> bool:
+    """Whether this slot already has a reading in the current UTC hour.
+
+    The rule counts distinct session hours, so a second sample inside the same hour buys
+    nothing and costs the broker three requests. One reading per slot per hour is enough to
+    feed the rule; more is the probe competing with the sweep for the same rate limit.
+    """
+    stamp = int(now if now is not None else time.time())
+    hour_start = stamp - (stamp % 3600)
+    db = _connect(path)
+    try:
+        row = db.execute(
+            "SELECT 1 FROM feed_cost_samples WHERE instrument = ? AND timeframe = ? "
+            "AND sampled_at >= ? AND sampled_at < ? LIMIT 1",
+            (str(instrument).upper(), str(timeframe), hour_start, hour_start + 3600)).fetchone()
+    finally:
+        db.close()
+    return row is not None
+
+
 def measure_slot(client, instrument: str, timeframe: str, candles: list[Any], *,
                  samples: int = DEFAULT_SAMPLES, path: Path | None = None,
-                 sleep: Callable[[float], None] = time.sleep) -> dict[str, Any] | None:
-    """Sample the spread and derive the stop for one slot, then store the result."""
+                 sleep: Callable[[float], None] = time.sleep,
+                 now: int | None = None, force: bool = False) -> dict[str, Any] | None:
+    """Sample the spread and derive the stop for one slot, then store the result.
+
+    At most once per slot per session hour unless `force` is set: a second reading in the same
+    hour cannot change a rule that counts distinct hours, and it costs three requests.
+    """
+    if not force and sampled_this_hour(instrument, timeframe, now=now, path=path):
+        return None
     stop_pct = stop_pct_from_candles(candles)
     if stop_pct is None:
         return None
     reading = sample_spread(client, instrument, samples=samples, sleep=sleep)
     return record(instrument, timeframe, spread_pct=reading["spread_pct"],
-                  stop_pct=stop_pct, samples=reading["samples"], path=path)
+                  stop_pct=stop_pct, samples=reading["samples"],
+                  sampled_at=now, path=path)
 
 
 def feed_slot_profile(*, path: Path | None = None,

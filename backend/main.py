@@ -2899,6 +2899,33 @@ _CANDLE_FETCH_STATS: dict[str, int] = {
 }
 
 
+# The broker's throttling is the live ceiling on this project, so it is counted where the
+# cooldown is set rather than inferred later from a proxy. Buckets are per UTC hour so a rate
+# can be read without keeping a log.
+_RATE_LIMIT_STATS: dict[str, Any] = {"total": 0, "last_at": 0, "by_hour": {}, "by_scope": {}}
+
+
+def _note_rate_limit(scope: str, retry_seconds: int | None = None, now: int | None = None) -> None:
+    stamp = int(now if now is not None else time.time())
+    bucket = datetime.fromtimestamp(stamp, timezone.utc).strftime("%Y-%m-%dT%H")
+    _RATE_LIMIT_STATS["total"] = int(_RATE_LIMIT_STATS.get("total", 0)) + 1
+    _RATE_LIMIT_STATS["last_at"] = stamp
+    hours = _RATE_LIMIT_STATS.setdefault("by_hour", {})
+    hours[bucket] = int(hours.get(bucket, 0)) + 1
+    for stale in sorted(hours)[:-24]:
+        hours.pop(stale, None)
+    scopes = _RATE_LIMIT_STATS.setdefault("by_scope", {})
+    scopes[scope] = int(scopes.get(scope, 0)) + 1
+
+
+def rate_limit_stats() -> dict[str, Any]:
+    """How often the broker told us to slow down, per hour and by where it happened."""
+    return {"total": int(_RATE_LIMIT_STATS.get("total", 0)),
+            "last_at": int(_RATE_LIMIT_STATS.get("last_at", 0)),
+            "by_hour": dict(_RATE_LIMIT_STATS.get("by_hour", {})),
+            "by_scope": dict(_RATE_LIMIT_STATS.get("by_scope", {}))}
+
+
 def candle_fetch_stats() -> dict[str, int]:
     """How many bars the sweep actually asked for, split by path."""
     return dict(_CANDLE_FETCH_STATS)
@@ -4020,6 +4047,7 @@ def _auto_live_cycle_for_active_account() -> dict:
                 import candle_cache
                 candle_cache.shared().note_throttle()
                 retry_seconds = candle_cache.retry_after_seconds(message)
+                _note_rate_limit("scan_fetch", retry_seconds)
                 auto_live.set_state(market_data_cooldown_until=str(int(time.time()) + retry_seconds))
                 return done("WAIT", f"exness_market_data_rate_limited_retry_in_{retry_seconds}s")
             if any(code in message for code in ("HTTP 400", "HTTP 403", "HTTP 404", "HTTP 422")):
@@ -4302,6 +4330,7 @@ def _auto_live_cycle_for_active_account() -> dict:
                     ):
                         retry_match = re.search(r"retry_after_seconds=(\d+)", str(exc))
                         retry_seconds = max(1, min(900, int(retry_match.group(1)))) if retry_match else 30
+                        _note_rate_limit("auto_cycle", retry_seconds)
                         auto_live.set_state(market_data_cooldown_until=str(int(time.time()) + retry_seconds))
                         return done("WAIT", f"exness_rate_limited_retry_in_{retry_seconds}s",
                                     candle_ts, advance=False, worked=True)
@@ -4705,6 +4734,8 @@ def _scan_scope_payload(st: dict[str, Any]) -> dict[str, Any]:
         "candle_fetch_stats": candle_fetch_stats(),
         # Slots the measured cost profile has cut, with the median that cut them.
         "cost_profile_pruned_slots": dict(_SCAN_SLOT_PRUNE_META),
+        # How often the broker throttled us, per hour and by where it happened.
+        "rate_limit_stats": rate_limit_stats(),
         "refresh_interval_minutes": (round(sweep / len(scan_timeframes()), 1)
                                      if sweep and len(scan_timeframes()) else None),
         "coverage_note": ("Every instrument the account offers that can be sized is in the "
