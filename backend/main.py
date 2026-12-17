@@ -3633,6 +3633,20 @@ def _auto_live_cycle_for_active_account() -> dict:
         else:
             auto_live.set_state(last_candle_ts=candle_ts)
         if consensus.get("direction") in {"BUY", "SELL"}:
+            # A signal in a dead market is not an opportunity. Refuse it here, before it
+            # becomes a candidate, and carry the reason so the skip is visible.
+            try:
+                import session_filter
+                market_window = session_filter.allow(
+                    datetime.now(timezone.utc), candles)
+            except Exception as exc:
+                logging.warning("Session filter unavailable: %s", type(exc).__name__)
+                market_window = {"allowed": True, "session": "unknown", "reason": "",
+                                 "liquidity_ratio": None}
+            if not market_window.get("allowed", True):
+                auto_live.set_state(scan_skipped=int(st.get("scan_skipped", "0")) + 1)
+                return done("SKIPPED", "dead_market:" + str(market_window.get("reason", ""))[:80],
+                            candle_ts, advance=bool(scan_context))
             candidate = build_signal_candidate(
                 consensus,
                 instrument=instrument,
