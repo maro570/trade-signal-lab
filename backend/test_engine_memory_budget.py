@@ -204,8 +204,9 @@ def test_memory_record_says_whether_a_run_came_from_the_app_or_a_harness(tmp_pat
 
 def test_batch_runs_the_largest_measured_peak_first():
     order = runtime.ensemble_execution_order()
-    assert set(order) == set(runtime.ENGINE_IDS)
-    assert order[0] == "chronos_2"
+    assert set(order) == set(runtime.CAPACITY_ENGINE_IDS)
+    assert order[0] == max(runtime.CAPACITY_ENGINE_IDS,
+                           key=lambda engine_id: runtime.ENGINE_PEAK_RSS_MB[engine_id])
     peaks = [runtime.ENGINE_PEAK_RSS_MB[engine_id] for engine_id in order]
     assert peaks == sorted(peaks, reverse=True)
 

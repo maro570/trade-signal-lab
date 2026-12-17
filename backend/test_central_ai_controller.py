@@ -7,7 +7,7 @@ def test_controller_reports_all_engines_and_strategies_without_execution(tmp_pat
     monkeypatch.setenv("TSL_AI_LEARNING_DB_PATH", str(tmp_path / "learning.sqlite3"))
     result = central_ai_controller.status()
     assert result["controller"] == "central_ai_supervisor"
-    assert result["engine_count"] == 8
+    assert result["engine_count"] == len(central_ai_controller.engine_config_store.ENGINE_IDS)
     assert result["strategy_count"] == 6
     assert result["engines"]["all_required_enabled"] is True
     assert result["real_data_used_for_learning"] is False

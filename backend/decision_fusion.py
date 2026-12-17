@@ -59,7 +59,7 @@ def fuse_research_decisions(engine_report: dict[str, Any],
         and all(isinstance(engine_id, str) for engine_id in active_ids)
         and all(isinstance(engine_id, str) for engine_id in reported_ids)
         and set(reported_ids) == set(CAPACITY_ENGINE_IDS)
-        and set(active_ids) == APPROVED_ENGINE_IDS
+        and set(active_ids) == set(CAPACITY_ENGINE_IDS)
         and row_sources_valid
     )
     engine_complete = (

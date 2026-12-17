@@ -1,20 +1,19 @@
 import pytest
 
 from decision_fusion import fuse_research_decisions
+from engine_capacity import CAPACITY_ENGINE_IDS
 
 
-def _engine(direction="BUY", complete=True, count=8, failures=None):
+def _engine(direction="BUY", complete=True, count=None, failures=None):
     source = {"instrument": "EURUSD", "timeframe": "5m", "candle_timestamp": 1700000000,
               "candle_count": 512, "config_revision": 3, "finished_at": "2026-12-14T18:00:00+00:00"}
-    engine_ids = (
-        "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
-        "toto_2_22m", "toto_2_4m", "tirex", "flowstate_r1"
-    )
+    engine_ids = CAPACITY_ENGINE_IDS
+    count = len(engine_ids) if count is None else count
     return {
         "complete": complete,
-        "engines_expected": 8,
+        "engines_expected": len(engine_ids),
         "engines_succeeded": count,
-        "minimum_active_engines": 8,
+        "minimum_active_engines": len(engine_ids),
         "active_engine_ids": list(engine_ids),
         "engines": [{"engine_id": engine_id, "source": dict(source)} for engine_id in engine_ids[:count]],
         "source": source,
@@ -34,7 +33,7 @@ def _strategy(direction="BUY", regime="trend"):
     }
 
 
-def test_fusion_emits_research_signal_only_when_all_eight_and_strategy_align():
+def test_fusion_emits_research_signal_only_when_every_capacity_engine_and_strategy_align():
     result = fuse_research_decisions(_engine(), _strategy())
     assert result["direction"] == "BUY"
     assert result["consensus_status"] == "aligned_research_signal"

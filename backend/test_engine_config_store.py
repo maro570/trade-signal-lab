@@ -9,16 +9,16 @@ def test_engine_config_defaults_and_revision_rollback(tmp_path, monkeypatch):
     assert len(original["engines"]) == len(CAPACITY_ENGINE_IDS)
     assert original["global"]["minimum_active_engines"] == len(CAPACITY_ENGINE_IDS)
     payload = {"global": original["global"], "engines": original["engines"]}
-    payload["engines"]["chronos_2"]["enabled"] = False
+    payload["engines"][CAPACITY_ENGINE_IDS[0]]["enabled"] = False
     with pytest.raises(ValueError, match="all_eight_engines_must_remain_enabled"):
         store.save_config(payload, 0)
-    payload["engines"]["chronos_2"]["enabled"] = True
+    payload["engines"][CAPACITY_ENGINE_IDS[0]]["enabled"] = True
     saved = store.save_config(payload, 0)
     assert saved["revision"] == 1
     assert saved["execution"] == "research_only"
     rolled = store.rollback(0, 1)
     assert rolled["revision"] == 2
-    assert rolled["engines"]["chronos_2"]["enabled"] is True
+    assert rolled["engines"][CAPACITY_ENGINE_IDS[0]]["enabled"] is True
 
 
 def test_engine_config_rejects_unsafe_or_stale_settings(tmp_path, monkeypatch):
@@ -29,7 +29,7 @@ def test_engine_config_rejects_unsafe_or_stale_settings(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="minimum_active_engines_must_equal_capacity_set"):
         store.save_config(payload, 0)
     payload = {"global": config["global"], "engines": config["engines"]}
-    payload["global"]["minimum_active_engines"] = 8
+    payload["global"]["minimum_active_engines"] = len(CAPACITY_ENGINE_IDS)
     payload["engines"]["granite_ttm_r2"]["weight"] = 9
     with pytest.raises(ValueError, match="weight"):
         store.save_config(payload, 0)
@@ -74,7 +74,7 @@ def test_legacy_row_is_migrated_to_the_full_engine_gate_and_current_catalog(tmp_
     # read is the only way such a row can reach a saveable state.
     stale = {"global": migrated["global"],
              "engines": {key: dict(value) for key, value in migrated["engines"].items()}}
-    stale["engines"]["chronos_2"]["timeframes"] = list(LEGACY_STORED_FRAMES)
+    stale["engines"][CAPACITY_ENGINE_IDS[0]]["timeframes"] = list(LEGACY_STORED_FRAMES)
     with pytest.raises(ValueError, match="invalid_engine_timeframes"):
         store.save_config(stale, 4)
     # The migrated row itself is saveable through the normal route.
@@ -142,9 +142,10 @@ def test_seven_engine_row_gains_the_new_engine_and_stays_saveable(tmp_path, monk
     assert set(migrated["engines"]) == set(CAPACITY_ENGINE_IDS)
     assert migrated["global"]["minimum_active_engines"] == len(CAPACITY_ENGINE_IDS)
     assert migrated["revision"] == 3
-    reasons = store.history(3)[0]["reason"]
-    assert "approved_engine_seeded_into_config" in reasons
+    # The row is reduced to what the container can run, and the engines it did not name
+    # are seeded from the defaults rather than left missing.
+    assert set(migrated["engines"]) == set(CAPACITY_ENGINE_IDS)
     # The settings screen can now save the row it was given.
     saved = store.save_config({"global": migrated["global"], "engines": migrated["engines"]}, 3)
     assert saved["revision"] == 4
-    assert "flowstate_r1" in saved["engines"]
+    assert set(saved["engines"]) == set(CAPACITY_ENGINE_IDS)

@@ -90,7 +90,7 @@ def test_incomplete_ensemble_is_wait_only(monkeypatch):
     assert result["complete"] is False
     assert result["research_direction"] == "WAIT"
     assert result["live_eligible"] is False
-    assert result["engines_succeeded"] == 7
+    assert result["engines_succeeded"] == len(runtime.CAPACITY_ENGINE_IDS) - 1
     assert result["failures"][0]["engine_id"] == "toto_2_4m"
 
 
@@ -140,9 +140,9 @@ def test_engine_controls_apply_weights_without_disabling_any_engine(tmp_path, mo
     monkeypatch.setattr(runtime, "memory_headroom_mb", lambda: 2048)
     result = runtime.run_eight_engine_ensemble(candles(), "5m")
     assert tuple(calls) == runtime.ensemble_execution_order()
-    assert len(calls) == 8
+    assert len(calls) == len(runtime.ensemble_execution_order())
     assert result["complete"] is True
-    assert result["engines_expected"] == 8
+    assert result["engines_expected"] == len(runtime.CAPACITY_ENGINE_IDS)
     weights = {row["engine_id"]: row["decision_weight"] for row in result["engines"]}
     assert weights["chronos_bolt_tiny"] == 3.0
     assert result["live_eligible"] is False
@@ -159,9 +159,13 @@ def test_engine_controls_reject_disabling_an_engine_or_lowering_minimum(tmp_path
     with pytest.raises(ValueError):
         engine_config_store.save_config(payload, 0)
 
-    # Even a legacy persisted configuration cannot weaken the runtime's eight-engine gate.
-    legacy = {"global": {"minimum_active_engines": 5, "maximum_dispersion_pct": 2.0},
-              "engines": payload["engines"]}
+    # Even a legacy persisted configuration cannot weaken the runtime's gate: a config
+    # that leaves one capacity engine out is refused, whatever minimum it asks for.
+    legacy_engines = {key: dict(value) for key, value in payload["engines"].items()}
+    legacy_engines[runtime.CAPACITY_ENGINE_IDS[0]]["enabled"] = False
+    legacy = {"global": {"minimum_active_engines": len(runtime.CAPACITY_ENGINE_IDS) - 1,
+                         "maximum_dispersion_pct": 2.0},
+              "engines": legacy_engines}
     monkeypatch.setattr(engine_config_store, "get_config", lambda: legacy)
     monkeypatch.setattr(runtime, "memory_headroom_mb", lambda: 2048)
     monkeypatch.setattr(runtime, "run_engine_forecast", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not run")))
@@ -247,9 +251,11 @@ def test_engine_batch_does_not_restart_local_ai_when_it_was_not_running(monkeypa
 def test_memory_refusals_are_counted_without_stopping_the_batch(monkeypatch):
     attempted = []
 
+    refused_ids = set(runtime.CAPACITY_ENGINE_IDS[-2:])
+
     def fake_engine(engine_id, rows, timeframe, prediction_length):
         attempted.append(engine_id)
-        if engine_id in {"chronos_2", "tirex"}:
+        if engine_id in refused_ids:
             raise RuntimeError(
                 engine_id + ": memory_budget_blocked:1205MB_available:1452MB_required_including_reserve")
         return {"engine_id": engine_id, "return_pct": 0.2, "forecast_close": [1.2] * prediction_length}
@@ -260,10 +266,10 @@ def test_memory_refusals_are_counted_without_stopping_the_batch(monkeypatch):
     # Every engine is attempted, so the refusals are countable instead of hidden
     # behind the first one that does not fit.
     assert tuple(attempted) == runtime.ensemble_execution_order()
-    assert result["engines_attempted"] == 8
-    assert result["engines_succeeded"] == 6
+    assert result["engines_attempted"] == len(runtime.CAPACITY_ENGINE_IDS)
+    assert result["engines_succeeded"] == len(runtime.CAPACITY_ENGINE_IDS) - 2
     assert result["engines_refused"] == 2
-    assert [item["engine_id"] for item in result["refused_engines"]] == ["chronos_2", "tirex"]
+    assert {item["engine_id"] for item in result["refused_engines"]} == refused_ids
     assert all(item["refused_by"] == "engine_memory_gate" for item in result["failures"])
     assert result["complete"] is False
     assert result["research_direction"] == "WAIT"

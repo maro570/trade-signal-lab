@@ -1,28 +1,30 @@
 import pytest
 
 import engine_config_store
+from engine_capacity import CAPACITY_ENGINE_IDS
 
 
-def test_default_engine_policy_requires_all_eight_engines(tmp_path, monkeypatch):
+def test_default_engine_policy_requires_every_capacity_engine(tmp_path, monkeypatch):
     monkeypatch.setenv("TSL_ENGINE_CONFIG_DB_PATH", str(tmp_path / "engines.sqlite3"))
     config = engine_config_store.get_config()
-    assert config["global"]["minimum_active_engines"] == 8
-    assert set(config["engines"]) == set(engine_config_store.ENGINE_IDS)
+    assert config["global"]["minimum_active_engines"] == len(CAPACITY_ENGINE_IDS)
+    assert set(config["engines"]) == set(CAPACITY_ENGINE_IDS)
+    assert set(CAPACITY_ENGINE_IDS) <= set(engine_config_store.ENGINE_IDS)
     assert all(item["enabled"] is True for item in config["engines"].values())
     assert config["execution"] == "research_only"
     assert config["live_eligible"] is False
 
 
-def test_engine_policy_rejects_fewer_than_eight_or_disabled_engines():
+def test_engine_policy_rejects_a_lower_gate_or_a_disabled_engine():
     config = engine_config_store._defaults()
-    config["global"]["minimum_active_engines"] = 7
-    with pytest.raises(ValueError, match="minimum_active_engines_must_equal_8"):
+    config["global"]["minimum_active_engines"] = len(CAPACITY_ENGINE_IDS) - 1
+    with pytest.raises(ValueError, match="capacity_set"):
         engine_config_store._validate(config)
 
     config = engine_config_store._defaults()
-    first = engine_config_store.ENGINE_IDS[0]
+    first = CAPACITY_ENGINE_IDS[0]
     config["engines"][first]["enabled"] = False
-    with pytest.raises(ValueError, match="all_eight_engines_must_remain_enabled"):
+    with pytest.raises(ValueError, match="remain_enabled"):
         engine_config_store._validate(config)
 
 

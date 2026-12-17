@@ -17,6 +17,7 @@ import engine_weight_learning
 import forecast_monitor
 import model_registry
 import model_runtime_diagnostics
+from engine_capacity import CAPACITY_ENGINE_IDS
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 # Stated explicitly so adding or removing an engine is a deliberate edit here too.
@@ -131,6 +132,6 @@ def test_incomplete_ensemble_payloads_carry_the_approved_engine_count(tmp_path, 
         symbol="EURUSD", timeframe="5m", candles=candles, account_mode="demo")
 
     assert body["consensus"]["direction"] == "WAIT"
-    assert body["consensus"]["engines_expected"] == EXPECTED_APPROVED_COUNT
-    assert body["forward_calibration_journal"]["engines_expected"] == EXPECTED_APPROVED_COUNT
+    assert body["consensus"]["engines_expected"] == len(CAPACITY_ENGINE_IDS)
+    assert body["forward_calibration_journal"]["engines_expected"] == len(CAPACITY_ENGINE_IDS)
     assert body["forward_calibration_journal"]["reason"] == "incomplete_eight_engine_ensemble"

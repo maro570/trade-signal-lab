@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 import engine_config_store
+from engine_capacity import CAPACITY_ENGINE_IDS
 import strategy_config_store
 from timeframe_catalog import TIMEFRAMES
 
@@ -77,7 +78,7 @@ def _status_for_account(account_mode: str) -> dict[str, Any]:
             "revision": engines.get("revision") if isinstance(engines, dict) else None,
             "configuration": engines,
             "all_required_enabled": (
-                len(engine_rows) == len(engine_config_store.ENGINE_IDS)
+                len(engine_rows) == len(CAPACITY_ENGINE_IDS)
                 and all(isinstance(row, dict) and row.get("enabled") is True
                         for row in engine_rows.values())
             ),
@@ -145,7 +146,7 @@ def _run_research_analysis_for_account(symbol: str, timeframe: str,
     )
     ensemble_complete = (
         engine_report.get("complete") is True
-        and int(engine_report.get("engines_succeeded", 0)) == len(engine_config_store.ENGINE_IDS)
+        and int(engine_report.get("engines_succeeded", 0)) == len(CAPACITY_ENGINE_IDS)
     )
     if ensemble_complete:
         calibration_journal = record_engine_ensemble_forecasts(
@@ -158,7 +159,7 @@ def _run_research_analysis_for_account(symbol: str, timeframe: str,
             "resolved": 0,
             "skipped": 0,
             "reason": "incomplete_eight_engine_ensemble",
-            "engines_expected": len(engine_config_store.ENGINE_IDS),
+            "engines_expected": len(CAPACITY_ENGINE_IDS),
             "engines_succeeded": int(engine_report.get("engines_succeeded", 0) or 0),
         }
     category, _category_source = infer_category(
@@ -192,8 +193,8 @@ def _run_research_analysis_for_account(symbol: str, timeframe: str,
             "direction": "WAIT",
             "live_eligible": False,
             "blockers": ["eight_engine_ensemble_incomplete"],
-            "reason": "All eight required engines must succeed on the same closed-candle window.",
-            "engines_expected": len(engine_config_store.ENGINE_IDS),
+            "reason": "Every engine in the capacity set must succeed on the same closed-candle window.",
+            "engines_expected": len(CAPACITY_ENGINE_IDS),
             "engines_succeeded": int(engine_report.get("engines_succeeded", 0) or 0),
         }
     return {
