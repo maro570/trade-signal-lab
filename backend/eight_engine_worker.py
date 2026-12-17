@@ -8,7 +8,7 @@ from __future__ import annotations
 import json, math, os, resource, sys, time
 from pathlib import Path
 from types import SimpleNamespace
-from timeframe_catalog import TIMEFRAMES
+from timeframe_catalog import RESEARCH_TIMEFRAMES, flowstate_scale_factor
 
 PREFIX = "TSL_ENGINE_RESULT="
 
@@ -58,12 +58,21 @@ def _configure_torch_threads(torch) -> None:
     _TORCH_THREADS_CONFIGURED = True
 
 
+def supported_timeframe(timeframe: str) -> bool:
+    """Whether this worker will run a frame.
+
+    The research frames are accepted here so a replay can ask for 4h, which is aggregated
+    from 1h bars and is not one the broker serves. The product's pipeline still passes only
+    TIMEFRAMES frames, so nothing that trades reaches a frame the catalog does not list.
+    """
+    return str(timeframe) in RESEARCH_TIMEFRAMES
+
 def run(payload):
     engine = str(payload["engine_id"])
     timeframe = str(payload["timeframe"])
     horizon = int(payload.get("prediction_length", 3))
     candles = [SimpleNamespace(**row) for row in payload["candles"]]
-    if timeframe not in TIMEFRAMES or not 1 <= horizon <= 12:
+    if not supported_timeframe(timeframe) or not 1 <= horizon <= 12:
         raise ValueError("unsupported_timeframe_or_prediction_length")
     if len(candles) < 512:
         raise ValueError("eight_engine_requires_512_candles")
@@ -110,8 +119,7 @@ def run(payload):
         from tsfm_public import FlowStateForPrediction
         predictor = FlowStateForPrediction.from_pretrained(str(checkpoint), local_files_only=True)
         predictor.eval()
-        scale_factor = {"1m": 24.0 / 1440, "5m": 24.0 / 288,
-                        "15m": 24.0 / 96, "1h": 24.0 / 24}[timeframe]
+        scale_factor = flowstate_scale_factor(timeframe)
         context = torch.tensor(close_values, dtype=torch.float32).view(-1, 1, 1)
         with torch.inference_mode():
             output = predictor(context, scale_factor=scale_factor,
