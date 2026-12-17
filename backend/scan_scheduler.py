@@ -21,6 +21,7 @@ look was.
 """
 from __future__ import annotations
 
+import hashlib
 from typing import Any, Callable, Iterable
 
 from timeframe_catalog import TIMEFRAME_SECONDS
@@ -30,6 +31,10 @@ from scan_universe import slot_is_due
 FRESH_RATIO = 1.5
 # A slot never evaluated is not infinitely stale: rank it, but bound the number.
 NEVER_EVALUATED_INTERVALS = 100.0
+# One constant: the share of WAIT slots that still get an ensemble pass, for the calibration
+# journal only. Skipping the ensemble everywhere would thin that journal until we could no
+# longer tell whether the ensemble was ever right on those slots.
+WAIT_SAMPLE_RATE = 0.05
 
 
 def slot_key(instrument: str, timeframe: str) -> str:
@@ -138,3 +143,21 @@ def prefilter(strategy_report: dict[str, Any] | None) -> dict[str, Any]:
         return {"run_ensemble": False, "reason": "strategy_direction_wait", "votes": votes}
     # No usable direction in the report: fail open toward the ensemble.
     return {"run_ensemble": True, "reason": "strategy_direction_unreadable", "votes": votes}
+
+
+def wait_sample_decision(instrument: str, timeframe: str, candle_ts: int, *,
+                         rate: float | None = None) -> dict[str, Any]:
+    """Whether this WAIT slot gets a recording-only ensemble pass.
+
+    Deterministic on the slot and candle, not random per call: the same slot is sampled the
+    same way if it is seen again, and the sample is reproducible from the record. The pass
+    exists to keep the calibration journal filling at about a twentieth of the cost, never
+    to produce a candidate.
+    """
+    share = WAIT_SAMPLE_RATE if rate is None else max(0.0, min(1.0, float(rate)))
+    if share <= 0.0:
+        return {"sample": False, "rate": 0.0, "fraction": None}
+    key = f"{slot_key(instrument, timeframe)}|{int(candle_ts)}"
+    digest = hashlib.sha256(key.encode("utf-8")).digest()
+    fraction = int.from_bytes(digest[:8], "big") / float(2 ** 64)
+    return {"sample": fraction < share, "rate": share, "fraction": round(fraction, 6)}

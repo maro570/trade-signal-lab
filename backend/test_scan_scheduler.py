@@ -111,3 +111,22 @@ def test_a_vote_under_the_score_floor_skips_the_ensemble_too():
     decision = scan_scheduler.prefilter(report)
     assert decision["run_ensemble"] is False
     assert decision["votes"] == 1
+
+
+def test_the_wait_sample_is_a_fixed_share_and_reproducible():
+    keys = [(f"PAIR{index}", "5m", 1_700_000_000 + index * 300) for index in range(4000)]
+    sampled = sum(1 for instrument, timeframe, ts in keys
+                  if scan_scheduler.wait_sample_decision(instrument, timeframe, ts)["sample"])
+    share = sampled / len(keys)
+    assert 0.03 <= share <= 0.07, share          # 5% with room for hash noise
+    # The same slot and candle decide the same way twice.
+    first = scan_scheduler.wait_sample_decision("EURUSD", "5m", 1_700_000_000)
+    second = scan_scheduler.wait_sample_decision("EURUSD", "5m", 1_700_000_000)
+    assert first == second
+    assert first["rate"] == scan_scheduler.WAIT_SAMPLE_RATE
+
+
+def test_a_zero_rate_means_no_recording_pass():
+    decision = scan_scheduler.wait_sample_decision("EURUSD", "5m", 1_700_000_000, rate=0.0)
+    assert decision["sample"] is False
+    assert decision["rate"] == 0.0

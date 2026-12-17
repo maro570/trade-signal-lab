@@ -3705,11 +3705,23 @@ def _auto_live_cycle_for_active_account() -> dict:
         except Exception as exc:
             logging.warning("Strategy pre-filter unavailable: %s", type(exc).__name__)
             prefilter = {"run_ensemble": True, "reason": "prefilter_unavailable", "votes": 0}
+        # A fixed share of WAIT slots still gets an ensemble pass, recorded and never acted
+        # on, so the calibration journal keeps filling at a twentieth of the cost and we can
+        # still tell later whether the ensemble was ever right on those slots.
+        record_only_forecast = False
         if not prefilter["run_ensemble"]:
             if scan_context:
                 auto_live.set_state(scan_no_signal=int(st.get("scan_no_signal", "0")) + 1)
-            return done("WAIT", "evaluated_no_strategy_signal:" + str(prefilter["reason"]),
-                        advance=bool(scan_context))
+            try:
+                sample = scan_scheduler.wait_sample_decision(instrument, timeframe, candle_ts)
+            except Exception:
+                sample = {"sample": False, "rate": 0.0}
+            if not sample.get("sample"):
+                return done("WAIT", "evaluated_no_strategy_signal:" + str(prefilter["reason"]),
+                            advance=bool(scan_context))
+            record_only_forecast = True
+            auto_live.set_state(
+                scan_wait_forecast_sampled=int(st.get("scan_wait_forecast_sampled", "0")) + 1)
         demo_engine_id = _demo_single_engine_allowed(mode)
         if demo_engine_id:
             # Demo-only path: one approved engine, no ensemble and no calibration
@@ -3725,6 +3737,10 @@ def _auto_live_cycle_for_active_account() -> dict:
             engine_report = run_eight_engine_ensemble(
                 candles[-512:], timeframe, prediction_length=3,
                 engine_config=engine_config_store.get_config())
+            if record_only_forecast:
+                # Recorded for calibration, never fused and never made into a candidate.
+                return done("WAIT", "wait_slot_forecast_recorded_for_calibration",
+                            advance=bool(scan_context))
             from forecast_monitor import record_engine_ensemble_forecasts
             if (engine_report.get("complete") is not True
                     or int(engine_report.get("engines_succeeded", 0))
