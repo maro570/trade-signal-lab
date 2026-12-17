@@ -3738,13 +3738,14 @@ def _auto_live_cycle_for_active_account() -> dict:
                     "provider": str(ai_veto.get("provider", "")),
                     "reason": str(ai_veto.get("reason", ""))[:200],
                     "status": str(ai_veto.get("status", "")),
+                    "local": dict(ai_veto.get("local") or {}),
                 }
                 try:
                     import candidate_shadow
                     candidate_shadow.record(
                         candidate, created_at=int(time.time()),
                         market_regime=str(strategy_report.get("market_regime", "")),
-                        veto=ai_veto,
+                        veto=ai_veto, local_veto=ai_veto.get("local"),
                     )
                 except Exception as exc:
                     logging.warning("Candidate shadow record failed: %s", type(exc).__name__)

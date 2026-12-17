@@ -62,11 +62,16 @@ def _connect(path: Path | None = None) -> sqlite3.Connection:
         veto_verdict TEXT,
         veto_provider TEXT,
         veto_reason TEXT,
-        veto_status TEXT
+        veto_status TEXT,
+        local_verdict TEXT,
+        local_model TEXT,
+        local_reason TEXT,
+        local_status TEXT
     )""")
     # The live ledger already exists, so new columns are added rather than assumed.
     existing = {row[1] for row in db.execute("PRAGMA table_info(shadow_candidates)")}
-    for column in ("veto_verdict", "veto_provider", "veto_reason", "veto_status"):
+    for column in ("veto_verdict", "veto_provider", "veto_reason", "veto_status",
+                   "local_verdict", "local_model", "local_reason", "local_status"):
         if column not in existing:
             db.execute(f"ALTER TABLE shadow_candidates ADD COLUMN {column} TEXT")
     return db
@@ -87,6 +92,7 @@ def _ohlc(candle: Any) -> tuple[int, float, float, float]:
 
 def record(candidate: dict[str, Any], *, created_at: int | None = None,
            market_regime: str = "", veto: dict[str, Any] | None = None,
+           local_veto: dict[str, Any] | None = None,
            path: Path | None = None) -> dict[str, Any]:
     """Store one built candidate. Recording the same candidate twice changes nothing."""
     candidate_id = str(candidate.get("candidate_id") or "").strip()
@@ -107,8 +113,9 @@ def record(candidate: dict[str, Any], *, created_at: int | None = None,
                (candidate_id, account_mode, instrument, timeframe, direction, entry,
                 stop_loss, take_profit, volume, notional, strategy_score,
                 strategy_agreement, market_regime, candle_timestamp, created_at,
-                expires_at, status, veto_verdict, veto_provider, veto_reason, veto_status)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                expires_at, status, veto_verdict, veto_provider, veto_reason, veto_status,
+                local_verdict, local_model, local_reason, local_status)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (candidate_id, str(candidate.get("account_mode") or "demo"),
              str(candidate.get("instrument") or ""), str(candidate.get("timeframe") or ""),
              direction, str(candidate.get("entry")), str(candidate.get("stop_loss")),
@@ -118,7 +125,10 @@ def record(candidate: dict[str, Any], *, created_at: int | None = None,
              int(candidate.get("candle_timestamp") or 0), int(created_at or time.time()),
              int(candidate.get("expires_at") or 0), OPEN,
              str((veto or {}).get("verdict", "") or ""), str((veto or {}).get("provider", "") or ""),
-             str((veto or {}).get("reason", "") or "")[:200], str((veto or {}).get("status", "") or "")),
+             str((veto or {}).get("reason", "") or "")[:200], str((veto or {}).get("status", "") or ""),
+             str((local_veto or {}).get("verdict", "") or ""), str((local_veto or {}).get("model", "") or ""),
+             str((local_veto or {}).get("reason", "") or "")[:200],
+             str((local_veto or {}).get("status", "") or "")),
         )
         row = db.execute("SELECT * FROM shadow_candidates WHERE candidate_id = ?",
                          (candidate_id,)).fetchone()
@@ -194,15 +204,35 @@ def summary(path: Path | None = None) -> dict[str, Any]:
     db = _connect(path)
     try:
         rows = [dict(row) for row in db.execute(
-            "SELECT status, move_pct, bars_to_resolution FROM shadow_candidates")]
+            "SELECT status, move_pct, bars_to_resolution, veto_verdict, local_verdict "
+            "FROM shadow_candidates")]
     finally:
         db.close()
     counts = {OPEN: 0, TARGET: 0, STOP: 0, EXPIRED: 0}
     moves: list[float] = []
+    by_opinion: dict[str, dict[str, dict[str, Any]]] = {"local": {}, "provider": {}}
     for row in rows:
         counts[row["status"]] = counts.get(row["status"], 0) + 1
         if row["status"] != OPEN and row["move_pct"] is not None:
             moves.append(float(row["move_pct"]))
+        for opinion, column in (("local", "local_verdict"), ("provider", "veto_verdict")):
+            verdict = str(row.get(column) or "").strip().lower()
+            if not verdict:
+                continue
+            bucket = by_opinion[opinion].setdefault(verdict, {
+                "candidates": 0, "settled": 0, TARGET: 0, STOP: 0, EXPIRED: 0, OPEN: 0,
+                "move_pct": [], })
+            bucket["candidates"] += 1
+            bucket[row["status"]] = bucket.get(row["status"], 0) + 1
+            if row["status"] != OPEN:
+                bucket["settled"] += 1
+                if row["move_pct"] is not None:
+                    bucket["move_pct"].append(float(row["move_pct"]))
+    for opinion in by_opinion:
+        for verdict, bucket in by_opinion[opinion].items():
+            bucket["average_move_pct"] = (round(sum(bucket["move_pct"]) / len(bucket["move_pct"]), 6)
+                                          if bucket["move_pct"] else None)
+            bucket.pop("move_pct", None)
     return {
         "candidates": len(rows),
         "open": counts.get(OPEN, 0),
@@ -211,4 +241,5 @@ def summary(path: Path | None = None) -> dict[str, Any]:
         "expired_untouched": counts.get(EXPIRED, 0),
         "average_move_pct": round(sum(moves) / len(moves), 6) if moves else None,
         "total_move_pct": round(sum(moves), 6) if moves else None,
+        "by_opinion": by_opinion,
     }

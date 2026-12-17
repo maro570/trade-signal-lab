@@ -82,9 +82,9 @@ def test_the_ledger_survives_a_new_connection(tmp_path):
     settled, path = _resolve([_bar(1060, 1.0995, 1.0975, 1.0980)], 1100, tmp_path)
     assert len(settled) == 1
     reopened = shadow.summary(path)
-    assert reopened == {"candidates": 1, "open": 0, "targets_hit": 1, "stops_hit": 0,
-                        "expired_untouched": 0, "average_move_pct": reopened["average_move_pct"],
-                        "total_move_pct": reopened["total_move_pct"]}
+    assert {key: reopened[key] for key in
+            ("candidates", "open", "targets_hit", "stops_hit", "expired_untouched")} == {
+        "candidates": 1, "open": 0, "targets_hit": 1, "stops_hit": 0, "expired_untouched": 0}
     assert reopened["average_move_pct"] < 0
 
 
@@ -96,3 +96,18 @@ def test_a_candidate_without_levels_is_refused(tmp_path):
         assert "levels_required" in str(exc)
     else:
         raise AssertionError("a candidate without levels must not be recorded")
+
+
+def test_the_tally_splits_settled_outcomes_by_each_opinion(tmp_path):
+    """The number that decides whether an opinion is worth keeping."""
+    path = tmp_path / "shadow.sqlite3"
+    shadow.record(_candidate(), created_at=1100, path=path,
+                  veto={"verdict": "approve", "provider": "groq", "status": "ok"},
+                  local_veto={"verdict": "veto", "model": "qwen2.5-0.5b-instruct", "status": "ok"})
+    shadow.resolve(instrument="EURUSD", timeframe="5m",
+                   candles=[_bar(1060, 1.0995, 1.0975, 1.0980)], now_epoch=1100, path=path)
+    summary = shadow.summary(path)
+    assert summary["by_opinion"]["provider"]["approve"][shadow.TARGET] == 1
+    assert summary["by_opinion"]["local"]["veto"][shadow.TARGET] == 1
+    assert summary["by_opinion"]["local"]["veto"]["settled"] == 1
+    assert summary["by_opinion"]["local"]["veto"]["average_move_pct"] is not None

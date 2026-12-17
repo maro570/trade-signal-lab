@@ -22,9 +22,11 @@ APPROVE = "approve"
 APPROVE_WORDS = {"approve", "approved", "allow", "allowed", "pass", "ok", "yes", "accept", "accepted"}
 VETO_WORDS = {"veto", "vetoed", "block", "blocked", "reject", "rejected", "no", "decline", "declined"}
 
-# Fastest first. A veto sits in the cycle, so a provider that answers in a second is
-# worth more here than a slower one with a better model.
+# The local model answers first: it has no quota, cannot run out and costs nothing, which
+# is the whole reason it was downloaded. Providers are the fallback for when it is
+# unavailable, busy or unreadable, fastest first.
 DEFAULT_PROVIDERS = ("groq", "gemini", "zai", "cloudflare")
+LOCAL_PATH = "local"
 
 SYSTEM = (
     "You are the risk veto on an automated trading system. You are shown one candidate "
@@ -106,6 +108,28 @@ def _in_cooldown(provider: str, now: float) -> bool:
         return False
 
 
+async def ask_local(evidence: dict[str, Any], timeout: float = 20.0) -> dict[str, Any]:
+    """The local model's verdict. It has no quota, so it is asked first."""
+    import json
+
+    import local_ai_runtime
+
+    prompt = ("Decide on this trading candidate. Answer with JSON only, exactly "
+              "{\"verdict\": \"approve\" or \"veto\", \"reason\": \"one short line\"}. "
+              "You may not change the direction, the size, the stop or the target.\n"
+              + json.dumps(evidence, ensure_ascii=False, allow_nan=False, sort_keys=True))
+    answer = await asyncio.wait_for(
+        local_ai_runtime.chat([{"role": "user", "content": prompt}], max_tokens=200),
+        timeout=timeout)
+    text = str((answer or {}).get("reply", ""))
+    parsed = parse_verdict(text)
+    if not parsed:
+        return {"provider": LOCAL_PATH, "status": "unreadable_answer",
+                "model": str((answer or {}).get("model", ""))}
+    return {"verdict": parsed["verdict"], "reason": parsed["reason"], "provider": LOCAL_PATH,
+            "status": "ok", "model": str((answer or {}).get("model", ""))}
+
+
 async def ask_veto(evidence: dict[str, Any], providers: Iterable[str] | None = None,
                    timeout: float = 10.0, budget_seconds: float = 20.0) -> dict[str, Any]:
     """One provider's verdict, or a recorded failure that fails open.
@@ -150,16 +174,49 @@ async def ask_veto(evidence: dict[str, Any], providers: Iterable[str] | None = N
             "status": "veto_unavailable", "attempts": attempts}
 
 
-def evaluate_candidate(candidate: dict[str, Any], engine_report: dict[str, Any] | None,
-                       strategy_report: dict[str, Any] | None,
-                       providers: Iterable[str] | None = None,
-                       timeout: float = 20.0) -> dict[str, Any]:
-    """Synchronous entry point for the scan cycle, which runs in its own thread."""
-    evidence = build_evidence(candidate, engine_report, strategy_report)
+def _run(coro) -> dict[str, Any]:
     try:
-        return asyncio.run(ask_veto(evidence, providers=providers, timeout=timeout))
+        return asyncio.run(coro)
     except asyncio.CancelledError:
         raise
     except Exception as exc:
-        return {"verdict": APPROVE, "reason": "", "provider": "",
-                "status": "veto_unavailable", "error_type": type(exc).__name__, "attempts": []}
+        return {"verdict": APPROVE, "reason": "", "provider": "", "status": "veto_unavailable",
+                "error_type": type(exc).__name__, "attempts": []}
+
+
+def evaluate_candidate(candidate: dict[str, Any], engine_report: dict[str, Any] | None,
+                       strategy_report: dict[str, Any] | None,
+                       providers: Iterable[str] | None = None,
+                       timeout: float = 10.0, budget_seconds: float = 20.0,
+                       ask_local_model: bool = True) -> dict[str, Any]:
+    """Both opinions on one candidate: the local model's, and the enforced provider veto.
+
+    The local model answers on every candidate because it has no quota, but its verdict
+    is recorded and not enforced: a 350M model's opinion on a trade has to earn the right
+    to block one, and the shadow ledger is what decides that. The provider veto is the
+    enforced one, and it fails open.
+    """
+    evidence = build_evidence(candidate, engine_report, strategy_report)
+    local: dict[str, Any] = {"verdict": "", "reason": "", "provider": LOCAL_PATH,
+                             "status": "not_asked", "model": ""}
+    if ask_local_model:
+        try:
+            local = asyncio.run(ask_local(evidence, timeout=max(timeout * 2, 20.0)))
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            local = {"verdict": "", "reason": "", "provider": LOCAL_PATH, "model": "",
+                     "status": "unavailable", "error_type": type(exc).__name__}
+        if local.get("status") != "ok":
+            local = {**local, "verdict": ""}
+    provider = _run(ask_veto(evidence, providers=providers, timeout=timeout,
+                             budget_seconds=budget_seconds))
+    return {
+        "verdict": provider.get("verdict", APPROVE),
+        "reason": provider.get("reason", ""),
+        "provider": provider.get("provider", ""),
+        "status": provider.get("status", "veto_unavailable"),
+        "attempts": provider.get("attempts", []),
+        "local": {"verdict": local.get("verdict", ""), "reason": local.get("reason", ""),
+                  "status": local.get("status", ""), "model": local.get("model", "")},
+    }
