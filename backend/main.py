@@ -3088,6 +3088,27 @@ def _auto_live_candles(client, instrument: str, timeframe: str, count: int = 512
 _AUTO_SCAN_UNIVERSE_META: dict[str, dict[str, Any]] = {}
 
 
+def _apply_cost_profile(selected: list[str]) -> tuple[list[str], dict[str, dict[str, Any]]]:
+    """Drop the instruments the measured profile has pruned, and say which and why.
+
+    An instrument that cannot pay at any frame we scan costs a cycle and a fetch to
+    rediscover every pass. The profile is measured from the ledger and recomputed each time,
+    so pruning is reversible: an instrument whose median falls back inside the ceiling
+    returns by itself. A profile that cannot be read prunes nothing - a missing measurement
+    is not evidence against an instrument.
+    """
+    try:
+        import instrument_cost_profile
+        pruned = instrument_cost_profile.pruned_instruments()
+    except Exception as exc:
+        logging.error("Instrument cost profile unavailable (no pruning applied): %s: %s",
+                      type(exc).__name__, str(exc)[:160])
+        return list(selected), {}
+    if not pruned:
+        return list(selected), {}
+    return [name for name in selected if name not in pruned], pruned
+
+
 def _auto_scan_universe(client, account_mode: str) -> list[str]:
     """Return the instruments this deployment scans, in the configured scope.
 
@@ -3143,6 +3164,7 @@ def _auto_scan_universe(client, account_mode: str) -> list[str]:
             # Fail visibly: a curated list that matches nothing means the account's symbol
             # names changed, and silently scanning the whole universe instead would hide it.
             raise ValueError("curated_scan_universe_matches_no_account_instrument")
+    selected, pruned = _apply_cost_profile(selected)
     _AUTO_SCAN_UNIVERSE_META[cache_key] = {
         "scan_universe_mode": mode,
         "account_instruments": len(universe),
@@ -3150,6 +3172,10 @@ def _auto_scan_universe(client, account_mode: str) -> list[str]:
         "curated_missing": missing,
         "excluded_instruments": {reason: len(symbols) for reason, symbols in excluded.items()},
         "excluded_sample": {reason: symbols[:6] for reason, symbols in excluded.items()},
+        "cost_profile_pruned": {name: {"scored": row["scored"],
+                                       "median_cost_per_r": row["median_cost_per_r"],
+                                       "threshold_rows": row["threshold_rows"]}
+                                for name, row in pruned.items()},
     }
     _AUTO_SCAN_UNIVERSE_CACHE[cache_key] = (time.time(), selected)
     return selected
@@ -4676,6 +4702,16 @@ def _shadow_summary_payload() -> dict[str, Any]:
     except Exception as exc:
         logging.warning("Shadow summary unavailable: %s", type(exc).__name__)
         return {"candidates": 0, "settled": 0, "unavailable": True}
+
+
+@app.get("/exness/live/auto/cost-profile")
+def exness_live_auto_cost_profile():
+    """The measured reason an instrument is in or out of the sweep, with its numbers."""
+    import instrument_cost_profile
+    import trade_cost
+    return {"ceiling": trade_cost.MAX_COST_PER_R,
+            "threshold_rows": instrument_cost_profile.MIN_SCORED_ROWS,
+            "instruments": instrument_cost_profile.profile()}
 
 
 @app.get("/exness/live/auto/status")

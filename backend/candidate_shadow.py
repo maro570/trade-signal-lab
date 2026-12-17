@@ -258,6 +258,36 @@ def _attempts_summary(veto: dict[str, Any] | None) -> str:
     return ",".join(rows)[:300]
 
 
+def cost_stats_by_instrument(*, path: Path | None = None) -> dict[str, dict[str, Any]]:
+    """Scored rows per instrument: how many carry an observed cost per R, and the median.
+
+    Only rows whose spread was observed are counted, so an instrument that cannot be measured
+    is absent rather than assumed cheap.
+    """
+    db = _connect(path)
+    try:
+        rows = db.execute("SELECT instrument, cost_per_r FROM shadow_candidates "
+                          "WHERE cost_per_r IS NOT NULL").fetchall()
+    finally:
+        db.close()
+    grouped: dict[str, list[float]] = {}
+    for row in rows:
+        name = str(row["instrument"] or "").strip().upper()
+        if not name:
+            continue
+        grouped.setdefault(name, []).append(float(row["cost_per_r"]))
+    out: dict[str, dict[str, Any]] = {}
+    for name, values in grouped.items():
+        values.sort()
+        middle = len(values) // 2
+        median = (values[middle] if len(values) % 2
+                  else (values[middle - 1] + values[middle]) / 2.0)
+        out[name] = {"scored": len(values), "median_cost_per_r": round(median, 4),
+                     "min_cost_per_r": round(values[0], 4),
+                     "max_cost_per_r": round(values[-1], 4)}
+    return out
+
+
 def _net_of_cost(result_pct: Any, cost_pct: Any) -> float | None:
     """The result after cost. An unknown cost leaves the net unknown, never equal to gross."""
     import trade_cost
