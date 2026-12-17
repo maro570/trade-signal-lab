@@ -16,7 +16,6 @@ This document preserves the intent of the earlier CI/audit work. Its former alte
 - Python critical Ruff gate, targeted Mypy, Cloudflare Worker security tests and Gitleaks passed in the recorded validation runs.
 - Android unit tests, lintDebug and assembleDebug passed on the validated app commit; the resulting debug APK is test-only.
 - Desloppify remains a manual deep audit workflow; scanner output must be reviewed as findings, not treated as proof of zero debt.
-- The current Replica parity report and `replica/final-review.md` are the source of truth for verified coverage and remaining blockers.
 
 ## Remaining verification
 
