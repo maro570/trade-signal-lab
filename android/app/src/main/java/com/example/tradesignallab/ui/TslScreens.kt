@@ -831,7 +831,8 @@ private fun PerformanceTab(
                     TslNothingYet("مفيش صفقات مغلقة لسه · أول صفقة مغلقة تتطابق مع سجل الوسيط بتحسب النسبة وتملّي الحلقة. الحلقة الفاضية دي معناها إن مفيش بيانات، مش صفر.")
                 } else {
                     Text("${(winRate * 100).toInt()}%", color = TslColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    TslNothingYet("من ${scored.size} صفقة مغلقة في السجل")
+                    // The count and what it can support, not a percentage on its own.
+                    TslNothingYet(SampleWording.describe(scored.size).statement)
                 }
             }
         }

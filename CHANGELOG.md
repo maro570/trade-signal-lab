@@ -1,3 +1,9 @@
+## Android 1.34.35 / a win rate that carries its own sample
+- The performance screen prints the count and what it can support beside the win rate: below fifty closed trades it says there is no verdict yet, from fifty a first reading that can still move, from a hundred a reading that is large enough and still one market.
+- `SampleWording` holds those three states with the same thresholds as the server's `sample_verdict`, so the app and the ledger cannot disagree about what a sample can say.
+- Bump to 1.34.35 (versionCode 98) so the build installs over 1.34.34 / 97.
+- No trading behaviour changes: nothing arms by itself, Real stays locked, and the readiness flag stays unset.
+
 ## Android 1.34.34 / one line that says what the project is doing, and nothing else
 - The notifications are now one ongoing line plus the approval request. The line says whether the project is running or stopped, and whether each trade waits for his approval or is executed automatically; while a trade waits it says which one.
 - Removed the notifications that told him nothing he could act on and that he deleted by hand: server connected, server disconnected, server needs waking, every journal status change, and every AI supervisor event. The events are still recorded and readable in the app; they are no longer pushed.
