@@ -4084,7 +4084,13 @@ def _auto_live_cycle_for_active_account() -> dict:
                         closes=_shadow.recent_closes(limit=50), equity=_equity,
                         interval_seconds=int(TIMEFRAME_SECONDS.get(timeframe, 300)))
                 except Exception as exc:
-                    logging.warning("Loss lockout check unavailable: %s", type(exc).__name__)
+                    # The brake fails open on a read error, which is invisible by design, so
+                    # the failure is counted and surfaced: the morning report has to be able
+                    # to say how often the brakes were not actually looking.
+                    auto_live.set_state(
+                        scan_lockout_check_failures=int(st.get("scan_lockout_check_failures", "0")) + 1)
+                    logging.error("Loss lockout check unavailable (brake open): %s: %s",
+                                  type(exc).__name__, str(exc)[:200])
                     _lock = {"allowed": True, "rule": "", "detail": ""}
                 if not _lock.get("allowed"):
                     # Written to the ledger with the rule name: that record is how the
@@ -4332,6 +4338,8 @@ def _scan_scope_payload(st: dict[str, Any]) -> dict[str, Any]:
         # look is in each frame, in seconds and in units of that frame's own interval.
         "staleness": staleness,
         "scan_no_signal": int(st.get("scan_no_signal", "0") or 0),
+        "scan_lockout_check_failures": int(st.get("scan_lockout_check_failures", "0") or 0),
+        "scan_blocked_by_lockout": int(st.get("scan_blocked_by_lockout", "0") or 0),
         "scan_closed_skipped": int(st.get("scan_closed_skipped", "0") or 0),
         # What is being scanned, what is out and why, and how stale a market gets. A
         # bigger universe is only honest if the refresh interval is visible with it.
