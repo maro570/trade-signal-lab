@@ -414,6 +414,33 @@ async def _chat_unlocked(messages: list[dict[str, str]], *, max_tokens: int = 25
             "advisory_only": True, "tool_calls_used": tool_calls_used, "tool_permissions": "read_only", "can_execute_orders": False,
             "can_change_settings": False, "can_enable_real_trading": False}
 
+def failure_detail(exc: BaseException) -> dict[str, Any]:
+    """Why a local-model call failed, in the terms the guard actually checks.
+
+    The type alone is not a reason: `RuntimeError` covers a disabled runtime, a missing
+    model file, a memory guard refusal and a busy engine batch, and reading it as one
+    thing hides which. This carries the message the runtime raised and the numbers the
+    guard compared, so a failure can be explained instead of inferred.
+    """
+    try:
+        state = status()
+    except Exception:                      # status() itself must never mask the failure
+        state = {}
+    memory = state.get("memory") if isinstance(state.get("memory"), dict) else {}
+    available = memory.get("available_bytes")
+    minimum = state.get("minimum_headroom_bytes")
+    return {
+        "error_type": type(exc).__name__,
+        "error_message": str(exc)[:200],
+        "guard_reason": state.get("reason"),
+        "memory_guard_passed": state.get("memory_guard_passed"),
+        "available_mb": round(available / (1024 * 1024), 1) if isinstance(available, int) else None,
+        "minimum_headroom_mb": round(minimum / (1024 * 1024), 1) if isinstance(minimum, int) else None,
+        "busy": (state.get("inference_control") or {}).get("busy"),
+        "model_configured": state.get("model_configured"),
+    }
+
+
 async def chat(messages: list[dict[str, str]], *, max_tokens: int = 256) -> dict[str, Any]:
     """Serialize chats; defer only when the memory-exclusive engine batch is active."""
     async with _LOCAL_AI_CHAT_LOCK:
