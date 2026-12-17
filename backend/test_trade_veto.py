@@ -136,7 +136,7 @@ def test_a_verdict_carries_no_power_to_create_or_resize_a_candidate(monkeypatch)
     result = trade_veto.evaluate_candidate(_candidate(), _engine(), _strategy())
     assert set(result) <= {"verdict", "reason", "provider", "status", "attempts", "local"}
     assert "volume" not in result and "direction" not in result
-    assert set(result["local"]) <= {"verdict", "reason", "status", "model", "view"}
+    assert set(result["local"]) <= {"verdict", "reason", "status", "model", "view", "absent"}
 
 
 def test_no_provider_answering_fails_open_rather_than_blocking(monkeypatch):
@@ -206,7 +206,8 @@ def test_the_local_view_is_recorded_beside_the_verdict_and_never_acted_on(monkey
     result = trade_veto.evaluate_candidate(_candidate(), _engine(), _strategy())
     assert result["local"]["view"] == "trend continuation after a pullback"
     assert result["verdict"] == trade_veto.APPROVE
-    assert set(result["local"]) == {"verdict", "reason", "status", "model", "view"}
+    assert set(result["local"]) == {"verdict", "reason", "status", "model", "view", "absent"}
+    assert result["local"]["absent"] is False
 
 
 def test_a_provider_that_answers_with_no_text_is_recorded_as_a_starved_budget(monkeypatch):

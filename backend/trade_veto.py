@@ -197,6 +197,25 @@ def local_failure_status(exc: BaseException) -> str:
     return "unavailable"
 
 
+def local_absence_reason(exc: BaseException) -> str:
+    """The reason the local opinion is absent, with the numbers behind it.
+
+    A guard refusal is the expected state on this container, so the ledger records the
+    opinion as absent with a reason instead of as an empty opinion or a fault. That keeps
+    the sample honest: only real answers count, and the absences still say why.
+    """
+    import local_ai_runtime
+    detail = local_ai_runtime.failure_detail(exc)
+    status = local_failure_status(exc)
+    if status == "blocked_memory":
+        return ("local opinion absent: memory guard refused (available %sMB, required %sMB, "
+                "footprint %sMB of %sMB)" % (detail.get("available_mb"), detail.get("minimum_headroom_mb"),
+                                             detail.get("footprint_mb"), detail.get("ceiling_mb")))
+    if status == "timeout":
+        return "local opinion absent: no answer inside the timeout"
+    return "local opinion absent: %s" % (detail.get("error_message") or "runtime unavailable")
+
+
 async def ask_veto(evidence: dict[str, Any], providers: Iterable[str] | None = None,
                    timeout: float = 10.0, budget_seconds: float = 20.0) -> dict[str, Any]:
     """One provider's verdict, or a recorded failure that fails open.
@@ -281,11 +300,11 @@ def evaluate_candidate(candidate: dict[str, Any], engine_report: dict[str, Any] 
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            local = {"verdict": "", "reason": "", "provider": LOCAL_PATH, "model": "",
-                     "view": "", "status": local_failure_status(exc),
-                     "error_type": type(exc).__name__}
+            local = {"verdict": "", "reason": local_absence_reason(exc), "provider": LOCAL_PATH,
+                     "model": "", "view": "", "status": local_failure_status(exc),
+                     "absent": True, "error_type": type(exc).__name__}
         if local.get("status") != "ok":
-            local = {**local, "verdict": ""}
+            local = {**local, "verdict": "", "absent": True}
     provider = _run(ask_veto(evidence, providers=providers, timeout=timeout,
                              budget_seconds=budget_seconds))
     return {
@@ -296,5 +315,5 @@ def evaluate_candidate(candidate: dict[str, Any], engine_report: dict[str, Any] 
         "attempts": provider.get("attempts", []),
         "local": {"verdict": local.get("verdict", ""), "reason": local.get("reason", ""),
                   "status": local.get("status", ""), "model": local.get("model", ""),
-                  "view": local.get("view", "")},
+                  "view": local.get("view", ""), "absent": bool(local.get("absent", False))},
     }

@@ -4805,23 +4805,42 @@ async def _ai_supervisor_start_loop():
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                logging.warning("Local AI supervisor review unavailable: %s", type(exc).__name__)
-                try:
-                    ai_supervisor.record_event(
-                        event_id=f"local-ai-supervisor-error:{time.time_ns()}",
-                        account_mode="system", event_type="ai_review",
-                        payload={
-                            "status": "unavailable",
-                            "component": "local_ai_primary_supervisor",
-                            "reason": "local_review_failed",
-                            "details": {
-                                "error_type": type(exc).__name__,
-                                "summary": "تعذرت المراجعة التشغيلية للعقل المحلي؛ راجع جاهزية llama.cpp وسجل الأخطاء المرتبط."
-                            }
-                        }
+                # The type alone is not a reason: RuntimeError covers a disabled runtime, a
+                # missing model file, a memory-guard refusal and a busy engine batch. Log the
+                # message the runtime raised and the numbers the guard compared.
+                detail = local_ai_runtime.failure_detail(exc)
+                # A guard refusal repeats every cycle by design, so it is reported on a slow
+                # beat with its numbers instead of once per cycle as if it were a fault.
+                if local_ai_runtime.refusal_log_due("supervisor_review"):
+                    logging.warning(
+                        "Local AI supervisor review skipped (%s): %s | guard=%s available=%sMB "
+                        "required=%sMB footprint=%sMB ceiling=%sMB busy=%s",
+                        "expected" if detail.get("expected") else "fault",
+                        detail.get("error_message"), detail.get("guard_reason"),
+                        detail.get("available_mb"), detail.get("minimum_headroom_mb"),
+                        detail.get("footprint_mb"), detail.get("ceiling_mb"), detail.get("busy"),
                     )
-                except Exception as event_exc:
-                    logging.warning("Local AI supervisor failure event write failed: %s", type(event_exc).__name__)
+                    try:
+                        ai_supervisor.record_event(
+                            event_id=f"local-ai-supervisor-error:{time.time_ns()}",
+                            account_mode="system", event_type="ai_review",
+                            payload={
+                                "status": "unavailable",
+                                "component": "local_ai_primary_supervisor",
+                                "reason": "local_review_failed",
+                                "details": {
+                                    **detail,
+                                    "summary": ("المراجعة التشغيلية للعقل المحلي متوقفة مؤقتًا بسبب حد الذاكرة؛ "
+                                                "هذا سلوك متوقع وليس عطلًا."
+                                                if detail.get("expected") else
+                                                "تعذرت المراجعة التشغيلية للعقل المحلي؛ راجع جاهزية llama.cpp وسجل الأخطاء المرتبط.")
+                                }
+                            }
+                        )
+                    except Exception as event_exc:
+                        logging.warning("Local AI supervisor failure event write failed: %s", type(event_exc).__name__)
+                else:
+                    logging.debug("Local AI supervisor review skipped: %s", detail.get("error_message"))
 
             # Autonomous Demo-only strategy learning cycle: analyze closed Demo evidence
             # and publish a review event. It never writes strategy/engine/risk settings.
@@ -4964,7 +4983,19 @@ async def _ai_supervisor_start_loop():
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                logging.warning("Local AI Demo strategy learning review failed: %s", type(exc).__name__)
+                learning_detail = local_ai_runtime.failure_detail(exc)
+                if local_ai_runtime.refusal_log_due("demo_learning_review"):
+                    logging.warning(
+                        "Local AI Demo learning review skipped (%s): %s | guard=%s available=%sMB "
+                        "required=%sMB footprint=%sMB busy=%s",
+                        "expected" if learning_detail.get("expected") else "fault",
+                        learning_detail.get("error_message"), learning_detail.get("guard_reason"),
+                        learning_detail.get("available_mb"), learning_detail.get("minimum_headroom_mb"),
+                        learning_detail.get("footprint_mb"), learning_detail.get("busy"),
+                    )
+                else:
+                    logging.debug("Local AI Demo learning review skipped: %s",
+                                  learning_detail.get("error_message"))
                 try:
                     ai_supervisor.record_event(
                         event_id=f"local-ai-demo-learning-error:{time.time_ns()}",
