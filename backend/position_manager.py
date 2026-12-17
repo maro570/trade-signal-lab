@@ -163,10 +163,15 @@ def evaluate(position_id: str, candle: Any, *, now: int | None = None,
             hit = "time"
 
         if hit:
-            closed = _close_locked(db, current, reason=hit, now=moment)
-            return {"position_id": pid, "action": CLOSE, "reason": hit, "state": CLOSED,
-                    "stop_loss": closed["stop_loss"], "take_profit": closed["take_profit"],
-                    "already_closed": False}
+            # The decision only. The caller executes the exit and then marks the position
+            # closed, so a failed exit leaves it open and retryable instead of recorded as
+            # closed while the broker still holds it.
+            db.execute("UPDATE managed_positions SET last_evaluated_at = ?,"
+                       " evaluations = evaluations + 1, log = ? WHERE position_id = ?",
+                       (moment, _log(current, {"at": moment, "action": CLOSE, "reason": hit}), pid))
+            return {"position_id": pid, "action": CLOSE, "reason": hit, "state": OPEN,
+                    "stop_loss": stop, "take_profit": target, "already_closed": False,
+                    "pending_exit": True}
 
         # The ratchet: at 1R of profit the stop moves up to the entry or one ATR below the
         # high, whichever is better for us, and never back down.
