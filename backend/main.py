@@ -3357,8 +3357,15 @@ def _position_supervisor_pass(client, account_mode: str, timeframe: str) -> dict
     try:
         snapshot = client.read_snapshot()
         positions = snapshot.get("positions") if isinstance(snapshot, dict) else None
+        auto_live.set_state(position_snapshot_ok_at=str(int(time.time())), position_snapshot_error="")
     except Exception as exc:
-        logging.warning("Position supervisor snapshot unavailable: %s", type(exc).__name__)
+        # The message, not just the type: this is how a local 429 cooldown came to look like
+        # a broker fault for a whole night. ExnessAPIError carries the status and the retry
+        # delay in its own text.
+        logging.warning("Position supervisor snapshot unavailable: %s: %s",
+                        type(exc).__name__, str(exc)[:200])
+        auto_live.set_state(position_snapshot_ok_at="",
+                            position_snapshot_error=(type(exc).__name__ + ":" + str(exc))[:200])
         positions = None
     if isinstance(positions, list):
         managed = {row["position_id"] for row in position_manager.open_positions()}
@@ -5110,36 +5117,70 @@ def _fail_closed_after_backend_restart() -> None:
 
 
 
-@app.on_event("startup")
-def _book_has_open_position() -> bool:
-    """Whether either book holds a position right now.
+# How old a lifecycle check may be before the book counts as unknown rather than flat. A
+# snapshot that failed leaves the last good count in place, so age is what tells a confirmed
+# empty book apart from a stale zero.
+LIFECYCLE_FRESH_SECONDS = 900
 
-    The supervisor review costs provider quota, and the veto needs that quota. With no
-    position open the review has nothing to supervise, so the quota stays with the veto
-    instead of being spent auditing an empty book.
+
+def _book_state() -> tuple[str, str]:
+    """open, flat or unknown - never a bare boolean.
+
+    A supervisor that cannot see the broker is not supervising, and a gate that reads a stale
+    zero as "flat" would skip the review on exactly the cycle that mattered. Only a snapshot
+    that came back and said "nothing open" is flat; anything else is unknown, and unknown is
+    supervised.
     """
     try:
         import position_manager
         if position_manager.open_positions():
-            return True
+            return "open", "position_manager"
     except Exception:
-        pass
+        return "unknown", "position_manager_unavailable"
+    now = int(time.time())
     for mode in ("demo", "real"):
         try:
-            if int(auto_live.get_state(mode).get("lifecycle_positions_count", "0") or 0) > 0:
-                return True
+            state = auto_live.get_state(mode)
         except Exception:
-            continue
-    return False
+            return "unknown", f"{mode}_state_unavailable"
+        try:
+            count = int(state.get("lifecycle_positions_count", "0") or 0)
+        except (TypeError, ValueError):
+            return "unknown", f"{mode}_count_unreadable"
+        if count > 0:
+            return "open", f"{mode}_lifecycle_count"
+        status = str(state.get("lifecycle_status", "") or "")
+        if status not in {"healthy", "pending"}:
+            return "unknown", f"{mode}_lifecycle_{status or 'not_checked'}"
+        checked = str(state.get("lifecycle_last_check_at", "") or "")
+        try:
+            age = now - int(datetime.fromisoformat(checked).timestamp())
+        except (TypeError, ValueError):
+            return "unknown", f"{mode}_lifecycle_check_time_unreadable"
+        if age > LIFECYCLE_FRESH_SECONDS:
+            return "unknown", f"{mode}_lifecycle_check_stale_{age}s"
+    return "flat", "snapshot_confirmed_empty"
+
+
+def _book_has_open_position() -> bool:
+    return _book_state()[0] == "open"
 
 
 def _supervisor_review_allowed(provider_names: list[str]) -> tuple[bool, str]:
-    """Whether this tick should spend provider quota on a supervision review."""
+    """Whether this tick should spend provider quota on a supervision review.
+
+    Flat is the only state that skips: an empty book has nothing to supervise, and the quota
+    is better spent on the veto. An unknown book is supervised, because "we could not look"
+    is not "there is nothing there".
+    """
     if not provider_names:
         return False, "no_provider_configured"
-    if not _book_has_open_position():
+    state, why = _book_state()
+    if state == "flat":
         return False, "flat_book_nothing_to_supervise"
-    return True, "open_position"
+    return True, f"{state}_book:{why}"
+
+@app.on_event("startup")
 
 
 async def _ai_supervisor_start_loop():
