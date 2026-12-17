@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 import threading
 from typing import Any
-from timeframe_catalog import TIMEFRAMES
+from timeframe_catalog import RESEARCH_TIMEFRAMES
 
 MODEL_ID = "ibm-granite/granite-timeseries-ttm-r2"
 CONTEXT_LENGTH = 512
@@ -59,7 +59,7 @@ def run_ttm_forecast(candles, timeframe: str, prediction_length: int = 3) -> dic
         raise ValueError("prediction_length must be between 1 and 12")
     if len(candles) < CONTEXT_LENGTH:
         raise ValueError(f"TTM requires at least {CONTEXT_LENGTH} chronological candles")
-    if timeframe not in TIMEFRAMES:
+    if timeframe not in RESEARCH_TIMEFRAMES:
         raise ValueError("Unsupported timeframe")
 
     history = [float(c.close) for c in candles[-CONTEXT_LENGTH:]]

@@ -95,3 +95,35 @@ def test_resampled_bars_satisfy_the_rules_the_worker_enforces():
         assert bar["high"] >= max(bar["open"], bar["close"], bar["low"])
         assert bar["low"] <= min(bar["open"], bar["close"], bar["high"])
         assert min(bar["open"], bar["high"], bar["low"], bar["close"]) > 0
+
+
+def _candles(count=512):
+    from types import SimpleNamespace
+    out = []
+    for i in range(count):
+        base = 1.1 + i * 0.0001
+        out.append(SimpleNamespace(timestamp=ALIGNED + i * 14400, open=base, high=base + 0.002,
+                                   low=base - 0.001, close=base + 0.0005, volume=100.0))
+    return out
+
+
+@pytest.mark.parametrize("module_name,function_name,args", [
+    ("ttm_research", "run_ttm_forecast", ()),
+    ("chronos2_research", "run_chronos2_forecast", ()),
+    ("foundation_models_research", "run_foundation_forecast", ("toto",)),
+])
+def test_research_engines_accept_the_4h_frame(module_name, function_name, args):
+    """The worker gate is not the only one: each research engine validates the frame too.
+
+    The call is allowed to fail later - the models are not loaded in this environment -
+    but it must not fail on the frame, which is what a replay would hit on its first
+    inference.
+    """
+    import importlib
+
+    module = importlib.import_module(module_name)
+    candles = _candles()
+    try:
+        getattr(module, function_name)(*args, candles, "4h", 3)
+    except Exception as exc:  # noqa: BLE001 - the point is which error it is
+        assert "Unsupported timeframe" not in str(exc), str(exc)
