@@ -1005,3 +1005,25 @@ def test_an_expired_pending_candidate_is_replaced_by_the_new_one(tmp_path, monke
     pending = _json.loads(al.get_state()["pending_candidate"])
     assert pending["candidate_id"] != "held-1"
     assert pending["volume"] == "0.04"
+
+
+def test_a_cross_is_sized_through_the_rate_between_the_currencies():
+    """EURJPY on a USD account: the notional is stated in the account currency and the
+    volume comes out of the quote leg converted at the rate."""
+    conditions = {"contract_size": 100000, "volume_min": 0.01, "volume_max": 100,
+                  "volume_step": 0.01, "quote_currency": "JPY"}
+    # 5000 USD at 160.00 with USDJPY at 150.00 -> 5000 / (100000 * 160 * (1/150)) = 0.046875
+    sized = al.size_position("5000", "160.00", conditions, "USD",
+                                    hard_cap="0.10", quote_rate_to_account=str(1 / 150.0))
+    assert sized["volume"] == "0.04"
+    assert sized["conversion"] == "converted_quote_currency"
+    assert sized["quote_currency"] == "JPY"
+    # The reported notional is back in the account currency, so the margin maths holds.
+    assert abs(float(sized["notional"]) - 0.04 * 100000 * 160.0 / 150.0) < 0.01
+
+
+def test_a_cross_without_a_rate_still_fails_closed():
+    conditions = {"contract_size": 100000, "volume_min": 0.01, "volume_max": 100,
+                  "volume_step": 0.01, "quote_currency": "JPY"}
+    with pytest.raises(ValueError, match="notional_currency_conversion_not_supported"):
+        al.size_position("5000", "160.00", conditions, "USD", hard_cap="0.10")

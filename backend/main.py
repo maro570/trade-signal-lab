@@ -3074,6 +3074,41 @@ def _configured_live_volume_cap(account_mode: str = "demo"):
     return cap
 
 
+_CONVERSION_CROSS_CACHE: dict[str, tuple[float, float]] = {}
+
+
+def _conversion_cross_price(client, symbol: str) -> float | None:
+    """The newest price of a conversion symbol, cached for a minute.
+
+    One quote per order preparation, not per cycle: the rate only has to be right enough
+    to size a demo position, and a cached minute is far inside the broker's own tolerance.
+    """
+    name = str(symbol or "").strip().upper()
+    if not name:
+        return None
+    cached = _CONVERSION_CROSS_CACHE.get(name)
+    if cached and time.time() - cached[0] < 60:
+        return cached[1]
+    try:
+        start = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
+        payload = client.read_candles(name, "1m", start, 1, "bid")
+        rows = payload.get("candles") or []
+        last = rows[-1] if rows else None
+        price = None
+        if isinstance(last, dict):
+            price = last.get("close")
+            if price is None and isinstance(last.get("bid"), dict):
+                price = last["bid"].get("close")
+        price = float(price) if price is not None else None
+    except Exception as exc:
+        logging.warning("Conversion rate fetch failed for %s: %s", name, type(exc).__name__)
+        return None
+    if price is None or not math.isfinite(price) or price <= 0:
+        return None
+    _CONVERSION_CROSS_CACHE[name] = (time.time(), price)
+    return price
+
+
 def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict) -> dict:
     """Build a bounded, broker-rule-compliant order proposal; never submits it."""
     from decimal import Decimal
@@ -3135,11 +3170,26 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
     levels = auto_live.compute_levels(candidate["direction"], candle_rows, digits)
     if abs(float(levels["entry"]) - float(candidate["reference_price"])) > max(float(candidate["strategy_atr"]) * 0.25, 10 ** (-digits)):
         raise ValueError("candidate_reference_price_mismatch")
+    # A pair that does not quote in the account currency is sizeable when the rate between
+    # the two is known. The rate comes from a symbol the account already trades, never from
+    # a constant, and a missing one still refuses the order.
+    import notional_conversion
+    conversion = notional_conversion.conversion_plan(
+        conditions.get("base_currency"), conditions.get("quote_currency"), currency,
+        float(levels["entry"]))
+    if conversion.get("supported") and conversion.get("rate") is None:
+        conversion = notional_conversion.resolve_rate(
+            conversion, _conversion_cross_price(client, str(conversion.get("symbol") or "")))
+    # An unresolved rate is passed through as nothing rather than raised here: the sizing
+    # gate is the one place that decides what it can and cannot size, and it fails closed
+    # on a missing rate with its own reason.
+    quote_rate = conversion.get("rate")
     # Unknown account means real, the same conservative reading the cap itself uses.
     configured_cap = _configured_live_volume_cap(str(candidate.get("account_mode") or state.get("account_mode") or "real"))
     sized = auto_live.size_position(
         state.get("position_value", ""), levels["entry"], conditions, currency,
         hard_cap=str(configured_cap),
+        quote_rate_to_account=str(quote_rate) if quote_rate is not None else None,
     )
     volume, notional = sized["volume"], sized["notional"]
     leverage = str(settings.get("leverage", "") or "")

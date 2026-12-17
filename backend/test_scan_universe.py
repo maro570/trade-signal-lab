@@ -144,13 +144,22 @@ def test_a_symbols_quote_currency_is_read_from_its_name():
     assert quote_currency_of("US30") is None
 
 
-def test_the_universe_excludes_what_it_cannot_size_and_says_why():
+def test_the_universe_keeps_a_cross_whose_rate_is_reachable():
+    """EURJPY and GBPJPY are sizeable because USDJPY carries their rate; USDJPY because
+    its own base is the account currency."""
     eligible, excluded = eligible_universe(FULL_UNIVERSE, "USD")
     assert "EURUSD" in eligible and "XAUUSD" in eligible and "BTCUSD" in eligible
-    assert "EURJPY" not in eligible
-    assert "USDJPY" not in eligible
-    assert set(excluded["quote_currency_not_the_account_currency"]) >= {"EURJPY", "USDJPY", "GBPJPY"}
-    assert set(excluded["quote_currency_unreadable"]) >= {"USOIL"}
+    assert "USDJPY" in eligible and "EURJPY" in eligible and "GBPJPY" in eligible
+    # AUDCAD and AUDCHF are sizeable too: USDCAD and USDCHF are in the universe and carry
+    # their rates. Only a symbol with no readable currencies is out.
+    assert set(eligible) == set(FULL_UNIVERSE) - {"USOIL"}
+    assert excluded["quote_currency_unreadable"] == ["USOIL"]
+
+
+def test_a_cross_with_no_rate_source_in_the_universe_is_excluded():
+    eligible, excluded = eligible_universe(["EURUSD", "EURJPY"], "USD")
+    assert eligible == ["EURUSD"]
+    assert excluded["quote_currency_not_the_account_currency"] == ["EURJPY"]
 
 
 def test_every_instrument_is_either_scanned_or_excluded_with_a_reason():
