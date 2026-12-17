@@ -92,6 +92,7 @@ def _connect(path: Path | None = None) -> sqlite3.Connection:
     # The live ledger already exists, so new columns are added rather than assumed.
     existing = {row[1] for row in db.execute("PRAGMA table_info(shadow_candidates)")}
     for column in ("veto_verdict", "veto_provider", "veto_reason", "veto_status",
+                   "veto_attempts",
                    "local_verdict", "local_model", "local_reason", "local_status",
                    "local_view"):
         if column not in existing:
@@ -175,10 +176,11 @@ def record(candidate: dict[str, Any], *, created_at: int | None = None,
                 stop_loss, take_profit, volume, notional, strategy_score,
                 strategy_agreement, market_regime, candle_timestamp, created_at,
                 expires_at, status, veto_verdict, veto_provider, veto_reason, veto_status,
+                veto_attempts,
                 local_verdict, local_model, local_reason, local_status, local_view,
                 spread_pct, commission_pct, cost_pct, cost_basis,
                 risk_reward, dominant_strategy, conviction)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (candidate_id, str(candidate.get("account_mode") or "demo"),
              str(candidate.get("instrument") or ""), str(candidate.get("timeframe") or ""),
              direction, str(candidate.get("entry")), str(candidate.get("stop_loss")),
@@ -189,6 +191,7 @@ def record(candidate: dict[str, Any], *, created_at: int | None = None,
              int(candidate.get("expires_at") or 0), OPEN,
              str((veto or {}).get("verdict", "") or ""), str((veto or {}).get("provider", "") or ""),
              str((veto or {}).get("reason", "") or "")[:200], str((veto or {}).get("status", "") or ""),
+             _attempts_summary(veto),
              str((local_veto or {}).get("verdict", "") or ""), str((local_veto or {}).get("model", "") or ""),
              str((local_veto or {}).get("reason", "") or "")[:200],
              str((local_veto or {}).get("status", "") or ""),
@@ -203,6 +206,26 @@ def record(candidate: dict[str, Any], *, created_at: int | None = None,
         return dict(row)
     finally:
         db.close()
+
+
+def _attempts_summary(veto: dict[str, Any] | None) -> str:
+    """What each provider said when a veto came back unavailable, in one short string.
+
+    Without this a row reads "veto_unavailable" and nothing else, so "all providers were
+    cooling" and "one answered with text we could not parse" look identical in the ledger.
+    """
+    attempts = (veto or {}).get("attempts")
+    if not isinstance(attempts, list):
+        return ""
+    rows = []
+    for item in attempts[:6]:
+        if not isinstance(item, dict):
+            continue
+        provider = str(item.get("provider", "") or "")[:20]
+        status = str(item.get("status", "") or "")[:24]
+        http_status = item.get("http_status")
+        rows.append(f"{provider}:{status}" + (f":{http_status}" if http_status else ""))
+    return ",".join(rows)[:300]
 
 
 def _net_of_cost(result_pct: Any, cost_pct: Any) -> float | None:
