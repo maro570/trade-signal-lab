@@ -73,7 +73,9 @@ def _connect(path: Path | None = None) -> sqlite3.Connection:
         local_model TEXT,
         local_reason TEXT,
         local_status TEXT,
-        local_view TEXT
+        local_view TEXT,
+        risk_reward REAL,
+        dominant_strategy TEXT
     )""")
     # The live ledger already exists, so new columns are added rather than assumed.
     existing = {row[1] for row in db.execute("PRAGMA table_info(shadow_candidates)")}
@@ -89,6 +91,12 @@ def _connect(path: Path | None = None) -> sqlite3.Connection:
             db.execute(f"ALTER TABLE shadow_candidates ADD COLUMN {column} REAL")
     if "cost_basis" not in existing:
         db.execute("ALTER TABLE shadow_candidates ADD COLUMN cost_basis TEXT")
+    # The planned payoff and the family that fired, so the settled sample can be split by
+    # both without recomputing them from levels that only exist in another database.
+    if "risk_reward" not in existing:
+        db.execute("ALTER TABLE shadow_candidates ADD COLUMN risk_reward REAL")
+    if "dominant_strategy" not in existing:
+        db.execute("ALTER TABLE shadow_candidates ADD COLUMN dominant_strategy TEXT")
     # Rows settled before result_pct existed carry the raw price move only. It is
     # recoverable exactly from the levels, so fill it in rather than leaving a column
     # that means something different for the old half of the ledger.
@@ -119,6 +127,7 @@ def record(candidate: dict[str, Any], *, created_at: int | None = None,
            market_regime: str = "", veto: dict[str, Any] | None = None,
            local_veto: dict[str, Any] | None = None,
            cost: dict[str, Any] | None = None,
+           dominant_strategy: str = "",
            path: Path | None = None) -> dict[str, Any]:
     """Store one built candidate. Recording the same candidate twice changes nothing."""
     candidate_id = str(candidate.get("candidate_id") or "").strip()
@@ -132,6 +141,10 @@ def record(candidate: dict[str, Any], *, created_at: int | None = None,
     target = _number(candidate.get("take_profit"))
     if entry is None or stop is None or target is None:
         raise ValueError("shadow_candidate_levels_required")
+    # The planned payoff, from the levels themselves: reward distance over risk distance.
+    risk_distance = abs(entry - stop)
+    planned_risk_reward = (round(abs(target - entry) / risk_distance, 6)
+                           if risk_distance else None)
     db = _connect(path)
     try:
         db.execute(
@@ -141,8 +154,9 @@ def record(candidate: dict[str, Any], *, created_at: int | None = None,
                 strategy_agreement, market_regime, candle_timestamp, created_at,
                 expires_at, status, veto_verdict, veto_provider, veto_reason, veto_status,
                 local_verdict, local_model, local_reason, local_status, local_view,
-                spread_pct, commission_pct, cost_pct, cost_basis)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                spread_pct, commission_pct, cost_pct, cost_basis,
+                risk_reward, dominant_strategy)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (candidate_id, str(candidate.get("account_mode") or "demo"),
              str(candidate.get("instrument") or ""), str(candidate.get("timeframe") or ""),
              direction, str(candidate.get("entry")), str(candidate.get("stop_loss")),
@@ -158,7 +172,8 @@ def record(candidate: dict[str, Any], *, created_at: int | None = None,
              str((local_veto or {}).get("status", "") or ""),
              str((local_veto or {}).get("view", "") or "")[:200],
              _number((cost or {}).get("spread_pct")), _number((cost or {}).get("commission_pct")),
-             _number((cost or {}).get("cost_pct")), str((cost or {}).get("basis", "") or "")[:40]),
+             _number((cost or {}).get("cost_pct")), str((cost or {}).get("basis", "") or "")[:40],
+             planned_risk_reward, str(dominant_strategy or "").strip()[:64]),
         )
         row = db.execute("SELECT * FROM shadow_candidates WHERE candidate_id = ?",
                          (candidate_id,)).fetchone()
