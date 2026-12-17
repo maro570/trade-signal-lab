@@ -3403,6 +3403,97 @@ def _cycle_seconds_field(cycle_started: float) -> dict[str, str]:
     return {"scan_last_cycle_seconds": format(time.monotonic() - cycle_started, ".1f")}
 
 
+_IDLE_REPLAY_LAST_AT = 0.0
+
+
+def _idle_replay_cooldown_seconds() -> float:
+    try:
+        return max(60.0, float(os.getenv("TSL_IDLE_REPLAY_COOLDOWN_SECONDS", "900")))
+    except (TypeError, ValueError):
+        return 900.0
+
+
+def _idle_replay_pass(client, mode: str, timeframe: str, *, idle_reason: str,
+                      instruments: list[str] | None = None) -> dict:
+    """Replay history while the cycle has nothing to trade, inside a budget it cannot overrun.
+
+    Idle means a closed market or nothing tradeable. The pass is rate-limited, bounded by
+    idle_replay's own clock and memory floors, and it never raises: whatever it does or
+    cannot do is recorded and the cycle carries on.
+    """
+    global _IDLE_REPLAY_LAST_AT
+    try:
+        import idle_replay
+    except Exception as exc:
+        logging.warning("Idle replay unavailable: %s", type(exc).__name__)
+        return {"skipped": "import_failed"}
+    universe = [str(item) for item in (instruments or []) if str(item or "").strip()]
+    if not idle_replay.should_replay(tradeable_instruments=len(universe),
+                                     market_open=idle_reason != "market_closed"):
+        return {"skipped": "not_idle"}
+    now = time.monotonic()
+    if now - _IDLE_REPLAY_LAST_AT < _idle_replay_cooldown_seconds():
+        return {"skipped": "cooldown"}
+    _IDLE_REPLAY_LAST_AT = now
+
+    from exness_universe import infer_category
+    from eight_engine_runtime import memory_headroom_mb
+    import historical_validation
+    import trade_cost
+
+    def evaluate(symbol: str) -> dict:
+        category, _source = infer_category(symbol)
+        market = {"forex_candidate": "forex", "commodities_candidate": "metals",
+                  "indices_candidate": "indices", "crypto_candidate": "crypto"}.get(category, "forex")
+        if market == "metals" and symbol.startswith(("USOIL", "UKOIL", "XNG", "NGAS")):
+            market = "energies"
+        interval = EXNESS_CANDLE_TIMEFRAMES[timeframe]
+        quoted = client.read_candles(
+            symbol, interval,
+            (datetime.now(timezone.utc) - timedelta(seconds=interval * 3)).isoformat(), 1, "both")
+        spread_pct = trade_cost.spread_pct_from_candles(quoted, float(quoted[-1]["close"]))
+        if spread_pct is None:
+            # No cost observation means no net-of-cost replay. Recorded, never guessed.
+            raise ValueError("replay_cost_unobserved")
+        bars = client.read_candles(
+            symbol, interval,
+            (datetime.now(timezone.utc) - timedelta(seconds=interval * 600)).isoformat(), 600, "bid")
+        report = historical_validation.walk_forward_evaluate(
+            bars, symbol, timeframe, market=market,
+            round_trip_cost_bps=round(spread_pct * 100.0, 4),
+            strategy_config=strategy_config_store.get_config())
+        families = [{"strategy": row.get("strategy_key"),
+                     "closed_trades": row.get("closed_trades"),
+                     "expectancy_bps": row.get("expectancy_bps")}
+                    for row in (report.get("results") or []) if row.get("closed_trades")]
+        families.sort(key=lambda row: (row.get("expectancy_bps") or 0.0), reverse=True)
+        return {"symbol": symbol, "market": market, "bars": report.get("total_bars"),
+                "cost_bps": round(spread_pct * 100.0, 4), "families": families[:3]}
+
+    report = idle_replay.run(universe, evaluate, memory_probe=memory_headroom_mb)
+    report["idle_reason"] = idle_reason
+    logging.info(
+        "Idle replay (%s): ran=%s failed=%s stopped=%s headroom=%sMB in %ss",
+        idle_reason, [item["instrument"] for item in report.get("ran", [])],
+        sorted(report.get("failed", {})), report.get("stopped_reason"),
+        report.get("headroom_mb"), report.get("seconds"))
+    try:
+        import ai_supervisor
+        ai_supervisor.record_event(
+            event_id=f"idle-replay:{time.time_ns()}",
+            account_mode=mode, event_type="idle_replay",
+            payload={"status": "recorded", "component": "idle_replay",
+                     "reason": idle_reason,
+                     "details": {"ran": [item["instrument"] for item in report.get("ran", [])],
+                                 "failed": report.get("failed", {}),
+                                 "stopped_reason": report.get("stopped_reason"),
+                                 "seconds": report.get("seconds"),
+                                 "headroom_mb": report.get("headroom_mb")}})
+    except Exception as exc:
+        logging.warning("Idle replay event write failed: %s", type(exc).__name__)
+    return report
+
+
 def _auto_live_cycle() -> dict:
     """Run one serialized account cycle with matching isolated engine and strategy settings."""
     from contextlib import ExitStack
@@ -3526,6 +3617,13 @@ def _auto_live_cycle_for_active_account() -> dict:
                 logging.warning("Session filter unavailable: %s", type(exc).__name__)
                 closed = {"open": True, "session": "unknown", "reason": ""}
             if not closed.get("open", True):
+                # A closed market is idle time, not a dead cycle: replay history instead of
+                # polling a shut session, bounded by idle_replay's clock and memory floors.
+                try:
+                    _idle_replay_pass(client, mode, timeframe, idle_reason="market_closed",
+                                      instruments=_auto_scan_universe(client, mode))
+                except Exception as exc:
+                    logging.warning("Idle replay pass failed: %s", type(exc).__name__)
                 return done("WAIT", "market_closed:" + str(closed.get("reason", ""))[:80])
             universe = _auto_scan_universe(client, mode)
             if not universe:
@@ -3538,6 +3636,11 @@ def _auto_live_cycle_for_active_account() -> dict:
                     f"{name}={count}" for name, count in sorted(excluded.items()))
                 ) if excluded else "exness_instrument_universe_empty"
                 auto_live.set_state(scan_total=0, scan_cursor=0)
+                try:
+                    _idle_replay_pass(client, mode, timeframe, idle_reason="no_tradeable_instrument",
+                                      instruments=[])
+                except Exception as exc:
+                    logging.warning("Idle replay pass failed: %s", type(exc).__name__)
                 return done("WAIT", reason[:200])
             scan_pairs = _auto_scan_pairs(universe)
             cursor = int(st.get("scan_cursor", "0"))
