@@ -78,12 +78,4 @@
 - FreeLLMAPI يظل اختياريًا وغير نشط حتى ضبط المفتاح وعنوان الخدمة وقائمة السماح على الخادم.
 - تفاصيل الفصل بين ما تحقق في الكود وما يحتاج تحققًا خارجيًا: [docs/IMPLEMENTATION_STATUS_AR.md](docs/IMPLEMENTATION_STATUS_AR.md).
 
-## مراجعة المشاريع المشابهة وReplica
-- قرارات دمج المشاريع الخارجية وحدود التراخيص: [replica/integration-decisions.md](replica/integration-decisions.md)
-- خريطة الشاشات والتدفقات: [replica/recon.md](replica/recon.md)
-- المعمارية المقترحة: [replica/architecture.md](replica/architecture.md)
-- نظام التصميم والحالات: [replica/design/components.md](replica/design/components.md)
-- خطة الاختبار: [replica/test-plan.md](replica/test-plan.md)
-- مصفوفة الفجوات والتقييم: [replica/features.csv](replica/features.csv) و[replica/parity.md](replica/parity.md)
-- المراجعة النهائية وحدود الإغلاق: [replica/final-review.md](replica/final-review.md)
 - التحقق الآلي: GitHub Actions يشغّل فحوص Backend وPython/Cloudflare وAndroid والبحث عن الأسرار وفق ملفات workflow. بناء الخادم على Blitz هو آخر مرحلة منفصلة؛ لا يبدأ لمجرد نجاح الاختبارات، ويجب التحقق من صحة النشر والتخزين الدائم بعده.
