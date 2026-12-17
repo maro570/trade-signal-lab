@@ -113,16 +113,17 @@ def test_the_default_scope_scans_everything_the_account_can_size(monkeypatch):
     monkeypatch.delenv("LIVE_AUTO_SCAN_UNIVERSE", raising=False)
     universe = main._auto_scan_universe(FakeClient(FULL), "demo")
     assert "EURUSD" in universe and "XAUUSD" in universe and "BTCUSD" in universe
-    assert "USDJPY" not in universe          # quote is not the account currency
+    assert "USDJPY" in universe              # sizeable through the rate its own price carries
     meta = list(main._AUTO_SCAN_UNIVERSE_META.values())[0]
     assert meta["scan_universe_mode"] == "available"
     assert meta["account_instruments"] == len(FULL)
-    assert meta["excluded_instruments"]["quote_currency_not_the_account_currency"] >= 1
+    assert meta["excluded_instruments"]["quote_currency_unreadable"] == 1
 
 
 def test_an_empty_eligible_universe_is_a_state_not_an_error(monkeypatch):
+    """Nothing sizeable is a state the cycle reports, not an exception it raises."""
     monkeypatch.delenv("LIVE_AUTO_SCAN_UNIVERSE", raising=False)
-    assert main._auto_scan_universe(FakeClient(["USDJPY", "EURJPY"]), "demo") == []
+    assert main._auto_scan_universe(FakeClient(["USOIL", "US30"]), "demo") == []
 
 
 def test_a_closed_market_leaves_the_cursor_where_it_was():

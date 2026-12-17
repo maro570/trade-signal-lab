@@ -72,6 +72,16 @@ def quote_currency_of(symbol: str) -> str | None:
     return None
 
 
+def base_currency_of(symbol: str) -> str | None:
+    """The base currency a symbol is denominated in, or None if it is not a currency pair."""
+    text = str(symbol or "").strip().upper()
+    quote = quote_currency_of(text)
+    if quote is None or len(text) <= len(quote):
+        return None
+    base = text[: -len(quote)]
+    return base if base.isalpha() and len(base) == 3 else None
+
+
 def eligible_universe(available: Iterable[str],
                       account_currency: str = "USD") -> tuple[list[str], dict[str, list[str]]]:
     """The instruments this app can size and trade, and why the rest are out.
@@ -81,16 +91,21 @@ def eligible_universe(available: Iterable[str],
     accident. Nothing here judges a signal; it only decides what is worth a slot.
     """
     currency = str(account_currency or "USD").strip().upper()
+    symbols = {str(symbol).strip().upper() for symbol in available if str(symbol).strip()}
     eligible: list[str] = []
     excluded: dict[str, list[str]] = {}
-    for raw in sorted({str(symbol).strip().upper() for symbol in available if str(symbol).strip()}):
+    for raw in sorted(symbols):
         quote = quote_currency_of(raw)
-        if quote is None:
+        base = base_currency_of(raw)
+        if quote is None or base is None:
             excluded.setdefault("quote_currency_unreadable", []).append(raw)
-        elif quote != currency:
-            excluded.setdefault("quote_currency_not_the_account_currency", []).append(raw)
-        else:
+        elif quote == currency or base == currency or (currency + quote) in symbols:
+            # Sizeable: quoted in the account currency, based in it (the notional is the
+            # base leg), or a cross whose rate the account-currency pair against its quote
+            # carries. Anything else would be a slot spent on a market that cannot order.
             eligible.append(raw)
+        else:
+            excluded.setdefault("quote_currency_not_the_account_currency", []).append(raw)
     return eligible, excluded
 
 

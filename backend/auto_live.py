@@ -183,7 +183,8 @@ def compute_levels(direction: str, candles: list[dict[str, float]], digits: int)
 
 
 def size_position(position_value: str, entry_price: str | float, conditions: dict[str, Any],
-                  account_currency: str, hard_cap: str = "0.10") -> dict[str, str]:
+                  account_currency: str, hard_cap: str = "0.10",
+                  quote_rate_to_account: str | float | None = None) -> dict[str, str]:
     """Turn a target notional into the lot the broker will accept.
 
     The position value is a target, not a demand: the volume is clamped into the band the
@@ -192,9 +193,14 @@ def size_position(position_value: str, entry_price: str | float, conditions: dic
     minimum lot equalled the cap, so every other candidate died on the minimum or the cap
     after the engines had already agreed.
 
-    Still fails closed on the genuine impossibilities: a quote currency that is not the
-    account currency, missing conversion metadata, and an instrument whose minimum lot is
-    already above the configured cap.
+    A quote currency that is not the account currency is sizeable when the caller supplies
+    the rate between them (`quote_rate_to_account`: one unit of the quote currency in the
+    account currency). Without that rate it still fails closed, because guessing a rate is
+    guessing a position size.
+
+    Still fails closed on the genuine impossibilities: a missing conversion rate, missing
+    conversion metadata, and an instrument whose minimum lot is already above the
+    configured cap.
     """
     from decimal import Decimal, InvalidOperation, ROUND_FLOOR
     try:
@@ -212,15 +218,28 @@ def size_position(position_value: str, entry_price: str | float, conditions: dic
     vals = (amount, price, contract, minimum, maximum, step, cap)
     if not all(v.is_finite() and v > 0 for v in vals):
         raise ValueError("notional_conversion_values_invalid")
-    if not quote or quote != currency:
+    if not quote or not currency:
         raise ValueError("notional_currency_conversion_not_supported_for_this_instrument")
+    if quote == currency:
+        rate = Decimal(1)
+        rate_source = "quote_is_account_currency"
+    else:
+        try:
+            rate = Decimal(str(quote_rate_to_account))
+        except (InvalidOperation, TypeError, ValueError):
+            raise ValueError("notional_currency_conversion_not_supported_for_this_instrument") from None
+        if not rate.is_finite() or rate <= 0:
+            raise ValueError("notional_currency_conversion_not_supported_for_this_instrument")
+        rate_source = "converted_quote_currency"
 
     allowed_max = min(maximum, cap)
     if minimum > allowed_max:
         # Even one step cannot fit under the cap, so no clamp exists for this instrument.
         raise ValueError("instrument_minimum_volume_exceeds_configured_cap")
 
-    target_volume = amount / (contract * price)
+    # One lot is contract * price in the quote currency; the rate turns that into the
+    # account currency the position value is stated in.
+    target_volume = amount / (contract * price * rate)
     if target_volume < minimum:
         volume, clamped = minimum, "minimum"
     elif target_volume > allowed_max:
@@ -230,10 +249,14 @@ def size_position(position_value: str, entry_price: str | float, conditions: dic
         volume, clamped = minimum + steps * step, "none"
         if volume > allowed_max:
             volume, clamped = allowed_max, "cap"
-    notional = volume * contract * price
+    notional = volume * contract * price * rate
     return {
         "volume": format(volume.normalize(), "f"),
         "notional": format(notional.quantize(Decimal("0.01")), "f"),
+        "notional_quote": format((volume * contract * price).quantize(Decimal("0.01")), "f"),
+        "quote_currency": quote,
+        "quote_rate_to_account": format(rate.normalize(), "f"),
+        "conversion": rate_source,
         "requested_notional": format(amount.quantize(Decimal("0.01")), "f"),
         "clamped": clamped,
         "volume_min": format(minimum.normalize(), "f"),
