@@ -4175,22 +4175,6 @@ def _auto_live_cycle_for_active_account() -> dict:
                     "broker_execution": "awaiting_explicit_trade_approval",
                     "expires_at": int(time.time()) + interval * 2,
                 })
-                # One provider opinion, and only as a veto: it can refuse this candidate
-                # and cannot create one, redirect it or resize it. A provider that errors
-                # or times out fails open with its state on the record.
-                try:
-                    import trade_veto
-                    ai_veto = trade_veto.evaluate_candidate(candidate, engine_report, strategy_report)
-                except Exception as exc:
-                    ai_veto = {"verdict": "approve", "reason": "", "provider": "",
-                               "status": "veto_unavailable", "error_type": type(exc).__name__}
-                candidate["ai_veto"] = {
-                    "verdict": str(ai_veto.get("verdict", "approve")),
-                    "provider": str(ai_veto.get("provider", "")),
-                    "reason": str(ai_veto.get("reason", ""))[:200],
-                    "status": str(ai_veto.get("status", "")),
-                    "local": dict(ai_veto.get("local") or {}),
-                }
                 # What this trade costs, taken from the broker's own bid and ask at the
                 # moment the candidate was built. A gross number can hide a spread that
                 # eats the whole move, so the ledger records the cost with its basis and
@@ -4228,6 +4212,51 @@ def _auto_live_cycle_for_active_account() -> dict:
                     logging.error(
                         "Candidate written with an unobserved cost (%s %s): its net result is "
                         "unknown, not zero", instrument, timeframe)
+                # Cost per R, from the row's own observed spread and its own stop distance:
+                # the round-trip cost as a fraction of what the trade can lose. Above
+                # MAX_COST_PER_R the candidate is not eligible to become a pending trade - a
+                # fifth of the edge is gone before the market moves - but it is still
+                # recorded, marked ineligible with its cost_per_r, so the flow this removes
+                # stays visible instead of vanishing from the ledger.
+                cost_per_r = trade_cost.cost_per_r(cost.get("spread_pct"), candidate.get("entry"),
+                                                   candidate.get("stop_loss"))
+                candidate["cost_per_r"] = cost_per_r
+                # A spread that could not be observed is not a cheap one, it is an unmeasured
+                # one, so it is left unknown rather than passed or failed: the counter above
+                # and the error log already carry that state, and the ledger keeps eligible
+                # NULL so it can never be mistaken for a candidate that cleared the rule.
+                eligible = None if cost_per_r is None else cost_per_r <= trade_cost.MAX_COST_PER_R
+                candidate["eligible"] = eligible
+                candidate["ineligible_reason"] = (
+                    "" if eligible in (None, True)
+                    else "cost_per_r_%.2fR_above_%.2fR" % (cost_per_r, trade_cost.MAX_COST_PER_R))
+                if eligible is False:
+                    try:
+                        import candidate_shadow
+                        candidate_shadow.record(
+                            candidate, created_at=int(time.time()),
+                            market_regime=str(strategy_report.get("market_regime", "")),
+                            cost=cost, conviction_score=None)
+                    except Exception as exc:
+                        logging.warning("Ineligible candidate record failed: %s", type(exc).__name__)
+                    return done("WAIT", "candidate_ineligible:" + candidate["ineligible_reason"],
+                                candle_ts, advance=bool(scan_context), worked=True)
+                # One provider opinion, and only as a veto: it can refuse this candidate
+                # and cannot create one, redirect it or resize it. A provider that errors
+                # or times out fails open with its state on the record.
+                try:
+                    import trade_veto
+                    ai_veto = trade_veto.evaluate_candidate(candidate, engine_report, strategy_report)
+                except Exception as exc:
+                    ai_veto = {"verdict": "approve", "reason": "", "provider": "",
+                               "status": "veto_unavailable", "error_type": type(exc).__name__}
+                candidate["ai_veto"] = {
+                    "verdict": str(ai_veto.get("verdict", "approve")),
+                    "provider": str(ai_veto.get("provider", "")),
+                    "reason": str(ai_veto.get("reason", ""))[:200],
+                    "status": str(ai_veto.get("status", "")),
+                    "local": dict(ai_veto.get("local") or {}),
+                }
                 import conviction
                 # Net of what this instrument actually costs to trade: the spread observed
                 # above, for this symbol, at this moment. Silver's observed spread runs about

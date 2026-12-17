@@ -994,6 +994,56 @@ def test_an_ai_approve_leaves_the_candidate_on_the_queue(tmp_path, monkeypatch):
     assert pending["volume"] == "0.04"
 
 
+def _with_tick(monkeypatch, main, bid, ask):
+    monkeypatch.setattr(main, "ExnessReadOnlyClient", type("FakeClient", (), {
+        "from_profile": classmethod(lambda cls, mode: cls()),
+        "read_tick": lambda self, instrument: {"bid": bid, "ask": ask}}))
+    return main
+
+
+def test_a_candidate_whose_cost_eats_a_fifth_of_its_risk_is_recorded_but_never_queued(
+        tmp_path, monkeypatch):
+    """A 0.0004 spread on a 0.0015 stop is 0.27 R: a fifth of the edge is gone before the
+    market moves. It is not offered as a trade, but it is not deleted either."""
+    import sqlite3
+    import trade_veto
+
+    main = _patch_veto_cycle(monkeypatch, tmp_path, "approve")
+    _with_tick(monkeypatch, main, "1.10000", "1.10040")
+    def _never(*args, **kwargs):
+        raise AssertionError("the veto must not be spent on an ineligible candidate")
+    monkeypatch.setattr(trade_veto, "evaluate_candidate", _never)
+    result = main._auto_live_cycle()
+    assert result["decision"] == "WAIT"
+    assert result["reason"].startswith("candidate_ineligible:cost_per_r_")
+    assert al.get_state()["pending_candidate"] == ""
+    db = sqlite3.connect(tmp_path / "candidate_shadow.sqlite3")
+    db.row_factory = sqlite3.Row
+    rows = [dict(row) for row in db.execute("SELECT * FROM shadow_candidates")]
+    db.close()
+    assert len(rows) == 1
+    assert rows[0]["eligible"] == 0
+    assert rows[0]["cost_per_r"] == 0.2667        # 0.0004 / 0.0015, the arithmetic check
+    assert "above" in rows[0]["ineligible_reason"]
+
+
+def test_a_candidate_inside_the_ceiling_is_queued_with_its_cost_per_r(tmp_path, monkeypatch):
+    import json
+    import sqlite3
+
+    main = _patch_veto_cycle(monkeypatch, tmp_path, "approve")
+    _with_tick(monkeypatch, main, "1.10000", "1.10005")
+    result = main._auto_live_cycle()
+    assert result["decision"] == "AWAITING_APPROVAL"
+    pending = json.loads(al.get_state()["pending_candidate"])
+    assert pending["eligible"] is True
+    assert pending["cost_per_r"] == 0.0333
+    db = sqlite3.connect(tmp_path / "candidate_shadow.sqlite3")
+    row = db.execute("SELECT eligible, cost_per_r FROM shadow_candidates").fetchone()
+    db.close()
+    assert row == (1, 0.0333)
+
+
 def _patch_pending_cycle(monkeypatch, tmp_path, *, pending_expires_in=600):
     import json as _json
     import time as _time

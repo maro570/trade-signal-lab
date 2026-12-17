@@ -356,3 +356,44 @@ def test_rows_settled_before_the_stated_limit_are_marked_legacy(tmp_path):
     rule = db.execute("SELECT settlement_rule FROM shadow_candidates").fetchone()[0]
     db.close()
     assert rule == shadow.LEGACY_SETTLEMENT_RULE
+
+
+# The eligibility rule has to leave evidence behind: an ineligible candidate is still a row,
+# marked ineligible with its cost per R, rather than a candidate that never existed.
+def _recorded(cost, tmp_path, **overrides):
+    path = tmp_path / "shadow.sqlite3"
+    return shadow.record(_candidate(**overrides), created_at=1100, cost=cost, path=path), path
+
+
+def test_a_recorded_candidate_carries_its_cost_per_r_and_verdict(tmp_path):
+    row, _ = _recorded({"spread_pct": 0.05, "basis": "tick"}, tmp_path)
+    # entry 1.10000, stop 1.10100 -> 0.0909% of price; spread 0.05% -> 0.55 R.
+    assert row["cost_per_r"] == 0.55
+    assert row["eligible"] == 0
+
+
+def test_a_cheap_candidate_is_recorded_as_eligible(tmp_path):
+    row, _ = _recorded({"spread_pct": 0.005, "basis": "tick"}, tmp_path)
+    assert row["cost_per_r"] == 0.055
+    assert row["eligible"] == 1
+
+
+def test_an_unobserved_spread_leaves_the_verdict_unknown_not_eligible(tmp_path):
+    row, _ = _recorded({"spread_pct": None, "basis": "unobserved"}, tmp_path)
+    assert row["cost_per_r"] is None
+    assert row["eligible"] is None
+
+
+def test_the_ledger_scores_rows_recorded_before_the_rule_existed(tmp_path):
+    import sqlite3
+    _, path = _recorded({"spread_pct": 0.05, "basis": "tick"}, tmp_path)
+    db = sqlite3.connect(path)
+    db.execute("UPDATE shadow_candidates SET cost_per_r = NULL, eligible = NULL, "
+               "ineligible_reason = NULL")
+    db.commit()
+    db.close()
+    shadow.summary(path=path)          # any connection runs the migration
+    db = sqlite3.connect(path)
+    row = db.execute("SELECT cost_per_r, eligible FROM shadow_candidates").fetchone()
+    db.close()
+    assert row == (0.55, 0)

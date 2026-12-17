@@ -117,3 +117,29 @@ def net_result(result_pct: float | None, cost_pct: float | None) -> float | None
     if result is None or cost is None:
         return None
     return round(result - cost, 6)
+
+
+# A candidate whose round-trip cost exceeds a fifth of the risk it is taking is not a trade,
+# it is a donation: a fifth of the edge is gone before the market moves. This is the line the
+# eligibility rule uses, and it is deliberately instrument- and timeframe-independent so it
+# does not need a metals list or a per-frame exception - a wide spread is a wide spread
+# wherever it appears.
+MAX_COST_PER_R = 0.20
+
+
+def cost_per_r(spread_pct: Any, entry: Any, stop_loss: Any) -> float | None:
+    """The round-trip cost as a fraction of the risk, from the row's own numbers.
+
+    Cost per R, not per cent: 0.20 means the spread eats a fifth of what the trade can lose.
+    Returns None when it cannot be computed - an unobserved spread or a zero stop distance
+    is not a cheap trade, it is an unmeasured one.
+    """
+    cost = _number(spread_pct)
+    entry_value = _number(entry)
+    stop_value = _number(stop_loss)
+    if cost is None or entry_value is None or stop_value is None or entry_value == 0:
+        return None
+    risk_pct = abs(entry_value - stop_value) / abs(entry_value) * 100.0
+    if risk_pct <= 0:
+        return None
+    return round(abs(cost) / risk_pct, 4)
