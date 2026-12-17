@@ -3971,11 +3971,19 @@ def _auto_live_cycle_for_active_account() -> dict:
                             "cost_pct": None, "basis": "unobserved"}
                 try:
                     import candidate_shadow
+                    # Which family actually fired: the strongest strategy voting the
+                    # candidate's way. Recorded so the settled sample can be split by it.
+                    dominant = ""
+                    for signal in sorted(strategy_report.get("strategy_signals") or [],
+                                         key=lambda row: int(row.get("strength") or 0), reverse=True):
+                        if str(signal.get("direction", "")).upper() == str(candidate.get("direction", "")).upper():
+                            dominant = str(signal.get("strategy", ""))
+                            break
                     candidate_shadow.record(
                         candidate, created_at=int(time.time()),
                         market_regime=str(strategy_report.get("market_regime", "")),
                         veto=ai_veto, local_veto=ai_veto.get("local"),
-                        cost=cost,
+                        cost=cost, dominant_strategy=dominant,
                     )
                 except Exception as exc:
                     logging.warning("Candidate shadow record failed: %s", type(exc).__name__)

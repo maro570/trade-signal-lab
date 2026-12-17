@@ -245,3 +245,36 @@ def test_a_finished_ledger_reports_its_sample_beside_its_numbers(tmp_path):
     assert summary["settled"] == 1
     assert summary["sample"]["verdict"] == "no_conclusion_yet"
     assert summary["sample"]["settled"] == 1
+
+
+def test_the_planned_payoff_and_the_firing_family_are_on_the_row(tmp_path):
+    """The ratio and the family live on the row, so the sample can be split by both."""
+    path = tmp_path / "shadow.db"
+    candidate = {"candidate_id": "c-rr-1", "instrument": "EURUSD", "timeframe": "5m",
+                 "direction": "BUY", "entry": "1.1000", "stop_loss": "1.0980",
+                 "take_profit": "1.1040", "candle_timestamp": 1000, "expires_at": 4000}
+    row = shadow.record(candidate, created_at=1000, path=path,
+                                  dominant_strategy="donchian_atr_breakout")
+    assert row["risk_reward"] == 2.0                    # 40 pips of reward, 20 of risk
+    assert row["dominant_strategy"] == "donchian_atr_breakout"
+    tally = shadow.summary(path)
+    assert tally["candidates"] == 1
+
+
+def test_an_existing_ledger_gains_the_new_columns(tmp_path):
+    """A ledger written before these columns existed gains them without losing its rows."""
+    import sqlite3
+    path = tmp_path / "old.db"
+    candidate = {"candidate_id": "c-old-1", "instrument": "EURUSD", "timeframe": "5m",
+                 "direction": "SELL", "entry": "1.1000", "stop_loss": "1.1020",
+                 "take_profit": "1.0960", "candle_timestamp": 1000, "expires_at": 4000}
+    shadow.record(candidate, created_at=1000, path=path)
+    db = sqlite3.connect(path)
+    db.execute("ALTER TABLE shadow_candidates DROP COLUMN risk_reward")
+    db.execute("ALTER TABLE shadow_candidates DROP COLUMN dominant_strategy")
+    db.commit(); db.close()
+    row = shadow.record(dict(candidate, candidate_id="c-old-2"), created_at=2000, path=path,
+                        dominant_strategy="macd_roc_momentum")
+    assert row["risk_reward"] == 2.0
+    assert row["dominant_strategy"] == "macd_roc_momentum"
+    assert shadow.summary(path)["candidates"] == 2
