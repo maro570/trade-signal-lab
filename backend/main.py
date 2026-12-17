@@ -44,6 +44,7 @@ from security import install_security
 from auth_tokens import live_arming_authorized as _live_arming_authorized, admin_authorized as _admin_authorized, admin_token_matches as _admin_token_matches, live_confirmation_matches as _live_confirmation_matches, admin_token_configured as _admin_token_configured, live_confirmation_configured as _live_confirmation_configured, admin_token_value as _admin_token_value, live_confirmation_value as _live_confirmation_value
 from exness_api import ExnessReadOnlyClient, ExnessConfigError, ExnessAPIError, configuration_status
 from exness_universe import classify_instrument
+import candle_cache
 from timeframe_catalog import (TIMEFRAMES, TIMEFRAME_SECONDS, EXNESS_CANDLE_TIMEFRAMES,
                                scan_timeframes)
 from exness_live import ExnessLiveClient
@@ -2888,72 +2889,69 @@ def _auto_live_market_data_age_limit(timeframe: str) -> int:
     return auto_live.INTERVALS[timeframe] * 4
 
 
-def _auto_live_candles(client, instrument: str, timeframe: str, count: int = 512):
-    """Fetch closed, correctly spaced, fresh Exness candles for live evaluation.
+# Bars already fetched for a series, so the next cycle can ask for the delta instead of
+# re-downloading the whole window to learn one new bar. The broker's 429 on these fetches is
+# the throughput ceiling on the sweep: a full pass was 172 slots x 513 bars.
+_CANDLE_DELTA_MAX_MISSING = 12
+_CANDLE_FETCH_STATS: dict[str, int] = {
+    "delta_series": 0, "full_series": 0, "delta_fallbacks": 0,
+    "delta_bars_requested": 0, "full_bars_requested": 0,
+}
 
-    Exness answers a candle request forward from the start it is given, and only
-    with the history the account still holds, so a window that spans a weekend
-    comes back short: 513 bars of 15m is about eight calendar days of market time
-    and the account returns roughly 325. Rather than failing such a pair, walk one
-    window further back at a time until the count is met or the history runs out.
-    """
-    if timeframe not in EXNESS_CANDLE_TIMEFRAMES or not isinstance(count, int) or not 60 <= count <= 999:
-        raise ValueError("invalid_live_candle_request")
-    tf = EXNESS_CANDLE_TIMEFRAMES[timeframe]
+
+def candle_fetch_stats() -> dict[str, int]:
+    """How many bars the sweep actually asked for, split by path."""
+    return dict(_CANDLE_FETCH_STATS)
+
+
+def _candle_history_key(client, instrument: str, timeframe: str) -> str:
+    account = str(getattr(client, "account_id", "") or getattr(client, "account_mode", "") or "")
+    return f"{account}|{instrument}|{timeframe}"
+
+
+def _merge_candle_items(collected: dict[int, Candle], items, *, now_ts: int, seconds: int) -> int:
+    """Parse broker candles into the collected map. Returns how many were added."""
+    added = 0
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError("invalid_exness_candle_item")
+        stamp = item.get("timestamp", item.get("time", item.get("datetime")))
+        if isinstance(stamp, str):
+            parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                raise ValueError("exness_candle_timezone_missing")
+            stamp = int(parsed.timestamp())
+        elif isinstance(stamp, (int, float)) and not isinstance(stamp, bool) and math.isfinite(stamp) and stamp > 0:
+            stamp = int(stamp / 1000) if stamp > 10_000_000_000 else int(stamp)
+        else:
+            raise ValueError("exness_candle_timestamp_invalid")
+        if stamp > now_ts + 5:
+            raise ValueError("exness_candle_timestamp_in_future")
+        if stamp + seconds > now_ts:
+            continue
+        # Exness may return flat OHLC fields or nested bid/ask price legs.
+        # The scanner requests bid candles, but accept a nested bid leg as well.
+        prices = item.get("bid") if isinstance(item.get("bid"), dict) else item
+        required_prices = ("open", "high", "low", "close")
+        if any(prices.get(key) is None for key in required_prices):
+            raise ValueError("exness_candle_ohlc_fields_missing")
+        try:
+            ohlc = {key: float(prices[key]) for key in required_prices}
+            volume_raw = item.get("volume")
+            volume = float(volume_raw) if volume_raw is not None else None
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError("exness_candle_numeric_fields_invalid") from None
+        if int(stamp) in collected:
+            continue
+        collected[int(stamp)] = Candle(timestamp=int(stamp), **ohlc, volume=volume)
+        added += 1
+    return added
+
+
+def _validate_live_candles(out, client, instrument: str, timeframe: str, count: int,
+                           now_ts: int):
+    """The guards every returned window must pass, whichever path fetched it."""
     seconds = TIMEFRAME_SECONDS[timeframe]
-    now_ts = int(datetime.now(timezone.utc).timestamp())
-    collected: dict[int, Candle] = {}
-
-    def _merge(items) -> int:
-        added = 0
-        for item in items:
-            if not isinstance(item, dict):
-                raise ValueError("invalid_exness_candle_item")
-            stamp = item.get("timestamp", item.get("time", item.get("datetime")))
-            if isinstance(stamp, str):
-                parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
-                if parsed.tzinfo is None:
-                    raise ValueError("exness_candle_timezone_missing")
-                stamp = int(parsed.timestamp())
-            elif isinstance(stamp, (int, float)) and not isinstance(stamp, bool) and math.isfinite(stamp) and stamp > 0:
-                stamp = int(stamp / 1000) if stamp > 10_000_000_000 else int(stamp)
-            else:
-                raise ValueError("exness_candle_timestamp_invalid")
-            if stamp > now_ts + 5:
-                raise ValueError("exness_candle_timestamp_in_future")
-            if stamp + seconds > now_ts:
-                continue
-            # Exness may return flat OHLC fields or nested bid/ask price legs.
-            # The scanner requests bid candles, but accept a nested bid leg as well.
-            prices = item.get("bid") if isinstance(item.get("bid"), dict) else item
-            required_prices = ("open", "high", "low", "close")
-            if any(prices.get(key) is None for key in required_prices):
-                raise ValueError("exness_candle_ohlc_fields_missing")
-            try:
-                ohlc = {key: float(prices[key]) for key in required_prices}
-                volume_raw = item.get("volume")
-                volume = float(volume_raw) if volume_raw is not None else None
-            except (TypeError, ValueError, OverflowError):
-                raise ValueError("exness_candle_numeric_fields_invalid") from None
-            if int(stamp) in collected:
-                continue
-            collected[int(stamp)] = Candle(timestamp=int(stamp), **ohlc, volume=volume)
-            added += 1
-        return added
-
-    window_start_ts = now_ts - seconds * (count + 3)
-    for _ in range(_CANDLE_PAGE_LIMIT):
-        start = datetime.fromtimestamp(window_start_ts, timezone.utc).isoformat()
-        # Request one extra bar because Exness may include the currently forming candle.
-        raw = client.read_candles(instrument, tf, start, count + 1, "bid")
-        added = _merge(raw.get("candles", []))
-        closed = [stamp for stamp in collected if stamp + seconds <= now_ts]
-        if len(closed) >= count or added == 0:
-            break
-        # Ask for the window that ends just before the oldest bar we hold.
-        window_start_ts = min(collected) - seconds * (count + 1)
-
-    out = [collected[stamp] for stamp in sorted(collected)]
     _validate_request_candles(out)
     if len(out) < count:
         raise ValueError("insufficient_completed_exness_candles")
@@ -2985,6 +2983,101 @@ def _auto_live_candles(client, instrument: str, timeframe: str, count: int = 512
         raise ValueError("exness_latest_closed_candle_is_stale")
     return out[-count:]
 
+
+def _auto_live_candles_full(client, instrument: str, timeframe: str, count: int, key: str):
+    """Fetch the whole window. The cold-cache path, and the answer whenever a delta fails."""
+    tf = EXNESS_CANDLE_TIMEFRAMES[timeframe]
+    seconds = TIMEFRAME_SECONDS[timeframe]
+    now_ts = int(datetime.now(timezone.utc).timestamp())
+    collected: dict[int, Candle] = {}
+
+    window_start_ts = now_ts - seconds * (count + 3)
+    for _ in range(_CANDLE_PAGE_LIMIT):
+        start = datetime.fromtimestamp(window_start_ts, timezone.utc).isoformat()
+        # Request one extra bar because Exness may include the currently forming candle.
+        _CANDLE_FETCH_STATS["full_bars_requested"] += count + 1
+        raw = client.read_candles(instrument, tf, start, count + 1, "bid")
+        added = _merge_candle_items(collected, raw.get("candles", []),
+                                    now_ts=now_ts, seconds=seconds)
+        closed = [stamp for stamp in collected if stamp + seconds <= now_ts]
+        if len(closed) >= count or added == 0:
+            break
+        # Ask for the window that ends just before the oldest bar we hold.
+        window_start_ts = min(collected) - seconds * (count + 1)
+
+    out = _validate_live_candles([collected[stamp] for stamp in sorted(collected)],
+                                 client, instrument, timeframe, count, now_ts)
+    _CANDLE_FETCH_STATS["full_series"] += 1
+    candle_cache.series_put(key, out)
+    return out
+
+
+def _auto_live_candles_delta(client, instrument: str, timeframe: str, count: int,
+                             held: list[Candle], key: str):
+    """Ask only for the bars newer than the ones we already hold."""
+    tf = EXNESS_CANDLE_TIMEFRAMES[timeframe]
+    seconds = TIMEFRAME_SECONDS[timeframe]
+    now_ts = int(datetime.now(timezone.utc).timestamp())
+    last_held = held[-1].timestamp
+    if last_held + seconds > now_ts:
+        raise ValueError("candle_delta_held_bar_not_closed")
+    # How many bars have closed since the newest one we hold.
+    missing = (now_ts - (last_held + seconds)) // seconds + 1
+    if missing > _CANDLE_DELTA_MAX_MISSING:
+        # Too far behind to chain safely: a gap this size is cheaper to answer whole.
+        raise ValueError(f"candle_delta_too_far_behind:{missing}")
+    start = datetime.fromtimestamp(last_held + seconds, timezone.utc).isoformat()
+    # One extra bar because Exness may include the currently forming candle.
+    _CANDLE_FETCH_STATS["delta_bars_requested"] += missing + 1
+    raw = client.read_candles(instrument, tf, start, missing + 1, "bid")
+    collected = {bar.timestamp: bar for bar in held}
+    _merge_candle_items(collected, raw.get("candles", []), now_ts=now_ts, seconds=seconds)
+    newer = [stamp for stamp in collected if stamp > last_held]
+    if not newer:
+        raise ValueError("candle_delta_returned_no_new_bars")
+    # The hole that matters is at the seam: a delta that starts later than the bar after the
+    # one we hold leaves a gap the recent-bar check would never look at, because it only
+    # examines the newest three bars.
+    import market_calendar
+    sessions = market_calendar.sessions_for(client, instrument)
+    seam = min(newer)
+    allowance = seconds * 1.5 + market_calendar.closed_seconds(sessions, last_held, seam)
+    if seam - last_held > allowance:
+        raise ValueError("candle_delta_seam_gap")
+    out = _validate_live_candles([collected[stamp] for stamp in sorted(collected)],
+                                 client, instrument, timeframe, count, now_ts)
+    _CANDLE_FETCH_STATS["delta_series"] += 1
+    candle_cache.series_put(key, out)
+    return out
+
+
+def _auto_live_candles(client, instrument: str, timeframe: str, count: int = 512):
+    """Fetch closed, correctly spaced, fresh Exness candles for live evaluation.
+
+    Exness answers a candle request forward from the start it is given, and only
+    with the history the account still holds, so a window that spans a weekend
+    comes back short: 513 bars of 15m is about eight calendar days of market time
+    and the account returns roughly 325. Rather than failing such a pair, walk one
+    window further back at a time until the count is met or the history runs out.
+
+    Once a series is held, ask only for the bars that are newer than it. The broker's 429 on
+    these fetches is the sweep's throughput ceiling, and re-downloading 512 bars to learn one
+    is what spends it. Anything that makes the delta untrustworthy - a cold cache, too many
+    missing bars, an empty answer, a hole at the seam, or any guard the merged window fails -
+    falls back to the whole window, which is the safe answer and is counted as such.
+    """
+    if timeframe not in EXNESS_CANDLE_TIMEFRAMES or not isinstance(count, int) or not 60 <= count <= 999:
+        raise ValueError("invalid_live_candle_request")
+    key = _candle_history_key(client, instrument, timeframe)
+    held = candle_cache.series_get(key)
+    if held:
+        try:
+            return _auto_live_candles_delta(client, instrument, timeframe, count, held, key)
+        except Exception as exc:
+            _CANDLE_FETCH_STATS["delta_fallbacks"] += 1
+            logging.info("Candle delta unusable for %s %s (%s: %s); fetching the full window",
+                         instrument, timeframe, type(exc).__name__, str(exc)[:120])
+    return _auto_live_candles_full(client, instrument, timeframe, count, key)
 
 _AUTO_SCAN_UNIVERSE_META: dict[str, dict[str, Any]] = {}
 
@@ -4559,6 +4652,9 @@ def _scan_scope_payload(st: dict[str, Any]) -> dict[str, Any]:
         "scanned_instruments": coverage.get("scanned_instruments"),
         "excluded_instruments": coverage.get("excluded_instruments", {}),
         "excluded_sample": coverage.get("excluded_sample", {}),
+        # How many bars the sweep asked the broker for, split by path: the number that
+        # decides whether the 429s stop.
+        "candle_fetch_stats": candle_fetch_stats(),
         "refresh_interval_minutes": (round(sweep / len(scan_timeframes()), 1)
                                      if sweep and len(scan_timeframes()) else None),
         "coverage_note": ("Every instrument the account offers that can be sized is in the "
