@@ -34,15 +34,24 @@ def _patch(monkeypatch, positions, states, configured=("demo", "real")):
 
 
 def test_a_configured_book_confirmed_empty_is_flat_and_skips(monkeypatch):
-    _patch(monkeypatch, [], {"demo": _state(0), "real": _absent()})
+    _patch(monkeypatch, [], {"demo": _state(0), "real": _state(0)})
     assert main._book_state() == ("flat", "snapshot_confirmed_empty")
     assert main._supervisor_review_allowed(["groq"]) == (False, "flat_book_nothing_to_supervise")
 
 
 def test_an_unconfigured_book_is_absent_and_does_not_make_the_state_unknown(monkeypatch):
-    """The real book reads not_checked with no credentials. That is not an unknown book."""
-    _patch(monkeypatch, [], {"demo": _state(0), "real": _absent()}, configured=("demo",))
-    assert main._book_state()[0] == "flat"
+    """The live case: the real profile is not configured, so no reconciliation ever writes
+    not_configured and its state stays at the default not_checked. The profile decides."""
+    unconfigured_default = {"lifecycle_status": "not_checked", "lifecycle_positions_count": "0",
+                            "lifecycle_last_check_at": ""}
+    _patch(monkeypatch, [], {"demo": _state(0), "real": unconfigured_default}, configured=("demo",))
+    assert main._book_state() == ("flat", "snapshot_confirmed_empty")
+
+
+def test_the_profile_is_what_decides_absence_not_the_lifecycle_status(monkeypatch):
+    """A configured book whose state says not_configured is still a book that exists."""
+    _patch(monkeypatch, [], {"demo": _state(0), "real": _absent()}, configured=("demo", "real"))
+    assert main._book_state()[0] == "unknown"
 
 
 def test_no_configured_book_at_all_is_flat(monkeypatch):

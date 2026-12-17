@@ -5124,14 +5124,17 @@ LIFECYCLE_FRESH_SECONDS = 900
 
 
 def _profile_configured(mode: str, state: dict) -> bool:
-    """Whether this book exists at all.
+    """Whether this book exists at all - the profile is the source of truth for that.
 
-    A profile that was never configured is not an unknown book - there is provably nothing to
-    supervise, so skipping the review for it protects nothing and the quota saving never
-    fires. Only a book that exists can be unknown.
+    `lifecycle_status` cannot answer it. A profile that was never configured has no
+    reconciliation to write `not_configured`, so its state sits at the default `not_checked`;
+    read as unknown that keeps the review running on a book that provably does not exist.
+    The profile's own configuration is the only thing that says whether there is an account
+    behind the name.
+
+    The state is accepted for signature symmetry and to keep the caller's intent obvious.
     """
-    if str(state.get("lifecycle_status", "") or "") == "not_configured":
-        return False
+    del state
     try:
         return bool(exness_profile_status().get(mode, {}).get("configured", False))
     except Exception:
