@@ -75,12 +75,21 @@ def test_sweep_estimate_needs_a_measurement_before_it_reports_anything():
     assert estimate_sweep_minutes(0, 150, 3) is None
 
 
-def test_batching_only_removes_the_poll_gap_between_slots():
-    unbatched = estimate_sweep_minutes(40, 150, 1, poll_seconds=30)
-    batched = estimate_sweep_minutes(40, 150, 3, poll_seconds=30)
-    assert unbatched == pytest.approx(120.0)
-    assert batched == pytest.approx(round((40 / 3) * (3 * 150 + 30) / 60, 1))
-    assert batched < unbatched
+def test_the_estimate_charges_the_measured_cycle_once_per_cycle():
+    """The cycle time already contains the slots it evaluated; batching only saves the gap."""
+    one_per_cycle = estimate_sweep_minutes(40, 150, 1, poll_seconds=30)
+    three_per_cycle = estimate_sweep_minutes(40, 150, 3, poll_seconds=30)
+    assert one_per_cycle == pytest.approx(120.0)                 # 40 cycles of 150s + 30s
+    assert three_per_cycle == pytest.approx(round((40 / 3) * (150 + 30) / 60, 1))
+    assert three_per_cycle < one_per_cycle
+
+
+def test_a_cycle_that_evaluated_three_slots_is_not_charged_three_times():
+    """The old formula multiplied the whole cycle by the batch, inflating the sweep."""
+    honest = estimate_sweep_minutes(172, 20, 1, poll_seconds=30)
+    assert honest == pytest.approx(round(172 * 50 / 60, 1))       # ~143 minutes
+    old_formula = round((172 / 3) * (3 * 20 + 30) / 60, 1)
+    assert honest != pytest.approx(old_formula)
 
 
 def test_every_curated_symbol_can_be_sized_on_a_usd_account():

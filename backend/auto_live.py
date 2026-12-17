@@ -15,6 +15,9 @@ DEFAULTS = {"armed": "0", "account_mode": "demo", "instrument": "EURUSD", "timef
             "day": "", "day_equity": "", "orders_sent": "0", "ai_provider": "",
             "pending_candidate": "", "pending_expires_at": "0", "pending_candidate_id": "",
             "require_trade_approval": "1", "scan_all": "0", "scan_cursor": "0", "scan_total": "0", "last_scan_key": "", "scan_processed": "0", "scan_skipped": "0", "scan_last_instrument": "", "scan_last_timeframe": "", "scan_candle_cursors": "{}", "scan_recent_candidates": "[]", "research_only": "0",
+            # Two counters that keep a cheap skip honest: a slot evaluated with no signal is
+            # an evaluation, and a slot skipped because the instrument is shut is not.
+            "scan_no_signal": "0", "scan_closed_skipped": "0",
             "daily_loss_guard_status": "never_run", "daily_loss_guard_day": "",
             "daily_loss_guard_last_attempt_at": "", "daily_loss_guard_last_success_at": "",
             "daily_loss_guard_reason": "", "daily_loss_guard_detail": "{}",

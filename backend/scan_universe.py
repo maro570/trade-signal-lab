@@ -170,20 +170,22 @@ def select_scan_universe(available: Iterable[str], mode: str) -> tuple[list[str]
     return selected, missing
 
 
-def estimate_sweep_minutes(slots: int, seconds_per_slot: float, batch_per_cycle: int,
+def estimate_sweep_minutes(slots: int, seconds_per_cycle: float, slots_per_cycle: int,
                            poll_seconds: float = 30.0) -> float | None:
-    """Wall-clock estimate for one pass over [slots], given a measured cycle time.
+    """Wall-clock estimate for one pass over [slots], given a measured cycle.
 
-    A cycle walking [batch_per_cycle] slots costs batch * seconds_per_slot and pays the
-    poll interval once, instead of once per slot, which is the only saving batching
-    buys. Returns None until a real measurement exists, so the status never publishes
-    a made-up number.
+    [seconds_per_cycle] is the measured duration of a whole cycle, so the slots that cycle
+    evaluated are already inside it; multiplying that duration by the batch would charge
+    every slot a full cycle. One cycle pays the poll interval once, which is the only
+    saving batching buys. Returns None until a real measurement exists, so the status never
+    publishes a made-up number.
     """
-    if slots <= 0 or seconds_per_slot <= 0:
+    if slots <= 0 or seconds_per_cycle <= 0:
         return None
-    batch = max(1, min(MAX_SCAN_BATCH, int(batch_per_cycle)))
+    per_cycle = max(1, min(MAX_SCAN_BATCH, int(slots_per_cycle)))
     gap = max(0.0, float(poll_seconds))
-    return round((slots / batch) * (batch * seconds_per_slot + gap) / 60.0, 1)
+    cycles = slots / per_cycle
+    return round((cycles * (float(seconds_per_cycle) + gap)) / 60.0, 1)
 
 
 def is_supported_symbol(symbol: str) -> bool:
