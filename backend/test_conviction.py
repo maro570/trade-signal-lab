@@ -86,3 +86,31 @@ def test_the_shipped_line_leaves_every_candidate_in(tmp_path):
     assert conviction.passes(0.1, conviction.threshold_default()) is True
     row = shadow.record(candidate, created_at=1000, path=path)
     assert row["conviction"] is None          # unmeasured, not zero
+
+
+def test_the_magnitude_term_is_net_of_the_instruments_own_cost():
+    gross = conviction.score(forecast_pct=0.05, atr_pct=0.05, strategy_score=4.0)
+    net = conviction.score(forecast_pct=0.05, atr_pct=0.05, strategy_score=4.0, cost_pct=0.02)
+    assert net < gross
+    # Silver's observed spread against a small forecast scores nothing on magnitude.
+    eaten = conviction.describe(forecast_pct=0.03, atr_pct=0.05, strategy_score=4.0,
+                                cost_pct=0.0396)
+    assert eaten["net_forecast_pct"] == 0.0
+    assert eaten["cost_applied"] is True
+
+
+def test_a_cost_is_per_instrument_not_shared():
+    same_forecast = dict(forecast_pct=0.04, atr_pct=0.05, strategy_score=4.0)
+    yen = conviction.score(cost_pct=0.0106, **same_forecast)
+    silver = conviction.score(cost_pct=0.0396, **same_forecast)
+    assert yen > silver
+
+
+def test_an_unobserved_cost_is_recorded_as_gross_rather_than_assumed():
+    detail = conviction.describe(forecast_pct=0.04, atr_pct=0.05, strategy_score=4.0,
+                                 cost_pct=None)
+    assert detail["cost_applied"] is False
+    assert detail["cost_pct"] == 0.0
+    assert detail["net_forecast_pct"] == 0.04
+    assert detail["score"] == conviction.score(forecast_pct=0.04, atr_pct=0.05,
+                                               strategy_score=4.0)
