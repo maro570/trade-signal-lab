@@ -109,3 +109,23 @@ def shared(intervals: dict[str, int] | None = None) -> CandleCache:
 def reset_shared() -> None:
     global _SHARED
     _SHARED = None
+    series_clear()
+
+
+# The last validated window per series, kept beside the fetch cache so a new cycle can ask
+# for the delta instead of the whole window. It lives here rather than in the caller so that
+# resetting the cache resets the history with it: a test or a recovery path that clears one
+# must not be left chaining from the other.
+_SERIES: dict[str, list] = {}
+
+
+def series_get(key: str) -> list | None:
+    return _SERIES.get(key)
+
+
+def series_put(key: str, bars: list) -> None:
+    _SERIES[key] = list(bars)
+
+
+def series_clear() -> None:
+    _SERIES.clear()
