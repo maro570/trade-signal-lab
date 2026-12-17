@@ -221,3 +221,27 @@ def test_a_cost_bigger_than_the_move_turns_a_win_into_a_loss(tmp_path):
     assert summary["targets_hit"] == 1
     assert summary["average_result_pct"] > 0
     assert summary["average_net_result_pct"] < 0
+
+
+def test_the_tally_carries_the_sample_and_refuses_a_verdict_below_it():
+    six = shadow.sample_verdict(6)
+    assert six["verdict"] == "no_conclusion_yet"
+    assert six["settled"] == 6 and six["required"] == 50
+    assert "Too few" in six["statement"]
+
+    first = shadow.sample_verdict(50)
+    assert first["verdict"] == "provisional"
+
+    firm = shadow.sample_verdict(120)
+    assert firm["verdict"] == "readable"
+
+
+def test_a_finished_ledger_reports_its_sample_beside_its_numbers(tmp_path):
+    path = tmp_path / "shadow.sqlite3"
+    shadow.record(_candidate(), created_at=1100, path=path)
+    shadow.resolve(instrument="EURUSD", timeframe="5m",
+                   candles=[_bar(1060, 1.0995, 1.0975, 1.0980)], now_epoch=1100, path=path)
+    summary = shadow.summary(path)
+    assert summary["settled"] == 1
+    assert summary["sample"]["verdict"] == "no_conclusion_yet"
+    assert summary["sample"]["settled"] == 1

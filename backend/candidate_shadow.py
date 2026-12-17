@@ -254,6 +254,35 @@ def resolve(*, instrument: str, timeframe: str, candles: Iterable[Any],
         db.close()
 
 
+# How many settled trades before a result means anything. Six proves nothing either way,
+# and a win rate printed over six rows invites a conclusion the sample cannot carry.
+SAMPLE_FOR_A_FIRST_READ = 50
+SAMPLE_FOR_A_FIRM_READ = 100
+
+
+def sample_verdict(settled: int, *, first_read: int = SAMPLE_FOR_A_FIRST_READ,
+                   firm_read: int = SAMPLE_FOR_A_FIRM_READ) -> dict[str, Any]:
+    """What the sample can and cannot support, in words that do not overstate it."""
+    count = max(0, int(settled or 0))
+    if count < first_read:
+        return {
+            "settled": count, "required": first_read, "verdict": "no_conclusion_yet",
+            "statement": (f"{count} of {first_read} settled trades. Too few to say whether the "
+                          "system works: a run of wins or losses this short is noise."),
+        }
+    if count < firm_read:
+        return {
+            "settled": count, "required": first_read, "verdict": "provisional",
+            "statement": (f"{count} settled trades. Enough for a first reading and no more; the "
+                          "number can still swing either way."),
+        }
+    return {
+        "settled": count, "required": first_read, "verdict": "readable",
+        "statement": (f"{count} settled trades. The sample is large enough to read, and still "
+                      "covers one market regime."),
+    }
+
+
 def summary(path: Path | None = None) -> dict[str, Any]:
     """The running tally: how many candidates, how many targets, how many stops.
 
@@ -317,10 +346,12 @@ def summary(path: Path | None = None) -> dict[str, Any]:
             bucket.pop("move_pct", None)
             bucket.pop("result_pct", None)
             bucket.pop("net_result_pct", None)
+    settled_total = sum(counts.get(key, 0) for key in (TARGET, STOP, EXPIRED))
     return {
         "candidates": len(rows),
         "open": counts.get(OPEN, 0),
-        "settled": sum(counts.get(key, 0) for key in (TARGET, STOP, EXPIRED)),
+        "settled": settled_total,
+        "sample": sample_verdict(settled_total),
         "targets_hit": counts.get(TARGET, 0),
         "stops_hit": counts.get(STOP, 0),
         "expired_untouched": counts.get(EXPIRED, 0),
