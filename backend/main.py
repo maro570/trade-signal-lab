@@ -3921,7 +3921,10 @@ def _auto_live_cycle_for_active_account() -> dict:
         candle_ts = int(latest.timestamp)
         age = now_epoch - candle_ts
         if age > _auto_live_market_data_age_limit(timeframe):
-            return done("WAIT", "market_data_stale", advance=bool(scan_context))
+            # The candle the feed actually gave us, even though it is too old to trade on:
+            # freshness should be measured from the feed, not from pick order.
+            return done("WAIT", "market_data_stale", candle_ts=candle_ts,
+                        advance=bool(scan_context))
         if scan_context:
             try:
                 seen = json.loads(st.get("scan_candle_cursors", "{}"))

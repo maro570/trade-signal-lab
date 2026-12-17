@@ -48,3 +48,15 @@ def test_a_slot_with_no_new_candle_is_still_not_due():
     candles = {_key(pair): NOW for pair in PAIRS}
     choice = scan_scheduler.next_slot(PAIRS, candles, NOW, last_looked={})
     assert choice.get("due") is False
+
+
+def test_a_stale_feed_slot_does_not_take_the_next_cycle_too():
+    """The reviewer's case: two slots, the first with a dead feed, both returning WAIT."""
+    pairs = [("BTCUSD", "1m"), ("EURUSD", "1m")]
+    candles = {_key(pairs[0]): STALE_CANDLE, _key(pairs[1]): STALE_CANDLE}
+    looked: dict[str, int] = {}
+    first = scan_scheduler.next_slot(pairs, candles, NOW, last_looked=looked)
+    assert (first["instrument"], first["timeframe"]) == pairs[0]
+    looked[_key(pairs[0])] = NOW          # it was looked at and the feed was stale
+    second = scan_scheduler.next_slot(pairs, candles, NOW + 1, last_looked=looked)
+    assert (second["instrument"], second["timeframe"]) == pairs[1]
