@@ -4064,6 +4064,44 @@ def _auto_live_cycle_for_active_account() -> dict:
                     forecast_pct=engine_report.get("median_return_pct"),
                     atr_pct=strategy_report.get("atr_pct"),
                     strategy_score=strategy_report.get("score"))
+                # The loss brakes, before anything is emitted: a run of stop-outs, a bad day
+                # or a symbol that just closed blocks a new entry. Exits are never checked
+                # here - the position supervisor owns those and cannot be blocked by this.
+                try:
+                    import candidate_shadow as _shadow
+                    import loss_lockouts
+                    _equity = {"day_open": None, "current": None}
+                    try:
+                        _acct = client.read_account()
+                        _settings = _acct.get("settings") if isinstance(_acct.get("settings"), dict) else {}
+                        _equity["current"] = _acct.get("equity", _settings.get("equity"))
+                        _equity["day_open"] = (st.get("day_equity") or _settings.get("balance")
+                                               or _acct.get("balance"))
+                    except Exception:
+                        pass
+                    _lock = loss_lockouts.check(
+                        symbol=instrument, timeframe=timeframe, now=time.time(),
+                        closes=_shadow.recent_closes(limit=50), equity=_equity,
+                        interval_seconds=int(TIMEFRAME_SECONDS.get(timeframe, 300)))
+                except Exception as exc:
+                    logging.warning("Loss lockout check unavailable: %s", type(exc).__name__)
+                    _lock = {"allowed": True, "rule": "", "detail": ""}
+                if not _lock.get("allowed"):
+                    # Written to the ledger with the rule name: that record is how the
+                    # thresholds get tuned later.
+                    try:
+                        import candidate_shadow as _shadow
+                        _shadow.record(dict(candidate, candidate_id="blocked:" + str(candidate.get("candidate_id", ""))),
+                                       created_at=int(time.time()),
+                                       market_regime="blocked:" + str(_lock.get("rule", "")),
+                                       veto={"verdict": "block", "provider": "loss_lockouts",
+                                             "reason": str(_lock.get("detail", ""))[:200],
+                                             "status": str(_lock.get("rule", ""))})
+                        auto_live.set_state(scan_blocked_by_lockout=int(st.get("scan_blocked_by_lockout", "0")) + 1)
+                    except Exception as exc:
+                        logging.warning("Lockout block record failed: %s", type(exc).__name__)
+                    return done("WAIT", "entry_blocked_by_" + str(_lock.get("rule", "lockout")),
+                                advance=bool(scan_context))
                 if not conviction.passes(conviction_score, float(st.get("conviction_threshold", "0") or 0)):
                     auto_live.set_state(
                         scan_below_conviction=int(st.get("scan_below_conviction", "0")) + 1)
