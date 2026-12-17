@@ -3951,6 +3951,16 @@ def _scan_scope_payload(st: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _shadow_summary_payload() -> dict[str, Any]:
+    """The ledger's tally, or an explicit empty block rather than a missing key."""
+    try:
+        import candidate_shadow
+        return candidate_shadow.summary()
+    except Exception as exc:
+        logging.warning("Shadow summary unavailable: %s", type(exc).__name__)
+        return {"candidates": 0, "settled": 0, "unavailable": True}
+
+
 @app.get("/exness/live/auto/status")
 def exness_live_auto_status(account_mode: str | None = None):
     if account_mode is not None and account_mode not in {"demo", "real"}:
@@ -3989,6 +3999,9 @@ def exness_live_auto_status(account_mode: str | None = None):
                        "max_open_positions": 1, "max_daily_orders": None,
                        "app_daily_analysis_request_cap": None, "app_daily_order_request_cap": (_live_daily_open_limit() or None),
                        "max_daily_loss_pct": _live_daily_loss_limit()},
+            # The shadow ledger is the evidence behind the system's own claims, and the
+            # sample block is what stops a six-trade tally from reading like a result.
+            "shadow": _shadow_summary_payload(),
             "demo_auto_allowed": _auto_live_flags("demo") is None,
             "real_auto_allowed": _auto_live_flags("real") is None,
             "note": "Positions are protected by exchange-side SL/TP. Stopping auto-trading does not close open positions."}
