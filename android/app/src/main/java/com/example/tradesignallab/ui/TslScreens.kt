@@ -250,59 +250,13 @@ fun TslHomeScreen(
         }
 
         if (candidate != null) {
-            TslCard(borderColor = TslColors.Warn.copy(alpha = 0.45f)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "صفقة مستنية موافقتك",
-                        color = TslColors.Warn,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TslPill(expiryLabel(candidate), TslColors.Warn, filled = true)
-                }
-                TslSpacer(8)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "${directionArrow(candidate.optString("direction"))} ${directionLabel(candidate.optString("direction"))}",
-                        color = directionColor(candidate.optString("direction")),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        candidate.optString("instrument").orEmpty(),
-                        color = TslColors.TextPrimary,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                TslSpacer(10)
-                TslInset {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        TslStat("الحجم", TslValue.figure(candidate, "volume"))
-                        TslStat("الدخول", TslValue.figure(candidate, "entry"), alignment = Alignment.CenterHorizontally)
-                        TslStat("وقف", TslValue.figure(candidate, "stop_loss"), alignment = Alignment.CenterHorizontally)
-                        TslStat("هدف", TslValue.figure(candidate, "take_profit"), alignment = Alignment.End)
-                    }
-                }
-                TslSpacer(10)
-                TslBody(candidateReason(candidate), color = TslColors.TextSecondary)
-                if (candidateNotice.isNotBlank()) {
-                    TslSpacer(6)
-                    TslBody(candidateNotice, color = TslColors.Warn)
-                }
-                TslSpacer(12)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TslOutlineButton("رفض", modifier = Modifier.weight(1f), enabled = !candidateBusy, onClick = onReject)
-                    TslPrimaryButton(
-                        if (candidateBusy) "جارٍ التنفيذ…" else "موافقة",
-                        modifier = Modifier.weight(1f),
-                        enabled = !candidateBusy,
-                        onClick = onApprove,
-                    )
-                }
-            }
+            TslPendingCandidateCard(
+                candidate = candidate,
+                notice = candidateNotice,
+                busy = candidateBusy,
+                onApprove = onApprove,
+                onReject = onReject,
+            )
         } else if (candidateNotice.isNotBlank()) {
             TslBanner("مفيش صفقة مستنية موافقتك", candidateNotice, TslColors.Info)
         }
@@ -429,11 +383,80 @@ private fun candidateReason(candidate: JSONObject): String {
     return if (parts.isEmpty()) "الإشارة من الخادم؛ مفيش تفاصيل إضافية اتقرأت." else parts.joinToString(" · ")
 }
 
+/** The one card that asks him to decide: the same card on the home screen and in the trades tab. */
+@Composable
+fun TslPendingCandidateCard(
+    candidate: JSONObject,
+    notice: String,
+    busy: Boolean,
+    onApprove: () -> Unit,
+    onReject: () -> Unit,
+) {
+        TslCard(borderColor = TslColors.Warn.copy(alpha = 0.45f)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "صفقة مستنية موافقتك",
+                    color = TslColors.Warn,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                TslPill(expiryLabel(candidate), TslColors.Warn, filled = true)
+            }
+            TslSpacer(8)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${directionArrow(candidate.optString("direction"))} ${directionLabel(candidate.optString("direction"))}",
+                    color = directionColor(candidate.optString("direction")),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    candidate.optString("instrument").orEmpty(),
+                    color = TslColors.TextPrimary,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            TslSpacer(10)
+            TslInset {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TslStat("الحجم", TslValue.figure(candidate, "volume"))
+                    TslStat("الدخول", TslValue.figure(candidate, "entry"), alignment = Alignment.CenterHorizontally)
+                    TslStat("وقف", TslValue.figure(candidate, "stop_loss"), alignment = Alignment.CenterHorizontally)
+                    TslStat("هدف", TslValue.figure(candidate, "take_profit"), alignment = Alignment.End)
+                }
+            }
+            TslSpacer(10)
+            TslBody(candidateReason(candidate), color = TslColors.TextSecondary)
+            if (notice.isNotBlank()) {
+                TslSpacer(6)
+                TslBody(notice, color = TslColors.Warn)
+            }
+            TslSpacer(12)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TslOutlineButton("رفض", modifier = Modifier.weight(1f), enabled = !busy, onClick = onReject)
+                TslPrimaryButton(
+                    if (busy) "جارٍ التنفيذ…" else "موافقة",
+                    modifier = Modifier.weight(1f),
+                    enabled = !busy,
+                    onClick = onApprove,
+                )
+            }
+        }
+}
+
 @Composable
 fun TslTradesScreen(
     accountMode: String,
     snapshot: JSONObject?,
     pendingCount: Int,
+    pendingCandidate: JSONObject? = null,
+    pendingNotice: String = "",
+    pendingBusy: Boolean = false,
+    onApprovePending: () -> Unit = {},
+    onRejectPending: () -> Unit = {},
     openPositions: List<JSONObject>,
     closedItems: List<JSONObject>,
     historyItems: List<JSONObject>,
@@ -443,7 +466,11 @@ fun TslTradesScreen(
     lastSync: String,
     onOpenSettings: () -> Unit,
 ) {
-    var tab by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(1) }
+    // He asked to land on what needs his decision instead of hunting for it: a waiting trade
+    // is the first tab, and it is the tab the screen opens on while one is waiting.
+    var tab by androidx.compose.runtime.remember(pendingCount) {
+        androidx.compose.runtime.mutableIntStateOf(if (pendingCount > 0) 0 else 1)
+    }
     Column(Modifier.fillMaxWidth()) {
         TslSectionTabs(
             tabs = listOf(
@@ -462,10 +489,16 @@ fun TslTradesScreen(
             staleBanner?.let { TslBanner("تعذر تحديث الأسعار · إعادة المحاولة", it, TslColors.Warn) }
 
             when (tab) {
-                0 -> if (pendingCount == 0) {
+                0 -> if (pendingCandidate == null) {
                     TslEmptyCard("مفيش صفقات مستنية موافقتك", "لما الخادم يلاقي إشارة كاملة ومطابقة للحدود، هتظهر هنا قبل أي تنفيذ.")
                 } else {
-                    TslBody("الصفقات المستنية موافقتك ظاهرة في الرئيسية عشان تقرر بسرعة.")
+                    TslPendingCandidateCard(
+                        candidate = pendingCandidate,
+                        notice = pendingNotice,
+                        busy = pendingBusy,
+                        onApprove = onApprovePending,
+                        onReject = onRejectPending,
+                    )
                 }
                 1 -> if (openPositions.isEmpty()) {
                     TslEmptyCard(

@@ -1,3 +1,11 @@
+## Android 1.34.34 / one line that says what the project is doing, and nothing else
+- The notifications are now one ongoing line plus the approval request. The line says whether the project is running or stopped, and whether each trade waits for his approval or is executed automatically; while a trade waits it says which one.
+- Removed the notifications that told him nothing he could act on and that he deleted by hand: server connected, server disconnected, server needs waking, every journal status change, and every AI supervisor event. The events are still recorded and readable in the app; they are no longer pushed.
+- The outcome of his own approval rides on the same line instead of a new notification, so a failed approval cannot look like one that went through and cannot cost him a second notification to discover.
+- `StatusNotification` holds the wording and its rules with unit tests for connecting, stopped, unreachable, research-only, waiting for approval, executing automatically, and a note about his own action.
+- Bump to 1.34.34 (versionCode 97) so this build installs over 1.34.33 / 96 rather than sharing its version code.
+- No trading behaviour changes: nothing arms by itself, Real stays locked, and the readiness flag stays unset.
+
 ## Android 1.34.33 / arming never blocked by notifications, and a sweep estimate that is measured
 - Arming posts the start request even when POST_NOTIFICATIONS is denied: the permission is asked for, and a denial becomes a warning line on the card instead of a refusal that never reached the server.
 - The arm step is `ArmAttempt`, with a test that posts with the permission denied, which is the case that reached the user twice tonight.
