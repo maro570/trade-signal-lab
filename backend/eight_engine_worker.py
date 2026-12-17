@@ -32,6 +32,32 @@ def quantile_column(columns, q):
             return name
     raise RuntimeError("forecast_quantile_column_missing_" + q)
 
+_TORCH_THREADS_CONFIGURED = False
+
+
+def _configure_torch_threads(torch) -> None:
+    """Pin the thread counts once per process.
+
+    The counts are process-wide, and PyTorch refuses to set interop threads after parallel
+    work has begun - so doing it inside run() made the worker single-use: a second call in the
+    same process raised "cannot set number of interop threads after parallel work has started".
+    That is fine for the production path, which spawns a fresh process per inference, and it is
+    what blocks keeping an engine resident. Setting it once, before any compute, leaves the
+    numbers a first call produces exactly as they were.
+    """
+    global _TORCH_THREADS_CONFIGURED
+    if _TORCH_THREADS_CONFIGURED:
+        return
+    torch.set_num_threads(1)
+    try:
+        torch.set_num_interop_threads(1)
+    except RuntimeError:
+        # Parallel work has already started in this process, so the count is fixed and is
+        # already the one we wanted. Nothing to change, and nothing to fail on.
+        pass
+    _TORCH_THREADS_CONFIGURED = True
+
+
 def run(payload):
     engine = str(payload["engine_id"])
     timeframe = str(payload["timeframe"])
@@ -57,8 +83,7 @@ def run(payload):
         raise FileNotFoundError("local_checkpoint_directory_missing")
     started = time.monotonic()
     import torch
-    torch.set_num_threads(1)
-    torch.set_num_interop_threads(1)
+    _configure_torch_threads(torch)
     os.environ["TOKENIZERS_PARALLELISM"] = "false"
     close_values = [float(c.close) for c in candles]
     if engine == "chronos_bolt_tiny":
