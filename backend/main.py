@@ -3101,7 +3101,9 @@ def _conversion_cross_price(client, symbol: str) -> float | None:
         return cached[1]
     try:
         start = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
-        payload = client.read_candles(name, "1m", start, 1, "bid")
+        # The client validates against the broker's own frame names, so "1m" is rejected
+        # where "M1" is accepted. This is why a yen pair could not be converted.
+        payload = client.read_candles(name, EXNESS_CANDLE_TIMEFRAMES["1m"], start, 1, "bid")
         rows = payload.get("candles") or []
         last = rows[-1] if rows else None
         price = None
@@ -5055,10 +5057,11 @@ async def _ai_supervisor_start_loop():
                 # beat with its numbers instead of once per cycle as if it were a fault.
                 if local_ai_runtime.refusal_log_due("supervisor_review"):
                     logging.warning(
-                        "Local AI supervisor review skipped (%s): %s | guard=%s available=%sMB "
-                        "required=%sMB footprint=%sMB ceiling=%sMB busy=%s",
+                        "Local AI supervisor review skipped (%s): %s | guard_passed=%s "
+                        "reason=%s available=%sMB required=%sMB footprint=%sMB ceiling=%sMB busy=%s",
                         "expected" if detail.get("expected") else "fault",
-                        detail.get("error_message"), detail.get("guard_reason"),
+                        detail.get("error_message"), detail.get("memory_guard_passed"),
+                        detail.get("guard_reason"),
                         detail.get("available_mb"), detail.get("minimum_headroom_mb"),
                         detail.get("footprint_mb"), detail.get("ceiling_mb"), detail.get("busy"),
                     )
@@ -5228,10 +5231,12 @@ async def _ai_supervisor_start_loop():
                 learning_detail = local_ai_runtime.failure_detail(exc)
                 if local_ai_runtime.refusal_log_due("demo_learning_review"):
                     logging.warning(
-                        "Local AI Demo learning review skipped (%s): %s | guard=%s available=%sMB "
-                        "required=%sMB footprint=%sMB busy=%s",
+                        "Local AI Demo learning review skipped (%s): %s | guard_passed=%s "
+                        "reason=%s available=%sMB required=%sMB footprint=%sMB busy=%s",
                         "expected" if learning_detail.get("expected") else "fault",
-                        learning_detail.get("error_message"), learning_detail.get("guard_reason"),
+                        learning_detail.get("error_message"),
+                        learning_detail.get("memory_guard_passed"),
+                        learning_detail.get("guard_reason"),
                         learning_detail.get("available_mb"), learning_detail.get("minimum_headroom_mb"),
                         learning_detail.get("footprint_mb"), learning_detail.get("busy"),
                     )
