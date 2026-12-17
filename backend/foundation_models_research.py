@@ -9,7 +9,7 @@ import os
 import sys
 import threading
 from typing import Any
-from timeframe_catalog import TIMEFRAMES, TIMEFRAME_SECONDS
+from timeframe_catalog import RESEARCH_TIMEFRAMES, RESEARCH_TIMEFRAME_SECONDS
 
 MODEL_SPECS = {
     "kronos": {"name":"Kronos-small (financial K-line)","model_id":"NeoQuasar/Kronos-small","tokenizer_id":"NeoQuasar/Kronos-Tokenizer-base","package":"model","minimum_candles":64,"context":512,"license":"MIT"},
@@ -111,7 +111,7 @@ def _load(model_id: str):
 
 def _timestamps(candles, timeframe: str):
     import pandas as pd
-    seconds = TIMEFRAME_SECONDS[timeframe]
+    seconds = RESEARCH_TIMEFRAME_SECONDS[timeframe]
     if candles[-1].timestamp is not None:
         return pd.to_datetime([int(c.timestamp) for c in candles], unit="s", utc=True)
     return pd.date_range("2000-01-01", periods=len(candles), freq=f"{seconds}s", tz="UTC")
@@ -129,7 +129,7 @@ def run_foundation_forecast(model_id: str, candles, timeframe: str, prediction_l
         raise ValueError(f"model_id must be one of: {', '.join(MODEL_SPECS)}")
     if not 1 <= prediction_length <= 12:
         raise ValueError("prediction_length must be between 1 and 12")
-    if timeframe not in TIMEFRAMES:
+    if timeframe not in RESEARCH_TIMEFRAMES:
         raise ValueError("Unsupported timeframe")
     spec = MODEL_SPECS[model_id]
     if len(candles) < spec["minimum_candles"]:
@@ -147,7 +147,7 @@ def run_foundation_forecast(model_id: str, candles, timeframe: str, prediction_l
                 "low":[float(c.low) for c in candles],"close":history,
                 "volume":[float(c.volume or 0) for c in candles]})
             x_ts = pd.Series(_timestamps(candles, timeframe))
-            step = TIMEFRAME_SECONDS[timeframe]
+            step = RESEARCH_TIMEFRAME_SECONDS[timeframe]
             y_ts = pd.Series(pd.date_range(x_ts.iloc[-1] + pd.Timedelta(seconds=step), periods=prediction_length, freq=f"{step}s"))
             pred = predictor.predict(df=frame, x_timestamp=x_ts, y_timestamp=y_ts, pred_len=prediction_length, T=1.0, top_p=0.9, sample_count=1)
             values = _finite(pred["close"].tolist(), prediction_length)
