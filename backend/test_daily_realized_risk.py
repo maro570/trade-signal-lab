@@ -136,9 +136,14 @@ def test_incomplete_or_repeating_history_cursor_fails_closed():
         fetch_today_deal_pages(Client(), NOW)
 
 
-def test_daily_loss_limit_cannot_exceed_two_percent():
+def test_daily_loss_limit_cannot_exceed_the_module_ceiling():
+    """The ceiling moved to 20% with the owner's real-book decision; it is still a ceiling."""
+    from daily_realized_risk import MAX_DAILY_LOSS_PCT
+    assert MAX_DAILY_LOSS_PCT == 20.0
     with pytest.raises(ValueError, match="daily_loss_limit_configuration_invalid"):
-        evaluate([deal(77, "close", amount="-1.00")], limit="2.01")
+        evaluate([deal(77, "close", amount="-1.00")], limit="20.01")
+    # A 20% limit is evaluated rather than refused: it is the approved real-book guard.
+    assert evaluate([deal(78, "close", amount="-1.00")], limit="20")["breached"] is False
 
 
 def test_daily_loss_rejects_naive_clock_and_invalid_balance():
@@ -166,7 +171,9 @@ def test_pretrade_order_builder_blocks_when_realized_daily_loss_limit_is_breache
     from types import SimpleNamespace
 
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "risk.db"))
-    monkeypatch.setenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2")
+    # The guard is per book now, so a real-book test sets the real book's knob: a 2% threshold
+    # on a 983 balance with -21.50 realized is a breach.
+    monkeypatch.setenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT_REAL", "2")
     auto_live.set_state(armed="1", halted_reason="")
     monkeypatch.setattr(
         auto_live, "compute_levels",
@@ -209,7 +216,7 @@ def test_pretrade_order_builder_blocks_when_realized_daily_loss_limit_is_breache
             {"instrument": "EURUSD", "direction": "BUY",
              "reference_price": 1.1, "strategy_atr": 0.001},
             candles,
-            {"position_value": "1100"},
+            {"position_value": "1100", "account_mode": "real"},
         )
     state = auto_live.get_state()
     assert state["armed"] == "0"
@@ -245,7 +252,7 @@ def test_pretrade_order_builder_fails_closed_when_deal_history_is_unavailable(
             {"instrument": "EURUSD", "direction": "BUY",
              "reference_price": 1.1, "strategy_atr": 0.001},
             candles,
-            {"position_value": "1100"},
+            {"position_value": "1100", "account_mode": "real"},
         )
     state = auto_live.get_state()
     assert state["armed"] == "0"
