@@ -67,6 +67,17 @@ npx wrangler deploy
 npx wrangler secret put TSL_API_TOKEN
 ```
 
+## Calling /veto from the app
+
+Cloudflare's bot management in front of `*.workers.dev` answers a request whose User-Agent looks
+like a script with **403 and error code 1010**, before the Worker runs at all. The replay hit this
+on the first attempt. Any caller - the app included - must send an ordinary browser User-Agent
+header, or it will be refused and the refusal will look like a Worker fault.
+
+The route also refuses to run without `VETO_KV` bound, caps calls per UTC day (500 by default,
+`VETO_DAILY_CAP` to change it), and returns the pinned model id, the per-option probabilities and
+the latency on every call.
+
 ## Behaviour worth knowing
 
 - One alarm per failed run while something stays broken: loud, never silent. A KV namespace bound
