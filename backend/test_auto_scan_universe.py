@@ -21,8 +21,10 @@ class FakeExness:
 
 
 def test_auto_scan_universe_normalizes_nested_exness_instruments(monkeypatch):
-    # Scope is tested separately; this one is about reading Exness's field names.
+    # Scope is tested separately; this one is about reading Exness's field names, so the
+    # trading scope is opened wide enough that the parsed symbols survive it.
     monkeypatch.setenv("LIVE_AUTO_SCAN_UNIVERSE", "full")
+    monkeypatch.setenv("LIVE_AUTO_TRADING_INSTRUMENTS", "EURUSD,GBPUSD,US30,XAUUSD")
     _AUTO_SCAN_UNIVERSE_CACHE.clear()
     client = FakeExness([
         {"instrument": "eurusd"},
@@ -230,10 +232,12 @@ def test_auto_scan_universe_cache_is_scoped_to_account_identity():
             super().__init__(instruments)
             self.account_id = account_id
 
+    # Both symbols stay inside the trading scope, so this test measures the cache key
+    # rather than the scope cut, which test_trading_scope covers.
     first = AccountClient("111111", ["EURUSD"])
-    second = AccountClient("222222", ["XAUUSD"])
+    second = AccountClient("222222", ["USDJPY"])
     assert _auto_scan_universe(first, "same-mode") == ["EURUSD"]
-    assert _auto_scan_universe(second, "same-mode") == ["XAUUSD"]
+    assert _auto_scan_universe(second, "same-mode") == ["USDJPY"]
     _AUTO_SCAN_UNIVERSE_CACHE.pop("same-mode:111111", None)
     _AUTO_SCAN_UNIVERSE_CACHE.pop("same-mode:222222", None)
 
@@ -245,7 +249,7 @@ def test_all_assets_scan_covers_each_instrument_on_every_scanned_frame(monkeypat
     pairs = _auto_scan_pairs(["EURUSD", "XAUUSD"])
     frames = scan_timeframes()
     assert pairs == [(symbol, frame) for symbol in ("EURUSD", "XAUUSD") for frame in frames]
-    assert len(pairs) == 2 * 3            # two instruments, the default three frames
+    assert len(pairs) == 2 * 1            # two instruments, the default one frame
     assert all(frame not in {"1d", "1w", "1M"} for _, frame in pairs)
 
 

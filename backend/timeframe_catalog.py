@@ -26,8 +26,13 @@ EXNESS_CANDLE_TIMEFRAMES = {
 # (2026-12-17): the stop on a 1m candidate sits inside the spread, so the trade is stopped by
 # the cost before the market moves, and every 1m candidate in the book failed the cost-per-R
 # rule. It stays reachable through the environment so it can come back with a measured case.
+# The frame the automated trading path trades. The owner's decision (2026-12-18): the
+# automatic path trades the 1-hour frame only, on EURUSD and USDJPY. The other frames stay in
+# TIMEFRAMES because charting and research still use them; the sweep, which is the only thing
+# that can produce an order, walks this one frame.
+TRADING_TIMEFRAME = "1h"
 SCAN_TIMEFRAMES_ENV = "LIVE_AUTO_SCAN_TIMEFRAMES"
-DEFAULT_SCAN_TIMEFRAMES = ("5m", "15m", "1h")
+DEFAULT_SCAN_TIMEFRAMES = (TRADING_TIMEFRAME,)
 
 
 def scan_timeframes(raw: str | None = None) -> tuple[str, ...]:
@@ -51,6 +56,15 @@ def scan_timeframes(raw: str | None = None) -> tuple[str, ...]:
     if not frames:
         raise ValueError("scan_timeframe_set_empty")
     return tuple(frames)
+
+
+def trading_timeframe() -> str:
+    """The one frame the automated trading path trades.
+
+    Kept as a function so a caller cannot hard-code the frame and drift from the sweep's
+    default: the arming gate and the sweep read the same value.
+    """
+    return TRADING_TIMEFRAME
 
 
 # Research-only frames.

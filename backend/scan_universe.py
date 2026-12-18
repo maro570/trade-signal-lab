@@ -20,6 +20,14 @@ from timeframe_catalog import TIMEFRAME_SECONDS
 
 SCAN_UNIVERSE_ENV = "LIVE_AUTO_SCAN_UNIVERSE"
 SCAN_BATCH_ENV = "LIVE_AUTO_SCAN_BATCH"
+TRADING_SCOPE_ENV = "LIVE_AUTO_TRADING_INSTRUMENTS"
+
+# The instruments the automated trading path may trade. The owner's decision (2026-12-18):
+# the automatic path trades EURUSD and USDJPY, and nothing else. This bounds the sweep, not
+# the app: charting, research and the instrument list keep the whole account universe, and
+# the restriction lives here so it is one list rather than a filter copied into each route.
+# Order is deliberate, the same way the curated list's is: the sweep starts at the top.
+TRADING_SCOPE_INSTRUMENTS: tuple[str, ...] = ("EURUSD", "USDJPY")
 
 CURATED = "curated"
 FULL = "full"
@@ -54,6 +62,48 @@ def scan_mode() -> str:
     if raw == CURATED:
         return CURATED
     return AVAILABLE
+
+
+def trading_scope(raw: str | None = None) -> tuple[str, ...]:
+    """The instruments the automated trading path may trade.
+
+    A malformed value raises rather than shrinking the scope silently: a typo that emptied
+    the list would look exactly like a quiet market. The default is the owner's decision,
+    so an unset environment keeps the product's answer rather than opening the universe.
+    """
+    value = os.getenv(TRADING_SCOPE_ENV) if raw is None else raw
+    if value is None or not str(value).strip():
+        return TRADING_SCOPE_INSTRUMENTS
+    symbols: list[str] = []
+    for item in str(value).replace(";", ",").split(","):
+        symbol = item.strip().upper()
+        if not symbol:
+            continue
+        if not is_supported_symbol(symbol):
+            raise ValueError("trading_scope_symbol_invalid:" + symbol)
+        if symbol not in symbols:
+            symbols.append(symbol)
+    if not symbols:
+        raise ValueError("trading_scope_set_empty")
+    return tuple(symbols)
+
+
+def restrict_to_trading_scope(symbols: Iterable[str],
+                              scope: Iterable[str] | None = None
+                              ) -> tuple[list[str], list[str], list[str]]:
+    """(kept, dropped, missing) for one scan universe against the trading scope.
+
+    Kept follows the scope's order, because the sweep starts at the top of the list. Dropped
+    is every symbol the sweep would otherwise have walked, so the reason the universe shrank
+    is visible in the status instead of looking like a missing instrument. Missing is a scope
+    symbol the account does not offer, which is a rename to notice rather than to skip.
+    """
+    wanted = tuple(scope if scope is not None else trading_scope())
+    available = {str(symbol).strip().upper() for symbol in symbols if str(symbol).strip()}
+    kept = [symbol for symbol in wanted if symbol in available]
+    missing = [symbol for symbol in wanted if symbol not in available]
+    dropped = sorted(available.difference(wanted))
+    return kept, dropped, missing
 
 
 # A symbol's quote currency is what its price is denominated in, and sizing turns a

@@ -3153,8 +3153,15 @@ def _auto_scan_universe(client, account_mode: str) -> list[str]:
     is 153 instruments across four frames, 612 slots, which at a full ensemble cycle
     time is more than a day per sweep. LIVE_AUTO_SCAN_UNIVERSE=full restores the whole
     universe for anyone who wants it.
+
+    Whatever the scope resolves to, the list is then cut to the instruments the automated
+    trading path is allowed to trade (scan_universe.TRADING_SCOPE_INSTRUMENTS). That cut is
+    the last step on purpose: the sweep is the only route from a candidate to an order, so
+    bounding the sweep is what bounds trading, while charting and research keep the account's
+    whole universe.
     """
-    from scan_universe import AVAILABLE, eligible_universe, scan_mode, select_scan_universe
+    from scan_universe import (AVAILABLE, eligible_universe, restrict_to_trading_scope,
+                               scan_mode, select_scan_universe, trading_scope)
     mode = scan_mode()
     cache_key = f"{account_mode}:{getattr(client, 'account_id', '') or 'legacy'}:{mode}"
     cached = _AUTO_SCAN_UNIVERSE_CACHE.get(cache_key)
@@ -3201,10 +3208,24 @@ def _auto_scan_universe(client, account_mode: str) -> list[str]:
             # Fail visibly: a curated list that matches nothing means the account's symbol
             # names changed, and silently scanning the whole universe instead would hide it.
             raise ValueError("curated_scan_universe_matches_no_account_instrument")
+    scope = trading_scope()
+    selected, out_of_scope, scope_missing = restrict_to_trading_scope(selected, scope)
+    if out_of_scope:
+        # The slot is the unit, so the reason is kept per symbol: a sweep that walks two
+        # instruments instead of eleven should say why, not look like a missing feed.
+        excluded.setdefault("outside_trading_scope", []).extend(out_of_scope)
+    if scope_missing and len(scope_missing) == len(scope):
+        # Every route to an order runs through the sweep, so an account that offers none of
+        # the instruments the automated path trades is a stopped product rather than a quiet
+        # market. Raise with the scope so a symbol rename cannot pass unseen. An empty list
+        # with the scope symbols present stays a state the cycle reports, not an error.
+        raise ValueError("trading_scope_matches_no_account_instrument:" + ",".join(scope))
     _AUTO_SCAN_UNIVERSE_META[cache_key] = {
         "scan_universe_mode": mode,
         "account_instruments": len(universe),
         "scanned_instruments": len(selected),
+        "trading_scope": list(scope),
+        "trading_scope_missing": scope_missing,
         "curated_missing": missing,
         "excluded_instruments": {reason: len(symbols) for reason, symbols in excluded.items()},
         "excluded_sample": {reason: symbols[:6] for reason, symbols in excluded.items()},
@@ -4883,6 +4904,22 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
     if req.account_mode not in {"demo", "real"}:
         raise HTTPException(422, "Select the saved Exness Demo or Real account profile")
     if req.timeframe not in auto_live.INTERVALS: raise HTTPException(422, f"Supported timeframes: {', '.join(TIMEFRAMES)}")
+    # The automated path trades one frame on two instruments (owner's decision, 2026-12-18).
+    # A start that asks for another frame is armed on the trading frame and told so rather
+    # than refused: refusing would leave the app unarmed on a caller's stale payload, and an
+    # unarmed app is a worse failure than a narrowed sweep. The requested frame is recorded,
+    # so the status never reads as if the sweep walked what the caller asked for.
+    from timeframe_catalog import trading_timeframe
+    from scan_universe import restrict_to_trading_scope, trading_scope
+    trading_frame = trading_timeframe()
+    requested_timeframe = req.timeframe
+    frame_clamped = requested_timeframe != trading_frame
+    scope = trading_scope()
+    if not req.scan_all_assets:
+        in_scope, _dropped, _missing = restrict_to_trading_scope([req.instrument], scope)
+        if not in_scope:
+            raise HTTPException(
+                422, "instrument_outside_trading_scope:" + ",".join(scope))
     if not _live_arming_authorized(
         req.account_mode, x_live_trade_confirm, req.confirm,
         explicit_mode="account_mode" in req.model_fields_set,
@@ -4963,12 +5000,13 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
         provider_configuration = ai_provider_status().get(req.ai_provider, {})
         if not provider_configuration.get("configured", False):
             raise HTTPException(422, f"{req.ai_provider} credentials or required account settings are not configured on the backend; AI review not started")
-    resume = _auto_live_resume_fields(req.account_mode, req.instrument, req.timeframe,
+    resume = _auto_live_resume_fields(req.account_mode, req.instrument, trading_frame,
                                        req.scan_all_assets, scan_total=scan_total)
     with auto_live.active_account_cycle():
         _select_auto_live_account_for_start(req.account_mode)
         auto_live.set_state(armed="1", research_only="0", account_mode=req.account_mode,
-                            instrument=req.instrument.upper(), timeframe=req.timeframe,
+                            instrument=req.instrument.upper(), timeframe=trading_frame,
+                            timeframe_requested=requested_timeframe if frame_clamped else "",
                             min_score=req.min_score, position_value=req.position_value,
                             ai_provider=req.ai_provider, failures=0, halted_reason="",
                             scan_all="1" if req.scan_all_assets else "0",
@@ -4976,6 +5014,11 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
                             **resume)
     status = exness_live_auto_status()
     status["daily_pnl_check"] = {"available": True, "result": daily_risk}
+    if frame_clamped:
+        status["timeframe_requested"] = requested_timeframe
+        status["start_notice"] = (
+            f"The automated path trades the {trading_frame} frame only; armed on {trading_frame} "
+            f"instead of the requested {requested_timeframe}.")
     return status
 
 

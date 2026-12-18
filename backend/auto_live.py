@@ -25,7 +25,10 @@ DEFAULTS = {"armed": "0", "account_mode": "demo", "instrument": "EURUSD", "timef
             "scan_last_cycle_seconds": "", "lifecycle_last_check_at": "", "lifecycle_status": "not_checked", "lifecycle_positions_count": "0", "lifecycle_last_error": "", "lifecycle_demo_last_check_at": "", "lifecycle_demo_status": "not_checked", "lifecycle_demo_positions_count": "0", "lifecycle_demo_last_error": "", "lifecycle_real_last_check_at": "", "lifecycle_real_status": "not_checked", "lifecycle_real_positions_count": "0", "lifecycle_real_last_error": "",
             # Whether the position supervisor could read the broker's own snapshot, and when.
             # The book is only known to be flat from a snapshot that actually came back.
-            "position_snapshot_ok_at": "", "position_snapshot_error": ""}
+            "position_snapshot_ok_at": "", "position_snapshot_error": "",
+            # The frame a caller asked to arm, kept only when it differed from the one frame
+            # the automated path trades. Empty means the caller asked for the trading frame.
+            "timeframe_requested": ""}
 
 
 _ACCOUNT_SCOPE = __import__("contextvars").ContextVar("tsl_auto_live_account", default=None)

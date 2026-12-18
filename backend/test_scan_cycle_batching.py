@@ -28,6 +28,9 @@ def _clear_universe_cache():
 
 def test_curated_scope_is_still_available_as_an_opt_in(monkeypatch):
     monkeypatch.setenv("LIVE_AUTO_SCAN_UNIVERSE", "curated")
+    # The trading scope is a separate cut, opened here so this measures the mode.
+    monkeypatch.setenv("LIVE_AUTO_TRADING_INSTRUMENTS",
+                       "EURUSD,GBPUSD,AUDUSD,NZDUSD,XAUUSD,XAGUSD")
     universe = main._auto_scan_universe(FakeClient(FULL), "demo")
     assert "USOIL" not in universe and "BTCUSD" not in universe and "AUDCAD" not in universe
     assert universe[:2] == ["EURUSD", "GBPUSD"]
@@ -39,6 +42,8 @@ def test_curated_scope_is_still_available_as_an_opt_in(monkeypatch):
 
 def test_full_scope_is_still_available_and_uncut(monkeypatch):
     monkeypatch.setenv("LIVE_AUTO_SCAN_UNIVERSE", "full")
+    # Uncut by the mode: the trading scope is the only cut left, and it is opened here.
+    monkeypatch.setenv("LIVE_AUTO_TRADING_INSTRUMENTS", ",".join(FULL))
     universe = main._auto_scan_universe(FakeClient(FULL), "demo")
     assert set(universe) == set(FULL)
 
@@ -111,6 +116,8 @@ def test_a_cycle_that_found_no_new_candle_does_not_overwrite_the_measurement():
 def test_the_default_scope_scans_everything_the_account_can_size(monkeypatch):
     """The hand-picked list is gone: the account's own set decides, with reasons kept."""
     monkeypatch.delenv("LIVE_AUTO_SCAN_UNIVERSE", raising=False)
+    # Open the trading scope: this test is about the eligible filter, not the scope cut.
+    monkeypatch.setenv("LIVE_AUTO_TRADING_INSTRUMENTS", ",".join(FULL))
     universe = main._auto_scan_universe(FakeClient(FULL), "demo")
     assert "EURUSD" in universe and "XAUUSD" in universe and "BTCUSD" in universe
     assert "USDJPY" in universe              # sizeable through the rate its own price carries
@@ -120,10 +127,19 @@ def test_the_default_scope_scans_everything_the_account_can_size(monkeypatch):
     assert meta["excluded_instruments"]["quote_currency_unreadable"] == 1
 
 
-def test_an_empty_eligible_universe_is_a_state_not_an_error(monkeypatch):
-    """Nothing sizeable is a state the cycle reports, not an exception it raises."""
+def test_an_empty_eligible_universe_is_a_state_but_a_missing_scope_is_not(monkeypatch):
+    """Nothing sizeable is a state the cycle reports; a missing scope symbol is not.
+
+    The eligible filter still answers with an empty list rather than raising, so a quiet
+    universe stays reportable. The sweep raises only when the account offers none of the
+    instruments the automated path trades, because that is a rename to notice.
+    """
+    from scan_universe import eligible_universe
     monkeypatch.delenv("LIVE_AUTO_SCAN_UNIVERSE", raising=False)
-    assert main._auto_scan_universe(FakeClient(["USOIL", "US30"]), "demo") == []
+    kept, _excluded = eligible_universe(["USOIL", "US30"], "USD")
+    assert kept == []
+    with pytest.raises(ValueError, match="trading_scope_matches_no_account_instrument"):
+        main._auto_scan_universe(FakeClient(["USOIL", "US30"]), "demo")
 
 
 def test_a_closed_market_leaves_the_cursor_where_it_was():
