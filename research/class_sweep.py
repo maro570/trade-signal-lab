@@ -152,6 +152,14 @@ def main_argv() -> int:
         summary["classes"][category] = {"instruments_total": len(symbols),
                                         "instruments_exported": 0}
         for symbol in chosen:
+            # Resume: a deploy restarts the container and kills this process, and the exports
+            # already on disk are the work of hours. A symbol whose file exists is done.
+            existing = os.path.join(args.out, f"{symbol}_4h.csv")
+            if os.path.exists(existing) and os.path.getsize(existing) > 0:
+                summary["instruments"][symbol] = {"class": category, "resumed": True,
+                                                  "bytes": os.path.getsize(existing)}
+                summary["classes"][category]["instruments_exported"] += 1
+                continue
             try:
                 detail = export_one(client, symbol, args.out, summary)
                 summary["instruments"][symbol] = {"class": category, **detail}
