@@ -41,8 +41,11 @@ def _stamp(value) -> int:
     return int(dt.datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp())
 
 
-def page_forward(client, instrument: str, price_type: str, summary: dict) -> dict:
-    bars, cursor = {}, START
+def page_forward(client, instrument: str, price_type: str, summary: dict,
+                 start: str = START, end: str = "") -> dict:
+    bars, cursor = {}, start
+    stop_at = (int(dt.datetime.fromisoformat(end.replace("Z", "+00:00")).timestamp())
+               if end else None)
     now = int(dt.datetime.now(dt.timezone.utc).timestamp())
     for _ in range(MAX_PAGES):
         raw = None
@@ -67,6 +70,8 @@ def page_forward(client, instrument: str, price_type: str, summary: dict) -> dic
             if stamp not in bars:
                 fresh += 1
             bars[stamp] = row
+        if stop_at is not None and max(bars) >= stop_at:
+            break
         if not fresh:
             break
         cursor = dt.datetime.fromtimestamp(max(bars), dt.timezone.utc).isoformat()
@@ -76,10 +81,11 @@ def page_forward(client, instrument: str, price_type: str, summary: dict) -> dic
     return bars
 
 
-def export_one(client, instrument: str, out_dir: str, summary: dict) -> dict:
-    bid = page_forward(client, instrument, "bid", summary)
+def export_one(client, instrument: str, out_dir: str, summary: dict,
+               start: str = START, end: str = "") -> dict:
+    bid = page_forward(client, instrument, "bid", summary, start, end)
     time.sleep(0.6)
-    ask = page_forward(client, instrument, "ask", summary)
+    ask = page_forward(client, instrument, "ask", summary, start, end)
     stamps = sorted(t for t in bid if t in ask)
     path = os.path.join(out_dir, f"{instrument}_1h.csv")
     with open(path, "w", newline="") as sink:
@@ -106,12 +112,15 @@ def main_argv() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", default="/app/data/bench/prereg_1h")
     parser.add_argument("--symbols", default="EURUSD,XAUUSD,XAGUSD")
+    parser.add_argument("--start", default=START, help="first bar to request, ISO with offset")
+    parser.add_argument("--end", default="", help="stop paging once bars pass this ISO instant")
     args = parser.parse_args()
     os.makedirs(args.out, exist_ok=True)
-    summary = {"start": START, "symbols": {}, "failures": []}
+    summary = {"start": args.start, "end": args.end, "symbols": {}, "failures": []}
     client = main.ExnessReadOnlyClient.from_profile("demo")
     for symbol in [s.strip() for s in args.symbols.split(",") if s.strip()]:
-        summary["symbols"][symbol] = export_one(client, symbol, args.out, summary)
+        summary["symbols"][symbol] = export_one(client, symbol, args.out, summary,
+                                               args.start, args.end)
         print(json.dumps(summary["symbols"][symbol]), flush=True)
         time.sleep(1.2)
     with open(os.path.join(args.out, "export_summary.json"), "w") as sink:
