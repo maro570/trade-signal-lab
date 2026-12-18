@@ -45,6 +45,21 @@ export async function collect(env) {
   const base = (env.BASE_URL || "https://bakar.prod.page").replace(/\/$/, "");
   const alarms = [];
 
+  // 0. Keep-awake. The app sleeps after its idle window without inbound HTTP traffic, and the
+  // loop that used to supply that traffic lived inside the container it was keeping awake, so it
+  // died with it. This request comes from outside, every cron tick, and needs no credential: a
+  // 401 from the root is the normal answer and still counts as traffic. Only a connection
+  // failure or a 5xx is an alarm here - the root's status is not a health signal.
+  try {
+    const wake = await fetch(`${base}/`, {
+      cf: { cacheTtl: 0 },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (wake.status >= 500) alarms.push(`the app answered its root with ${wake.status}`);
+  } catch (error) {
+    alarms.push(`the app did not answer its root (${error.message})`);
+  }
+
   // 1. Reachability. No credential: the edge answers /health without one.
   try {
     const response = await fetch(`${base}/health`, {

@@ -6,6 +6,11 @@ one exists because a Worker needs no repository permissions and no workflow scop
 
 ## What it checks
 
+0. **It keeps the app awake.** Every cron tick it requests the app's root. The app sleeps after
+   its idle window without inbound HTTP traffic, and the loop that used to supply that traffic ran
+   inside the container it was keeping alive, so it died with it. This request comes from outside
+   and needs no credential; a 401 is the normal answer and still counts as traffic. This is a
+   keep-awake, not a health signal: only a connection failure or a 5xx alarms here.
 1. **The app answers.** No credential needed: `/health` is the one path the edge serves without
    authentication. A refusal (401/403) is itself an alarm, because it means the edge changed.
 2. **An armed session is still working.** If the session reports armed and has produced no cycle
