@@ -85,6 +85,20 @@ def _b64url(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
 
+def _server_clock_skew_seconds(timestamp_ms: int, server_date_header: str | None) -> int | None:
+    """Estimate server-minus-client clock skew from an HTTP Date header, if present."""
+    if not server_date_header:
+        return None
+    try:
+        server_time = parsedate_to_datetime(server_date_header)
+        if server_time.tzinfo is None:
+            server_time = server_time.replace(tzinfo=timezone.utc)
+        client_time = datetime.fromtimestamp(timestamp_ms / 1000.0, tz=timezone.utc)
+        return int(round((server_time - client_time).total_seconds()))
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
 def _base_url(value: str, label: str) -> str:
     parsed = urlsplit(value.strip())
     if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
@@ -110,9 +124,13 @@ def _load_private_key(value: str) -> Ed25519PrivateKey:
         if not isinstance(key, Ed25519PrivateKey):
             raise ExnessConfigError("EXN_PRIVATE_KEY must be an Ed25519 PKCS#8 key")
         return key
-    if not re.fullmatch(r"[0-9a-fA-F]{128}", value):
+    # Clipboard/text-area pastes may wrap the 128-hex Exness key across lines.
+    # Removing ASCII whitespace preserves the exact 64 key bytes and does not
+    # accept Base64, a public key, or a seed-only value.
+    compact = "".join(value.split())
+    if not re.fullmatch(r"[0-9a-fA-F]{128}", compact):
         raise ExnessConfigError("EXN_PRIVATE_KEY must be 128 hex characters or unencrypted Ed25519 PKCS#8 PEM")
-    raw = bytes.fromhex(value)
+    raw = bytes.fromhex(compact)
     key = Ed25519PrivateKey.from_private_bytes(raw[:32])
     public = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     if public != raw[32:]:
@@ -217,6 +235,7 @@ class ExnessReadOnlyClient:
             # Every signed request, including a retry, gets a fresh timestamp/signature.
             response_host = host
             headers = signed_get_headers(self.api_key, self.private_key, path)
+            signed_timestamp_ms = int(headers["EXN-TIMESTAMP"])
             headers["User-Agent"] = f"TradeSignalLab/{API_VERSION}"
             headers["Accept"] = "application/json"
             try:
@@ -262,6 +281,7 @@ class ExnessReadOnlyClient:
 
             # Extract only documented, bounded diagnostics; never reflect arbitrary body text.
             metadata = []
+            broker_error = None
             content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
             if re.fullmatch(r"[a-z0-9.+-]{1,40}/[a-z0-9.+-]{1,40}", content_type):
                 metadata.append(f"content_type={content_type}")
@@ -276,7 +296,12 @@ class ExnessReadOnlyClient:
                     if isinstance(code, int) and not isinstance(code, bool) and 0 <= code <= 9999:
                         metadata.append(f"broker_code={code}")
                     if isinstance(error_message, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{0,79}", error_message):
+                        broker_error = error_message
                         metadata.append(f"broker_error={error_message}")
+            if broker_error == "AUTH_INVALID_SIGNATURE":
+                clock_skew = _server_clock_skew_seconds(signed_timestamp_ms, response.headers.get("Date"))
+                if clock_skew is not None:
+                    metadata.append(f"clock_skew_seconds={clock_skew}")
             request_id = (
                 response.headers.get("x-request-id")
                 or response.headers.get("x-correlation-id")

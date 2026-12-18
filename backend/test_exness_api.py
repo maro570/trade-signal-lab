@@ -3,6 +3,7 @@ import json
 
 import pytest
 from app_version import API_VERSION
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from exness_api import (
@@ -10,6 +11,7 @@ from exness_api import (
     ExnessConfigError,
     ExnessReadOnlyClient,
     _load_private_key,
+    _server_clock_skew_seconds,
     signed_get_headers,
 )
 
@@ -18,8 +20,8 @@ def b64d(value):
     return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
 
 
-def test_signed_get_headers_match_documented_shape_and_verify():
-    # RFC 8032 test key; synthetic test vector only, never a live credential.
+def test_signed_get_headers_match_official_exness_vector_exactly():
+    # Official Exness docs use the RFC 8032 public test key; never a live credential.
     private_hex = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
     key = _load_private_key(private_hex)
     path = "/v1/trading/access-point?account_id=123456"
@@ -28,11 +30,47 @@ def test_signed_get_headers_match_documented_shape_and_verify():
     signature = b64d(headers["EXN-SIGN"])
     key.public_key().verify(signature, payload)
     data = json.loads(payload)
+    assert payload.decode("utf-8") == (
+        '{"api_key":"exnsk-synthetic-example","idempotency_key":"","timestamp":1773656070123,'
+        '"sign_version":1,"method":"GET","path":"/v1/trading/access-point?account_id=123456",'
+        '"body_hash":"47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU"}'
+    )
+    assert headers["EXN-DATA"] == (
+        "eyJhcGlfa2V5IjoiZXhuc2stc3ludGhldGljLWV4YW1wbGUiLCJpZGVtcG90ZW5jeV9rZXkiOiIiLCJ0aW1lc3RhbXAiOjE3NzM2NTYwNzAxMjMs"
+        "InNpZ25fdmVyc2lvbiI6MSwibWV0aG9kIjoiR0VUIiwicGF0aCI6Ii92MS90cmFkaW5nL2FjY2Vzcy1wb2ludD9hY2NvdW50X2lkPTEyMzQ1NiIs"
+        "ImJvZHlfaGFzaCI6IjQ3REVRcGo4SEJTYS1fVEltVy01SkNldVFlUmttNU5NcEpXWkczaFN1RlUifQ"
+    )
+    assert headers["EXN-SIGN"] == (
+        "l-H_Acia8YoTjKFMg-3fon3NOEX8TalNVA7c01DQ9dHb7pVBJC4y06qC-DbpETzh1KToiOprqEV6uzN3t69ICQ"
+    )
+    assert headers["EXN-API-KEY"] == data["api_key"]
+    assert headers["EXN-TIMESTAMP"] == str(data["timestamp"])
+    assert headers["EXN-SIGN-VERSION"] == str(data["sign_version"])
+    assert headers["EXN-IDEMPOTENCY-KEY"] == data["idempotency_key"]
     assert data["path"] == path
     assert data["method"] == "GET"
-    assert data["idempotency_key"] == ""
-    assert headers["EXN-IDEMPOTENCY-KEY"] == ""
     assert data["body_hash"] == "47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU"
+
+
+def test_exness_generated_private_key_accepts_wrapped_hex_without_changing_key():
+    private_hex = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+    wrapped = private_hex[:64] + "\n" + private_hex[64:]
+    compact_key = _load_private_key(private_hex)
+    wrapped_key = _load_private_key(wrapped)
+    assert compact_key.private_bytes(
+        serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption()
+    ) == wrapped_key.private_bytes(
+        serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption()
+    )
+
+
+def test_signature_rejection_clock_skew_diagnostic_uses_server_date_header():
+    timestamp_ms = 1797336000000  # 2026-12-15 12:00:00 UTC
+    assert _server_clock_skew_seconds(
+        timestamp_ms, "Tue, 15 Dec 2026 12:00:15 GMT"
+    ) == 15
+    assert _server_clock_skew_seconds(timestamp_ms, None) is None
+    assert _server_clock_skew_seconds(timestamp_ms, "not-a-date") is None
 
 
 def test_generated_key_hex_validates_public_half():
