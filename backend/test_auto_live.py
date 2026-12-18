@@ -287,6 +287,11 @@ def _patch_auto_pipeline(monkeypatch, tmp_path, *, strategy_direction="BUY"):
 
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "pipeline.db"))
     monkeypatch.setattr(main, "_auto_live_flags", lambda mode: None)
+    # An unavailable veto now abstains, and these tests are about the pipeline, not the veto:
+    # give them a provider that answers approve so the submission path is what is measured.
+    import trade_veto
+    monkeypatch.setattr(trade_veto, "evaluate_candidate", lambda *a, **k: {
+        "verdict": "approve", "reason": "", "provider": "test", "status": "ok", "attempts": []})
     monkeypatch.setattr(eight_engine_runtime, "memory_headroom_mb", lambda: 2048)
     monkeypatch.setattr(main, "ExnessReadOnlyClient", type("FakeClient", (), {
         "from_profile": classmethod(lambda cls, mode: cls())

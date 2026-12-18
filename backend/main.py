@@ -4457,8 +4457,8 @@ def _auto_live_cycle_for_active_account() -> dict:
                     import trade_veto
                     ai_veto = trade_veto.evaluate_candidate(candidate, engine_report, strategy_report)
                 except Exception as exc:
-                    ai_veto = {"verdict": "approve", "reason": "", "provider": "",
-                               "status": "veto_unavailable", "error_type": type(exc).__name__}
+                    # An unavailable veto abstains by default: see trade_veto.unavailable.
+                    ai_veto = trade_veto.unavailable(error_type=type(exc).__name__)
                 candidate["ai_veto"] = {
                     "verdict": str(ai_veto.get("verdict", "approve")),
                     "provider": str(ai_veto.get("provider", "")),
