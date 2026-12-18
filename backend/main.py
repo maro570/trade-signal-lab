@@ -1955,7 +1955,8 @@ def exness_live_status():
             "automatic_execution_blocker": auto_blocker,
             "automatic_execution_blocker_by_account": {"demo": auto_demo_blocker, "real": auto_blocker},
             "required_api_scope": "Trading Full for the selected Exness profile; Demo and Real credentials remain separate",
-            "limits": {"max_daily_loss_pct": _live_daily_loss_limit()},
+            "limits": {"max_daily_loss_pct": _live_daily_loss_limit(),
+                       "max_net_usd_exposure_pct": __import__("dollar_exposure").cap_pct()},
             **daily_loss_guard.status(),
             "live_controls": {"max_volume_hard_cap": str(_configured_live_volume_cap("real")),
                               "max_volume_hard_cap_by_account": {mode: str(_configured_live_volume_cap(mode)) for mode in DEFAULT_VOLUME_CAP},
@@ -3392,6 +3393,22 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
     # same per-account cap the submission path uses. Without the cap here the old 0.01 default
     # refused every demo candidate sized above it.
     validate_instrument_volume(volume, conditions, hard_cap=configured_cap)
+    # Two instruments that both carry the dollar are one bet seen twice, so the cap is on the
+    # net dollar exposure of the book plus this trade, not on the number of positions.
+    import dollar_exposure
+    exposure = dollar_exposure.check(
+        positions,
+        (account_state or {}).get("equity") or (account_state or {}).get("balance"),
+        candidate={"instrument": candidate.get("instrument"), "volume": volume,
+                   "price": levels["entry"], "contract_size": conditions.get("contract_size")},
+    )
+    try:
+        auto_live.set_state(usd_exposure_net=exposure.get("projected_usd") or "",
+                            usd_exposure_at=datetime.now(timezone.utc).isoformat())
+    except Exception:
+        logging.warning("Could not publish the dollar exposure reading")
+    if not exposure["allowed"]:
+        raise ValueError(exposure["reason"])
     validate_price_precision("stop_loss_price", levels["stop_loss"], conditions)
     validate_price_precision("take_profit_price", levels["take_profit"], conditions)
     risk_reward = abs(float(levels["take_profit"]) - float(levels["entry"])) / abs(float(levels["entry"]) - float(levels["stop_loss"]))
@@ -3854,6 +3871,25 @@ def _may_execute_without_human(account_mode: str, state: dict) -> bool:
         return True
     return (str(state.get("require_trade_approval", "1")) == "0"
             and os.getenv("LIVE_AUTO_UNATTENDED_ORDERS_ENABLED", "false").strip().lower() == "true")
+
+
+def candidate_strategy_allowed(dominant: str) -> tuple[bool, str]:
+    """Whether the strategy that produced a candidate is a live rule.
+
+    The owner kept two strategies live and disabled the other four behind a switch
+    (2026-12-18). A disabled strategy still computes and still records its signal, so its
+    evidence keeps accumulating, but a candidate it produced is evidence rather than a trade.
+    An unattributed candidate is not refused here: no attribution is not evidence against it,
+    and the other gates still decide.
+    """
+    from strategy_config_store import active_strategy_ids
+    name = str(dominant or "").strip()
+    if not name:
+        return True, ""
+    active = active_strategy_ids()
+    if name in active:
+        return True, ""
+    return False, "strategy_disabled:" + name
 
 
 def _auto_live_cycle() -> dict:
@@ -4538,6 +4574,10 @@ def _auto_live_cycle_for_active_account() -> dict:
                         if str(signal.get("direction", "")).upper() == str(candidate.get("direction", "")).upper():
                             dominant = str(signal.get("strategy", ""))
                             break
+                    allowed, why = candidate_strategy_allowed(dominant)
+                    if not allowed:
+                        return done("WAIT", "candidate_ineligible:" + why,
+                                    candle_ts, advance=bool(scan_context))
                     candidate_shadow.record(
                         candidate, created_at=int(time.time()),
                         market_regime=str(strategy_report.get("market_regime", "")),
@@ -4835,7 +4875,8 @@ def exness_live_auto_status(account_mode: str | None = None):
                        "max_volume_by_account": {mode: str(_configured_live_volume_cap(mode)) for mode in DEFAULT_VOLUME_CAP},
                        "max_open_positions": 1, "max_daily_orders": None,
                        "app_daily_analysis_request_cap": None, "app_daily_order_request_cap": (_live_daily_open_limit() or None),
-                       "max_daily_loss_pct": _live_daily_loss_limit()},
+                       "max_daily_loss_pct": _live_daily_loss_limit(),
+                       "max_net_usd_exposure_pct": __import__("dollar_exposure").cap_pct()},
             # The shadow ledger is the evidence behind the system's own claims, and the
             # sample block is what stops a six-trade tally from reading like a result.
             "shadow": _shadow_summary_payload(),
