@@ -114,7 +114,9 @@ def main() -> int:
             values = [float(row[c]) for c in engine_cols if row.get(c)]
             if not values:
                 continue
-            origins.setdefault(row["series"], {})[int(row["origin_ts"])] = statistics.median(values)
+            # The panel names the series with its frame ("EURUSD_4h"); the file is <symbol>_4h.csv.
+            symbol = str(row["series"]).split("_")[0]
+            origins.setdefault(symbol, {})[int(row["origin_ts"])] = statistics.median(values)
 
     pooled = {"blocked": [], "allowed": []}
     per_series = {}
