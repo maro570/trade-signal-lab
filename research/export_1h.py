@@ -109,7 +109,7 @@ def main_argv() -> int:
     args = parser.parse_args()
     os.makedirs(args.out, exist_ok=True)
     summary = {"start": START, "symbols": {}, "failures": []}
-    client = main.get_exness_client()
+    client = main.ExnessReadOnlyClient.from_profile("demo")
     for symbol in [s.strip() for s in args.symbols.split(",") if s.strip()]:
         summary["symbols"][symbol] = export_one(client, symbol, args.out, summary)
         print(json.dumps(summary["symbols"][symbol]), flush=True)
