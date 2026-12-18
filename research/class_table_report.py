@@ -63,14 +63,28 @@ def class_symbols(summary: dict, klass: str) -> list[str]:
 
 
 def paired_stats(diffs: list[float], base: list[float]) -> dict:
-    n = len(diffs)
+    """Scale-free paired comparison of forecast error against no-change error.
+
+    Raw price-unit differences cannot be pooled across instruments: BTC moves in thousands and
+    EURUSD in hundredths, so the pooled mean would be a statement about BTC. Each cell contributes
+    the log ratio of its own error to the no-change error, which is scale-free, and the mean of
+    those is the log of the geometric mean error ratio: 0 means no difference, positive means the
+    forecast is worse.
+    """
+    logs = []
+    for diff, baseline in zip(diffs, base):
+        forecast_error = baseline + diff
+        if forecast_error > 0 and baseline > 0:
+            logs.append(math.log(forecast_error / baseline))
+    n = len(logs)
     if n < 2:
         return {"n": n}
-    mean = statistics.mean(diffs)
-    se = statistics.pstdev(diffs) / math.sqrt(n)
-    return {"n": n, "mean_diff": round(mean, 6), "se": round(se, 6),
+    mean = statistics.mean(logs)
+    se = statistics.pstdev(logs) / math.sqrt(n)
+    return {"n": n, "mean_log_ratio": round(mean, 6), "se": round(se, 6),
             "t": round(mean / se, 2) if se else None,
-            "pct_of_nochange_mae": round(100 * mean / statistics.mean(base), 3) if base else None}
+            "error_ratio_vs_nochange": round(math.exp(mean), 4),
+            "pct_worse_than_nochange": round(100 * (math.exp(mean) - 1), 3)}
 
 
 def holm(pvalues: list[tuple[str, float]]) -> dict[str, float]:
