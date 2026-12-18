@@ -13,8 +13,13 @@ BASE_URL = "https://bakar.prod.page"
 # Secrets are set with `wrangler secret put`, never committed:
 #   TSL_API_TOKEN, ALERT_WEBHOOK (or TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID)
 
-# Optional: uncomment and create the namespace to get transition-only alerts instead of one
-# alert per run while something stays broken.
-# [[kv_namespaces]]
-# binding = "DEADMAN_KV"
-# id = "<namespace id>"
+# Workers AI binding: the veto route calls the model through this binding, so there is no
+# API key in the repository, in the app or in any message.
+[ai]
+binding = "AI"
+
+# The veto route refuses to run without this counter: a daily cap that cannot be enforced is
+# not a cap.
+[[kv_namespaces]]
+binding = "VETO_KV"
+id = "5aa874328bd542068c6093e854303e06"
