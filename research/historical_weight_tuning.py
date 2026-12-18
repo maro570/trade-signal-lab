@@ -30,6 +30,10 @@ WINDOW = 512
 # One source of truth for the approved engines; the backend module is already on
 # sys.path above, so a retired engine disappears from the harness with the rest.
 from engine_config_store import ENGINE_IDS
+# The weight learner weights only the engines the container can run, so the harness
+# mirrors that set rather than the wider approved catalogue: a weight on an engine
+# nothing runs is a weight production never uses.
+from engine_capacity import CAPACITY_ENGINE_IDS
 STRATEGY_IDS = ("ema_directional_efficiency_trend", "donchian_atr_breakout",
                 "bollinger_rsi_mean_reversion", "macd_roc_momentum",
                 "volatility_expansion", "liquidity_sweep_reversal")
@@ -298,13 +302,18 @@ def engine_metrics(rows: Iterable[dict[str, Any]]) -> dict[str, dict[str, Any]]:
 
 def engine_weight_rule(metrics: dict[str, dict[str, Any]], current: dict[str, Any],
                        minimum_samples: int = 30) -> list[dict[str, Any]]:
-    """Mirror engine_weight_learning.suggest_engine_weights for one comparable cohort."""
+    """Mirror engine_weight_learning.suggest_engine_weights for one comparable cohort.
+
+    Only CAPACITY_ENGINE_IDS get a row, as in the live learner: an engine the container
+    cannot run cannot be weighted, and emitting a hold row for it would mean the harness
+    tuned on a rule production does not use.
+    """
     eligible = {key: row for key, row in metrics.items()
                 if row["directional_samples"] >= minimum_samples and row["smape_pct"] is not None}
     peer_smape = (sum(row["smape_pct"] for row in eligible.values()) / len(eligible)
                   if len(eligible) >= 2 else None)
     suggestions = []
-    for key in ENGINE_IDS:
+    for key in CAPACITY_ENGINE_IDS:
         weight = float(current["engines"][key]["weight"])
         row = metrics[key]
         if key not in eligible or peer_smape is None:
