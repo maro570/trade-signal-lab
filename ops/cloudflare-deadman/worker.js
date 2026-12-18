@@ -20,6 +20,9 @@
  */
 
 const STALE_MINUTES = 30;
+// /health can hang rather than fail (it did, on the recursive-digest defect). A hang has to
+// become an alarm, not a stalled invocation, so every request carries its own deadline.
+const REQUEST_TIMEOUT_MS = 20000;
 
 function minutesSince(iso) {
   const then = Date.parse(iso);
@@ -29,7 +32,11 @@ function minutesSince(iso) {
 
 async function readJson(url, token) {
   const headers = token ? { Authorization: `Bearer ${token}` } : {};
-  const response = await fetch(url, { headers, cf: { cacheTtl: 0 } });
+  const response = await fetch(url, {
+    headers,
+    cf: { cacheTtl: 0 },
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
   if (!response.ok) throw new Error(`http_${response.status}`);
   return response.json();
 }
@@ -40,7 +47,10 @@ export async function collect(env) {
 
   // 1. Reachability. No credential: the edge answers /health without one.
   try {
-    const response = await fetch(`${base}/health`, { cf: { cacheTtl: 0 } });
+    const response = await fetch(`${base}/health`, {
+      cf: { cacheTtl: 0 },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
     if (response.status === 401 || response.status === 403) {
       alarms.push(`the app refused /health (${response.status}); the edge may have changed its public path`);
     } else if (response.status >= 500) {
@@ -50,10 +60,12 @@ export async function collect(env) {
     alarms.push(`the app did not answer /health (${error.message})`);
   }
 
-  // 2 and 3 need the app token. Without it the Worker still watches reachability, and says so
-  // rather than pretending it checked the rest.
+  // 2 and 3 need the app token. Without it the Worker still watches reachability - the check
+  // that matters most, and the only one that needs no credential - and reports the other two as
+  // skipped. Skipped is not passed: a healthy-looking result that quietly ignored two checks
+  // would be the same failure as a heartbeat that dies with the app.
   if (!env.TSL_API_TOKEN) {
-    return { alarms, authenticated: false };
+    return { alarms, authenticated: false, skipped: ["armed_session", "daily_loss_guard"] };
   }
 
   let auto;
@@ -61,7 +73,7 @@ export async function collect(env) {
     auto = await readJson(`${base}/exness/live/auto/status`, env.TSL_API_TOKEN);
   } catch (error) {
     alarms.push(`the app did not answer its auto status (${error.message})`);
-    return { alarms, authenticated: true };
+    return { alarms, authenticated: true, skipped: [] };
   }
   const armed = Boolean(auto.armed);
   const lastRun = auto.last_run_at || "";
@@ -84,16 +96,16 @@ export async function collect(env) {
     alarms.push(`the app did not answer its live status (${error.message})`);
   }
 
-  return { alarms, authenticated: true };
+  return { alarms, authenticated: true, skipped: [] };
 }
 
 async function run(env) {
-  const { alarms, authenticated } = await collect(env);
+  const { alarms, authenticated, skipped } = await collect(env);
   if (alarms.length) {
     // Thrown on purpose: Cloudflare reports a failed invocation, and that report is the alarm.
     throw new Error(`deadman: ${alarms.join(" | ")}`);
   }
-  return { ok: true, authenticated };
+  return { ok: true, authenticated, skipped };
 }
 
 export default {

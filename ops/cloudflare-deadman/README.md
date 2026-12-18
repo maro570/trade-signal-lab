@@ -13,8 +13,10 @@ one exists because a Worker needs no repository permissions and no workflow scop
 3. **The daily loss guard.** Tripped, or unable to verify the account, is an alarm.
 
 Checks 2 and 3 need the app's bearer token, because the status routes sit behind the edge's
-authentication. Without it the Worker still runs check 1 and reports `authenticated: false`
-rather than pretending it checked the rest.
+authentication. **The token is optional.** Without it the Worker runs check 1, the one that needs
+no credential, and reports checks 2 and 3 as `skipped` - never as passed. A healthy result with
+two checks quietly ignored would be the same failure as a heartbeat that dies with the app, so
+the Worker says exactly which checks ran.
 
 When a check fails the handler **throws**. That is the alarm: a failed invocation is what
 Cloudflare's own notification reports, so no webhook, bot or alerting credential is involved.
@@ -28,15 +30,25 @@ No wrangler, no local machine.
 3. Set the **root directory** to `ops/cloudflare-deadman`. Cloudflare reads `wrangler.toml` from
    there, which already declares the entry point and the `*/10 * * * *` Cron Trigger.
 4. Deploy. The first build takes a couple of minutes.
-5. **Settings → Variables and Secrets**:
-   - Variable `BASE_URL` = `https://bakar.prod.page` (already set in `wrangler.toml`; override
-     here if the host changes).
-   - Secret `TSL_API_TOKEN` = the app's bearer token. This is the only value that has to be
-     entered by hand, and it belongs in the dashboard's secret field, never in the repository.
-     Without it, checks 2 and 3 do not run.
-6. **Notifications**: Cloudflare dashboard → **Notifications** → **Add** → the Workers alert type
+5. **Notifications**: Cloudflare dashboard → **Notifications** → **Add** → the Workers alert type
    that reports failed invocations / errors, delivered by email. That is the delivery path; there
    is nothing else to configure.
+
+That is the whole setup, and it needs no secret: connect, deploy, tick one notification box.
+
+### Optional: the token, and what it buys
+
+`BASE_URL` is already set in `wrangler.toml`. The only optional value is `TSL_API_TOKEN`, added in
+**Settings → Variables and Secrets** as a secret (never in the repository):
+
+| without the token | with the token |
+| --- | --- |
+| the app is answering `/health` | the same, plus |
+| armed-session and daily-loss checks reported as `skipped` | an armed session quiet for 30 minutes is an alarm |
+| | a tripped or unverifiable daily loss guard is an alarm |
+
+Add it when convenient. The Worker starts working, and starts catching the two trading-specific
+failures, the moment it is set - no redeploy.
 
 ## Prove it fires before trusting it
 
