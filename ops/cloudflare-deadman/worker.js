@@ -108,11 +108,90 @@ async function run(env) {
   return { ok: true, authenticated, skipped };
 }
 
+
+/* ------------------------------------------------------------------------------------------
+ * Veto fallback: the decision model, called through this Worker's AI binding.
+ *
+ * The app authenticates to this route with the bearer token it already has, and Cloudflare's
+ * credential never leaves Cloudflare: there is no API key in the repository, in the app, or in
+ * any message. The model id is pinned, so an update cannot move the veto on its own, and the
+ * route refuses to run at all without a counter, because a cap that cannot be enforced is not a
+ * cap.
+ * ---------------------------------------------------------------------------------------- */
+
+const VETO_MODEL = "@cf/cloudflare/clef-2";
+const VETO_DAILY_CAP_DEFAULT = 500;
+
+function json(payload, status = 200) {
+  return Response.json(payload, { status });
+}
+
+async function veto(request, env) {
+  if (!env.VETO_KV) {
+    // No counter, no calls: the cap is the point, and a missing namespace would let a busy day
+    // spend the account's whole neuron allowance.
+    return json({ error: "veto_cap_unavailable", detail: "bind a KV namespace as VETO_KV" }, 503);
+  }
+  let body;
+  try {
+    body = await request.json();
+  } catch (error) {
+    return json({ error: "veto_state_unreadable" }, 400);
+  }
+  const state = typeof body.state === "string" ? body.state : JSON.stringify(body.state ?? "");
+  if (!state || state.length > 4000) {
+    return json({ error: "veto_state_missing_or_too_large", length: state.length }, 400);
+  }
+  const day = new Date().toISOString().slice(0, 10);
+  const key = `veto:${day}`;
+  const cap = Number(env.VETO_DAILY_CAP || VETO_DAILY_CAP_DEFAULT);
+  const used = Number((await env.VETO_KV.get(key)) || "0");
+  if (used >= cap) {
+    return json({ error: "veto_daily_cap_reached", used, cap }, 429);
+  }
+  await env.VETO_KV.put(key, String(used + 1), { expirationTtl: 172800 });
+  const started = Date.now();
+  try {
+    const answer = await env.AI.run(VETO_MODEL, {
+      model: "clef-2",
+      state,
+      questions: {
+        decision: {
+          type: "choice",
+          instructions:
+            "Should this trade be refused? Refuse when the evidence is weak, the cost is high " +
+            "relative to the expected move, or the regime argues against the direction.",
+          criteria: {
+            approve: "the trade may proceed",
+            veto: "the trade should be refused",
+          },
+        },
+      },
+    });
+    const latency = Date.now() - started;
+    const decision = (answer && answer.answers && answer.answers.decision) || null;
+    return json({
+      model: VETO_MODEL,
+      latency_ms: latency,
+      calls_today: used + 1,
+      cap,
+      decision,
+    });
+  } catch (error) {
+    return json({ error: "veto_model_failed", detail: String(error.message || error).slice(0, 200), calls_today: used + 1, cap }, 502);
+  }
+}
+
 export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(run(env));
   },
   async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname === "/veto") {
+      if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+      return veto(request, env);
+    }
     try {
       return Response.json(await run(env));
     } catch (error) {
