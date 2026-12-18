@@ -117,7 +117,11 @@ def main():
     table = bench / "table"
 
     forecasts = {}
-    for path in sorted(table.glob("*.jsonl")):
+    # A killed run's file is archived with .partial in its name; reading it would silently mix a
+    # truncated engine into the median, which is exactly the kind of plausible-looking input that
+    # makes a result wrong without making it look wrong.
+    paths = [p for p in sorted(table.glob("*.jsonl")) if ".partial" not in p.name]
+    for path in paths:
         engine = path.stem
         with path.open() as sink:
             for line in sink:
@@ -133,7 +137,7 @@ def main():
                         float(row["forecast"]))
                 except (KeyError, TypeError, ValueError):
                     continue
-    engines_used = sorted(p.stem for p in table.glob("*.jsonl"))
+    engines_used = sorted(p.stem for p in paths)
 
     report = {"engines": engines_used, "multiple": MULT, "spread_cap": SPREAD_CAP,
               "horizon_bars": HORIZON, "per_instrument": {}, "pooled": {}}
