@@ -13,6 +13,7 @@ import httpx
 from dotenv import load_dotenv
 load_dotenv()  # Load backend/.env before modules that read environment at import time.
 from fastapi import FastAPI, HTTPException, Response, Header, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, model_validator
 from cryptography.fernet import Fernet
 import math
@@ -4794,6 +4795,32 @@ def exness_live_auto_cost_profile():
             "thresholds": {"feed_session_hours": instrument_cost_profile.MIN_SESSION_HOURS,
                            "ledger_scored_rows": instrument_cost_profile.MIN_SCORED_ROWS},
             "instruments": instrument_cost_profile.feed_and_ledger()}
+
+
+# Research artifacts this deployment is allowed to hand out, by name. The allowlist is the point:
+# the route exists so a specific set of files can go to the research agent, not so the container's
+# filesystem can be browsed. Everything behind this route already sits behind the platform edge's
+# authentication, so no second auth scheme is invented here.
+_BENCH_SERVED = {
+    "panel.csv": "/app/data/bench/deep/table/panel.csv",
+    "panel_manifest.json": "/app/data/bench/deep/table/panel_manifest.json",
+    "vix.csv": "/app/data/bench/deep/external/vix.csv",
+    "us2y.csv": "/app/data/bench/deep/external/us2y.csv",
+    "ea2y.csv": "/app/data/bench/deep/external/ea2y.csv",
+    "events.csv": "/app/data/bench/deep/external/events.csv",
+}
+
+
+@app.get("/bench/files/{name}")
+def bench_file(name: str):
+    """One named research artifact, or 404. Never a path join from the request."""
+    path = _BENCH_SERVED.get(str(name))
+    if path is None:
+        raise HTTPException(404, "unknown bench file")
+    if not os.path.exists(path):
+        raise HTTPException(404, "bench file not present")
+    media = "text/csv" if path.endswith(".csv") else "application/json"
+    return FileResponse(path, media_type=media, filename=name)
 
 
 @app.get("/exness/live/auto/status")
