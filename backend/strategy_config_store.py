@@ -36,6 +36,46 @@ STRATEGY_IDS = (
     "volatility_expansion",
     "liquidity_sweep_reversal",
 )
+
+# The live strategy set (owner's decision, 2026-12-18). Two strategies that are opposite
+# hypotheses rather than four spellings of momentum, so a good week cannot come from one of
+# them happening to fit. The rest stay defined and computed, disabled behind this switch
+# instead of deleted, so they can come back if the two disappoint.
+#
+# ema_directional_efficiency_trend is the benchmark: it is the only strategy with attributed
+# candidates in the shadow ledger, so its evidence keeps being recorded while it is not a live
+# rule. It is not in the live set and it is not deleted either.
+STRATEGY_SET_ENV = "LIVE_AUTO_STRATEGY_SET"
+LIVE_STRATEGY_IDS = ("donchian_atr_breakout", "bollinger_rsi_mean_reversion")
+BENCHMARK_STRATEGY_IDS = ("ema_directional_efficiency_trend",)
+DISABLED_STRATEGY_IDS = ("macd_roc_momentum", "volatility_expansion", "liquidity_sweep_reversal")
+
+
+def active_strategy_ids(raw: str | None = None) -> tuple[str, ...]:
+    """The strategies allowed to produce a live signal.
+
+    LIVE_AUTO_STRATEGY_SET=legacy restores all six, which is the way back if the two
+    survivors disappoint. A malformed value raises rather than falling back: a typo that
+    silently re-enabled four strategies would change what the book trades without saying so.
+    """
+    value = os.getenv(STRATEGY_SET_ENV) if raw is None else raw
+    if value is None or not str(value).strip():
+        return LIVE_STRATEGY_IDS
+    text = str(value).strip().lower()
+    if text == "legacy":
+        return STRATEGY_IDS
+    chosen: list[str] = []
+    for item in text.replace(";", ",").split(","):
+        key = item.strip()
+        if not key:
+            continue
+        if key not in STRATEGY_IDS:
+            raise ValueError("strategy_set_unknown:" + key)
+        if key not in chosen:
+            chosen.append(key)
+    if not chosen:
+        raise ValueError("strategy_set_empty")
+    return tuple(chosen)
 TIMEFRAMES = SUPPORTED_TIMEFRAMES
 MARKETS = ("forex", "metals", "indices", "energies", "crypto")
 REGIMES = ("trend", "range", "transition", "high_volatility")

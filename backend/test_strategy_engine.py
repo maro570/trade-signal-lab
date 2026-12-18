@@ -1,4 +1,10 @@
 import pytest
+
+@pytest.fixture(autouse=True)
+def _every_strategy_for_logic_tests(monkeypatch):
+    """Each test here exercises one strategy's own logic, so the live set is opened to all
+    six. What the live set allows is tested in test_strategy_set."""
+    monkeypatch.setenv("LIVE_AUTO_STRATEGY_SET", "legacy")
 from strategy_engine import evaluate_strategies
 
 
