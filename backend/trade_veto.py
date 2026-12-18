@@ -5,17 +5,42 @@ agreed, and before the candidate reaches the approval queue. It can refuse a can
 It cannot create one, change its direction, change its size or change its levels: the
 only thing it decides is whether the candidate goes on to be shown.
 
-A provider that errors, times out or answers something unreadable fails open. A broken
-API must not look like a working veto that silently refuses everything, so the failure
-is recorded on the candidate and in the status rather than hidden.
+A provider that errors, times out or answers something unreadable used to fail open, on the
+argument that a broken API must not look like a working veto that silently refuses everything.
+The recorded candidates say the opposite: of the twelve resolved candidates whose veto was
+unavailable, nine lost and three won, for -0.32% net against +0.09% of missed winners. A veto
+layer that disappears exactly when the provider is having a bad day is not a veto, so it now
+abstains, and the abstain is recorded on the candidate and in the status rather than hidden.
+LIVE_AUTO_VETO_FAIL_CLOSED=false restores the old behaviour for a measured case.
 """
 from __future__ import annotations
 
 import asyncio
 import re
+import os
 from typing import Any, Iterable
 
 import ai_advisors
+
+# Default on: an unavailable veto abstains. The switch exists so the old behaviour can be
+# restored deliberately, not so it can drift back.
+FAIL_CLOSED_ENV = "LIVE_AUTO_VETO_FAIL_CLOSED"
+
+
+def fail_closed() -> bool:
+    """Whether an unavailable veto abstains (True) or lets the candidate through (False)."""
+    return os.getenv(FAIL_CLOSED_ENV, "true").strip().lower() != "false"
+
+
+def unavailable(error_type: str = "", attempts: list | None = None) -> dict[str, Any]:
+    """The answer when no provider could give one.
+
+    An abstain, by default: the candidate is refused for this cycle and the record says why,
+    so the refusal can be told apart from a provider that actually objected.
+    """
+    return {"verdict": VETO if fail_closed() else APPROVE, "reason": "veto_unavailable",
+            "provider": "", "status": "veto_unavailable", "error_type": error_type,
+            "attempts": attempts or []}
 
 VETO = "veto"
 APPROVE = "approve"
@@ -307,8 +332,7 @@ async def ask_veto(evidence: dict[str, Any], providers: Iterable[str] | None = N
         return {"verdict": parsed["verdict"], "reason": parsed["reason"],
                 "provider": provider, "status": "ok", "model": answer.get("model", ""),
                 "attempts": attempts}
-    return {"verdict": APPROVE, "reason": "", "provider": "",
-            "status": "veto_unavailable", "attempts": attempts}
+    return unavailable(attempts=attempts)
 
 
 def _run(coro) -> dict[str, Any]:
@@ -317,8 +341,7 @@ def _run(coro) -> dict[str, Any]:
     except asyncio.CancelledError:
         raise
     except Exception as exc:
-        return {"verdict": APPROVE, "reason": "", "provider": "", "status": "veto_unavailable",
-                "error_type": type(exc).__name__, "attempts": []}
+        return unavailable(error_type=type(exc).__name__)
 
 
 def evaluate_candidate(candidate: dict[str, Any], engine_report: dict[str, Any] | None,

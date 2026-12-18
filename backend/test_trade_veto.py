@@ -90,12 +90,13 @@ def test_a_veto_is_returned_with_its_reason_and_provider(monkeypatch):
     assert result["provider"] == "gemini"
 
 
-def test_a_timeout_fails_open_and_says_so(monkeypatch):
+def test_a_timeout_abstains_and_says_so(monkeypatch):
     async def boom(name, instructions, user, *, timeout=20.0, max_tokens=300, schema=None):
         raise TimeoutError("read timed out")
     monkeypatch.setattr(ai_advisors, "ask_text", boom)
     result = trade_veto.evaluate_candidate(_candidate(), _engine(), _strategy())
-    assert result["verdict"] == trade_veto.APPROVE
+    assert result["verdict"] == trade_veto.VETO
+    assert result["reason"] == "veto_unavailable"
     assert result["status"] == "veto_unavailable"
     assert result["attempts"] and result["attempts"][0]["error_type"] == "TimeoutError"
 
@@ -149,12 +150,13 @@ def test_a_verdict_carries_no_power_to_create_or_resize_a_candidate(monkeypatch)
     assert set(result["local"]) <= {"verdict", "reason", "status", "model", "view", "absent"}
 
 
-def test_no_provider_answering_fails_open_rather_than_blocking(monkeypatch):
+def test_no_provider_answering_abstains_rather_than_blocking(monkeypatch):
     async def down(name, instructions, user, *, timeout=20.0, max_tokens=300, schema=None):
         return {"provider": name, "status": "provider_error", "http_status": 503}
     monkeypatch.setattr(ai_advisors, "ask_text", down)
     result = trade_veto.evaluate_candidate(_candidate(), _engine(), _strategy())
-    assert result["verdict"] == trade_veto.APPROVE
+    assert result["verdict"] == trade_veto.VETO
+    assert result["reason"] == "veto_unavailable"
     assert result["status"] == "veto_unavailable"
     assert len(result["attempts"]) == len(trade_veto.DEFAULT_PROVIDERS)
 
@@ -168,12 +170,24 @@ def test_a_provider_in_cooldown_is_skipped_rather_than_hammered(monkeypatch):
     assert result["provider"] == "gemini"
 
 
-def test_the_veto_cannot_outlast_its_budget(monkeypatch):
+def test_the_veto_cannot_outlast_its_budget_and_abstains(monkeypatch):
     monkeypatch.setattr(trade_veto, "_in_cooldown", lambda provider, now: False)
     result = asyncio.run(trade_veto.ask_veto(_evidence(), budget_seconds=-1))
-    assert result["verdict"] == trade_veto.APPROVE
+    assert result["verdict"] == trade_veto.VETO
+    assert result["reason"] == "veto_unavailable"
     assert result["status"] == "veto_unavailable"
     assert {row["status"] for row in result["attempts"]} == {"skipped_budget_exhausted"}
+
+
+def test_the_old_fail_open_behaviour_is_still_reachable_deliberately(monkeypatch):
+    """The switch restores the old behaviour for a measured case; it is not a drift path."""
+    monkeypatch.setenv(trade_veto.FAIL_CLOSED_ENV, "false")
+    async def down(name, instructions, user, *, timeout=20.0, max_tokens=300, schema=None):
+        return {"provider": name, "status": "provider_error", "http_status": 503}
+    monkeypatch.setattr(ai_advisors, "ask_text", down)
+    result = trade_veto.evaluate_candidate(_candidate(), _engine(), _strategy())
+    assert result["verdict"] == trade_veto.APPROVE
+    assert result["status"] == "veto_unavailable"
 
 
 def test_the_local_model_answers_on_every_candidate_but_never_blocks(monkeypatch):
