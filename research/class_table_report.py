@@ -201,7 +201,7 @@ def main() -> int:
                  "no-change error. Positive means worse than no change."),
     }
     print(json.dumps(report, indent=1))
-    out = TABLE / "class_report.json"
+    out = BENCH / "class_report.json"
     out.write_text(json.dumps(report, indent=1))
     return 0
 
