@@ -15,11 +15,18 @@ _EXCLUDED_NAMES = {"build_digest.py"}  # the digest tooling cannot hash itself
 
 
 def source_digest(root: Path | None = None) -> str:
-    """SHA-256 over every .py file under root, in path order, plus version.properties."""
+    """SHA-256 over the module directory's .py files, in path order, plus version.properties.
+
+    Deliberately NOT recursive. The backend directory is the image's working directory,
+    so /app also holds data/: the SQLite journals, the benchmark output and the model
+    runtimes under data/tsl-ml-runtime. A recursive walk from there hashes tens of
+    thousands of site-packages files on every /health request and the route stops
+    answering. The backend's own modules all sit at the top level, in the repo and in
+    the image alike, so a flat listing is both correct and cheap.
+    """
     root = root or Path(__file__).resolve().parent
     digest = hashlib.sha256()
-    files = [p for p in root.rglob("*") if p.is_file()
-             and not (_EXCLUDED_DIRS & set(p.parts))
+    files = [p for p in root.glob("*") if p.is_file()
              and p.name not in _EXCLUDED_NAMES
              and (p.suffix == ".py" or p.name == "version.properties")]
     for path in sorted(files, key=lambda p: p.relative_to(root).as_posix()):
