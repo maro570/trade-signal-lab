@@ -1,0 +1,170 @@
+# Dead-man watchdog, GitHub Actions version.
+#
+# This is the fallback for ops/cloudflare-deadman/. It runs the same three checks on a schedule
+# and fails loudly when one fails, so a failed run is the alarm.
+#
+# TO TURN IT ON, THREE STEPS IN THE GITHUB UI:
+#   1. In the repository, open .github/workflows and choose "Add file" -> "Create new file".
+#      Name it deadman.yml
+#   2. Paste this file's contents into it and commit on main.
+#   3. Settings -> Secrets and variables -> Actions -> New repository secret, named
+#      TSL_API_TOKEN, holding the app's own API token. Without that secret the workflow still
+#      checks that the app answers /health and says the other two checks were skipped.
+#
+# This file sits at ops/deadman.workflow.yml rather than .github/workflows/deadman.yml because
+# the credential that maintains the repository cannot write workflow files: GitHub answers 403
+# "Resource not accessible by personal access token" with
+# x-accepted-github-permissions: contents=write,workflows=write. Until the paste above, nothing
+# in this repository runs on a schedule, so no alarm reaches anyone from the GitHub side.
+#
+# What it does not do: it cannot keep the app awake. GitHub's scheduler is best-effort and can
+# be delayed or disabled (scheduled workflows are turned off after 60 days without repository
+# activity), so the app's sleep window must be handled by the host plan, not here.
+#
+# GitHub emails the person who last edited this schedule when a scheduled run fails. That
+# address is the alarm path; there is no webhook, bot or stored alerting credential.
+
+name: Dead-man watchdog
+
+on:
+  schedule:
+    # Every ten minutes. GitHub's minimum is five; ten matches the Worker's Cron Trigger and the
+    # app's own review cycle.
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deadman
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    name: Check the app from outside it
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Run the three checks
+        env:
+          BASE_URL: ${{ vars.TSL_BASE_URL || 'https://bakar.prod.page' }}
+          TSL_API_TOKEN: ${{ secrets.TSL_API_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          """The same three checks as ops/cloudflare-deadman/worker.js, so the two agree.
+
+          1. The app answers /health. No credential: /health is the one path the app serves
+             without one.
+          2. If the session is armed, it produced a cycle within 30 minutes. Needs the token.
+          3. The daily loss guard has not tripped and was not left unverified. Needs the token.
+
+          Any alarm exits non-zero, which is the whole point: a failed run is what GitHub reports.
+          """
+          import json
+          import os
+          import sys
+          import urllib.error
+          import urllib.request
+          from datetime import datetime, timezone
+
+          BASE = (os.environ.get("BASE_URL") or "https://bakar.prod.page").rstrip("/")
+          TOKEN = (os.environ.get("TSL_API_TOKEN") or "").strip()
+          STALE_MINUTES = 30
+          TIMEOUT = 20
+
+          alarms = []
+          notes = []
+
+
+          def get_json(path):
+              request = urllib.request.Request(BASE + path, headers={"Authorization": "Bearer " + TOKEN})
+              with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+                  return json.loads(response.read().decode("utf-8"))
+
+
+          def minutes_since(value):
+              try:
+                  then = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+              except ValueError:
+                  return None
+              if then.tzinfo is None:
+                  then = then.replace(tzinfo=timezone.utc)
+              return (datetime.now(timezone.utc) - then).total_seconds() / 60.0
+
+
+          # 1. Reachability.
+          try:
+              request = urllib.request.Request(BASE + "/health")
+              with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+                  body = json.loads(response.read().decode("utf-8"))
+                  notes.append("/health answered %s with status %s" % (response.status, body.get("status")))
+          except urllib.error.HTTPError as error:
+              if error.code in (401, 403):
+                  alarms.append("the app refused /health (%s); the edge may have changed its public path" % error.code)
+              elif error.code >= 500:
+                  alarms.append("the app answered /health with %s" % error.code)
+              else:
+                  alarms.append("the app answered /health with %s" % error.code)
+          except Exception as error:  # noqa: BLE001 - any failure to answer is an alarm
+              alarms.append("the app did not answer /health (%s: %s)" % (type(error).__name__, error))
+
+          # 2 and 3 need the token. Without it they are skipped, and skipped is reported as
+          # skipped, never as passed.
+          if not TOKEN:
+              notes.append("TSL_API_TOKEN is not set: armed_session and daily_loss_guard were SKIPPED, not passed")
+          else:
+              try:
+                  auto = get_json("/exness/live/auto/status")
+                  armed = bool(auto.get("armed"))
+                  last_run = auto.get("last_run_at") or ""
+                  if armed and last_run:
+                      age = minutes_since(last_run)
+                      if age is None:
+                          alarms.append("last_run_at is unreadable: %r" % (last_run,))
+                      elif age > STALE_MINUTES:
+                          alarms.append("an armed session has produced no cycle for %d minutes" % round(age))
+                  elif armed:
+                      alarms.append("the session reports armed but has never recorded a cycle")
+                  notes.append("armed=%s last_run_at=%s" % (armed, last_run or "none"))
+              except Exception as error:  # noqa: BLE001
+                  alarms.append("the app did not answer its auto status (%s: %s)" % (type(error).__name__, error))
+
+              try:
+                  live = get_json("/exness/live/status")
+                  guard = live.get("daily_loss_guard") or {}
+                  if guard.get("breached"):
+                      alarms.append("the daily loss guard has tripped; the book is stopped for the day")
+                  if str(guard.get("status") or "").lower() == "failed":
+                      alarms.append("the daily loss guard could not verify the account: %s"
+                                    % str(guard.get("reason") or "")[:160])
+                  notes.append("daily_loss_guard status=%s breached=%s"
+                               % (guard.get("status"), guard.get("breached")))
+              except Exception as error:  # noqa: BLE001
+                  alarms.append("the app did not answer its live status (%s: %s)" % (type(error).__name__, error))
+
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary:
+              with open(summary, "a", encoding="utf-8") as sink:
+                  sink.write("## Dead-man watchdog\n\n")
+                  for note in notes:
+                      sink.write("- %s\n" % note)
+                  if alarms:
+                      sink.write("\n**ALARM**\n\n")
+                      for alarm in alarms:
+                          sink.write("- %s\n" % alarm)
+                  else:
+                      sink.write("\nNo alarm.\n")
+
+          for note in notes:
+              print("note:", note)
+          if alarms:
+              print("deadman: " + " | ".join(alarms), file=sys.stderr)
+              raise SystemExit(1)
+          print("deadman: no alarm")
+          PY
+
+      - name: Say what happened
+        if: failure()
+        run: |
+          echo "The dead-man check failed. That failure is the alarm: see the step log above for which check fired." >> "$GITHUB_STEP_SUMMARY"
