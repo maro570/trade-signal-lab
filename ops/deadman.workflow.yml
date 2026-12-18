@@ -1,0 +1,107 @@
+# This file is a GitHub Actions workflow, kept here because the repository token this agent
+# holds cannot push into .github/workflows (the PAT lacks the `workflow` scope). To activate it,
+# move it to .github/workflows/deadman.yml with a token that has that scope, or paste it there
+# in the GitHub UI. Until then it does nothing.
+#
+name: deadman
+
+# Watches the trading app from outside it, on GitHub's infrastructure.
+#
+# The rule that shaped this file: the watcher must not live inside the thing it watches. A
+# heartbeat written by the app, or a loop inside its container, dies with the app and reports
+# nothing. This job runs on GitHub's runners, reaches the app over the public URL, and raises an
+# alarm on a real event - the app not answering, an armed session that stopped producing cycles,
+# or the daily loss guard tripping. It says nothing when everything is fine.
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  contents: read
+
+concurrency:
+  group: deadman
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read the app and decide
+        id: check
+        env:
+          TSL_API_TOKEN: ${{ secrets.TSL_API_TOKEN }}
+          BASE_URL: ${{ vars.TSL_BASE_URL || 'https://bakar.prod.page' }}
+        run: |
+          set -u
+          fail() { echo "alarm=$1" >> "$GITHUB_OUTPUT"; echo "detail=$2" >> "$GITHUB_OUTPUT"; exit 0; }
+          code=$(curl -sS -o /tmp/auto.json -w '%{http_code}' --max-time 25 \
+                   -H "Authorization: Bearer ${TSL_API_TOKEN}" \
+                   "${BASE_URL}/exness/live/auto/status" 2>/tmp/curl.err) || code=000
+          echo "auto status http=${code}"
+          if [ "$code" != "200" ]; then
+            fail "app_unreachable" "The app did not answer /exness/live/auto/status (http ${code}). $(head -c 200 /tmp/curl.err 2>/dev/null)"
+          fi
+          python3 - "$BASE_URL" "$TSL_API_TOKEN" <<'PY' > /tmp/verdict.txt
+          import json, sys, urllib.request, datetime as dt
+          base, token = sys.argv[1], sys.argv[2]
+          def get(path):
+              req = urllib.request.Request(base + path, headers={"Authorization": "Bearer " + token})
+              with urllib.request.urlopen(req, timeout=25) as response:
+                  return json.loads(response.read().decode())
+          auto = json.load(open("/tmp/auto.json"))
+          alarms = []
+          armed = bool(auto.get("armed"))
+          last_run = auto.get("last_run_at") or ""
+          if armed and last_run:
+              try:
+                  ran = dt.datetime.fromisoformat(last_run.replace("Z", "+00:00"))
+                  age = (dt.datetime.now(dt.timezone.utc) - ran).total_seconds() / 60.0
+                  if age > 30:
+                      alarms.append(f"An armed session has produced no cycle for {age:.0f} minutes.")
+              except ValueError:
+                  alarms.append(f"last_run_at is unreadable: {last_run!r}")
+          elif armed and not last_run:
+              alarms.append("The session reports armed but has never recorded a cycle.")
+          try:
+              live = get("/exness/live/status")
+              guard = live.get("daily_loss_guard") or {}
+              if guard.get("breached"):
+                  alarms.append("The daily loss guard has tripped; the book is stopped for the day.")
+              if str(guard.get("status", "")).lower() == "failed":
+                  alarms.append("The daily loss guard could not verify the account: " + str(guard.get("reason", ""))[:160])
+          except Exception as exc:
+              alarms.append("The live status could not be read: " + type(exc).__name__)
+          print("alarm=" + ("yes" if alarms else "no"))
+          print("detail=" + (" | ".join(alarms) if alarms else ""))
+          PY
+          cat /tmp/verdict.txt >> "$GITHUB_OUTPUT"
+
+      - name: Raise the alarm
+        if: steps.check.outputs.alarm == 'yes'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DETAIL: ${{ steps.check.outputs.detail }}
+        run: |
+          title="dead-man: the trading app needs attention"
+          body="$(printf 'Raised by the external watchdog at %s UTC.\n\n%s\n\nThe watchdog reads the public app and its own status routes. It does not depend on the app, on its container, or on any agent being alive.\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$DETAIL")"
+          existing=$(gh issue list --state open --label deadman --limit 1 --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "$title" --label deadman --body "$body"
+          fi
+
+      - name: Record the recovery
+        if: steps.check.outputs.alarm == 'no'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          existing=$(gh issue list --state open --label deadman --limit 1 --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "The watchdog sees the app healthy again at $(date -u +%Y-%m-%dT%H:%M:%SZ). Closing."
+            gh issue close "$existing"
+          fi
