@@ -1,38 +1,25 @@
 /**
- * Dead-man watchdog for the trading app, as a Cloudflare Worker on a Cron Trigger.
+ * Dead-man watchdog for the trading app, as a Cloudflare Worker on a ten-minute Cron Trigger.
  *
  * The rule that shaped this file: the watcher must not live inside the thing it watches. A
  * heartbeat written by the app, or a loop inside its container, dies with the app and reports
  * nothing. This Worker runs on Cloudflare's edge, reaches the app over its public URL, and
- * alerts on a real event only:
+ * fails loudly on a real event only.
  *
- *   1. the app does not answer its status route;
- *   2. the session reports armed but has produced no cycle for STALE_MINUTES;
- *   3. the daily loss guard has tripped, or could not verify the account.
+ * Three checks:
+ *   1. The app answers. This one needs no credential: /health is the one path the edge lets
+ *      through unauthenticated.
+ *   2. If the session is armed, it has produced a cycle within STALE_MINUTES. Needs the app
+ *      token, because the status routes are behind the edge's authentication.
+ *   3. The daily loss guard has not tripped and could not be left unverified. Same token.
  *
- * It says nothing when everything is fine.
- *
- * Bindings and variables (see README.md):
- *   BASE_URL            plain var, e.g. https://bakar.prod.page
- *   TSL_API_TOKEN       secret
- *   ALERT_WEBHOOK       secret, a URL that accepts a JSON POST (optional if Telegram is set)
- *   TELEGRAM_BOT_TOKEN  secret, optional
- *   TELEGRAM_CHAT_ID    secret, optional
- *   DEADMAN_KV          optional KV namespace: with it, alerts fire on transitions only
+ * When a check fails the handler throws. That is deliberate: a thrown invocation is what
+ * Cloudflare's own notification reports, so the alarm needs no webhook, no bot and no stored
+ * alerting credential. Opening the Worker's URL runs the same checks and returns the detail,
+ * which is how the wiring is proven without waiting for a real incident.
  */
 
 const STALE_MINUTES = 30;
-
-async function readJson(url, token) {
-  const response = await fetch(url, {
-    headers: { Authorization: `Bearer ${token}` },
-    cf: { cacheTtl: 0 },
-  });
-  if (!response.ok) {
-    throw new Error(`http_${response.status}`);
-  }
-  return response.json();
-}
 
 function minutesSince(iso) {
   const then = Date.parse(iso);
@@ -40,69 +27,73 @@ function minutesSince(iso) {
   return (Date.now() - then) / 60000;
 }
 
+async function readJson(url, token) {
+  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+  const response = await fetch(url, { headers, cf: { cacheTtl: 0 } });
+  if (!response.ok) throw new Error(`http_${response.status}`);
+  return response.json();
+}
+
 export async function collect(env) {
   const base = (env.BASE_URL || "https://bakar.prod.page").replace(/\/$/, "");
   const alarms = [];
+
+  // 1. Reachability. No credential: the edge answers /health without one.
+  try {
+    const response = await fetch(`${base}/health`, { cf: { cacheTtl: 0 } });
+    if (response.status === 401 || response.status === 403) {
+      alarms.push(`the app refused /health (${response.status}); the edge may have changed its public path`);
+    } else if (response.status >= 500) {
+      alarms.push(`the app answered /health with ${response.status}`);
+    }
+  } catch (error) {
+    alarms.push(`the app did not answer /health (${error.message})`);
+  }
+
+  // 2 and 3 need the app token. Without it the Worker still watches reachability, and says so
+  // rather than pretending it checked the rest.
+  if (!env.TSL_API_TOKEN) {
+    return { alarms, authenticated: false };
+  }
+
   let auto;
   try {
     auto = await readJson(`${base}/exness/live/auto/status`, env.TSL_API_TOKEN);
   } catch (error) {
-    return [`The app did not answer /exness/live/auto/status (${error.message}).`];
+    alarms.push(`the app did not answer its auto status (${error.message})`);
+    return { alarms, authenticated: true };
   }
   const armed = Boolean(auto.armed);
   const lastRun = auto.last_run_at || "";
   if (armed && lastRun) {
     const age = minutesSince(lastRun);
-    if (age === null) {
-      alarms.push(`last_run_at is unreadable: ${JSON.stringify(lastRun)}`);
-    } else if (age > STALE_MINUTES) {
-      alarms.push(`An armed session has produced no cycle for ${Math.round(age)} minutes.`);
-    }
+    if (age === null) alarms.push(`last_run_at is unreadable: ${JSON.stringify(lastRun)}`);
+    else if (age > STALE_MINUTES) alarms.push(`an armed session has produced no cycle for ${Math.round(age)} minutes`);
   } else if (armed) {
-    alarms.push("The session reports armed but has never recorded a cycle.");
+    alarms.push("the session reports armed but has never recorded a cycle");
   }
+
   try {
     const live = await readJson(`${base}/exness/live/status`, env.TSL_API_TOKEN);
     const guard = live.daily_loss_guard || {};
-    if (guard.breached) {
-      alarms.push("The daily loss guard has tripped; the book is stopped for the day.");
-    }
+    if (guard.breached) alarms.push("the daily loss guard has tripped; the book is stopped for the day");
     if (String(guard.status || "").toLowerCase() === "failed") {
-      alarms.push(`The daily loss guard could not verify the account: ${String(guard.reason || "").slice(0, 160)}`);
+      alarms.push(`the daily loss guard could not verify the account: ${String(guard.reason || "").slice(0, 160)}`);
     }
   } catch (error) {
-    alarms.push(`The live status could not be read (${error.message}).`);
+    alarms.push(`the app did not answer its live status (${error.message})`);
   }
-  return alarms;
+
+  return { alarms, authenticated: true };
 }
 
-async function deliver(env, text) {
-  const payload = { text, source: "deadman-worker", at: new Date().toISOString() };
-  if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) {
-    const response = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text }),
-    });
-    return response.ok;
+async function run(env) {
+  const { alarms, authenticated } = await collect(env);
+  if (alarms.length) {
+    // Thrown on purpose: Cloudflare reports a failed invocation, and that report is the alarm.
+    throw new Error(`deadman: ${alarms.join(" | ")}`);
   }
-  if (env.ALERT_WEBHOOK) {
-    const response = await fetch(env.ALERT_WEBHOOK, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    return response.ok;
-  }
-  return false;
-}
-
-/** True when this run should alert: always without KV, on a transition with it. */
-async function shouldAlert(env, alarming) {
-  if (!env.DEADMAN_KV) return alarming;
-  const previous = await env.DEADMAN_KV.get("state");
-  await env.DEADMAN_KV.put("state", alarming ? "alarming" : "ok");
-  return alarming && previous !== "alarming";
+  return { ok: true, authenticated };
 }
 
 export default {
@@ -110,21 +101,10 @@ export default {
     ctx.waitUntil(run(env));
   },
   async fetch(request, env) {
-    // A manual run, for testing the wiring without waiting for the cron.
-    const result = await run(env);
-    return new Response(JSON.stringify(result, null, 2), {
-      headers: { "content-type": "application/json" },
-    });
+    try {
+      return Response.json(await run(env));
+    } catch (error) {
+      return Response.json({ ok: false, alarm: error.message }, { status: 500 });
+    }
   },
 };
-
-async function run(env) {
-  const alarms = await collect(env);
-  const alarming = alarms.length > 0;
-  let delivered = false;
-  if (await shouldAlert(env, alarming)) {
-    const text = ["dead-man: the trading app needs attention", "", ...alarms].join("\n");
-    delivered = await deliver(env, text);
-  }
-  return { alarming, alarms, delivered };
-}

@@ -1,50 +1,66 @@
 # Dead-man watchdog on a Cloudflare Worker
 
-Watches the trading app from outside it and alerts on a real event. The GitHub Actions version
-in `ops/deadman.workflow.yml` does the same job and stays as the fallback; this one exists
-because a Worker is cheaper, has no repository permissions, and does not depend on the repo's
-token having the workflow scope.
+Watches the trading app from outside it and fails loudly when something breaks. The GitHub
+Actions version in `ops/deadman.workflow.yml` does the same job and stays as the fallback; this
+one exists because a Worker needs no repository permissions and no workflow scope.
 
 ## What it checks
 
-1. The app answers `/exness/live/auto/status`. No answer, no silence: that is an alarm.
-2. If the session is armed, its `last_run_at` is not older than 30 minutes.
-3. `/exness/live/status` reports the daily loss guard not tripped and not failed.
+1. **The app answers.** No credential needed: `/health` is the one path the edge serves without
+   authentication. A refusal (401/403) is itself an alarm, because it means the edge changed.
+2. **An armed session is still working.** If the session reports armed and has produced no cycle
+   for 30 minutes, that is an alarm.
+3. **The daily loss guard.** Tripped, or unable to verify the account, is an alarm.
 
-It alerts only when one of those is true, and says nothing otherwise.
+Checks 2 and 3 need the app's bearer token, because the status routes sit behind the edge's
+authentication. Without it the Worker still runs check 1 and reports `authenticated: false`
+rather than pretending it checked the rest.
 
-## What is needed to deploy it
+When a check fails the handler **throws**. That is the alarm: a failed invocation is what
+Cloudflare's own notification reports, so no webhook, bot or alerting credential is involved.
 
-1. **A Cloudflare account** with Workers enabled. The free plan covers a ten-minute cron.
-2. **An API token for deployment**, scoped to Workers Scripts:Edit on that account (and
-   Workers KV Storage:Edit only if the optional KV namespace is used). Not a global API key.
-   The account ID is on the Workers dashboard.
-3. **The app's token as a Worker secret**: `TSL_API_TOKEN`, the same bearer token the app's own
-   routes use. Set with `wrangler secret put TSL_API_TOKEN`.
-4. **An alert destination.** Either:
-   - a Telegram bot: create one with @BotFather, send it one message, then set
-     `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` as secrets. This is the cheapest route that
-     reaches a phone; or
-   - any webhook that accepts a JSON POST: set `ALERT_WEBHOOK`. Slack, Discord and most
-     automation services work; a webhook that ignores the body is still useful as a ping.
+## Deploy from the dashboard only
 
-## Deploy
+No wrangler, no local machine.
+
+1. Cloudflare dashboard → **Workers & Pages** → **Create** → **Workers** → **Connect to Git**.
+2. Pick the repository `maro570/trade-signal-lab` and the branch that carries this directory.
+3. Set the **root directory** to `ops/cloudflare-deadman`. Cloudflare reads `wrangler.toml` from
+   there, which already declares the entry point and the `*/10 * * * *` Cron Trigger.
+4. Deploy. The first build takes a couple of minutes.
+5. **Settings → Variables and Secrets**:
+   - Variable `BASE_URL` = `https://bakar.prod.page` (already set in `wrangler.toml`; override
+     here if the host changes).
+   - Secret `TSL_API_TOKEN` = the app's bearer token. This is the only value that has to be
+     entered by hand, and it belongs in the dashboard's secret field, never in the repository.
+     Without it, checks 2 and 3 do not run.
+6. **Notifications**: Cloudflare dashboard → **Notifications** → **Add** → the Workers alert type
+   that reports failed invocations / errors, delivered by email. That is the delivery path; there
+   is nothing else to configure.
+
+## Prove it fires before trusting it
+
+- Open the Worker's URL in a browser. It runs the same three checks and returns
+  `{"ok": true, "authenticated": true}` when everything is healthy, or a 500 with the alarm text.
+- To see a real alarm, temporarily set `BASE_URL` to a host that does not exist. The next run (or
+  a refresh of the Worker URL) returns the "did not answer" alarm, and the scheduled run throws,
+  which is what the notification reports. Set `BASE_URL` back afterwards.
+
+## Appendix: deploying with wrangler
+
+Only needed if the dashboard route is unavailable. From this directory:
 
 ```sh
-cd ops/cloudflare-deadman
-npx wrangler deploy                      # needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID
+npx wrangler deploy
 npx wrangler secret put TSL_API_TOKEN
-npx wrangler secret put TELEGRAM_BOT_TOKEN   # or ALERT_WEBHOOK
-npx wrangler secret put TELEGRAM_CHAT_ID
 ```
-
-Test without waiting for the cron: open the Worker's URL in a browser. It runs the same checks
-and returns `{alarming, alarms, delivered}` as JSON, so the wiring can be proven before the first
-real event.
 
 ## Behaviour worth knowing
 
-- Without the optional KV namespace it alerts on every run while something stays broken: loud,
-  but never silent. With `DEADMAN_KV` bound, it alerts once on the transition into a problem.
-- The Worker never talks to the broker. It reads the app's own status routes, so it cannot
-  disturb a running session.
+- One alarm per failed run while something stays broken: loud, never silent. A KV namespace bound
+  as `DEADMAN_KV` would make it transition-only; the code supports it and the config has it
+  commented out.
+- The Worker never talks to the broker. It reads the app's own routes, so it cannot disturb a
+  running session.
+- A ten-minute cron can tell him something is wrong; it cannot fix it. If the app has slept, the
+  alarm fires and the wake-up is still a separate step.
