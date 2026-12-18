@@ -74,6 +74,26 @@ def rsi(bars: list[dict], i: int, period: int = RSI_PERIOD) -> float | None:
     return 100.0 - 100.0 / (1.0 + rs)
 
 
+def rsi_series(bars: list[dict], period: int = RSI_PERIOD) -> list[float | None]:
+    """Wilder RSI computed once, incrementally. Recomputing it per bar is O(n^2) and unusable."""
+    out: list[float | None] = [None] * len(bars)
+    if len(bars) <= period:
+        return out
+    gains, losses = [], []
+    for j in range(1, len(bars)):
+        change = bars[j]["close"] - bars[j - 1]["close"]
+        gains.append(max(change, 0.0))
+        losses.append(max(-change, 0.0))
+    avg_gain = sum(gains[:period]) / period
+    avg_loss = sum(losses[:period]) / period
+    out[period] = 100.0 if avg_loss == 0 else 100.0 - 100.0 / (1.0 + avg_gain / avg_loss)
+    for j in range(period + 1, len(bars)):
+        avg_gain = (avg_gain * (period - 1) + gains[j - 1]) / period
+        avg_loss = (avg_loss * (period - 1) + losses[j - 1]) / period
+        out[j] = 100.0 if avg_loss == 0 else 100.0 - 100.0 / (1.0 + avg_gain / avg_loss)
+    return out
+
+
 def ema_series(bars: list[dict], period: int) -> list[float | None]:
     out: list[float | None] = [None] * len(bars)
     if len(bars) < period:
@@ -157,7 +177,7 @@ def sig_channel(bars, i):
 
 
 def sig_rsi(bars, i):
-    value = rsi(bars, i)
+    value = RSI_SERIES[i] if i < len(RSI_SERIES) else None
     if value is None or i < EMA_SLOW:
         return 0
     fast, slow = EMA_FAST_SERIES[i], EMA_SLOW_SERIES[i]
@@ -250,7 +270,7 @@ def main() -> int:
     args = parser.parse_args()
     root = Path(args.bars)
 
-    global EMA_FAST_SERIES, EMA_SLOW_SERIES
+    global EMA_FAST_SERIES, EMA_SLOW_SERIES, RSI_SERIES
     results, samples = [], {}
     for symbol in SYMBOLS:
         path = root / f"{symbol}_1h.csv"
@@ -263,6 +283,7 @@ def main() -> int:
                            "last": dt.datetime.fromtimestamp(bars[-1]["ts"], dt.timezone.utc).isoformat()}
         EMA_FAST_SERIES = ema_series(bars, EMA_FAST)
         EMA_SLOW_SERIES = ema_series(bars, EMA_SLOW)
+        RSI_SERIES = rsi_series(bars)
         results.append(summarise(f"A channel breakout {symbol}", trades_for(bars, sig_channel), args.boot))
         results.append(summarise(f"B rsi extreme {symbol}", trades_for(bars, sig_rsi), args.boot))
         if symbol == "EURUSD":
