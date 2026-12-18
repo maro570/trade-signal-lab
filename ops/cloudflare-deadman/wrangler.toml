@@ -2,10 +2,12 @@ name = "tsl-deadman"
 main = "worker.js"
 compatibility_date = "2026-12-01"
 
-# Every ten minutes. Cloudflare's minimum for a Cron Trigger is one minute; ten matches the
-# interval the app's own review cycle uses, and a tighter one would only add noise.
+# Every three minutes. The app slept after five minutes without inbound traffic, measured on
+# 2026-12-18: last traffic 08:40:59Z, asleep by 08:46Z. A ten-minute keep-awake was therefore
+# slower than the thing it was fighting. Three minutes sits inside that window with margin, and
+# the cost of the extra requests is nil.
 [triggers]
-crons = ["*/10 * * * *"]
+crons = ["*/3 * * * *"]
 
 [vars]
 BASE_URL = "https://bakar.prod.page"

@@ -6,7 +6,7 @@ one exists because a Worker needs no repository permissions and no workflow scop
 
 ## What it checks
 
-0. **It keeps the app awake.** Every cron tick it requests the app's root. The app sleeps after
+0. **It keeps the app awake**, every three minutes. The app slept after five minutes without inbound traffic (measured 2026-12-18), so anything slower than that loses the race. Every cron tick it requests the app's root. The app sleeps after
    its idle window without inbound HTTP traffic, and the loop that used to supply that traffic ran
    inside the container it was keeping alive, so it died with it. This request comes from outside
    and needs no credential; a 401 is the normal answer and still counts as traffic. This is a
