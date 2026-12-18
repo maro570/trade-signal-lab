@@ -147,6 +147,13 @@ def fetch_today_deal_pages_cached(client: Any, now: datetime | None = None,
     return pages
 
 
+# The highest daily loss limit this module will evaluate. The product's default per book lives
+# in the caller; this ceiling exists so a misconfigured limit cannot turn the guard into a
+# no-op. It is 20 because the owner approved a 20% daily guard for the real book on 2026-12-18.
+# Nothing above 20 is accepted, whatever a caller asks for.
+MAX_DAILY_LOSS_PCT = 20.0
+
+
 def evaluate_daily_loss(pages: list[dict[str, Any]], *, balance: Any, equity: Any,
                         account_currency: str, max_loss_pct: Any,
                         now: datetime | None = None) -> dict[str, Any]:
@@ -164,7 +171,7 @@ def evaluate_daily_loss(pages: list[dict[str, Any]], *, balance: Any, equity: An
     if not currency or not re.fullmatch(r"[A-Z]{3,8}", currency):
         raise ValueError("daily_pnl_account_currency_invalid")
     limit_pct = _decimal(max_loss_pct, "daily_loss_limit")
-    if limit_pct <= 0 or limit_pct > 2:
+    if limit_pct <= 0 or limit_pct > MAX_DAILY_LOSS_PCT:
         raise ValueError("daily_loss_limit_configuration_invalid")
     current_balance = _decimal(balance, "account_balance")
     current_equity = _decimal(equity, "account_equity")

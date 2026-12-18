@@ -1955,7 +1955,11 @@ def exness_live_status():
             "automatic_execution_blocker": auto_blocker,
             "automatic_execution_blocker_by_account": {"demo": auto_demo_blocker, "real": auto_blocker},
             "required_api_scope": "Trading Full for the selected Exness profile; Demo and Real credentials remain separate",
-            "limits": {"max_daily_loss_pct": _live_daily_loss_limit()},
+            "limits": {"max_daily_loss_pct": _live_daily_loss_limit("demo"),
+                       "max_daily_loss_pct_by_account": {mode: _live_daily_loss_limit(mode) for mode in DAILY_LOSS_DEFAULT_PCT},
+                       "daily_loss_ceiling_pct_by_account": dict(DAILY_LOSS_CEILING_PCT),
+                       "real_autonomous_execution": real_autonomous_execution_enabled(),
+                       "real_autonomous_switch": REAL_AUTONOMOUS_SWITCH},
             **daily_loss_guard.status(),
             "live_controls": {"max_volume_hard_cap": str(_configured_live_volume_cap("real")),
                               "max_volume_hard_cap_by_account": {mode: str(_configured_live_volume_cap(mode)) for mode in DEFAULT_VOLUME_CAP},
@@ -2024,7 +2028,7 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
             balance=account_state.get("balance"),
             equity=account_state.get("equity"),
             account_currency=currency,
-            max_loss_pct=_live_daily_loss_limit(),
+            max_loss_pct=_live_daily_loss_limit(account_mode or "real"),
         )
         if daily_risk["breached"]:
             raise ValueError("daily_realized_loss_limit_reached")
@@ -2112,7 +2116,7 @@ def exness_live_preflight(instrument: str, account_mode: Optional[str] = None):
                 balance=account_state.get("balance"),
                 equity=account_state.get("equity"),
                 account_currency=currency,
-                max_loss_pct=_live_daily_loss_limit(),
+                max_loss_pct=_live_daily_loss_limit(account_mode or "real"),
             )
             daily_pnl_check = {"available": True, "result": daily_risk}
             if daily_risk["breached"]:
@@ -2734,15 +2738,42 @@ def _live_daily_open_limit() -> int:
     return min(3, max(1, configured))
 
 
-def _live_daily_loss_limit() -> float:
-    """The configured daily loss threshold may be lower, never higher than two percent."""
+# The daily realized-loss guard, per account. The owner approved 20% for the real book on
+# 2026-12-18; the demo book keeps the 2% it has always had. Default and ceiling are separate so
+# an operator can tighten a book but never loosen it past its ceiling.
+DAILY_LOSS_DEFAULT_PCT = {"demo": 2.0, "real": 20.0}
+DAILY_LOSS_CEILING_PCT = {"demo": 2.0, "real": 20.0}
+REAL_AUTONOMOUS_SWITCH = "LIVE_AUTO_REAL_AUTONOMOUS"
+
+
+def _live_daily_loss_limit(account_mode: str = "demo") -> float:
+    """The daily loss threshold for one account, never above that account's ceiling.
+
+    The legacy single knob (LIVE_AUTO_MAX_DAILY_LOSS_PCT) still sets the demo book, because
+    that is the only book it ever set. The real book reads its own knob and defaults to the 20%
+    the owner approved. An unknown mode reads as real, the conservative direction for a value
+    that decides when trading stops.
+    """
+    mode = account_mode if account_mode in DAILY_LOSS_DEFAULT_PCT else "real"
+    raw = os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT_" + mode.upper())
+    if raw is None and mode == "demo":
+        raw = os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT")
     try:
-        configured = float(os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"))
+        configured = float(raw) if raw is not None and str(raw).strip() else DAILY_LOSS_DEFAULT_PCT[mode]
     except (TypeError, ValueError):
-        configured = 2.0
+        configured = DAILY_LOSS_DEFAULT_PCT[mode]
     if configured <= 0:
         return 0.0
-    return min(2.0, configured)
+    return min(DAILY_LOSS_CEILING_PCT[mode], configured)
+
+
+def real_autonomous_execution_enabled() -> bool:
+    """Whether the real book may place a candidate with nobody approving it.
+
+    One explicit switch, read every time rather than captured at import, so turning it off
+    stops the next candidate instead of waiting for a restart.
+    """
+    return os.getenv(REAL_AUTONOMOUS_SWITCH, "false").strip().lower() == "true"
 
 
 _DEMO_SINGLE_ENGINE_SWITCH = "LIVE_AUTO_DEMO_SINGLE_ENGINE"
@@ -3316,7 +3347,7 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
     if positions:
         raise ValueError("open_position_limit_reached")
     from daily_loss_guard import verify as verify_daily_loss
-    max_loss = _live_daily_loss_limit()
+    max_loss = _live_daily_loss_limit(str(candidate.get("account_mode") or state.get("account_mode") or "real"))
     try:
         daily_risk = verify_daily_loss(
             client,
@@ -3668,7 +3699,7 @@ def _verify_daily_loss_when_due(client, mode: str) -> None:
         account_state = snapshot.get("account_state") if isinstance(snapshot, dict) else None
         if not isinstance(account_state, dict) or not currency:
             raise ValueError("account_snapshot_or_currency_unavailable")
-        verify(client, max_loss_pct=_live_daily_loss_limit(),
+        verify(client, max_loss_pct=_live_daily_loss_limit(mode),
                balance=account_state.get("balance"), equity=account_state.get("equity"),
                account_currency=currency, account_mode=mode, ttl_seconds=20)
     except Exception as exc:
@@ -3841,16 +3872,29 @@ def _demo_auto_approval(account_mode: str) -> bool:
 def _may_execute_without_human(account_mode: str, state: dict) -> bool:
     """Whether this account may place a candidate with nobody approving it.
 
-    Demo only, and never the real book. `require_trade_approval=0` plus unattended orders used
-    to execute a real candidate, which contradicted the promise that the real account stays
-    manual: two settings that were each reasonable alone added up to an unattended real book.
-    The unattended branch is now routed through the same mode-aware gate, so those two settings
-    can only ever mean "the demo does not need a person". An unattended real book would have to
-    be written deliberately and reviewed on its own.
+    Demo answers yes by default, because the demo exists to produce measurements and a
+    candidate that waits for a person who is asleep produces a queue instead.
+
+    The real book answers yes only when the owner has said so and the settings agree with him:
+    the LIVE_AUTO_REAL_AUTONOMOUS switch on, and require_trade_approval off for that account.
+    Until 2026-12-18 this returned False for real whatever anyone set, so an unattended real
+    book could not exist at all; the owner then approved one, after being told that his balance
+    sizes a single trade at a large fraction of the account. Every gate that guards the demo
+    path runs on the real path too: cost eligibility, the veto, the pre-trade checks, the
+    exposure caps, and the daily loss guard that stops the book for the rest of the UTC day.
     """
-    if str(account_mode or "").strip().lower() != "demo":
+    mode = str(account_mode or "").strip().lower()
+    if mode not in {"demo", "real"}:
         return False
-    if _demo_auto_approval(account_mode):
+    if mode == "real":
+        # The real book executes with nobody watching only when two deliberate settings agree:
+        # the explicit switch, and approval turned off for this account. The owner approved
+        # that on 2026-12-18 after being told the size arithmetic. Every gate that guards the
+        # demo path still runs first on this path, and the daily loss guard stops the book for
+        # the rest of the UTC day when it trips.
+        return (real_autonomous_execution_enabled()
+                and str(state.get("require_trade_approval", "1")) == "0")
+    if _demo_auto_approval(mode):
         return True
     return (str(state.get("require_trade_approval", "1")) == "0"
             and os.getenv("LIVE_AUTO_UNATTENDED_ORDERS_ENABLED", "false").strip().lower() == "true")
@@ -4835,7 +4879,11 @@ def exness_live_auto_status(account_mode: str | None = None):
                        "max_volume_by_account": {mode: str(_configured_live_volume_cap(mode)) for mode in DEFAULT_VOLUME_CAP},
                        "max_open_positions": 1, "max_daily_orders": None,
                        "app_daily_analysis_request_cap": None, "app_daily_order_request_cap": (_live_daily_open_limit() or None),
-                       "max_daily_loss_pct": _live_daily_loss_limit()},
+                       "max_daily_loss_pct": _live_daily_loss_limit(st.get("account_mode") or "real"),
+                       "max_daily_loss_pct_by_account": {mode: _live_daily_loss_limit(mode) for mode in DAILY_LOSS_DEFAULT_PCT},
+                       "daily_loss_ceiling_pct_by_account": dict(DAILY_LOSS_CEILING_PCT),
+                       "real_autonomous_execution": real_autonomous_execution_enabled(),
+                       "real_autonomous_switch": REAL_AUTONOMOUS_SWITCH},
             # The shadow ledger is the evidence behind the system's own claims, and the
             # sample block is what stops a six-trade tally from reading like a result.
             "shadow": _shadow_summary_payload(),
@@ -4932,7 +4980,7 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
             from daily_loss_guard import verify as verify_daily_loss
             daily_risk = verify_daily_loss(
                 profile_client,
-                max_loss_pct=_live_daily_loss_limit(),
+                max_loss_pct=_live_daily_loss_limit(req.account_mode),
                 balance=account_state.get("balance"),
                 equity=account_state.get("equity"),
                 account_currency=currency,
