@@ -1,3 +1,8 @@
+# This file is a GitHub Actions workflow, kept here because the repository token this agent
+# holds cannot push into .github/workflows (the PAT lacks the `workflow` scope). To activate it,
+# move it to .github/workflows/deadman.yml with a token that has that scope, or paste it there
+# in the GitHub UI. Until then it does nothing.
+#
 name: deadman
 
 # Watches the trading app from outside it, on GitHub's infrastructure.
