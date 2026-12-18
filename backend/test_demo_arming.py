@@ -174,9 +174,13 @@ def test_arming_records_the_scan_slot_count_not_the_instrument_count(tmp_path, m
     )
     assert response.status_code == 200, response.text
     # One slot per instrument per scanned frame. The count is derived from the configured
-    # set, with the default set's arithmetic checked as a literal: 3 instruments x 3 frames.
+    # set, with the default set's arithmetic checked as a literal: 3 instruments x 1 frame.
     expected_slots = 3 * len(scan_timeframes())
-    assert expected_slots == 9
+    assert expected_slots == 3
     assert auto_live.get_state()["scan_total"] == str(expected_slots)
     assert response.json()["scan_scope"]["scan_slots"] == expected_slots
+    # The automated path trades one frame: a 5m request arms on 1h and the status says so.
+    assert auto_live.get_state()["timeframe"] == "1h"
+    assert response.json()["timeframe_requested"] == "5m"
+    assert "1h frame only" in response.json()["start_notice"]
     auto_live.halt("test_cleanup")
