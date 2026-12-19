@@ -228,6 +228,55 @@ def measure(config: dict, allow_model: bool = True) -> dict:
     }
 
 
+def measure_ab(config: dict) -> dict:
+    """Arms A and B only, as released by the owner after the lookahead check came back clean.
+
+    Arm C is deliberately not run. Its release data has no point-in-time vintage, so any
+    result from it would measure information the model could not have had. The pre-registered
+    three-arm pass condition therefore cannot be met, and this function never claims one.
+    """
+    record = verify_preregistration(config)
+    events, audit = load_events(config)
+    arm_a, meta = build_arm_a(config)
+    by_pair = events_by_pair(config, events)
+    kept_b, blocked_b = arms.arm_b(arm_a, by_pair)
+    arm_stats = {"A": stats.summary(arm_a), "B": stats.summary(kept_b)}
+    b_minus_a = stats.cluster_bootstrap(arm_a, kept_b, config["stats"]["resamples"], config["stats"]["seed"])
+    blocked_r = [float(trade["r"]) for trade in blocked_b]
+    return {
+        "ran_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+        "preregistration": record,
+        "scope": "arms_A_and_B_only",
+        "arm_c": {
+            "status": "built_not_run",
+            "reason": "no point-in-time forecast vintage in any free release archive, so arm C "
+                      "would measure information unavailable at decision time",
+            "cost_to_fix": "FXMacroData Individual key, USD 50/month, or a 14-day trial that "
+                           "requires a payment method",
+            "reported": False,
+        },
+        "data_audit": audit,
+        "symbol_meta": meta,
+        "arms": {
+            "A": {"stats": arm_stats["A"], "trades": arm_a},
+            "B": {"stats": arm_stats["B"], "trades": kept_b, "blocked": len(blocked_b)},
+        },
+        "blocked_by_calendar": {
+            "trades": len(blocked_b),
+            "mean_r_of_blocked": round(sum(blocked_r) / len(blocked_r), 6) if blocked_r else None,
+            "total_r_of_blocked": round(sum(blocked_r), 6) if blocked_r else None,
+        },
+        "differences": {"B_minus_A": b_minus_a},
+        "decision": None,
+        "note": "no pre-registered pass condition exists for A versus B; the pre-registered "
+                "conditions required arm C and cannot be met without it",
+        "cost_check": {
+            "spreads": {symbol: spec["spread_price"] for symbol, spec in config["symbols"].items()},
+            "note": "full spread paid once per round trip, in price",
+        },
+    }
+
+
 def dry_run() -> dict:
     """Synthetic bars, no network, no model: proves the mechanics run end to end."""
     import math
@@ -294,10 +343,52 @@ def write_memo(result: dict, path: str) -> str:
     return path
 
 
+def write_memo_ab(result: dict, path: str) -> str:
+    """The owner-facing Arabic memo for the A-versus-B measurement."""
+    arm = result["arms"]
+    diff = result["differences"]["B_minus_A"]
+    blocked = result["blocked_by_calendar"]
+    lines = [
+        "# تجربة الأخبار: القواعد لوحدها مقابل القواعد مع فلتر الأخبار",
+        "",
+        f"نُفِّذت في {result['ran_at_utc']}، بعد تسجيل الشروط مسبقاً وقبل أي قياس.",
+        "",
+        "## الأرقام",
+        "",
+        "| الذراع | صفقات | متوسط R | إجمالي R | نسبة الربح |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for key in ("A", "B"):
+        stat = arm[key]["stats"]
+        lines.append(f"| {key} | {stat['trades']} | {stat['mean_r']} | {stat['total_r']} | {stat['win_rate']} |")
+    lines += [
+        "",
+        f"الصفقات اللي فلتر الأخبار منعها: {blocked['trades']}، ومتوسط نتيجتها لو كانت اتاخدت: {blocked['mean_r_of_blocked']}R.",
+        "",
+        "## الفرق B ناقص A",
+        "",
+        f"- الفرق: {diff['diff']}R",
+        f"- فاصل الثقة 95%: من {diff['low']} إلى {diff['high']}",
+        "",
+        "## الحكم",
+        "",
+        "الشرط اللي اتكتب قبل التشغيل كان بيتطلب الذراع الثالثة (C)، والذراع دي ماتشغلتش لأن داتا توقعات الأخبار المجانية مش موثقة إنها كانت معروفة وقت القرار. فالشرط الأصلي مش قابل للتحقيق، والنتيجة هنا مقارنة A وB بس، مش نجاح أو فشل.",
+        "",
+        "الذراع C مبنية وجاهزة، بس مش هتتختبر بصدق غير ببيانات توقعات موثقة وقت الإصدار. تكلفتها 50 دولار شهرياً، أو تجربة 14 يوم بشرط وجود وسيلة دفع.",
+        "",
+        f"- الأحداث المستخدمة: {result['data_audit']['kept']} من {result['data_audit']['input']}، واتستبعد {result['data_audit']['dropped']}.",
+    ]
+    text = "\n".join(lines) + "\n"
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    return path
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="three-arm news experiment")
     parser.add_argument("stage", choices=["preregister", "fetch", "signals", "measure", "dry-run", "verify"])
     parser.add_argument("--no-model", action="store_true", help="run A and B only, mark C as not run")
+    parser.add_argument("--arms", default="ABC", choices=["ABC", "AB"])
     parser.add_argument("--memo", default="/downloads/news-experiment-ar.md")
     args = parser.parse_args()
     config = load_config()
@@ -314,13 +405,15 @@ def main() -> None:
         print(json.dumps(dry_run(), indent=2))
     else:
         os.makedirs(RESULTS, exist_ok=True)
-        result = measure(config, allow_model=not args.no_model)
+        result = measure_ab(config) if args.arms == "AB" else measure(config, allow_model=not args.no_model)
         stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         path = os.path.join(RESULTS, f"measurement_{stamp}.json")
         with open(path, "w", encoding="utf-8") as handle:
             json.dump(result, handle, indent=2)
-        if "decision" in result:
+        if "decision" in result and result["decision"]:
             write_memo(result, args.memo)
+        elif result.get("scope") == "arms_A_and_B_only":
+            write_memo_ab(result, args.memo)
         print(json.dumps({"result": path, "verdict": result.get("decision", {}).get("verdict"),
                           "stopped": result.get("stopped")}, indent=2))
 
