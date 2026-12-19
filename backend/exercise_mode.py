@@ -87,3 +87,26 @@ def clear_cache() -> None:
 def label() -> str:
     """The marker written on every record this mode produces."""
     return "exercise_mode_no_edge_claim"
+
+
+def max_open_positions() -> int:
+    """How many demo positions an exercise run may hold at once.
+
+    The normal book holds one, which turns a day of signals into a queue of one. An
+    exercise run needs a sample, so it may hold more - but only on the demo book, and only
+    inside a hard bound this function cannot exceed.
+    """
+    return _bounded_env("TSL_EXERCISE_MAX_OPEN_POSITIONS", 5, 1, 10)
+
+
+def max_daily_orders() -> int:
+    """How many demo orders an exercise run may send in a UTC day, inside a hard bound."""
+    return _bounded_env("TSL_EXERCISE_MAX_DAILY_ORDERS", 40, 1, 100)
+
+
+def _bounded_env(name: str, default: int, low: int, high: int) -> int:
+    try:
+        value = int(os.getenv(name, str(default)))
+    except (TypeError, ValueError):
+        value = default
+    return max(low, min(high, value))

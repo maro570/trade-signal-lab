@@ -1998,9 +1998,9 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
     max_volume = float(_configured_live_volume_cap(cap_mode))
     if not math.isfinite(volume) or volume <= 0 or volume > max_volume:
         raise HTTPException(422, detail="Volume exceeds the configured ceiling for this account")
-    max_positions = min(1, max(1, int(os.getenv("LIVE_TRADING_MAX_OPEN_POSITIONS", "1"))))
+    max_positions = _open_position_ceiling(account_mode)
     # Closing positions stay unrestricted; opening requests are capped at three per UTC day.
-    max_daily = _live_daily_open_limit()
+    max_daily = _live_daily_open_limit(account_mode)
     try:
         if account_mode not in {None, "demo", "real"}:
             raise ValueError("account_mode must be demo or real")
@@ -2726,17 +2726,37 @@ def _live_execution_journal_persistent() -> bool:
     return os.getenv("TSL_JOURNAL_PERSISTENT", "false").strip().lower() in {"1", "true", "yes", "on"}
 
 
-def _live_daily_open_limit() -> int:
+def _live_daily_open_limit(account_mode: str | None = None) -> int:
     """Enforce the agreed three-opening-requests-per-UTC-day hard ceiling.
 
     Deployments may choose a stricter positive limit, but zero or a larger
     value can never disable or raise the application safety ceiling.
+
+    The one exception is a demo exercise run, where the sample is the point: it gets the
+    exercise ceiling, and only on the demo book. The real book keeps the three.
     """
+    if str(account_mode or "").strip().lower() == "demo" and _exercise_env_requested():
+        try:
+            import exercise_mode
+            return exercise_mode.max_daily_orders()
+        except Exception:
+            return 3
     try:
         configured = int(os.getenv("LIVE_TRADING_MAX_DAILY_TRADES", "3"))
     except (TypeError, ValueError):
         configured = 3
     return min(3, max(1, configured))
+
+
+def _open_position_ceiling(account_mode: str | None) -> int:
+    """How many open positions this account may hold. The demo exercise run may hold more."""
+    if str(account_mode or "").strip().lower() == "demo" and _exercise_env_requested():
+        try:
+            import exercise_mode
+            return exercise_mode.max_open_positions()
+        except Exception:
+            return 1
+    return min(1, max(1, int(os.getenv("LIVE_TRADING_MAX_OPEN_POSITIONS", "1"))))
 
 
 def _live_daily_loss_limit() -> float:
@@ -3318,7 +3338,7 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
     account_state = snapshot.get("account_state")
     if not isinstance(positions, list) or not isinstance(account_state, dict):
         raise ValueError("account_snapshot_incomplete")
-    if positions:
+    if len(positions) >= _open_position_ceiling(candidate.get("account_mode")):
         raise ValueError("open_position_limit_reached")
     from daily_loss_guard import verify as verify_daily_loss
     max_loss = _live_daily_loss_limit()
@@ -3472,20 +3492,24 @@ def _auto_live_execute_candidate(candidate: dict) -> dict:
     # Second cost stage: the screen may have used an earlier observation, but nothing is sent
     # on a stale one. A fresh quote is required here, and an unreadable quote refuses the
     # order instead of sending it blind.
-    if not _exercise_mode_active(client, mode):
-        import trade_cost
-        try:
-            tick = client.read_tick(candidate["instrument"])
-            bid, ask = float(tick["bid"]), float(tick["ask"])
-            if bid <= 0 or ask < bid:
-                raise ValueError("invalid_quote")
-            fresh_spread_pct = (ask - bid) / bid * 100.0
-        except Exception as exc:
+    import trade_cost
+    exercise = _exercise_mode_active(client, mode)
+    entry_spread_pct = None
+    entry_cost_per_r = None
+    try:
+        tick = client.read_tick(candidate["instrument"])
+        bid, ask = float(tick["bid"]), float(tick["ask"])
+        if bid > 0 and ask >= bid:
+            entry_spread_pct = (ask - bid) / bid * 100.0
+            entry_cost_per_r = trade_cost.cost_per_r(
+                entry_spread_pct, prepared["entry"], prepared["stop_loss"])
+    except Exception as exc:
+        if not exercise:
             raise ValueError("cost_gate_fresh_quote_unavailable:" + type(exc).__name__) from None
-        fresh_cost_per_r = trade_cost.cost_per_r(fresh_spread_pct, prepared["entry"], prepared["stop_loss"])
-        if fresh_cost_per_r is None or fresh_cost_per_r > trade_cost.MAX_COST_PER_R:
+    if not exercise:
+        if entry_cost_per_r is None or entry_cost_per_r > trade_cost.MAX_COST_PER_R:
             raise ValueError("cost_gate_fresh_cost_per_r_above_ceiling")
-        candidate["fresh_cost_per_r"] = fresh_cost_per_r
+        candidate["fresh_cost_per_r"] = entry_cost_per_r
     order = ExnessLiveOrderRequest(
         instrument=candidate["instrument"],
         side=str(candidate["direction"]).lower(),
@@ -3494,7 +3518,15 @@ def _auto_live_execute_candidate(candidate: dict) -> dict:
         take_profit_price=prepared["take_profit"],
         idempotency_key=candidate["idempotency_key"],
     )
-    return exness_live_open_position(order, mode, _live_confirmation_value())
+    ack = exness_live_open_position(order, mode, _live_confirmation_value())
+    # The exercise journal needs the cost on the way in; a result without it is not evidence.
+    try:
+        import exercise_trades
+        exercise_trades.record_open(candidate, prepared, ack, spread_pct=entry_spread_pct,
+                                    cost_per_r=entry_cost_per_r)
+    except Exception as exc:
+        logging.warning("Exercise trade open record failed: %s", type(exc).__name__)
+    return ack
 
 
 def _position_supervisor_close(client, account_mode: str, position: dict, reason: str) -> dict:
@@ -3532,6 +3564,12 @@ def _position_supervisor_close(client, account_mode: str, position: dict, reason
         update_request(journal_key, "rejected", detail=str(exc)[:300])
         raise
     filled_at = time.time()
+    try:
+        import exercise_trades
+        exercise_trades.record_close(position_id, exit_price=(result or {}).get("price"),
+                                     reason=reason_code)
+    except Exception as record_exc:
+        logging.warning("Exercise trade close record failed: %s", type(record_exc).__name__)
     try:
         import execution_quality
         execution_quality.record(
@@ -3586,6 +3624,13 @@ def _position_supervisor_pass(client, account_mode: str, timeframe: str) -> dict
                     stop_loss=raw.get("stop_loss"), take_profit=raw.get("take_profit"),
                     opened_at=int(time.time()))
                 registered.append(position_id)
+                try:
+                    import exercise_trades
+                    exercise_trades.bind_position(position_id,
+                                                  instrument=str(raw.get("instrument", "")),
+                                                  direction=side)
+                except Exception as bind_exc:
+                    logging.warning("Exercise trade bind failed: %s", type(bind_exc).__name__)
             except Exception as exc:
                 logging.warning("Position %s could not be registered: %s", position_id,
                                 type(exc).__name__)
@@ -3875,6 +3920,15 @@ def _demo_auto_approval(account_mode: str) -> bool:
     if str(account_mode or "").strip().lower() != "demo":
         return False
     return os.getenv("LIVE_AUTO_DEMO_AUTO_APPROVE", "true").strip().lower() == "true"
+
+
+def _exercise_trade_summary() -> dict:
+    """The exercise journal's tally, or an empty object when it has nothing to say."""
+    try:
+        import exercise_trades
+        return exercise_trades.summary()
+    except Exception:
+        return {}
 
 
 def _exercise_env_requested() -> bool:
@@ -5048,6 +5102,7 @@ def exness_live_auto_status(account_mode: str | None = None):
             # Exercise mode is visible in the status the app and the reports read, so an
             # exercise run can never be mistaken for the normal behaviour of the book.
             "exercise_mode": (st.get("account_mode") == "demo" and _exercise_env_requested()),
+            "exercise_trades": _exercise_trade_summary(),
             "note": "Positions are protected by exchange-side SL/TP. Stopping auto-trading does not close open positions."}
 
 
