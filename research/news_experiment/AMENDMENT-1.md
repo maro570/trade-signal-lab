@@ -33,3 +33,10 @@ later claim that this experiment "passed" would be false.
 Everything else in `PREREGISTRATION.md` stands unchanged: universe, period, rules, trade
 mechanics, costs, event filter, statistic, and the requirement that this file set is
 committed before the measurement runs.
+
+## Arm B uses the schedule, not the forecasts
+
+Arm B needs only the release time of each high-importance event, which is public and known
+in advance. It therefore uses every high-importance release in the archive with a scheduled
+time, including the ones that carry no forecast. The forecast-bearing subset is used only
+for the data audit that would have gated arm C.

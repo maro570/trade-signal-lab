@@ -137,6 +137,16 @@ def load_bars(config: dict, symbol: str) -> list[dict]:
     return bars
 
 
+def load_schedule(config: dict) -> tuple[list[dict], dict]:
+    """Every high-importance release time in the period, forecast or not (arm B's input)."""
+    start = dt.date.fromisoformat(config["period"]["start"])
+    end = dt.date.fromisoformat(config["period"]["end"])
+    raw: list[dict] = []
+    for year in range(start.year, end.year + 1):
+        raw.extend(calendar_source.load(os.path.join(CACHE, f"calendar_{year}.json")))
+    return calendar_source.release_schedule(raw)
+
+
 def load_events(config: dict) -> tuple[list[dict], dict]:
     start = dt.date.fromisoformat(config["period"]["start"])
     end = dt.date.fromisoformat(config["period"]["end"])
@@ -241,8 +251,10 @@ def measure_ab(config: dict) -> dict:
     """
     record = verify_preregistration(config)
     events, audit = load_events(config)
+    schedule, schedule_audit = load_schedule(config)
+    audit = {**audit, "arm_b_schedule": schedule_audit}
     arm_a, meta = build_arm_a(config)
-    by_pair = events_by_pair(config, events)
+    by_pair = events_by_pair(config, schedule)
     kept_b, blocked_b = arms.arm_b(arm_a, by_pair)
     arm_stats = {"A": stats.summary(arm_a), "B": stats.summary(kept_b)}
     b_minus_a = stats.cluster_bootstrap(arm_a, kept_b, config["stats"]["resamples"], config["stats"]["seed"])

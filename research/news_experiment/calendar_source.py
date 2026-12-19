@@ -168,3 +168,22 @@ def surprise(event: dict) -> float | None:
     if actual is None or forecast is None:
         return None
     return round(actual - forecast, 6)
+
+
+def release_schedule(events: list[dict]) -> tuple[list[dict], dict]:
+    """Every high-importance release with a scheduled time, forecast or not.
+
+    Arm B needs only the schedule: the release time is public and known in advance, so a
+    missing forecast does not weaken the filter. The forecast-bearing subset is used only
+    for the data audit and would be needed by arm C.
+    """
+    kept, dropped = [], {"no_time": 0, "low_importance": 0}
+    for event in events:
+        if not event.get("time_utc"):
+            dropped["no_time"] += 1
+            continue
+        if event.get("importance") != HIGH_IMPORTANCE:
+            dropped["low_importance"] += 1
+            continue
+        kept.append(event)
+    return kept, {"input": len(events), "kept": len(kept), "dropped": dropped}
