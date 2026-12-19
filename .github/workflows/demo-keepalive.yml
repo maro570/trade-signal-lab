@@ -23,6 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -31,30 +32,4 @@ jobs:
           python -m pip install --quiet playwright
           python -m playwright install --with-deps chromium
       - name: Visit the app
-        run: |
-          python - <<'PY'
-          import sys, time
-          from playwright.sync_api import sync_playwright
-          URL = "https://bakar.prod.page/"
-          with sync_playwright() as p:
-              browser = p.chromium.launch()
-              page = browser.new_page()
-              try:
-                  page.goto(URL, wait_until="domcontentloaded", timeout=60000)
-                  for attempt in range(8):
-                      body = (page.content() or "").lower()
-                      if "is asleep" not in body:
-                          print(f"awake after {attempt} wake attempts: {page.url}")
-                          sys.exit(0)
-                      button = page.get_by_role("button", name="Wake it up")
-                      if button.count() == 0:
-                          print("asleep page without a wake button", file=sys.stderr)
-                          sys.exit(1)
-                      button.first.click()
-                      time.sleep(6)
-                      page.goto(URL, wait_until="domcontentloaded", timeout=60000)
-                  print("still asleep after 8 attempts", file=sys.stderr)
-                  sys.exit(1)
-              finally:
-                  browser.close()
-          PY
+        run: python ops/keepalive.py
