@@ -56,17 +56,28 @@ def baseline_table(cell):
     return "\n".join(lines)
 
 
+def delta_line(cell):
+    delta = cell.get("ic_delta_vs_sign_last") or {}
+    if delta.get("status") == "degenerate_series":
+        return "Paired delta: not computable (degenerate series)."
+    return (f"Paired delta on identical origins: **{num(delta['delta'])}** IC "
+            f"(95% CI {ci(delta, 5)}, week-clustered bootstrap, {delta['reps']} draws over "
+            f"{delta['weeks']} weeks, n = {delta['n']}).")
+
+
 def net_r_table(cell):
-    lines = ["| Instrument | gross R | cost R | net R | 95% CI | n | sign(last return) net R |",
+    lines = ["| Instrument | gross R | cost R | net R | 95% CI (week-clustered) | n | sign(last return) net R |",
              "| --- | --- | --- | --- | --- | --- | --- |"]
     for symbol, row in cell["by_instrument"].items():
         model = row["model"]
         sign = row["sign_last"]
+        clustered = model.get("clustered") or {}
         lines.append(f"| {symbol} | {num(model['gross_r']['mean'])} | {num(model['cost_r']['mean'])} | "
-                     f"{num(model['mean'])} | {ci(model)} | {model['n']} | {num(sign['mean'])} |")
+                     f"{num(model['mean'])} | {ci(clustered)} | {model['n']} | {num(sign['mean'])} |")
     pooled = cell["pooled"]
+    clustered = pooled.get("model_clustered") or {}
     lines.append(f"| **pooled** | - | - | **{num(pooled['model']['mean'])}** | "
-                 f"**{ci(pooled['model'])}** | **{pooled['model']['n']}** | "
+                 f"**{ci(clustered)}** | **{pooled['model']['n']}** | "
                  f"**{num(pooled['sign_last']['mean'])}** |")
     return "\n".join(lines)
 
@@ -120,11 +131,12 @@ def fold_table(frames):
 
 def edge_table(cell):
     lines = ["| Instrument | IC on the tradeable part | sd of the 1h return in R | "
-             "edge per trade (IC x sd) | measured cost per R at 1h |",
-             "| --- | --- | --- | --- | --- |"]
+             "edge per trade (IC x sd) | measured cost per R at 1h | break-even IC |",
+             "| --- | --- | --- | --- | --- | --- |"]
     for symbol, row in cell.items():
         lines.append(f"| {symbol} | {num(row['ic_session'])} | {row['sd_return_r']:.3f} | "
-                     f"{num(row['expected_r_per_trade'])} | {row['measured_cost_per_r_1h']:.4f} |")
+                     f"{num(row['expected_r_per_trade'])} | {row['measured_cost_per_r_1h']:.4f} | "
+                     f"{plain(row['break_even_ic'], 3)} |")
     return "\n".join(lines)
 
 
@@ -148,18 +160,25 @@ def build(result, meta):
         row = spans[key]
         return f"{row['first'][:10]} -> {row['last'][:10]} ({row['bars']} bars)"
 
+    cost_basis = d3["net_r"]["by_instrument"]["EURUSD"]["model"]["cost_basis"]
     return f"""# Result: a supervised model we train ourselves, on inputs a candle window cannot carry
 
 Rules, features, folds, thresholds and pass bars are fixed in
 `docs/OWN_MODEL_PREREGISTRATION.md`, committed before the first training run. This file
 reports what they measured and what each measurement can and cannot say.
 
-**The plain sentence: this is not worth continuing.** The hourly frame carries a small,
-real signal - an IC of about 0.02, none of it from the close-to-open gap - and it is worth
-roughly 0.011R of edge per trade against 0.030R-0.066R of measured cost on four of the five
-instruments. The daily frame's headline IC of 0.44 (1 day) and 0.21 (3 days) is not a
-forecast at all: it is this free feed's daily bars, whose high and low span a day the bar's
-own close does not, and it disappears the moment the entry is a price anyone could trade.
+**The plain sentence: this is not worth continuing.** The hourly frame carries a small, real
+signal - an IC of {num(h1['ic']['pooled']['model']['ic'])}, which beats the naive
+sign-of-last-return baseline by {num(h1['ic_delta_vs_sign_last']['delta'])} with a
+week-clustered interval that excludes zero - and it is worth about 0.011R of edge per trade
+against a break-even IC of 0.055-0.119 on four of the five instruments. The daily frame's
+headline IC of {num(d1['ic']['pooled']['model']['ic'])} (1 day) and
+{num(d3['ic']['pooled']['model']['ic'])} (3 days) is not a forecast at all: it is this free
+feed's daily FX bars, whose high and low span a day the bar's own close does not. With the
+entry moved to a price anyone could trade, the 3-day result is
+{num(d3['diagnostic_entry_next_open']['pooled']['net_r_entry_next_open']['mean'])}R
+(95% CI {ci(d3['diagnostic_entry_next_open']['pooled']['net_r_entry_next_open'])}), which is
+zero and slightly the wrong side of it.
 
 ## 1. Where the data actually came from, and how far back it really goes
 
@@ -205,25 +224,35 @@ to the horizon).
 ## 3. The information coefficient, at the three horizons
 
 Headline cells as fixed: 1 hour on the hourly frame, 1 day and 3 days on the daily frame.
+Every interval is Fisher-z on the non-overlapping sample; the paired delta below each table
+is a week-clustered bootstrap, because two hours in the same week are not independent
+observations and a plain interval would claim a precision the data does not have.
 
 ### 1 hour (hourly frame)
 
 {ic_table(h1['ic'])}
 
+{delta_line(h1)}
+
 ### 1 day (daily frame)
 
 {ic_table(d1['ic'])}
 
+{delta_line(d1)}
+
 ### 3 days (daily frame)
 
 {ic_table(d3['ic'])}
+
+{delta_line(d3)}
 
 ### The naive baselines, beside every number
 
 Predicting zero carries no information by construction, so its IC is undefined and reported
 as zero rather than computed: a constant series has no rank variation, and calling it 0.00
 is the honest statement that it knows nothing. The measurable baseline is the sign of the
-last return.
+last return, and it loses money on this sample at every horizon, which is itself the useful
+finding: naive momentum is not the thing to beat here, and beating it is a low bar.
 
 **1 hour:**
 
@@ -237,23 +266,30 @@ last return.
 
 {baseline_table(d3['ic'])}
 
-The model beats both baselines on every frame at every horizon. On the daily frame that
-turns out to mean nothing, for the reason in section 6.
+The model beats the measurable baseline on every frame at every horizon, and the paired
+deltas say so with clustered intervals. On the daily frame that turns out to mean nothing,
+for the reason in section 6.
 
 ## 4. Net R at 3 days, beside the cost
 
 Entry at the close of the decision bar, exit three daily bars later, stop at 1.5 x ATR14 of
-the 3-day frame, cost charged in R from the project's own measured broker spread per
-instrument (`docs/HORIZON_ALLIN_COST_STUDY_RESULT.md` section 1). Swap is not observable
-offline and is excluded and named: the study's own break-even is 0.0368% of notional per
-night (median instrument), so a swap above that would make these numbers worse.
+the 3-day frame. The cost is the project's own all-in arithmetic
+(`backend/all_in_cost.py`, `cost_per_r`), priced against the stop the trade would actually
+place, from the measured broker spread per instrument
+(`docs/HORIZON_ALLIN_COST_STUDY_RESULT.md` section 1). Its basis travels with the number:
+`{cost_basis['basis']}`, observed `{', '.join(cost_basis['observed_components'])}`, missing
+`{', '.join(cost_basis['missing_components'])}`. Commission, swap and slippage cannot be
+observed before a trade exists, so they are named and not zeroed. The study's own break-even
+for a 3-day hold is 0.0368% of notional per night (median instrument), so a swap above that
+would make these net numbers worse, never better.
 
 {net_r_table(d3['net_r'])}
 
-Pooled: **+{num(d3['net_r']['pooled']['model']['mean'])[1:]}R** over {d3['net_r']['pooled']['model']['n']}
-trades, 95% CI {ci(d3['net_r']['pooled']['model'])}, t = {d3['net_r']['pooled']['model']['t']}.
-The sign-of-last-return baseline earns {num(d3['net_r']['pooled']['sign_last']['mean'])}R, and
-predicting zero earns exactly zero because it takes no position.
+Pooled: **{num(d3['net_r']['pooled']['model']['mean'])}R** over
+{d3['net_r']['pooled']['model']['n']} trades, week-clustered 95% CI
+{ci(d3['net_r']['pooled']['model_clustered'])}, against a
+sign-of-last-return baseline of {num(d3['net_r']['pooled']['sign_last']['mean'])}R and a
+predict-zero baseline of exactly zero (it takes no position).
 
 A +0.07R edge per three-day trade, in the most liquid currency pairs in the world, over
 8,241 trades, is not a number to believe. Section 6 is why it is not one.
@@ -281,10 +317,12 @@ and repeats the net R with the entry at the next bar's open.
 
 The whole of the daily-frame information is in the gap. The part a trader can take is
 {num(d1['diagnostic_entry_next_open']['pooled']['ic_vs_session']['ic'])} at one day and
-{num(d3['diagnostic_entry_next_open']['pooled']['ic_vs_session']['ic'])} at three days, and the
-3-day net R with a tradeable entry is
+{num(d3['diagnostic_entry_next_open']['pooled']['ic_vs_session']['ic'])} at three days, and
+the 3-day net R with a tradeable entry is
 {num(d3['diagnostic_entry_next_open']['pooled']['net_r_entry_next_open']['mean'])}R
-(95% CI {ci(d3['diagnostic_entry_next_open']['pooled']['net_r_entry_next_open'])}).
+(95% CI {ci(d3['diagnostic_entry_next_open']['pooled']['net_r_entry_next_open'])}), and
+{'none' if not any((cell['net_r_entry_next_open'] or {}).get('mean', 0) > 0 for cell in d3['diagnostic_entry_next_open']['by_instrument'].values()) else str(sum(1 for cell in d3['diagnostic_entry_next_open']['by_instrument'].values() if (cell['net_r_entry_next_open'] or {}).get('mean', 0) > 0))}
+of the five instruments positive.
 
 The hourly frame is the opposite: its gap carries
 {num(h1['diagnostic_entry_next_open']['pooled']['ic_vs_gap']['ic'])} and its tradeable part
@@ -294,7 +332,8 @@ signal is real and not a bar artefact.
 ## 6. Why the daily frame cannot answer the question on this feed
 
 The daily FX bars in this feed are internally inconsistent. On EURUSD, comparing the daily
-series with the hourly series from the same endpoint over the 800 overlapping days:
+series with the hourly series from the same endpoint over the 800 overlapping days
+(`python3 research/own_model_bar_check.py --data /tmp/tsl --instrument EURUSD`):
 
 | Comparison | Mean absolute difference |
 | --- | --- |
@@ -312,12 +351,12 @@ That is fatal for this test in two ways. A feature built from the decision bar's
 `close_location`, `body_atr`, `range_atr`, the current bar's contribution to ATR14 - is
 reading a day that the target also covers, so it is a lookahead, not a forecast. And the
 "gap" it leaves is not an overnight move in a market that trades continuously: it is the
-rest of the day arriving late. The coefficient table shows exactly that:
+rest of the day arriving late. The close-to-open move runs monotonically from +40.7 bp in the
+lowest decile of `close_location` to -45.4 bp in the highest, on weekday transitions only,
+which is a stale price being corrected, not a market moving. The coefficient table shows the
+model found exactly that:
 
 {coefficient_table(d3['mean_coefficients'])}
-
-`close_location` dominates, and it is the feature that says where a stale opening price sat
-inside a range that had not happened yet.
 
 Gold is the control that makes this unambiguous. Its daily bars are an exchange/futures
 series, not the FX convention, and its registered daily IC is
@@ -337,27 +376,37 @@ The hourly frame is measurable and it has a small signal. The question is whethe
 the hourly cost, which is the worst cost per R in the project's own record. For a trade in
 the direction of the prediction, the expected return in R is about IC x sd(return in R),
 with the stop at 1.5 x ATR14 as the app sizes it; that is an upper bound on what a sign rule
-captures.
+captures. The break-even IC is the cost divided by the same sd: the IC a model would need
+before the trade is worth taking.
 
 {edge_table(h1['hourly_edge_arithmetic'])}
 
-Four of the five instruments are short of their own cost by a factor of two to six. Gold is
-the one cell where the arithmetic comes out marginally positive (0.012R against 0.010R), and
-that margin is smaller than the uncertainty on the IC it comes from. This is arithmetic on
+Four of the five instruments are short of their own break-even IC by a factor of two to
+five. Gold is the one cell where the measured IC clears it, and the margin (0.026 against
+0.021) is smaller than the uncertainty on the IC it comes from. This is arithmetic on
 measured inputs, not a backtest, and it does not say a strategy would earn anything.
 
-## 8. Against the pass bar, fixed before the run
+## 8. Against the pass bar
+
+The bar was frozen in the pre-registration as: (A) a 3-day IC with a CI lower bound above
+zero and above the naive baseline, (B) a 3-day net R above zero with a CI lower bound above
+zero and at least two of five instruments positive, (C) beating `chronos_3_mini` on the same
+measurement. **On 2026-12-20 the downloaded engine was withdrawn from the server, so C was
+withdrawn by the person who set it; the bar applied here is A and B only.** The frozen text
+is left in the pre-registration unchanged.
 
 | Bar | Result |
 | --- | --- |
-| A. Pooled 3-day IC, 95% CI lower bound above zero, and above the sign-of-last-return baseline | Passes on the registered measurement ({num(d3['ic']['pooled']['model']['ic'])} against {num(d3['ic']['pooled']['sign_last']['ic'])}) and is **invalid**: the information is the feed, not the future (section 6). With a tradeable entry the 3-day IC is {num(d3['diagnostic_entry_next_open']['pooled']['ic_vs_session']['ic'])}. |
-| B. Pooled net R at 3 days above zero, CI lower bound above zero, two of five instruments positive | Passes on the registered measurement (+{num(d3['net_r']['pooled']['model']['mean'])[1:]}R, all five positive) and is **invalid** for the same reason. With the entry at the next bar's open: {num(d3['diagnostic_entry_next_open']['pooled']['net_r_entry_next_open']['mean'])}R, 95% CI {ci(d3['diagnostic_entry_next_open']['pooled']['net_r_entry_next_open'])}, zero of five instruments positive. |
-| C. Beats `chronos_3_mini` on the same IC measurement, same instruments, same dates | **Unmeasured.** The engine needs a 1.07 GB checkpoint and about 42 s of CPU per inference; it cannot run in this environment, and the project's IC path for it is built but unrun (`docs/HORIZON_ALLIN_COST_STUDY_RESULT.md` section 3). Nothing here replaces it. |
+| A. 3-day IC, CI lower bound above zero, and above the sign-of-last-return baseline | Passes on the registered measurement ({num(d3['ic']['pooled']['model']['ic'])}, paired delta {num(d3['ic_delta_vs_sign_last']['delta'])} with clustered CI {ci(d3['ic_delta_vs_sign_last'])}) and is **invalid**: the information is the feed, not the future (section 6). With a tradeable entry the 3-day IC is {num(d3['diagnostic_entry_next_open']['pooled']['ic_vs_session']['ic'])}. |
+| B. 3-day net R above zero, CI lower bound above zero, two of five instruments positive | Passes on the registered measurement ({num(d3['net_r']['pooled']['model']['mean'])}R, all five positive) and is **invalid** for the same reason. With the entry at the next bar's open: {num(d3['diagnostic_entry_next_open']['pooled']['net_r_entry_next_open']['mean'])}R, 95% CI {ci(d3['diagnostic_entry_next_open']['pooled']['net_r_entry_next_open'])}, {'none' if not any((cell['net_r_entry_next_open'] or {}).get('mean', 0) > 0 for cell in d3['diagnostic_entry_next_open']['by_instrument'].values()) else str(sum(1 for cell in d3['diagnostic_entry_next_open']['by_instrument'].values() if (cell['net_r_entry_next_open'] or {}).get('mean', 0) > 0))} of the five instruments positive. |
 | Sample floor: 1,000 pooled and 150 per instrument at 3 days | Met: {d3['sample_count']} pooled, {min(cell['model']['n'] for cell in d3['ic']['by_instrument'].values())} at the smallest instrument. |
+
+Both measurements fail once the feed is taken out of the way. A pass that depends on a data
+artefact is not a pass.
 
 ## 9. What was done after the first run, and why
 
-Three things changed after the registered numbers first existed. All three are recorded here
+Four things changed after the registered numbers first existed. All four are recorded here
 rather than quietly folded in.
 
 1. **A fold-calendar bug.** The first pass built the fold axis from the union of all five
@@ -367,12 +416,20 @@ rather than quietly folded in.
    what the pre-registration says. The IC magnitudes moved by about 0.02 and the conclusion
    did not.
 2. **The gap/session decomposition of section 5**, added to locate an implausible number.
-3. **The hourly edge arithmetic of section 7**, which is the only way to say whether the one
-   surviving number matters.
+3. **The hourly edge arithmetic and break-even IC of section 7**, which is the only way to
+   say whether the one surviving number matters.
+4. **Week-clustered bootstrap intervals** for the paired baseline deltas and for the net R,
+   adapted from the swap kit's `paired_delta`. The plain intervals are still in the JSON
+   (`mean_interval`) and the clustered ones are what the tables report.
 
 No feature was added, removed or re-encoded. No alpha was searched: `alpha = 10.0` was fixed
 in the pre-registration and one value was run. No window or block size was changed after
 seeing a score. The post-hoc panels are reported as post-hoc.
+
+`research/forecast_ic.py` and `backend/all_in_cost.py` are copied verbatim from
+`research/horizon-allin-cost-gates` rather than reimplemented, so the IC and the cost are the
+project's own definitions; both copies are byte-identical to that branch and collapse to
+no-ops when it merges.
 
 ## 10. What would change the answer
 
@@ -380,11 +437,11 @@ seeing a score. The post-hoc panels are reported as post-hoc.
   range window. The hourly feed here is consistent, so daily bars aggregated from it would be
   too; that gives about 700 days of history, which is thin but honest, and it is the one
   measurement this run could not take.
-* `chronos_3_mini`'s IC on the same instruments and dates, on the server that can load it.
-  Without that number, bar C cannot be answered by anyone, and the pretrained engine keeps
-  its place by default.
-* A cost structure below about 0.01R per trade at the hourly horizon, which no broker in this
-  project's record offers.
+* An hourly cost structure below about 0.01R per trade, which is the only thing that would
+  make a 0.02 IC worth trading. No broker in this project's record offers it.
+* A feature set that raises the hourly IC by a factor of two or three without adding a
+  parameter for every observation. That is a different piece of research, and this run gives
+  no reason to expect it.
 """
 
 

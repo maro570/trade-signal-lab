@@ -39,6 +39,7 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backend"))
 
+from backend.all_in_cost import cost_per_r, describe_all_in  # noqa: E402
 from research import own_model_data as data  # noqa: E402
 from research.forecast_ic import information_coefficient  # noqa: E402
 
@@ -60,6 +61,9 @@ ATR_PERIOD = 14
 SPREAD_PCT = {"EURUSD": 0.00485, "GBPUSD": 0.00483, "USDJPY": 0.00803,
               "AUDUSD": 0.01468, "XAUUSD": 0.00648}
 Z95 = 1.959964
+WEEK_SECONDS = 7 * 24 * 3600
+BOOTSTRAP_REPS = 1000
+BOOTSTRAP_SEED = 42
 # The 1h cost per R the project measured on the broker's own feed
 # (docs/MOMENTUM_1H_RESULT.md, tabulated in docs/HORIZON_ALLIN_COST_STUDY_RESULT.md).
 MEASURED_1H_COST_PER_R = {"EURUSD": 0.0310, "GBPUSD": 0.0300, "USDJPY": 0.0344,
@@ -176,6 +180,98 @@ def stride_sample(predictions, horizon):
     return out
 
 
+def _ranks(values):
+    """Average ranks, so ties (a sign baseline has three values) do not depend on order."""
+    order = np.argsort(values, kind="mergesort")
+    ordered = values[order]
+    unique, inverse, counts = np.unique(ordered, return_inverse=True, return_counts=True)
+    ends = np.cumsum(counts)
+    starts = ends - counts
+    average = (starts + ends + 1) / 2.0
+    ranks = np.empty(len(values), dtype=float)
+    ranks[order] = average[inverse]
+    return ranks
+
+
+def _spearman(values_x, values_y):
+    rank_x, rank_y = _ranks(values_x), _ranks(values_y)
+    if rank_x.std() == 0 or rank_y.std() == 0:
+        return None
+    return float(np.corrcoef(rank_x, rank_y)[0, 1])
+
+
+def _cluster_draw(weeks, rng):
+    """Row indices for one week-clustered bootstrap draw.
+
+    Origins in the same week are not independent, so the week is the resampling unit and a
+    drawn week brings all of its rows with it. `np.repeat` keeps this O(rows) per draw.
+    """
+    unique, inverse = np.unique(weeks, return_inverse=True)
+    drawn = rng.integers(0, len(unique), size=len(unique))
+    multiplicity = np.bincount(drawn, minlength=len(unique))[inverse]
+    return np.repeat(np.arange(len(weeks)), multiplicity)
+
+
+def clustered_mean(values, weeks, reps=BOOTSTRAP_REPS, seed=BOOTSTRAP_SEED):
+    """Mean of `values` with a 95% interval from a week-clustered bootstrap."""
+    if len(values) < 2:
+        return {"n": int(len(values)), "mean": (float(values[0]) if len(values) else None),
+                "ci_low": None, "ci_high": None}
+    rng = np.random.default_rng(seed)
+    draws = []
+    for _ in range(reps):
+        index = _cluster_draw(weeks, rng)
+        if len(index) > 1:
+            draws.append(float(values[index].mean()))
+    draws.sort()
+    return {"n": int(len(values)), "mean": round(float(values.mean()), 6),
+            "ci_low": round(draws[int(0.025 * (len(draws) - 1))], 6) if draws else None,
+            "ci_high": round(draws[int(0.975 * (len(draws) - 1))], 6) if draws else None,
+            "weeks": int(len(np.unique(weeks))), "reps": len(draws),
+            "basis": "week_clustered_bootstrap"}
+
+
+def ic_delta_vs_sign_last(sampled, reps=BOOTSTRAP_REPS, seed=BOOTSTRAP_SEED):
+    """Model IC minus the sign-of-last-return baseline IC, on identical origins.
+
+    Paired, and clustered by week for the same reason the swap kit's benchmark is: an hour is
+    not independent of the hour before it, and a plain interval would report a precision the
+    data does not have.
+    """
+    predictions, baseline, realised, weeks = [], [], [], []
+    for symbol, series in sorted(sampled.items()):
+        for row in series:
+            predictions.append(row["prediction"])
+            baseline.append(1.0 if row["ret_1"] > 0 else (-1.0 if row["ret_1"] < 0 else 0.0))
+            realised.append(row["fwd_ret"])
+            weeks.append(row["t"] // WEEK_SECONDS)
+    predictions = np.asarray(predictions, dtype=float)
+    baseline = np.asarray(baseline, dtype=float)
+    realised = np.asarray(realised, dtype=float)
+    weeks = np.asarray(weeks, dtype=np.int64)
+    model_ic = _spearman(predictions, realised)
+    baseline_ic = _spearman(baseline, realised)
+    if model_ic is None or baseline_ic is None:
+        return {"status": "degenerate_series", "n": int(len(predictions))}
+    rng = np.random.default_rng(seed)
+    draws = []
+    for _ in range(reps):
+        index = _cluster_draw(weeks, rng)
+        if len(index) < 30:
+            continue
+        model_draw = _spearman(predictions[index], realised[index])
+        baseline_draw = _spearman(baseline[index], realised[index])
+        if model_draw is not None and baseline_draw is not None:
+            draws.append(model_draw - baseline_draw)
+    draws.sort()
+    return {"n": int(len(predictions)), "weeks": int(len(np.unique(weeks))),
+            "model_ic": round(model_ic, 5), "baseline_ic": round(baseline_ic, 5),
+            "delta": round(model_ic - baseline_ic, 5),
+            "ci_low": round(draws[int(0.025 * (len(draws) - 1))], 5) if draws else None,
+            "ci_high": round(draws[int(0.975 * (len(draws) - 1))], 5) if draws else None,
+            "reps": len(draws), "basis": "paired_week_clustered_bootstrap"}
+
+
 def mean_interval(values, z=Z95):
     if len(values) < 2:
         return {"n": len(values), "mean": (values[0] if values else None),
@@ -218,7 +314,7 @@ def ic_panel(sampled, minimum_samples=30):
 def net_r_panel(bars, sampled, horizon):
     """Net R after the project's own measured spread, on the same non-overlapping sample."""
     panels = {}
-    pooled = {"model": [], "sign_last": []}
+    pooled = {"model": [], "sign_last": [], "weeks": []}
     for symbol, series in sorted(sampled.items()):
         series_bars = bars[symbol]
         position_of = {bar["t"]: position for position, bar in enumerate(series_bars)}
@@ -242,19 +338,31 @@ def net_r_panel(bars, sampled, horizon):
                 continue
             exit_close = series_bars[future]["c"]
             stop = STOP_ATR * atr3
-            atr3_pct = atr3 / blocks[block]["c"] * 100.0
-            cost_r = SPREAD_PCT[symbol] / (STOP_ATR * atr3_pct)
             for label, direction, bucket in (
                     ("model", 1.0 if row["prediction"] > 0 else (-1.0 if row["prediction"] < 0 else 0.0), model_r),
                     ("sign_last", 1.0 if row["ret_1"] > 0 else (-1.0 if row["ret_1"] < 0 else 0.0), sign_r)):
                 if direction == 0:
                     continue
+                # The project's own arithmetic, from backend/all_in_cost.py: the cost as a
+                # fraction of the risk the trade is taking, priced against the stop it would
+                # actually place. Only the spread is observable before a trade exists; the
+                # other components are named as missing rather than zeroed.
+                stop_price = entry - stop if direction > 0 else entry + stop
+                cost = cost_per_r(SPREAD_PCT[symbol], entry, stop_price)
+                if cost is None:
+                    continue
                 gross = direction * (exit_close - entry) / stop
-                bucket.append({"gross_r": gross, "cost_r": cost_r, "net_r": gross - cost_r})
+                bucket.append({"gross_r": gross, "cost_r": cost, "net_r": gross - cost,
+                               "t": row["t"]})
+        cost_basis = describe_all_in(spread_pct=SPREAD_PCT[symbol])
         panels[symbol] = {
             "model": {**mean_interval([row["net_r"] for row in model_r]),
                       "gross_r": mean_interval([row["gross_r"] for row in model_r]),
-                      "cost_r": mean_interval([row["cost_r"] for row in model_r])},
+                      "cost_r": mean_interval([row["cost_r"] for row in model_r]),
+                      "clustered": clustered_mean(
+                          np.asarray([row["net_r"] for row in model_r]),
+                          np.asarray([row["t"] // WEEK_SECONDS for row in model_r])) if model_r else None,
+                      "cost_basis": cost_basis},
             "sign_last": {**mean_interval([row["net_r"] for row in sign_r]),
                           "gross_r": mean_interval([row["gross_r"] for row in sign_r]),
                           "cost_r": mean_interval([row["cost_r"] for row in sign_r])},
@@ -263,10 +371,17 @@ def net_r_panel(bars, sampled, horizon):
         }
         pooled["model"].extend(row["net_r"] for row in model_r)
         pooled["sign_last"].extend(row["net_r"] for row in sign_r)
+        pooled["weeks"].extend(row["t"] // WEEK_SECONDS for row in model_r)
     return {"by_instrument": panels,
             "pooled": {"model": mean_interval(pooled["model"]),
+                       "model_clustered": clustered_mean(
+                           np.asarray(pooled["model"]), np.asarray(pooled["weeks"]))
+                       if pooled["model"] else None,
                        "sign_last": mean_interval(pooled["sign_last"]),
-                       "zero": {"mean": 0.0, "note": "no position is taken"}}}
+                       "zero": {"mean": 0.0, "note": "no position is taken"},
+                       "cost_basis": describe_all_in(spread_pct=max(SPREAD_PCT.values())),
+                       "cost_basis_note": "per-instrument spread; the pooled row shows the "
+                                          "widest spread in the set as its basis"}}
 
 
 def diagnostic_panel(bars, sampled, horizon):
@@ -307,11 +422,12 @@ def diagnostic_panel(bars, sampled, horizon):
             block = index // 3 - 1
             if horizon == 3 and ATR_PERIOD - 1 <= block < len(atr_blocks) and atr_blocks[block]:
                 atr3 = atr_blocks[block]
-                atr3_pct = atr3 / blocks[block]["c"] * 100.0
-                cost_r = SPREAD_PCT[symbol] / (STOP_ATR * atr3_pct)
                 direction = 1.0 if row["prediction"] > 0 else (-1.0 if row["prediction"] < 0 else 0.0)
                 if direction:
-                    net_r.append(direction * (exit_close - entry_next) / (STOP_ATR * atr3) - cost_r)
+                    stop_price = entry_next - STOP_ATR * atr3 if direction > 0 else entry_next + STOP_ATR * atr3
+                    cost = cost_per_r(SPREAD_PCT[symbol], entry_next, stop_price)
+                    if cost is not None:
+                        net_r.append(direction * (exit_close - entry_next) / (STOP_ATR * atr3) - cost)
         panels[symbol] = {
             "n": len(gap_pairs),
             "ic_vs_gap": information_coefficient(gap_pairs, 30),
@@ -386,6 +502,7 @@ def main(argv=None):
                 "ic": ic_panel(sampled),
                 "mean_coefficients": dict(zip(feature_names, run["mean_coefficients"])),
                 "prediction_sd": round(float(np.std([row["prediction"] for row in run["predictions"]])), 6),
+                "ic_delta_vs_sign_last": ic_delta_vs_sign_last(sampled),
             }
             if horizon == 3:
                 result["frames"][frame][key]["net_r"] = net_r_panel(bars, sampled, horizon)
@@ -400,6 +517,8 @@ def main(argv=None):
                     cell["expected_r_per_trade"] = (round(ic * cell["sd_return_r"], 5)
                                                     if ic is not None else None)
                     cell["measured_cost_per_r_1h"] = MEASURED_1H_COST_PER_R[symbol]
+                    cell["break_even_ic"] = (round(MEASURED_1H_COST_PER_R[symbol] / cell["sd_return_r"], 4)
+                                             if cell["sd_return_r"] else None)
                 result["frames"][frame][key]["hourly_edge_arithmetic"] = arithmetic
     with open(args.out, "w", encoding="utf-8") as handle:
         json.dump(result, handle, indent=2, sort_keys=True)
