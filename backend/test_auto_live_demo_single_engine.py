@@ -115,3 +115,32 @@ def test_single_engine_consensus_needs_engine_and_strategy_agreement():
     unapproved_regime = main._demo_single_engine_consensus(
         engine, {"direction": "BUY", "market_regime": "volatile"}, "chronos_2")
     assert unapproved_regime["direction"] == "WAIT"
+
+
+def test_demo_switch_accepts_a_demo_only_engine_for_demo_and_never_for_real(monkeypatch):
+    """An engine that cannot fit the ensemble pass may still drive Demo alone."""
+    import eight_engine_runtime
+
+    assert eight_engine_runtime.DEMO_ONLY_ENGINE_IDS, "no demo-only engine is registered"
+    engine_id = eight_engine_runtime.DEMO_ONLY_ENGINE_IDS[0]
+    _demo_ready_env(monkeypatch)
+    monkeypatch.setenv("LIVE_AUTO_DEMO_SINGLE_ENGINE", "true")
+    monkeypatch.setenv("LIVE_AUTO_DEMO_ENGINE", engine_id)
+    _registry_not_ready(monkeypatch)
+    assert main._demo_single_engine_allowed("demo") == engine_id
+    assert main._auto_live_flags("demo") is None
+    assert main._demo_single_engine_allowed("real") is None
+
+
+def test_a_demo_only_engine_cannot_enter_the_ensemble_by_any_route():
+    """The approved eight, the capacity set and the fusion inventory stay one invariant."""
+    import decision_fusion
+    import eight_engine_runtime
+    from engine_capacity import CAPACITY_ENGINE_IDS, capacity_subset
+
+    for engine_id in eight_engine_runtime.DEMO_ONLY_ENGINE_IDS:
+        assert engine_id not in eight_engine_runtime.ENGINE_IDS
+        assert engine_id not in decision_fusion.APPROVED_ENGINE_IDS
+        assert engine_id not in CAPACITY_ENGINE_IDS
+        assert engine_id not in capacity_subset([engine_id, *CAPACITY_ENGINE_IDS])
+        assert eight_engine_runtime.engine_peak_rss_mb(engine_id) > 0

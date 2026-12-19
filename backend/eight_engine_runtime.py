@@ -53,6 +53,23 @@ ENGINE_PEAK_RSS_MB = {
     # one process, one load, 1036 MB peak RSS on 512 real EURUSD candles.
     "flowstate_r1": 1036,
 }
+# Engines approved to drive the Demo-only single-engine path on their own, and nothing
+# else. They are deliberately outside ENGINE_SPECS: the approved eight, the capacity set
+# and the fusion inventory are one invariant, and an engine listed here cannot enter any
+# of them through a stored config row. The Demo path runs exactly one engine with no
+# ensemble, which is why an engine that cannot fit the pass can still be approved here.
+DEMO_ONLY_ENGINE_SPECS = (
+    ("chronos_3_mini", "chronos3", "chronos-3-mini"),
+)
+DEMO_ONLY_ENGINE_IDS = tuple(row[0] for row in DEMO_ONLY_ENGINE_SPECS)
+# Measured 2026-12-19 in the deployed container on 512 real EURUSD 5m candles, run
+# alone through the same adapter the worker uses: 1075 MB and 1074 MB peak RSS on two
+# runs, 42 s each. It cannot join the ensemble pass - the guard needs 450 MB free beside
+# the API, and 1075 leaves 336 - which is the only reason it is here and not in the
+# table above. Chronos-2, the engine this slot runs today, measures 1244 MB.
+DEMO_ONLY_ENGINE_PEAK_RSS_MB = {
+    "chronos_3_mini": 1075,
+}
 _ENSEMBLE_LOCK = threading.Lock()
 _LOGGER = logging.getLogger(__name__)
 # Written and failed counts exist so an absent memory record can be told apart
@@ -108,9 +125,16 @@ def engine_memory_reserve_mb() -> int:
     return max(128, int(os.getenv("TSL_ENGINE_MEMORY_RESERVE_MB", "200")))
 
 
+def engine_peak_rss_mb(engine_id: str) -> int:
+    """The measured peak for an engine, approved or Demo-only."""
+    if engine_id in ENGINE_PEAK_RSS_MB:
+        return ENGINE_PEAK_RSS_MB[engine_id]
+    return DEMO_ONLY_ENGINE_PEAK_RSS_MB[engine_id]
+
+
 def engine_memory_requirement_mb(engine_id: str) -> int:
     """Measured peak for this engine plus that reserve."""
-    return ENGINE_PEAK_RSS_MB[engine_id] + engine_memory_reserve_mb()
+    return engine_peak_rss_mb(engine_id) + engine_memory_reserve_mb()
 
 
 def engine_memory_floor_mb() -> int:
@@ -176,7 +200,7 @@ def memory_record_status() -> dict[str, Any]:
 
 def run_engine_forecast(engine_id: str, candles: list[Any], timeframe: str,
                         prediction_length: int = 3, timeout_seconds: int = 240) -> dict[str, Any]:
-    if engine_id not in ENGINE_IDS:
+    if engine_id not in ENGINE_IDS and engine_id not in DEMO_ONLY_ENGINE_IDS:
         raise ValueError("unknown_engine_id")
     if timeframe not in TIMEFRAMES:
         raise ValueError("unsupported_timeframe")
@@ -191,7 +215,9 @@ def run_engine_forecast(engine_id: str, candles: list[Any], timeframe: str,
             "recorded_at": datetime.now(timezone.utc).isoformat(),
         })
         raise RuntimeError(blocked)
-    spec = next(item for item in ENGINE_SPECS if item[0] == engine_id)
+    spec = next((item for item in ENGINE_SPECS if item[0] == engine_id), None)
+    if spec is None:
+        spec = next(item for item in DEMO_ONLY_ENGINE_SPECS if item[0] == engine_id)
     python = ENV_ROOT / spec[1] / "bin" / "python"
     checkpoint = MODEL_ROOT / spec[2]
     if not python.is_file():
@@ -309,7 +335,7 @@ def run_engine_forecast(engine_id: str, candles: list[Any], timeframe: str,
         "memory_budget": {
             "headroom_before_mb": available_mb,
             "min_headroom_during_mb": lowest["available_mb"],
-            "observed_peak_rss_mb": ENGINE_PEAK_RSS_MB[engine_id],
+            "observed_peak_rss_mb": engine_peak_rss_mb(engine_id),
             "measured_peak_rss_mb": measured_peak_mb,
             "reserve_mb": engine_memory_reserve_mb(),
             "required_headroom_mb": required_mb,

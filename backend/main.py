@@ -2781,7 +2781,9 @@ def _demo_single_engine_allowed(account_mode: str) -> Optional[str]:
     batch. It never applies to Real: any mode other than demo gets None, so the
     ensemble requirement below still decides Real. It needs both
     LIVE_AUTO_DEMO_SINGLE_ENGINE=true and LIVE_AUTO_DEMO_ENGINE naming an engine
-    in the approved set; anything else leaves the ensemble gate in force.
+    the runtime can actually load: one of the approved eight, or one of the
+    Demo-only engines, which are approved for this path alone and cannot join the
+    ensemble. Anything else leaves the ensemble gate in force.
     """
     if account_mode != "demo":
         return None
@@ -2791,7 +2793,10 @@ def _demo_single_engine_allowed(account_mode: str) -> Optional[str]:
     if not engine_id:
         return None
     from decision_fusion import APPROVED_ENGINE_IDS
-    return engine_id if engine_id in APPROVED_ENGINE_IDS else None
+    from eight_engine_runtime import DEMO_ONLY_ENGINE_IDS
+    if engine_id in APPROVED_ENGINE_IDS or engine_id in DEMO_ONLY_ENGINE_IDS:
+        return engine_id
+    return None
 
 
 def _run_demo_single_engine(engine_id: str, candles: list, timeframe: str,

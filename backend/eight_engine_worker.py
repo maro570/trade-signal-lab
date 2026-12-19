@@ -103,6 +103,13 @@ def run(payload):
             quantiles, _ = pipeline.predict_quantiles(
                 inputs=[context], prediction_length=horizon, quantile_levels=[0.1, 0.5, 0.9])
         values = finite(quantiles[0, :, 1].detach().float().cpu().tolist(), horizon)
+    elif engine == "chronos_3_mini":
+        # Chronos-3's own adapter: it feeds the candle's open/high/low/volume as past
+        # covariates beside the close, which is the capability that separates it from
+        # the Bolt and Chronos-2 branches above.
+        from chronos3_research import run_chronos3_forecast
+        result = run_chronos3_forecast(candles, timeframe, horizon)
+        values = finite([row["median"] for row in result["forecast"]], horizon)
     elif engine == "chronos_2":
         from chronos2_research import run_chronos2_forecast
         result = run_chronos2_forecast(candles, timeframe, horizon)
