@@ -1,3 +1,0 @@
-# Clone https://github.com/shiyu-coder/Kronos and set KRONOS_REPO_PATH to that checkout.
-# Then install the official repository requirements.txt in the isolated model environment.
-# Its model.py is imported dynamically; no PyPI package named "kronos" is assumed.

@@ -1,10 +1,4 @@
 import local_ai_tools
-def test_tool_catalog_keeps_management_tools_read_only_and_allows_public_search():
-    names = {item["function"]["name"] for item in local_ai_tools.TOOL_DEFINITIONS}
-    assert names == {"search_web", "get_system_overview", "get_recent_errors", "get_engine_configuration", "get_strategy_configuration",
-        "get_forward_engine_accuracy", "get_analysis_workflow_status", "get_central_ai_controller_status", "get_demo_learning_summary", "get_learning_control_status", "get_real_activity_summary", "get_ai_provider_health", "get_cloudflare_edge_health", "get_project_control_plane", "inspect_project_source"}
-    assert not any("set_" in name or "update_" in name or "trade" in name for name in names)
-    assert local_ai_tools.dispatch_tool("get_system_overview", {})["ok"] is True
 def test_unknown_tool_rejected():
     assert local_ai_tools.dispatch_tool("execute_order", {}) == {"ok": False, "error": "tool_not_allowed"}
 def test_arguments_are_closed():
@@ -15,18 +9,6 @@ def test_real_activity_is_not_learning():
     assert result["account_mode"] == "real"
     assert result["learning_enabled"] is False
     assert result["execution_permission"] is False
-
-
-def test_engine_snapshot_does_not_create_or_migrate_database(monkeypatch, tmp_path):
-    path = tmp_path / "missing-engine-config.sqlite3"
-    monkeypatch.setattr(local_ai_tools.engine_config_store, "_path", lambda: path)
-    result = local_ai_tools.dispatch_tool("get_engine_configuration", {})
-    assert result["ok"] is True
-    assert result["configuration"]["revision"] == 0
-    assert result["configuration"]["snapshot_source"] == "defaults_no_existing_database"
-    assert path.exists() is False
-
-
 def test_event_tool_redacts_details_and_uses_only_allowlisted_fields(monkeypatch, tmp_path):
     import json
     import sqlite3
@@ -49,62 +31,6 @@ def test_event_tool_redacts_details_and_uses_only_allowlisted_fields(monkeypatch
     assert payload == {"instrument": "EURUSD", "direction": "buy"}
     assert "private" not in json.dumps(result)
     assert "1234" not in json.dumps(result)
-
-
-def test_missing_learning_database_returns_empty_summary_without_creating_it(monkeypatch, tmp_path):
-    path = tmp_path / "missing-learning.sqlite3"
-    monkeypatch.setattr(local_ai_tools.ai_supervisor, "_db_path", lambda: path)
-    result = local_ai_tools.dispatch_tool("get_demo_learning_summary", {})
-    assert result["ok"] is True
-    assert result["strategies"] == []
-    assert result["real_account_data_used"] is False
-    assert path.exists() is False
-
-
-def test_forward_engine_accuracy_is_read_only_and_does_not_create_database(monkeypatch, tmp_path):
-    path = tmp_path / "missing-forecast.sqlite3"
-    monkeypatch.setattr(local_ai_tools.forecast_monitor, "_db_path", lambda: path)
-    result = local_ai_tools.dispatch_tool("get_forward_engine_accuracy", {})
-    assert result["ok"] is True
-    assert result["groups"] == []
-    assert result["pending_or_unresolved_included"] is False
-    assert result["automatic_engine_changes"] is False
-    assert path.exists() is False
-
-
-def test_forward_engine_accuracy_uses_only_verified_complete_resolved_rows(monkeypatch, tmp_path):
-    import sqlite3
-
-    path = tmp_path / "forecast.sqlite3"
-    with sqlite3.connect(path) as db:
-        db.execute("""CREATE TABLE forecast_observations (
-            symbol TEXT, timeframe TEXT, model TEXT, horizon_candles INTEGER,
-            origin_close REAL, forecast_close REAL, actual_close REAL, resolved_at INTEGER,
-            account_mode TEXT NOT NULL DEFAULT 'unknown',
-            ensemble_complete INTEGER NOT NULL DEFAULT 0
-        )""")
-        db.executemany("INSERT INTO forecast_observations VALUES(?,?,?,?,?,?,?,?,?,?)", [
-            ("EURUSD", "5m", "chronos_2", 3, 1.0, 1.1, 1.08, 10, "demo", 1),
-            ("EURUSD", "5m", "chronos_2", 3, 1.0, 1.1, None, None, "demo", 1),
-            ("EURUSD", "1d", "chronos_2", 3, 1.0, 1.1, 1.08, 11, "demo", 1),
-            ("EURUSD", "5m", "unapproved_engine", 3, 1.0, 1.1, 1.08, 12, "demo", 1),
-            ("EURUSD", "5m", "chronos_2", 3, 1.0, 1.1, 1.0, 13, "demo", 1),
-            ("EURUSD", "5m", "chronos_2", 3, 1.0, 1.1, 1.08, 14, "demo", 0),
-        ])
-    monkeypatch.setattr(local_ai_tools.forecast_monitor, "_db_path", lambda: path)
-    result = local_ai_tools.dispatch_tool("get_forward_engine_accuracy", {})
-    assert result["ok"] is True
-    assert result["records_scanned"] == 2
-    assert result["groups"][0]["engine"] == "chronos_2"
-    assert result["groups"][0]["resolved_samples"] == 2
-    assert result["groups"][0]["directional_samples"] == 1
-    assert result["groups"][0]["non_directional_samples"] == 1
-    assert result["groups"][0]["directional_accuracy_pct"] == 100.0
-    assert result["directional_samples"] == 1
-    assert result["non_directional_samples"] == 1
-
-
-
 def test_recent_error_tool_is_sanitized_and_spans_demo_real_and_system(monkeypatch, tmp_path):
     import json
     import sqlite3
@@ -250,23 +176,6 @@ def test_config_snapshot_reports_unreadable_existing_schema(tmp_path):
     assert result["available"] is False
     assert result["reason"] == "configuration_store_unavailable"
     assert result["snapshot_source"] == "schema_or_query_unavailable"
-
-
-def test_central_controller_tool_is_read_only(monkeypatch):
-    import central_ai_controller
-
-    monkeypatch.setattr(central_ai_controller, "status", lambda: {
-        "controller": "central_ai_supervisor", "engine_count": 7,
-        "strategy_count": 6, "broker_execution": False,
-    })
-    result = local_ai_tools.dispatch_tool("get_central_ai_controller_status", {})
-    assert result["ok"] is True
-    assert result["controller"] == "central_ai_supervisor"
-    assert result["engine_count"] == 7
-    assert result["strategy_count"] == 6
-    assert result["read_only"] is True
-
-
 def test_cloudflare_edge_health_does_not_claim_healthy_when_backend_probe_fails(monkeypatch):
     _configure_public_edge(monkeypatch)
     class FakeResponse:

@@ -76,34 +76,25 @@ def health():
         "journal": _journal_health(),
         "last_reconciliation": _reconciliation_health(),
         "engine_memory_record": _public_memory_record_health(),
-        "demo_single_engine": _demo_single_engine_health(),
+        "engine": _engine_health(),
     }
 
 
-def _demo_single_engine_health() -> dict:
-    """Which engine the Demo-only single-engine path is set to run.
+def _engine_health() -> dict:
+    """Which engine this build runs, and whether it can actually run here.
 
-    The engine id is a setting, not a code fact: the same build runs chronos_2 or
-    chronos_3_mini depending on LIVE_AUTO_DEMO_ENGINE. A health read that did not say
-    which one is configured would not answer the first question anyone asks it after a
-    change. This reports the switch's answer and whether the runtime can load it; whether
-    the path is armed is a separate reading.
+    There is one engine now (chronos_3_mini), so this reports its availability rather
+    than a switch. A health read that could not say whether the engine is present would
+    not answer the first question anyone asks it after a change.
     """
     try:
-        from decision_fusion import APPROVED_ENGINE_IDS
-        from eight_engine_runtime import DEMO_ONLY_ENGINE_IDS
-        engine_id = os.getenv("LIVE_AUTO_DEMO_ENGINE", "").strip()
-        switch = os.getenv("LIVE_AUTO_DEMO_SINGLE_ENGINE", "false").strip().lower() == "true"
-        return {
-            "single_engine_switch": switch,
-            "engine_id": engine_id if switch else "",
-            "engine_loadable": bool(switch and engine_id and (
-                engine_id in APPROVED_ENGINE_IDS or engine_id in DEMO_ONLY_ENGINE_IDS)),
-            "demo_only_engine": bool(engine_id in DEMO_ONLY_ENGINE_IDS),
-        }
+        import engine_runtime
+        state = engine_runtime.availability()
+        return {"engine_id": state["engine_id"], "available": bool(state["available"]),
+                "missing": list(state.get("missing") or []),
+                "peak_rss_mb": state.get("peak_rss_mb")}
     except Exception:  # noqa: BLE001 - health must still answer
-        return {"single_engine_switch": False, "engine_id": "",
-                "engine_loadable": False, "demo_only_engine": False}
+        return {"engine_id": "", "available": False, "missing": ["engine_runtime_unavailable"]}
 
 
 def _public_memory_record_health() -> dict:
@@ -113,7 +104,7 @@ def _public_memory_record_health() -> dict:
     last error are internal detail and are served by the admin route instead.
     """
     try:
-        from eight_engine_runtime import memory_record_status
+        from engine_runtime import memory_record_status
         status = memory_record_status()
         return {"writing": status["written"] > 0, "healthy": bool(status["healthy"])}
     except Exception:  # noqa: BLE001 - health must still answer

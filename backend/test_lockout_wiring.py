@@ -39,9 +39,9 @@ def test_the_brake_blocks_after_three_stop_outs_and_names_the_rule():
 
 
 def test_the_wiring_calls_the_brake_before_a_candidate_is_emitted():
-    """The check is in the cycle, before the conviction gate and before the ledger record."""
+    """The check is in the cycle, before the candidate is emitted to the queue."""
     source = open(main.__file__, encoding="utf-8").read()
     brake = source.index("import loss_lockouts")
-    conviction_gate = source.index("if not conviction.passes(")
-    assert brake < conviction_gate
+    emission = source.index('pending_candidate=json.dumps(candidate')
+    assert brake < emission
     assert "entry_blocked_by_" in source

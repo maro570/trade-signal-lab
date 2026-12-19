@@ -1,149 +1,152 @@
+"""The decision policy is one engine: its direction, filtered by market regime.
+
+These tests pin the two things that matter after the eight-engine ensemble and the six
+strategy families were removed on 2026-12-20. One complete chronos_3_mini pass decides the
+direction, and anything else - a foreign engine id, two rows, an incomplete run - is
+refused rather than quietly degraded into WAIT with a plausible reason.
+"""
+import math
+
 import pytest
 
-from decision_fusion import fuse_research_decisions
-from engine_capacity import CAPACITY_ENGINE_IDS
+import decision_fusion as fusion
 
 
-def _engine(direction="BUY", complete=True, count=None, failures=None):
-    source = {"instrument": "EURUSD", "timeframe": "5m", "candle_timestamp": 1700000000,
-              "candle_count": 512, "config_revision": 3, "finished_at": "2026-12-14T18:00:00+00:00"}
-    engine_ids = CAPACITY_ENGINE_IDS
-    count = len(engine_ids) if count is None else count
-    return {
-        "complete": complete,
-        "engines_expected": len(engine_ids),
-        "engines_succeeded": count,
-        "minimum_active_engines": len(engine_ids),
-        "active_engine_ids": list(engine_ids),
-        "engines": [{"engine_id": engine_id, "source": dict(source)} for engine_id in engine_ids[:count]],
-        "source": source,
+def _report(**overrides):
+    row = {"engine_id": "chronos_3_mini", "return_pct": 0.12,
+           "forecast_close": [1.1, 1.11, 1.12]}
+    report = {
+        "engine_id": "chronos_3_mini",
+        "engine_count": 1,
+        "engines_expected": 1,
+        "engines_succeeded": 1,
+        "active_engine_ids": ["chronos_3_mini"],
+        "complete": True,
+        "engines": [row],
+        "failures": [],
+        "median_return_pct": 0.12,
+        "research_direction": "BUY",
         "live_eligible": False,
         "execution": "research_only_no_orders_sent",
-        "failures": failures or [],
-        "research_direction": direction,
     }
-
-def _strategy(direction="BUY", regime="trend"):
-    return {
-        "direction": direction,
-        "market_regime": regime,
-        "agreement_ratio": 0.8,
-        "score": 5,
-        "score_interpretation": "rule_confluence_points_not_probability",
-    }
+    report.update(overrides)
+    return report
 
 
-def test_fusion_emits_research_signal_only_when_every_capacity_engine_and_strategy_align():
-    result = fuse_research_decisions(_engine(), _strategy())
+def _context(regime="trend"):
+    return {"market_regime": regime, "atr": 0.0012, "atr_pct": 0.001, "reference_price": 1.1}
+
+
+def test_a_complete_single_engine_pass_carries_its_direction():
+    result = fusion.fuse_research_decisions(_report(), _context("trend"))
     assert result["direction"] == "BUY"
-    assert result["consensus_status"] == "aligned_research_signal"
+    assert result["engine_id"] == "chronos_3_mini"
+    assert result["engine_count"] == 1
+    assert result["blockers"] == []
     assert result["live_eligible"] is False
     assert result["execution"] == "research_only_no_orders_sent"
-    assert result["blockers"] == []
 
 
-def test_fusion_waits_when_engine_batch_is_incomplete():
-    result = fuse_research_decisions(
-        _engine(complete=False, count=7, failures=[{"engine_id": "tirex"}]),
-        _strategy(),
-    )
+def test_a_foreign_engine_is_refused_not_degraded():
+    report = _report(active_engine_ids=["chronos_2"])
+    result = fusion.fuse_research_decisions(report, _context())
     assert result["direction"] == "WAIT"
-    assert "eight_engine_batch_incomplete_or_invalid_inventory" in result["blockers"]
+    assert "single_engine_inventory_mismatch" in result["blockers"]
 
 
-def test_fusion_rejects_duplicate_or_unapproved_engine_inventory():
-    report = _engine()
-    report["engines"][-2]["engine_id"] = report["engines"][-1]["engine_id"]
-    result = fuse_research_decisions(report, _strategy())
+def test_an_unapproved_engine_row_is_refused():
+    row = {"engine_id": "kronos_mini", "return_pct": 0.2}
+    report = _report(engines=[row], active_engine_ids=["kronos_mini"])
+    result = fusion.fuse_research_decisions(report, _context())
     assert result["direction"] == "WAIT"
-    assert result["engine_inventory_valid"] is False
-
-    # A retired engine in the report is an invalid inventory, not a partial pass.
-    retired = _engine()
-    retired["engines"][-1]["engine_id"] = "sundial_base_128m"
-    retired_result = fuse_research_decisions(retired, _strategy())
-    assert retired_result["direction"] == "WAIT"
-    assert retired_result["engine_inventory_valid"] is False
+    assert "unapproved_engine_in_single_engine_report" in result["blockers"]
 
 
-def test_fusion_waits_when_directions_disagree():
-    result = fuse_research_decisions(_engine("BUY"), _strategy("SELL"))
+def test_two_engine_rows_are_refused():
+    rows = [{"engine_id": "chronos_3_mini"}, {"engine_id": "chronos_3_mini"}]
+    report = _report(engines=rows, engine_count=2, engines_succeeded=2,
+                     active_engine_ids=["chronos_3_mini"])
+    result = fusion.fuse_research_decisions(report, _context())
     assert result["direction"] == "WAIT"
-    assert "engine_strategy_direction_disagreement" in result["blockers"]
+    assert "single_engine_report_requires_exactly_one_engine_row" in result["blockers"]
 
 
-def test_fusion_waits_for_non_actionable_directions():
-    cases = [
-        ("WAIT", "BUY", "trend", "eight_engine_direction_not_actionable"),
-        ("BUY", "WAIT", "trend", "strategy_direction_not_actionable"),
-    ]
-    for engine_direction, strategy_direction, regime, expected_blocker in cases:
-        result = fuse_research_decisions(
-            _engine(engine_direction), _strategy(strategy_direction, regime)
-        )
-        assert result["direction"] == "WAIT"
-        assert result["live_eligible"] is False
-        assert expected_blocker in result["blockers"]
-
-
-def test_fusion_waits_for_unapproved_regimes():
-    for regime in ("high_volatility", "transition", "unknown", "unclassified"):
-        result = fuse_research_decisions(_engine(), _strategy("BUY", regime))
-        assert result["direction"] == "WAIT"
-        assert result["live_eligible"] is False
-        assert "market_regime_not_approved_for_research_consensus" in result["blockers"]
-
-
-
-def test_fusion_rejects_five_engine_subset_even_if_report_claims_complete():
-    selected = ["chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini", "toto_2_22m"]
-    report = {
-        "complete": True, "engines_expected": 5, "engines_succeeded": 5,
-        "minimum_active_engines": 5, "active_engine_ids": selected,
-        "engines": [{"engine_id": engine_id, "source": dict(_engine()["source"])} for engine_id in selected],
-        "source": _engine()["source"], "live_eligible": False,
-        "execution": "research_only_no_orders_sent",
-        "failures": [], "research_direction": "BUY",
-    }
-    result = fuse_research_decisions(report, _strategy())
+def test_an_incomplete_run_is_refused():
+    report = _report(complete=False, engines_succeeded=0, engines=[],
+                     active_engine_ids=["chronos_3_mini"])
+    result = fusion.fuse_research_decisions(report, _context())
     assert result["direction"] == "WAIT"
-    assert result["engine_count"] == 5
-    assert result["engine_inventory_valid"] is False
-    assert "eight_engine_batch_incomplete_or_invalid_inventory" in result["blockers"]
-    assert result["live_eligible"] is False
+    assert result["blockers"]
 
 
-def test_fusion_rejects_engine_subset_below_configured_minimum():
-    selected = ["chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini"]
-    report = {
-        "complete": False, "engines_expected": 4, "engines_succeeded": 0,
-        "minimum_active_engines": 5, "active_engine_ids": selected,
-        "engines": [], "source": _engine()["source"], "live_eligible": False,
-        "execution": "research_only_no_orders_sent",
-        "failures": [], "research_direction": "WAIT",
-    }
-    result = fuse_research_decisions(report, _strategy())
+def test_a_report_that_claims_execution_authority_is_refused():
+    report = _report(live_eligible=True)
+    result = fusion.fuse_research_decisions(report, _context())
     assert result["direction"] == "WAIT"
-    assert result["engine_inventory_valid"] is False
+    assert "engine_report_must_be_research_only" in result["blockers"]
 
 
-def test_fusion_rejects_missing_source_metadata_loudly():
-    report = _engine()
-    report.pop("source")
-    with pytest.raises(ValueError, match="source_metadata_required"):
-        fuse_research_decisions(report, _strategy())
-
-
-def test_fusion_waits_when_one_engine_used_a_different_candle_window():
-    report = _engine()
-    report["engines"][3]["source"]["candle_timestamp"] += 300
-    result = fuse_research_decisions(report, _strategy())
+def test_a_flat_forecast_is_not_actionable():
+    report = _report(research_direction="WAIT", median_return_pct=0.0)
+    result = fusion.fuse_research_decisions(report, _context())
     assert result["direction"] == "WAIT"
-    assert result["engine_inventory_valid"] is False
+    assert "engine_direction_not_actionable" in result["blockers"]
 
 
-def test_fusion_rejects_non_research_only_engine_report():
-    report = _engine()
-    report["live_eligible"] = True
-    with pytest.raises(ValueError, match="research_only"):
-        fuse_research_decisions(report, _strategy())
+def test_an_unapproved_regime_blocks_the_direction():
+    result = fusion.fuse_research_decisions(_report(), _context("transition"))
+    assert result["direction"] == "WAIT"
+    assert "market_regime_not_approved_for_research_consensus" in result["blockers"]
+
+
+def test_there_is_no_dispersion_veto_left_to_pass_silently():
+    result = fusion.fuse_research_decisions(_report(), _context())
+    assert "return_dispersion_pct" not in result
+    assert "maximum_dispersion_pct" not in result
+
+
+def _candles(closes):
+    return [{"timestamp": 1_700_000_000 + index * 300, "open": close,
+             "high": close * 1.001, "low": close * 0.999, "close": close}
+            for index, close in enumerate(closes)]
+
+
+def test_classify_market_reads_a_trend_from_rising_candles():
+    candles = _candles([1.0 + index * 0.002 for index in range(80)])
+    context = fusion.classify_market(candles)
+    assert context["market_regime"] == "trend"
+    assert context["atr"] > 0
+    assert context["reference_price"] == pytest.approx(candles[-1]["close"])
+
+
+def test_classify_market_refuses_a_window_too_short_to_judge():
+    with pytest.raises(ValueError):
+        fusion.classify_market(_candles([1.0] * 30))
+
+
+def test_the_candidate_records_the_engine_that_produced_it():
+    consensus = fusion.fuse_research_decisions(_report(), _context())
+    candidate = fusion.build_signal_candidate(
+        consensus, instrument="EURUSD", timeframe="5m", candle_timestamp=1_700_000_000,
+        reference_price=1.1, engine_return_pct=0.12, atr=0.0012)
+    assert candidate["direction"] == "BUY"
+    assert candidate["engine_id"] == "chronos_3_mini"
+    assert candidate["engine_count"] == 1
+    assert candidate["status"] == "signal_only_not_an_order"
+    assert candidate["orders_sent"] is False
+
+
+def test_a_candidate_cannot_be_built_from_a_blocked_consensus():
+    consensus = fusion.fuse_research_decisions(_report(), _context("transition"))
+    with pytest.raises(ValueError):
+        fusion.build_signal_candidate(
+            consensus, instrument="EURUSD", timeframe="5m", candle_timestamp=1_700_000_000,
+            reference_price=1.1, engine_return_pct=0.12, atr=0.0012)
+
+
+def test_a_non_finite_forecast_cannot_become_a_candidate():
+    consensus = fusion.fuse_research_decisions(_report(), _context())
+    with pytest.raises(ValueError):
+        fusion.build_signal_candidate(
+            consensus, instrument="EURUSD", timeframe="5m", candle_timestamp=1_700_000_000,
+            reference_price=1.1, engine_return_pct=math.inf, atr=0.0012)

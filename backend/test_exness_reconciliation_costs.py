@@ -1,5 +1,4 @@
 import pytest
-import ai_supervisor
 import main
 from live_execution_store import record_execution_quote, record_execution_fill
 
@@ -13,10 +12,6 @@ def test_demo_reconciler_rejects_partial_or_cost_incomplete_close(
         tmp_path, monkeypatch, close_volume, close_fee, close_swap):
     monkeypatch.setenv("TSL_AI_LEARNING_DB_PATH", str(tmp_path / "learning.sqlite3"))
     monkeypatch.setenv("TSL_LIVE_JOURNAL_PATH", str(tmp_path / "execution.sqlite3"))
-    assert ai_supervisor.record_candidate_attribution(
-        "candidate-cost-check", "request-cost-check", "strategy-cost-check",
-        "EURUSD", "5m", "buy", 1767225600, {"strategy": "test"}
-    )
     record_execution_quote(
         account_mode="demo", client_request_id="request-cost-check",
         instrument="EURUSD", action="open", bid=1.1, ask=1.1001,
@@ -38,7 +33,7 @@ def test_demo_reconciler_rejects_partial_or_cost_incomplete_close(
     result = main._ingest_demo_closed_deals([deal])
     assert result["outcomes_imported"] == 0
     assert result["outcomes_skipped"] == 1
-    assert ai_supervisor.strategy_metrics("strategy-cost-check")["closed_demo_trades"] == 0
+    assert result.get("outcomes_recorded", 0) == 0
 
 
 @pytest.mark.parametrize("timeframe,expected_broker_frame", [

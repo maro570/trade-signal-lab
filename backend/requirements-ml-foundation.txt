@@ -1,5 +1,0 @@
-# Install only in a separate research environment with adequate disk/RAM.
-# These are optional extras; do not add them to the default backend requirements.
-torch>=2.2
-pandas>=2.1
-huggingface_hub>=0.24

@@ -26,18 +26,13 @@ from advanced import (classify_regime, risk_decision, monte_carlo_risk)
 from ai_advisors import (provider_status as ai_provider_status, review_with_provider,
     chat_with_provider, compact_chat_messages, provider_system_prompt, PROVIDER_ROLES)
 import ai_provider_router
-import strategy_config_store
-import engine_config_store
 import ai_supervisor
 import agent_orchestrator
-import learning_approval_store
 import local_ai_runtime
 import demo_history_sync
 import demo_order_history_sync
 import real_history_sync
 import real_order_history_sync
-import research_evidence_store
-from model_registry import model_registry
 from app_version import API_VERSION
 from health_routes import router as health_router
 from model_routes import router as model_router
@@ -251,31 +246,6 @@ class AnalyzeRequest(BaseModel):
 
 
 
-class HistoricalValidationRequest(BaseModel):
-    symbol: str = Field(min_length=1, max_length=32)
-    timeframe: str
-    market: str = "forex"
-    account_mode: str = "demo"
-    candles: List[Candle] = Field(min_length=120, max_length=2000)
-    split_ratio: float = Field(default=0.6, ge=0.5, le=0.85)
-    round_trip_cost_bps: Optional[float] = Field(default=None, ge=0.0, le=500.0)
-
-    @model_validator(mode="after")
-    def validate_historical_request(self):
-        if self.timeframe not in INTERVALS:
-            raise ValueError("Unsupported timeframe")
-        if self.market not in {"forex", "metals", "energies", "indices", "crypto"}:
-            raise ValueError("Unsupported historical market")
-        if self.account_mode not in {"demo", "real"}:
-            raise ValueError("account_mode must be demo or real")
-        if not self.symbol.strip():
-            raise ValueError("symbol cannot be blank")
-        _validate_request_candles(self.candles)
-        if any(c.timestamp is None for c in self.candles):
-            raise ValueError("historical candles require timestamps")
-        if self.round_trip_cost_bps is None:
-            raise ValueError("historical round-trip cost must be supplied explicitly; estimates are not inferred")
-        return self
 
 
 class MultiTimeframeRequest(BaseModel):
@@ -344,8 +314,6 @@ class VisionReconstructionRequest(BaseModel):
         return self
 
 
-class ResearchEvidenceRequest(BaseModel):
-    bundle: Dict[str, Any] = Field(default_factory=dict)
 
 
 class AIReviewRequest(BaseModel):
@@ -730,8 +698,6 @@ def app_config_endpoint():
     it comes from the build, from the user or from the server.
     """
     import app_config as app_config_module
-    import engine_config_store
-    import strategy_engine
 
     try:
         provider_state = ai_provider_status()
@@ -740,8 +706,7 @@ def app_config_endpoint():
         providers = []
     return app_config_module.build_app_config(
         profiles=exness_profile_status(),
-        engines=engine_config_store.ENGINE_IDS,
-        strategies=strategy_engine.STRATEGIES,
+        engines=("chronos_3_mini",),
         providers=providers,
     )
 
@@ -1424,62 +1389,10 @@ async def ai_supervisor_demo_history_sync(
         _raise_exness_api_http_error(exc)
 
 
-@app.get("/ai/supervisor/research-snapshot")
-def ai_supervisor_research_snapshot(
-        x_research_worker_token: str = Header(default="", alias="X-Research-Worker-Token")):
-    """Expose only bounded, matured, identifier-free forecast rows to the isolated worker."""
-    _require_research_worker_token(x_research_worker_token)
-    import forecast_monitor
-    try:
-        max_age_days = int(os.getenv("TSL_RESEARCH_MAX_AGE_DAYS", "365").strip())
-    except ValueError:
-        raise HTTPException(status_code=503, detail="Research snapshot freshness policy is invalid") from None
-    return forecast_monitor.research_snapshot(limit=10000, max_age_days=max_age_days)
 
 
-@app.post("/ai/supervisor/research-evidence")
-def ai_supervisor_store_research_evidence(
-        req: ResearchEvidenceRequest,
-        x_research_worker_token: str = Header(default="", alias="X-Research-Worker-Token")):
-    """Accept only a bounded, sanitized report from the isolated research worker."""
-    _require_research_worker_token(x_research_worker_token)
-    try:
-        saved = research_evidence_store.save_bundle(req.bundle)
-        optimizer_envelope = req.bundle.get("reports", {}).get("strategy_parameter_optimizer", {})
-        optimizer_report = optimizer_envelope.get("summary", {}) if isinstance(optimizer_envelope, dict) else {}
-        changes = optimizer_report.get("changes", []) if isinstance(optimizer_report, dict) else []
-        qualified = [row for row in changes if isinstance(row, dict)
-                     and row.get("status") == "candidate_passed_holdout_research_only"]
-        if qualified:
-            generated = str(req.bundle.get("generated_at_utc", "latest"))[:48]
-            optimizer_packet = _research_optimizer_review_packet()
-            ai_supervisor.record_event(
-                event_id=f"strategy-parameter-research:{generated}",
-                account_mode="system", event_type="ai_review",
-                payload={"status": "review_required", "component": "strategy_parameter_optimizer",
-                         "reason": "research_candidates_require_verified_demo_cost_evidence",
-                         "details": {
-                             "summary": "محرك تحسين المعلمات وجد مرشحين اجتازوا اختبارًا بحثيًا؛ تمت إضافتهم لمراجعة AI، لكن لا يمكن اعتمادهم قبل تحقق خادم Exness Demo من مصدر البيانات والتكاليف.",
-                             "candidate_count": optimizer_packet.get("candidate_count", 0),
-                             "holdout_passed_research_candidates": optimizer_packet.get("holdout_passed_research_candidates", 0),
-                             "approval_available": False,
-                             "approval_block_reason": optimizer_packet.get("block_reason"),
-                             "real_data_used": False,
-                             "production_settings_changed": False,
-                         }})
-        return saved
-    except (ValueError, TypeError) as exc:
-        raise HTTPException(422, str(exc)) from None
 
 
-@app.get("/ai/supervisor/research-evidence")
-def ai_supervisor_latest_research_evidence(
-        account_mode: str = "demo",
-        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    _require_supervisor_admin(x_admin_token)
-    if account_mode not in {"demo", "real"}:
-        raise HTTPException(422, "account_mode must be demo or real")
-    return research_evidence_store.latest_bundle(account_mode=account_mode)
 
 
 def _summarize_demo_current_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
@@ -1558,18 +1471,8 @@ def ai_supervisor_demo_history_report(
             raise ValueError("Exness Demo account identity did not match the saved profile")
         report = demo_history_sync.evidence_report(client.account_id)
         report["current_snapshot_summary"] = _summarize_demo_current_snapshot(client.read_snapshot())
-        report["research_evidence"] = research_evidence_store.latest_bundle(account_mode="demo")
-        report["strategy_performance"] = ai_supervisor.strategy_family_metrics()
-        strategy_config = strategy_config_store.get_config()
-        engine_config = engine_config_store.get_config()
-        report["configuration_snapshot"] = {
-            "strategy_revision": strategy_config["revision"],
-            "strategy_weights": {key: value.get("weight") for key, value in strategy_config["strategies"].items()},
-            "strategy_enabled": {key: value.get("enabled") for key, value in strategy_config["strategies"].items()},
-            "engine_revision": engine_config["revision"],
-            "engine_weights": {key: value.get("weight") for key, value in engine_config["engines"].items()},
-            "engine_enabled": {key: value.get("enabled") for key, value in engine_config["engines"].items()},
-        }
+        report["engine"] = _engine_state_payload()
+        report["configuration_snapshot"] = {"decision_policy": "single_engine_chronos_3_mini"}
         return report
     except (ExnessConfigError, ExnessAPIError, ValueError, KeyError, TypeError) as exc:
         _raise_exness_api_http_error(exc)
@@ -1602,21 +1505,11 @@ async def ai_supervisor_demo_history_review(
                 "real_trading_enabled_by_ai": False,
                 "next_step": "Finish both the Exness Demo deals and closed-orders history windows before requesting the five-provider review.",
             }
-        strategy_config = strategy_config_store.get_config()
-        engine_config = engine_config_store.get_config()
         snapshot = {
             "account_mode": "demo",
             "demo_history_evidence": history_report,
-            "research_evidence": research_evidence_store.latest_bundle(account_mode="demo"),
-            "strategy_performance": ai_supervisor.strategy_family_metrics(),
-            "configuration_snapshot": {
-                "strategy_revision": strategy_config["revision"],
-                "strategy_weights": {key: value.get("weight") for key, value in strategy_config["strategies"].items()},
-                "strategy_enabled": {key: value.get("enabled") for key, value in strategy_config["strategies"].items()},
-                "engine_revision": engine_config["revision"],
-                "engine_weights": {key: value.get("weight") for key, value in engine_config["engines"].items()},
-                "engine_enabled": {key: value.get("enabled") for key, value in engine_config["engines"].items()},
-            },
+            "engine": _engine_state_payload(),
+            "configuration_snapshot": {"decision_policy": "single_engine_chronos_3_mini"},
             "review_constraints": {
                 "advisory_only": True, "may_recommend_settings": True,
                 "may_change_settings": False, "may_execute_orders": False,
@@ -2770,33 +2663,7 @@ def _live_daily_loss_limit() -> float:
     return min(2.0, configured)
 
 
-_DEMO_SINGLE_ENGINE_SWITCH = "LIVE_AUTO_DEMO_SINGLE_ENGINE"
-_DEMO_SINGLE_ENGINE_ID_SWITCH = "LIVE_AUTO_DEMO_ENGINE"
 
-
-def _demo_single_engine_allowed(account_mode: str) -> Optional[str]:
-    """The one approved engine that may drive Demo automatic execution.
-
-    This is the only path that lets Demo run without the full eight-engine
-    batch. It never applies to Real: any mode other than demo gets None, so the
-    ensemble requirement below still decides Real. It needs both
-    LIVE_AUTO_DEMO_SINGLE_ENGINE=true and LIVE_AUTO_DEMO_ENGINE naming an engine
-    the runtime can actually load: one of the approved eight, or one of the
-    Demo-only engines, which are approved for this path alone and cannot join the
-    ensemble. Anything else leaves the ensemble gate in force.
-    """
-    if account_mode != "demo":
-        return None
-    if os.getenv(_DEMO_SINGLE_ENGINE_SWITCH, "false").strip().lower() != "true":
-        return None
-    engine_id = os.getenv(_DEMO_SINGLE_ENGINE_ID_SWITCH, "").strip()
-    if not engine_id:
-        return None
-    from decision_fusion import APPROVED_ENGINE_IDS
-    from eight_engine_runtime import DEMO_ONLY_ENGINE_IDS
-    if engine_id in APPROVED_ENGINE_IDS or engine_id in DEMO_ONLY_ENGINE_IDS:
-        return engine_id
-    return None
 
 
 def _calibration_gate_block(account_mode: str, instrument: str, timeframe: str,
@@ -2827,84 +2694,17 @@ def _calibration_gate_block(account_mode: str, instrument: str, timeframe: str,
                                         calibration_gate.MIN_EFFECTIVE_OBSERVATIONS)))
 
 
-def _run_demo_single_engine(engine_id: str, candles: list, timeframe: str,
-                            instrument: str) -> dict:
-    """Run exactly one approved engine and report it in ensemble shape.
-
-    Demo only. The record says plainly that one engine ran, so nothing
-    downstream can mistake it for an eight-engine ensemble.
-    """
-    from eight_engine_runtime import run_engine_forecast
-    try:
-        result = run_engine_forecast(engine_id, candles, timeframe, prediction_length=3)
-    except Exception as exc:
-        return {"complete": False, "engines_succeeded": 0, "engines_expected": 1,
-                "engine_id": engine_id, "error": str(exc)[:500],
-                "median_return_pct": None, "research_direction": "WAIT",
-                "live_eligible": False, "demo_single_engine": True,
-                "execution": "research_only_no_orders_sent"}
-    return_pct = float(result["return_pct"])
-    direction = "BUY" if return_pct > 0 else "SELL" if return_pct < 0 else "WAIT"
-    return {
-        "complete": True, "engines_succeeded": 1, "engines_expected": 1,
-        "engine_id": engine_id, "active_engine_ids": [engine_id],
-        "engines": [result], "failures": [],
-        "median_return_pct": return_pct, "return_dispersion_pct": 0.0,
-        "research_direction": direction,
-        "instrument": str(instrument or "").strip().upper(), "timeframe": timeframe,
-        "live_eligible": False, "demo_single_engine": True,
-        "live_blockers": ["eight_engine_ensemble_not_integrated_for_live",
-            "chronological_out_of_sample_calibration_not_completed",
-            "spread_commission_slippage_cost_model_not_validated",
-            "forecast_to_trade_thresholds_not_calibrated",
-            "broker_execution_and_reconciliation_not_verified"],
-        "execution": "research_only_no_orders_sent",
-    }
 
 
-def _demo_single_engine_consensus(engine_report: dict, strategy_report: dict,
-                                  engine_id: str) -> dict:
-    """Aligned one-engine consensus for the Demo-only automatic path.
 
-    Same shape as fuse_research_decisions so the candidate and execution steps
-    are unchanged, but engine_count is 1 and the record says it is not an
-    ensemble. live_eligible stays False: this authorizes no order by itself.
-    """
-    from decision_fusion import APPROVED_REGIMES
-    engine_direction = str(engine_report.get("research_direction", "WAIT")).upper()
-    strategy_direction = str(strategy_report.get("direction", "WAIT")).upper()
-    regime = str(strategy_report.get("market_regime", "unknown")).lower()
-    blockers: list[str] = []
-    if engine_report.get("complete") is not True:
-        blockers.append("demo_single_engine_incomplete")
-    if engine_direction not in {"BUY", "SELL"}:
-        blockers.append("demo_single_engine_direction_not_actionable")
-    if strategy_direction not in {"BUY", "SELL"}:
-        blockers.append("strategy_direction_not_actionable")
-    if engine_direction != strategy_direction:
-        blockers.append("engine_strategy_direction_disagreement")
-    if regime not in APPROVED_REGIMES:
-        blockers.append("market_regime_not_approved_for_research_consensus")
-    consensus = engine_direction if not blockers else "WAIT"
-    return {
-        "direction": consensus,
-        "consensus_status": ("aligned_demo_single_engine_signal"
-                             if consensus in {"BUY", "SELL"} else "blocked_wait"),
-        "engine_direction": engine_direction,
-        "engine_id": engine_id,
-        "engine_count": 1,
-        "engine_batch_complete": engine_report.get("complete") is True,
-        "demo_single_engine": True,
-        "strategy_direction": strategy_direction,
-        "strategy_market_regime": regime,
-        "strategy_agreement_ratio": strategy_report.get("agreement_ratio"),
-        "strategy_score": strategy_report.get("score"),
-        "blockers": blockers,
-        "live_eligible": False,
-        "execution": "research_only_no_orders_sent",
-        "warning": ("One approved engine, Demo only: research evidence, not a calibrated "
-                    "probability and not proof of profitability."),
-    }
+
+def _engine_state_payload() -> dict[str, Any]:
+    """What the one engine is, and whether it can run here right now."""
+    import engine_runtime
+    state = engine_runtime.availability()
+    state["memory_record"] = engine_runtime.memory_record_status()
+    state["memory_headroom_mb"] = engine_runtime.memory_headroom_mb()
+    return state
 
 
 def _auto_live_flags(account_mode: str) -> Optional[str]:
@@ -2915,15 +2715,15 @@ def _auto_live_flags(account_mode: str) -> Optional[str]:
     account_flag = "LIVE_TRADING_DEMO_ENABLED" if account_mode == "demo" else "LIVE_TRADING_REAL_ENABLED"
     if not on(account_flag):
         return account_flag + " is not true on the backend"
-    # Real always needs the full integrated ensemble. Demo may run one approved
-    # engine only when the explicit Demo-only switch names it; the switch is
-    # ignored for every other mode.
-    if _demo_single_engine_allowed(account_mode) is None:
-        ensemble = model_registry().get("active_eight_engine_ensemble", {})
-        if not ensemble.get("ready_for_live_execution", False):
-            return "Eight-engine live ensemble is not integrated and approved; automatic orders are fail-closed"
-        if not on("LIVE_AUTO_ENGINE_ENSEMBLE_READY"):
-            return "LIVE_AUTO_ENGINE_ENSEMBLE_READY is not true on the backend"
+    # One engine, and it has to actually be here. A missing engine is a hard stop rather
+    # than a quiet WAIT: an armed book with no decision input would sit there looking alive.
+    from engine_runtime import availability
+    engine_state = availability()
+    if not engine_state.get("available"):
+        return ("Single engine " + str(engine_state.get("engine_id"))
+                + " is unavailable: " + ",".join(engine_state.get("missing") or []))
+    if not on("LIVE_AUTO_ENGINE_READY"):
+        return "LIVE_AUTO_ENGINE_READY is not true on the backend"
     if account_mode == "real" and not on("LIVE_AUTO_REAL_ENABLED"):
         return "LIVE_AUTO_REAL_ENABLED is not true on the backend (real auto-trading is separately locked)"
     if account_mode == "demo" and not on("LIVE_AUTO_DEMO_ENABLED"):
@@ -3411,10 +3211,10 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
         {"open": float(row.open), "high": float(row.high), "low": float(row.low), "close": float(row.close)}
         for row in candles[-512:]
     ]
-    import entry_modes
-    strategy_mode = str(state.get("strategy_mode", "") or entry_modes.BALANCED)
-    levels = auto_live.compute_levels(candidate["direction"], candle_rows, digits,
-                                      target_ratio=entry_modes.target_multiple(strategy_mode))
+    # The stop/target geometry is the risk layer's own default (a 1.5x ATR stop and a 2:1
+    # target). The selectable entry mode that used to stretch it belonged to the strategy
+    # layer and went with it.
+    levels = auto_live.compute_levels(candidate["direction"], candle_rows, digits)
     if abs(float(levels["entry"]) - float(candidate["reference_price"])) > max(float(candidate["strategy_atr"]) * 0.25, 10 ** (-digits)):
         raise ValueError("candidate_reference_price_mismatch")
     # A pair that does not quote in the account currency is sizeable when the rate between
@@ -3472,17 +3272,14 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
     validate_price_precision("stop_loss_price", levels["stop_loss"], conditions)
     validate_price_precision("take_profit_price", levels["take_profit"], conditions)
     risk_reward = abs(float(levels["take_profit"]) - float(levels["entry"])) / abs(float(levels["entry"]) - float(levels["stop_loss"]))
-    sub_minimum_exception = ""
     if not math.isfinite(risk_reward):
         raise ValueError("risk_reward_not_finite")
     if risk_reward < 1.25:
-        if not entry_modes.permits_sub_minimum_ratio(strategy_mode):
-            raise ValueError("risk_reward_below_minimum")
-        sub_minimum_exception = "mode_declared_nearer_target:" + strategy_mode
+        raise ValueError("risk_reward_below_minimum")
     return {
         "entry": levels["entry"], "stop_loss": levels["stop_loss"],
         "take_profit": levels["take_profit"], "volume": volume,
-        "strategy_mode": strategy_mode, "risk_reward_exception": sub_minimum_exception,
+        "risk_reward_exception": "",
         "notional": notional, "account_currency": currency,
         # What the approval is actually for: the lot that will be sent, what it is worth,
         # the margin it holds, and whether the target was clamped to fit the instrument.
@@ -3877,94 +3674,6 @@ def _cycle_seconds_field(cycle_started: float) -> dict[str, str]:
 _IDLE_REPLAY_LAST_AT = 0.0
 
 
-def _idle_replay_cooldown_seconds() -> float:
-    try:
-        return max(60.0, float(os.getenv("TSL_IDLE_REPLAY_COOLDOWN_SECONDS", "900")))
-    except (TypeError, ValueError):
-        return 900.0
-
-
-def _idle_replay_pass(client, mode: str, timeframe: str, *, idle_reason: str,
-                      instruments: list[str] | None = None) -> dict:
-    """Replay history while the cycle has nothing to trade, inside a budget it cannot overrun.
-
-    Idle means a closed market or nothing tradeable. The pass is rate-limited, bounded by
-    idle_replay's own clock and memory floors, and it never raises: whatever it does or
-    cannot do is recorded and the cycle carries on.
-    """
-    global _IDLE_REPLAY_LAST_AT
-    try:
-        import idle_replay
-    except Exception as exc:
-        logging.warning("Idle replay unavailable: %s", type(exc).__name__)
-        return {"skipped": "import_failed"}
-    universe = [str(item) for item in (instruments or []) if str(item or "").strip()]
-    if not idle_replay.should_replay(tradeable_instruments=len(universe),
-                                     market_open=idle_reason != "market_closed"):
-        return {"skipped": "not_idle"}
-    now = time.monotonic()
-    if now - _IDLE_REPLAY_LAST_AT < _idle_replay_cooldown_seconds():
-        return {"skipped": "cooldown"}
-    _IDLE_REPLAY_LAST_AT = now
-
-    from exness_universe import infer_category
-    from eight_engine_runtime import memory_headroom_mb
-    import historical_validation
-    import trade_cost
-
-    def evaluate(symbol: str) -> dict:
-        category, _source = infer_category(symbol)
-        market = {"forex_candidate": "forex", "commodities_candidate": "metals",
-                  "indices_candidate": "indices", "crypto_candidate": "crypto"}.get(category, "forex")
-        if market == "metals" and symbol.startswith(("USOIL", "UKOIL", "XNG", "NGAS")):
-            market = "energies"
-        interval = EXNESS_CANDLE_TIMEFRAMES[timeframe]
-        quoted = client.read_candles(
-            symbol, interval,
-            (datetime.now(timezone.utc) - timedelta(seconds=interval * 3)).isoformat(), 1, "both")
-        spread_pct = trade_cost.spread_pct_from_candles(quoted, float(quoted[-1]["close"]))
-        if spread_pct is None:
-            # No cost observation means no net-of-cost replay. Recorded, never guessed.
-            raise ValueError("replay_cost_unobserved")
-        bars = client.read_candles(
-            symbol, interval,
-            (datetime.now(timezone.utc) - timedelta(seconds=interval * 600)).isoformat(), 600, "bid")
-        report = historical_validation.walk_forward_evaluate(
-            bars, symbol, timeframe, market=market,
-            round_trip_cost_bps=round(spread_pct * 100.0, 4),
-            strategy_config=strategy_config_store.get_config())
-        families = [{"strategy": row.get("strategy_key"),
-                     "closed_trades": row.get("closed_trades"),
-                     "expectancy_bps": row.get("expectancy_bps")}
-                    for row in (report.get("results") or []) if row.get("closed_trades")]
-        families.sort(key=lambda row: (row.get("expectancy_bps") or 0.0), reverse=True)
-        return {"symbol": symbol, "market": market, "bars": report.get("total_bars"),
-                "cost_bps": round(spread_pct * 100.0, 4), "families": families[:3]}
-
-    report = idle_replay.run(universe, evaluate, memory_probe=memory_headroom_mb)
-    report["idle_reason"] = idle_reason
-    logging.info(
-        "Idle replay (%s): ran=%s failed=%s stopped=%s headroom=%sMB in %ss",
-        idle_reason, [item["instrument"] for item in report.get("ran", [])],
-        sorted(report.get("failed", {})), report.get("stopped_reason"),
-        report.get("headroom_mb"), report.get("seconds"))
-    try:
-        import ai_supervisor
-        ai_supervisor.record_event(
-            event_id=f"idle-replay:{time.time_ns()}",
-            account_mode=mode, event_type="idle_replay",
-            payload={"status": "recorded", "component": "idle_replay",
-                     "reason": idle_reason,
-                     "details": {"ran": [item["instrument"] for item in report.get("ran", [])],
-                                 "failed": report.get("failed", {}),
-                                 "stopped_reason": report.get("stopped_reason"),
-                                 "seconds": report.get("seconds"),
-                                 "headroom_mb": report.get("headroom_mb")}})
-    except Exception as exc:
-        logging.warning("Idle replay event write failed: %s", type(exc).__name__)
-    return report
-
-
 def _demo_auto_approval(account_mode: str) -> bool:
     """Whether this account may place a candidate without a person approving it first.
 
@@ -4070,33 +3779,12 @@ def _may_execute_without_human(account_mode: str, state: dict) -> bool:
             and os.getenv("LIVE_AUTO_UNATTENDED_ORDERS_ENABLED", "false").strip().lower() == "true")
 
 
-def candidate_strategy_allowed(dominant: str) -> tuple[bool, str]:
-    """Whether the strategy that produced a candidate is a live rule.
-
-    The owner kept two strategies live and disabled the other four behind a switch
-    (2026-12-18). A disabled strategy still computes and still records its signal, so its
-    evidence keeps accumulating, but a candidate it produced is evidence rather than a trade.
-    An unattributed candidate is not refused here: no attribution is not evidence against it,
-    and the other gates still decide.
-    """
-    from strategy_config_store import active_strategy_ids
-    name = str(dominant or "").strip()
-    if not name:
-        return True, ""
-    active = active_strategy_ids()
-    if name in active:
-        return True, ""
-    return False, "strategy_disabled:" + name
 
 
 def _auto_live_cycle() -> dict:
-    """Run one serialized account cycle with matching isolated engine and strategy settings."""
-    from contextlib import ExitStack
-    with auto_live.active_account_cycle() as mode:
-        with ExitStack() as stack:
-            stack.enter_context(engine_config_store.account_scope(mode))
-            stack.enter_context(strategy_config_store.account_scope(mode))
-            return _auto_live_cycle_for_active_account()
+    """Run one serialized account cycle for the active account."""
+    with auto_live.active_account_cycle():
+        return _auto_live_cycle_for_active_account()
 
 
 def _auto_live_cycle_for_active_account() -> dict:
@@ -4205,7 +3893,7 @@ def _auto_live_cycle_for_active_account() -> dict:
     # This scanner may emit non-executable candidates; order authorization and
     # broker submission remain separate, fail-closed lifecycle stages.
     try:
-        from eight_engine_runtime import memory_headroom_mb
+        from engine_runtime import memory_headroom_mb
         minimum_headroom = max(256, int(os.getenv("TSL_ENGINE_MIN_HEADROOM_MB", "450")))
         available_headroom = memory_headroom_mb()
         if available_headroom is None:
@@ -4233,13 +3921,6 @@ def _auto_live_cycle_for_active_account() -> dict:
                 logging.warning("Session filter unavailable: %s", type(exc).__name__)
                 closed = {"open": True, "session": "unknown", "reason": ""}
             if not closed.get("open", True) and not exercise:
-                # A closed market is idle time, not a dead cycle: replay history instead of
-                # polling a shut session, bounded by idle_replay's clock and memory floors.
-                try:
-                    _idle_replay_pass(client, mode, timeframe, idle_reason="market_closed",
-                                      instruments=_auto_scan_universe(client, mode))
-                except Exception as exc:
-                    logging.warning("Idle replay pass failed: %s", type(exc).__name__)
                 return done("WAIT", "market_closed:" + str(closed.get("reason", ""))[:80])
             if not closed.get("open", True) and exercise:
                 # The weekday calendar shuts every market at the weekend, including the
@@ -4260,11 +3941,6 @@ def _auto_live_cycle_for_active_account() -> dict:
                     f"{name}={count}" for name, count in sorted(excluded.items()))
                 ) if excluded else "exness_instrument_universe_empty"
                 auto_live.set_state(scan_total=0, scan_cursor=0)
-                try:
-                    _idle_replay_pass(client, mode, timeframe, idle_reason="no_tradeable_instrument",
-                                      instruments=[])
-                except Exception as exc:
-                    logging.warning("Idle replay pass failed: %s", type(exc).__name__)
                 return done("WAIT", reason[:200])
             scan_pairs = _auto_scan_pairs(universe)
             cursor = int(st.get("scan_cursor", "0"))
@@ -4371,7 +4047,7 @@ def _auto_live_cycle_for_active_account() -> dict:
         except Exception as exc:
             logging.warning("Candidate shadow resolve failed: %s", type(exc).__name__)
         if len(closed_candles) < 512:
-            return done("WAIT", "insufficient_closed_candles_for_eight_engine_pipeline",
+            return done("WAIT", "insufficient_closed_candles_for_engine_pipeline",
                         advance=bool(scan_context))
         candles = closed_candles[-512:]
         latest = candles[-1]
@@ -4395,104 +4071,33 @@ def _auto_live_cycle_for_active_account() -> dict:
         elif candle_ts <= int(st.get("last_candle_ts", "0")):
             return done("WAIT", "no_new_closed_candle", candle_ts)
 
-        from eight_engine_runtime import run_eight_engine_ensemble
-        from strategy_engine import evaluate_strategies
-        from decision_fusion import fuse_research_decisions, build_signal_candidate
+        from decision_fusion import (classify_market, fuse_research_decisions,
+                                     build_signal_candidate)
+        from engine_runtime import run_engine_pass
 
-        # Always execute the full eight-engine batch and all six strategies on the
-        # same closed-candle window. A strategy WAIT is evidence for fusion, not
-        # permission to skip the independent model ensemble.
-        from exness_universe import infer_category
-        category, _category_source = infer_category(instrument.upper().removesuffix("M").removesuffix("C"))
-        strategy_market = {
-            "forex_candidate": "forex", "commodities_candidate": "metals",
-            "indices_candidate": "indices", "crypto_candidate": "crypto",
-        }.get(category, "unknown")
-        if strategy_market == "metals" and instrument.upper().startswith(("USOIL", "UKOIL", "XNG", "NGAS")):
-            strategy_market = "energies"
-        saved_strategy_config = strategy_config_store.get_config()
-        strategy_report = evaluate_strategies(candles[-512:], timeframe,
-            config={"global": saved_strategy_config["global"],
-                    "strategies": saved_strategy_config["strategies"]},
-            market=strategy_market)
-        from strategy_forward_monitor import record_and_resolve as record_strategy_forward
-        strategy_forward_journal = record_strategy_forward(
-            account_mode=mode, symbol=instrument, timeframe=timeframe,
-            candles=candles[-512:], strategy_report=strategy_report)
-        strategy_report["forward_learning_journal"] = strategy_forward_journal
-        strategy_report["strategy_config_revision"] = int(saved_strategy_config["revision"])
-        # The ensemble confirms a signal; it does not invent one. Six strategy families cost
-        # about four milliseconds here, the eight-engine batch about twenty seconds, so a
-        # candle nothing voted on is recorded as evaluated with no signal instead of
-        # spending the cycle. The count of those stays visible as scan_no_signal.
+        # One engine, one decision. The six strategy families that used to vote here were
+        # removed on 2026-12-20, so the market regime they supplied is now read from the
+        # same closed candles the engine is given.
         try:
-            import scan_scheduler
-            prefilter = scan_scheduler.prefilter(strategy_report)
-        except Exception as exc:
-            logging.warning("Strategy pre-filter unavailable: %s", type(exc).__name__)
-            prefilter = {"run_ensemble": True, "reason": "prefilter_unavailable", "votes": 0}
-        # A fixed share of WAIT slots still gets an ensemble pass, recorded and never acted
-        # on, so the calibration journal keeps filling at a twentieth of the cost and we can
-        # still tell later whether the ensemble was ever right on those slots.
-        record_only_forecast = False
-        if not prefilter["run_ensemble"]:
-            if scan_context:
-                auto_live.set_state(scan_no_signal=int(st.get("scan_no_signal", "0")) + 1)
-            try:
-                sample = scan_scheduler.wait_sample_decision(instrument, timeframe, candle_ts)
-            except Exception:
-                sample = {"sample": False, "rate": 0.0}
-            if not sample.get("sample"):
-                return done("WAIT", "evaluated_no_strategy_signal:" + str(prefilter["reason"]),
-                            candle_ts=candle_ts, advance=bool(scan_context))
-            record_only_forecast = True
-            auto_live.set_state(
-                scan_wait_forecast_sampled=int(st.get("scan_wait_forecast_sampled", "0")) + 1)
-        demo_engine_id = _demo_single_engine_allowed(mode)
-        if demo_engine_id:
-            # Demo-only path: one approved engine, no ensemble. Its forecast is journaled
-            # for the calibration gate rather than for ensemble calibration: one engine is
-            # not a comparable batch, and the row says so.
-            engine_report = _run_demo_single_engine(
-                demo_engine_id, candles[-512:], timeframe, instrument)
-            if engine_report.get("complete") is not True:
-                return done("WAIT", "demo_single_engine_incomplete:"
-                            + str(engine_report.get("error", "failed"))[:120])
-            try:
-                from forecast_monitor import record_single_engine_forecasts
-                record_single_engine_forecasts(
-                    symbol=instrument, timeframe=timeframe, candles=candles[-512:],
-                    engine=(engine_report.get("engines") or [{}])[0], account_mode=mode)
-            except Exception as exc:  # noqa: BLE001 - a journal fault must not stop the run
-                logging.warning("Single-engine forecast journal failed: %s", type(exc).__name__)
-            consensus = _demo_single_engine_consensus(
-                engine_report, strategy_report, demo_engine_id)
-        else:
-            engine_report = run_eight_engine_ensemble(
-                candles[-512:], timeframe, prediction_length=3,
-                engine_config=engine_config_store.get_config())
-            if record_only_forecast:
-                # Recorded for calibration, never fused and never made into a candidate.
-                return done("WAIT", "wait_slot_forecast_recorded_for_calibration",
-                            advance=bool(scan_context))
-            from forecast_monitor import record_engine_ensemble_forecasts
-            if (engine_report.get("complete") is not True
-                    or int(engine_report.get("engines_succeeded", 0))
-                    != len(engine_config_store.ENGINE_IDS)):
-                # Do not advance the all-assets scanner or candle cursor on a resource
-                # shortage/incomplete ensemble. Retry this exact market and timeframe
-                # on the next bounded server cycle; partial models can never create orders.
-                failure_ids = [
-                    str(item.get("engine_id", "unknown")) + ":" + str(item.get("error", "failed"))[:100]
-                    for item in engine_report.get("failures", []) if isinstance(item, dict)
-                ]
-                return done("WAIT", "eight_engine_ensemble_incomplete:" + ",".join(failure_ids), worked=True)
-            # Only complete eight-engine batches enter calibration; partial forecasts
-            # are not comparable to full ensembles and must never pollute the journal.
-            calibration_journal = record_engine_ensemble_forecasts(
-                symbol=instrument, timeframe=timeframe, candles=candles[-512:], ensemble=engine_report,
-                account_mode=mode)
-            consensus = fuse_research_decisions(engine_report, strategy_report)
+            market_context = classify_market(candles[-512:])
+        except ValueError as exc:
+            return done("WAIT", "market_regime_unavailable:" + str(exc)[:80],
+                        candle_ts, advance=bool(scan_context))
+        try:
+            engine_report = run_engine_pass(candles[-512:], timeframe, instrument)
+        except (RuntimeError, ValueError) as exc:
+            # The engine is the only input this pipeline has. A failed run is a failed
+            # cycle that keeps its slot: advancing would walk past the market that broke
+            # rather than retrying it.
+            return done("WAIT", "engine_pass_failed:" + str(exc)[:160], worked=True)
+        try:
+            from forecast_monitor import record_single_engine_forecasts
+            record_single_engine_forecasts(
+                symbol=instrument, timeframe=timeframe, candles=candles[-512:],
+                engine=(engine_report.get("engines") or [{}])[0], account_mode=mode)
+        except Exception as exc:  # noqa: BLE001 - a journal fault must not stop the run
+            logging.warning("Single-engine forecast journal failed: %s", type(exc).__name__)
+        consensus = fuse_research_decisions(engine_report, market_context)
         try:
             exit_result = _auto_live_close_opposite_position(
                 client, mode, instrument, timeframe, candle_ts, consensus, research_only
@@ -4551,10 +4156,8 @@ def _auto_live_cycle_for_active_account() -> dict:
                 timeframe=timeframe,
                 candle_timestamp=candle_ts,
                 reference_price=float(latest.close),
-                engine_median_return_pct=engine_report.get("median_return_pct"),
-                strategy_atr=strategy_report.get("atr"),
-                strategy_votes=strategy_report.get("votes"),
-                strategy_signals=strategy_report.get("strategy_signals"),
+                engine_return_pct=engine_report.get("median_return_pct"),
+                atr=market_context.get("atr"),
             )
             from exness_universe import classify_instrument
             candidate["market_class"] = classify_instrument(instrument, {}).get("market_class", "unverified")
@@ -4562,43 +4165,6 @@ def _auto_live_cycle_for_active_account() -> dict:
             # execution; otherwise the approval endpoint cannot resolve the
             # real-only profile from the pending candidate.
             candidate["account_mode"] = mode
-            if mode == "demo" and not research_only:
-                strategy_signature = [
-                    {"strategy": str(item.get("strategy", "")),
-                     "direction": str(item.get("direction", "WAIT")),
-                     "strength": int(item.get("strength", 0)),
-                     "reason": str(item.get("reason", ""))[:180]}
-                    for item in strategy_report.get("strategy_signals", [])
-                    if isinstance(item, dict)
-                ]
-                strategy_signature.sort(key=lambda item: item["strategy"])
-                strategy_digest = hashlib.sha256(json.dumps(
-                    {"pipeline": "eight_engine_six_strategy_v1",
-                     "timeframe": timeframe, "signals": strategy_signature},
-                    sort_keys=True, separators=(",", ":")
-                ).encode("utf-8")).hexdigest()[:16]
-                strategy_key = f"ens8six-v1-{timeframe}-{strategy_digest}"
-                candidate["strategy_key"] = strategy_key
-                try:
-                    ai_supervisor.record_candidate_attribution(
-                        candidate_id=str(candidate["candidate_id"]),
-                        client_request_id="tsl-" + str(candidate["candidate_id"]),
-                        strategy_key=strategy_key, instrument=instrument,
-                        timeframe=timeframe, direction=str(consensus["direction"]).lower(),
-                        candle_timestamp=candle_ts,
-                        strategy_signature={
-                            "pipeline": "eight_engine_six_strategy_v1",
-                            "timeframe": timeframe,
-                            "market_regime": strategy_report.get("market_regime"),
-                            "strategy_votes": strategy_report.get("votes"),
-                            "agreement_ratio": strategy_report.get("agreement_ratio"),
-                            "strategy_signals": strategy_signature,
-                            "engine_count": int(engine_report.get("engines_succeeded", 0)),
-                            "engine_consensus_direction": consensus.get("direction")
-                        }
-                    )
-                except Exception as exc:
-                    logging.warning("AI supervisor Demo attribution write failed: %s", type(exc).__name__)
             try:
                 ai_supervisor.record_event(
                     event_id=f"signal-candidate:{candidate['candidate_id']}",
@@ -4606,13 +4172,14 @@ def _auto_live_cycle_for_active_account() -> dict:
                     payload={"instrument": instrument, "timeframe": timeframe,
                              "direction": consensus.get("direction", "WAIT"),
                              "decision": "SIGNAL_CANDIDATE",
+                             "engine_id": engine_report.get("engine_id"),
                              "engine_count": int(engine_report.get("engines_succeeded", 0)),
-                             "strategy_count": len(strategy_report.get("strategy_signals", [])),
-                             "source": "eight_engine_strategy_consensus"}
+                             "market_regime": market_context.get("market_regime"),
+                             "source": "single_engine_decision"}
                 )
             except Exception as exc:
                 logging.warning("AI supervisor candidate journal write failed: %s", type(exc).__name__)
-            reason = "aligned_eight_engine_and_strategy_signal_candidate"
+            reason = "single_engine_signal_candidate"
             if not research_only:
                 try:
                     prepared = _auto_live_prepare_order(client, candidate, candles, st)
@@ -4703,8 +4270,8 @@ def _auto_live_cycle_for_active_account() -> dict:
                         import candidate_shadow
                         candidate_shadow.record(
                             candidate, created_at=int(time.time()),
-                            market_regime=str(strategy_report.get("market_regime", "")),
-                            cost=cost, conviction_score=None)
+                            market_regime=str(market_context.get("market_regime", "")),
+                            cost=cost)
                     except Exception as exc:
                         logging.warning("Ineligible candidate record failed: %s", type(exc).__name__)
                     if not exercise:
@@ -4724,8 +4291,8 @@ def _auto_live_cycle_for_active_account() -> dict:
                         import candidate_shadow
                         candidate_shadow.record(
                             candidate, created_at=int(time.time()),
-                            market_regime=str(strategy_report.get("market_regime", "")),
-                            cost=cost, conviction_score=None)
+                            market_regime=str(market_context.get("market_regime", "")),
+                            cost=cost)
                     except Exception as exc:
                         logging.warning("Unmeasured candidate record failed: %s", type(exc).__name__)
                     auto_live.set_state(
@@ -4737,7 +4304,7 @@ def _auto_live_cycle_for_active_account() -> dict:
                 # or times out fails open with its state on the record.
                 try:
                     import trade_veto
-                    ai_veto = trade_veto.evaluate_candidate(candidate, engine_report, strategy_report)
+                    ai_veto = trade_veto.evaluate_candidate(candidate, engine_report, market_context)
                 except Exception as exc:
                     # An unavailable veto abstains by default: see trade_veto.unavailable.
                     ai_veto = trade_veto.unavailable(error_type=type(exc).__name__)
@@ -4748,20 +4315,6 @@ def _auto_live_cycle_for_active_account() -> dict:
                     "status": str(ai_veto.get("status", "")),
                     "local": dict(ai_veto.get("local") or {}),
                 }
-                import conviction
-                # Net of what this instrument actually costs to trade: the spread observed
-                # above, for this symbol, at this moment. Silver's observed spread runs about
-                # four times a yen pair's on the same frame, so a shared constant would be
-                # wrong for one of them.
-                conviction_detail = conviction.describe(
-                    forecast_pct=engine_report.get("median_return_pct"),
-                    atr_pct=strategy_report.get("atr_pct"),
-                    strategy_score=strategy_report.get("score"),
-                    cost_pct=cost.get("cost_pct"))
-                conviction_score = conviction_detail["score"]
-                candidate["conviction_cost_pct"] = conviction_detail["cost_pct"]
-                candidate["conviction_net_forecast_pct"] = conviction_detail["net_forecast_pct"]
-                candidate["conviction_cost_applied"] = conviction_detail["cost_applied"]
                 # The loss brakes, before anything is emitted: a run of stop-outs, a bad day
                 # or a symbol that just closed blocks a new entry. Exits are never checked
                 # here - the position supervisor owns those and cannot be blocked by this.
@@ -4819,30 +4372,16 @@ def _auto_live_cycle_for_active_account() -> dict:
                         "EXERCISE MODE (demo only, no edge claim): loss brake bypassed (%s: %s); "
                         "it counts paper stop-outs, not the account's own losses",
                         _lock.get("rule", "lockout"), str(_lock.get("detail", ""))[:120])
-                if not conviction.passes(conviction_score, float(st.get("conviction_threshold", "0") or 0)):
-                    auto_live.set_state(
-                        scan_below_conviction=int(st.get("scan_below_conviction", "0")) + 1)
-                    return done("WAIT", "candidate_below_conviction_threshold", advance=bool(scan_context))
                 try:
                     import candidate_shadow
-                    # Which family actually fired: the strongest strategy voting the
-                    # candidate's way. Recorded so the settled sample can be split by it.
-                    dominant = ""
-                    for signal in sorted(strategy_report.get("strategy_signals") or [],
-                                         key=lambda row: int(row.get("strength") or 0), reverse=True):
-                        if str(signal.get("direction", "")).upper() == str(candidate.get("direction", "")).upper():
-                            dominant = str(signal.get("strategy", ""))
-                            break
-                    allowed, why = candidate_strategy_allowed(dominant)
-                    if not allowed:
-                        return done("WAIT", "candidate_ineligible:" + why,
-                                    candle_ts, advance=bool(scan_context))
+                    # With one engine there is no family to attribute a candidate to: the
+                    # engine that produced it is the attribution, recorded as such so the
+                    # settled sample stays splittable.
                     candidate_shadow.record(
                         candidate, created_at=int(time.time()),
-                        market_regime=str(strategy_report.get("market_regime", "")),
+                        market_regime=str(market_context.get("market_regime", "")),
                         veto=ai_veto, local_veto=ai_veto.get("local"),
-                        cost=cost, dominant_strategy=dominant,
-                        conviction_score=conviction_score,
+                        cost=cost, dominant_strategy=str(candidate.get("engine_id") or ""),
                     )
                 except Exception as exc:
                     logging.warning("Candidate shadow record failed: %s", type(exc).__name__)
@@ -4882,7 +4421,7 @@ def _auto_live_cycle_for_active_account() -> dict:
                 import candidate_shadow
                 candidate_shadow.record(
                     candidate, created_at=int(time.time()),
-                    market_regime=str(strategy_report.get("market_regime", "")),
+                    market_regime=str(market_context.get("market_regime", "")),
                 )
             except Exception as exc:
                 # A shadow record is evidence, never a gate: it can never stop a cycle.
@@ -6078,7 +5617,6 @@ async def _ai_supervisor_start_loop():
                 try:
                     snapshot = {
                         "journal": ai_supervisor.status(),
-                        "strategies": ai_supervisor.list_strategies(),
                         "recent_system_events": ai_supervisor.recent_events("system", 12),
                         "recent_demo_events": ai_supervisor.recent_events("demo", 12),
                         # Real-account event details are intentionally excluded from
@@ -6208,209 +5746,6 @@ async def _ai_supervisor_start_loop():
                         logging.warning("Local AI supervisor failure event write failed: %s", type(event_exc).__name__)
                 else:
                     logging.debug("Local AI supervisor review skipped: %s", detail.get("error_message"))
-
-            # Autonomous Demo-only strategy learning cycle: analyze closed Demo evidence
-            # and publish a review event. It never writes strategy/engine/risk settings.
-            try:
-                local_state = await local_ai_runtime.readiness()
-                demo_evidence = ai_supervisor.strategy_family_metrics()
-                demo_rows = demo_evidence.get("results", [])
-                demo_trade_count = sum(
-                    int(row.get("closed_demo_trades", 0) or 0)
-                    for row in demo_rows if isinstance(row, dict)
-                )
-                import forecast_monitor
-                try:
-                    forward_report = forecast_monitor.performance_report(
-                        limit=5000, minimum_samples=30, account_mode="demo")
-                    forward_forecast_samples = int(
-                        (forward_report.get("metrics") or {}).get("samples", 0) or 0)
-                except Exception as forecast_exc:
-                    forward_report = {"metrics": {"samples": 0}, "records": []}
-                    forward_forecast_samples = 0
-                    logging.warning("Demo forward-forecast evidence unavailable: %s",
-                                    type(forecast_exc).__name__)
-                research_optimizer_packet = _research_optimizer_review_packet()
-                research_candidates = int(research_optimizer_packet.get("holdout_passed_research_candidates", 0) or 0)
-                if local_state.get("ready") and (
-                    demo_trade_count > 0 or forward_forecast_samples > 0 or research_candidates > 0
-                ):
-                    strategy_cfg = strategy_config_store.get_config()
-                    engine_cfg = engine_config_store.get_config()
-                    compact_rows = [{
-                        "strategy_key": row.get("strategy_key"),
-                        "closed_demo_trades": row.get("closed_demo_trades", 0),
-                        "observed_days": row.get("observed_days", 0),
-                        "expectancy_per_trade": row.get("expectancy_per_trade"),
-                        "profit_factor": row.get("profit_factor"),
-                        "win_rate": row.get("win_rate"),
-                        "eligible_for_adjustment": row.get("eligible_for_adjustment", False),
-                        "by_instrument_timeframe": [
-                            {
-                                "instrument_timeframe": segment.get("instrument_timeframe"),
-                                "closed_demo_trades": segment.get("closed_demo_trades", 0),
-                                "observed_days": segment.get("observed_days", 0),
-                                "expectancy_per_trade": segment.get("expectancy_per_trade"),
-                                "profit_factor": segment.get("profit_factor"),
-                                "win_rate": segment.get("win_rate"),
-                                "eligible_for_adjustment": segment.get("eligible_for_adjustment", False),
-                            }
-                            for segment in row.get("by_instrument_timeframe", [])[:12]
-                        ],
-                    } for row in demo_rows]
-                    research_optimizer_packet = _research_optimizer_review_packet()
-                    learning_packet = {
-                        "account_mode": "demo",
-                        "closed_demo_trades": demo_trade_count,
-                        "forward_forecast_samples": forward_forecast_samples,
-                        "research_optimizer": research_optimizer_packet,
-                        "attribution_basis": demo_evidence.get("attribution_basis"),
-                        "strategies": compact_rows,
-                        "strategy_config_revision": strategy_cfg.get("revision"),
-                        "engine_config_revision": engine_cfg.get("revision"),
-                        "engine_ids": list(engine_cfg.get("engines", {}).keys()),
-                        "policy": {
-                            "minimum_closed_trades": 30,
-                            "minimum_observed_days": 7,
-                            "minimum_expectancy": "positive after verified costs",
-                            "minimum_profit_factor": 1.2,
-                            "minimum_win_rate": 0.52,
-                            "real_outcomes_excluded": True,
-                            "no_automatic_settings_changes": True,
-                            "no_order_execution": True,
-                        },
-                    }
-                    learning_prompt = (
-                        "أنت العقل المحلي المسؤول عن تنسيق المحركات والاستراتيجيات ومحرك البحث في Trade Signal Lab. " +
-                        "راجع أيضًا research_optimizer وengine_weight_research المرفقين كدليل بحثي فقط؛ لا تعتبر مرشحيهما إعدادات قابلة للاعتماد، ولا تخلط نتائج البحث ببيانات Demo الموثقة. " +
-                        "حلل نتائج صفقات Demo المغلقة والتوقعات الأمامية المحسومة للمحركات الثمانية، "
-                        "واستخدم تقرير strategy_parameter_optimizer المرفق كدليل بحثي مساعد فقط. "
-                        "افصل بين أدلة Demo الموثقة وتقارير البحث غير الموثقة، ولا تعتبر تقرير البحث تصريحًا لتغيير الإعدادات. "
-                        "لكل استراتيجية ومحرك حدد: زيادة صغيرة أو خفض صغير أو تثبيت أو بيانات غير كافية، "
-                        "مع ذكر الأرقام والسوق والإطار الزمني. لا تعتبر الارتباط سببية. "
-                        "لا تقدم اقتراح تعديل إلا بعد تحقق 30 صفقة مغلقة و7 أيام وExpectancy موجب بعد التكاليف "
-                        "وProfit Factor >= 1.2 وWin Rate >= 52%. "
-                        "اكتب بوضوح أن أي تغيير يحتاج موافقة المستخدم. لا تغير أي ملف أو إعداد، ولا تنفذ صفقات، "
-                        "ولا تستخدم نتائج Real. إذا كانت العينة غير كافية فاطلب استمرار جمع Demo. "
-                        "أعد ملخصًا عربيًا عمليًا قصيرًا. بيانات التحليل: "
-                        + json.dumps(learning_packet, ensure_ascii=False, separators=(",", ":"), allow_nan=False)[:9000]
-                    )
-                    learning_result = await local_ai_runtime.chat(
-                        [{"role": "user", "content": learning_prompt}], max_tokens=360
-                    )
-                    learning_summary = str(learning_result.get("reply", "")).strip()[:1100]
-                    if learning_summary:
-                        ai_supervisor.record_event(
-                            event_id=f"local-ai-demo-learning:{time.time_ns()}",
-                            account_mode="system", event_type="ai_review",
-                            payload={
-                                "status": "demo_evidence_reviewed",
-                                "component": "local_ai_demo_strategy_optimizer",
-                                "reason": "scheduled_demo_only_strategy_learning",
-                                "details": {
-                                    "summary": learning_summary,
-                                    "closed_demo_trades": demo_trade_count,
-                                    "strategies_reviewed": len(compact_rows),
-                                    "strategy_config_revision": strategy_cfg.get("revision"),
-                                    "engine_config_revision": engine_cfg.get("revision"),
-                                    "approval_required": True,
-                                    "automatic_changes_applied": False,
-                                    "real_outcomes_used": False,
-                                    "orders_sent": False,
-                                },
-                            },
-                        )
-
-                    # Turn the deterministic Demo-only learning result into a durable
-                    # approval item automatically. The AI review remains advisory;
-                    # only the deterministic evidence gates build the exact snapshot.
-                    try:
-                        admin_token = _admin_token_value()
-                        if len(admin_token) >= 32 and not await asyncio.to_thread(
-                                learning_approval_store.has_recent_proposal,
-                                int(strategy_cfg["revision"]), int(engine_cfg["revision"]), 24):
-                            proposal_result = await asyncio.to_thread(
-                                create_ai_learning_proposal, x_admin_token=admin_token)
-                            if proposal_result.get("status") == "pending":
-                                logging.info("Demo learning proposal queued for user approval")
-                    except asyncio.CancelledError:
-                        raise
-                    except Exception as proposal_exc:
-                        logging.warning("Scheduled Demo learning proposal was not created: %s",
-                                        type(proposal_exc).__name__)
-                        try:
-                            ai_supervisor.record_event(
-                                event_id=f"scheduled-learning-proposal-error:{time.time_ns()}",
-                                account_mode="system", event_type="exception",
-                                payload={"component": "scheduled_demo_learning_approval",
-                                         "error_type": type(proposal_exc).__name__,
-                                         "status": "proposal_creation_failed"})
-                        except Exception:
-                            pass
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                learning_detail = local_ai_runtime.failure_detail(exc)
-                if local_ai_runtime.refusal_log_due("demo_learning_review"):
-                    logging.warning(
-                        "Local AI Demo learning review skipped (%s): %s | guard_passed=%s "
-                        "reason=%s available=%sMB required=%sMB footprint=%sMB busy=%s",
-                        "expected" if learning_detail.get("expected") else "fault",
-                        learning_detail.get("error_message"),
-                        learning_detail.get("memory_guard_passed"),
-                        learning_detail.get("guard_reason"),
-                        learning_detail.get("available_mb"), learning_detail.get("minimum_headroom_mb"),
-                        learning_detail.get("footprint_mb"), learning_detail.get("busy"),
-                    )
-                else:
-                    logging.debug("Local AI Demo learning review skipped: %s",
-                                  learning_detail.get("error_message"))
-                try:
-                    ai_supervisor.record_event(
-                        event_id=f"local-ai-demo-learning-error:{time.time_ns()}",
-                        account_mode="system", event_type="exception",
-                        payload={"component": "local_ai_demo_strategy_optimizer",
-                                 "error_type": type(exc).__name__,
-                                 "stack_signature": _exception_stack_signature(exc),
-                                 "status": "review_failed"}
-                    )
-                except Exception:
-                    pass
-            # Real forward-evidence tuning is scheduled independently from Demo.
-            # It creates account-scoped approval proposals only; it never applies
-            # settings or submits broker orders. Real trade P&L remains excluded.
-            try:
-                admin_token = _admin_token_value()
-                real_profile = exness_profile_status().get("real", {})
-                if len(admin_token) >= 32 and real_profile.get("configured"):
-                    with engine_config_store.account_scope("real"), strategy_config_store.account_scope("real"):
-                        real_engine_cfg = engine_config_store.get_config()
-                        real_strategy_cfg = strategy_config_store.get_config()
-                    recent_real_proposal = await asyncio.to_thread(
-                        learning_approval_store.has_recent_proposal,
-                        real_strategy_cfg["revision"], real_engine_cfg["revision"], 24, "real"
-                    )
-                    if not recent_real_proposal:
-                        real_proposal = await asyncio.to_thread(
-                            create_ai_learning_proposal, account_mode="real", x_admin_token=admin_token
-                        )
-                        if real_proposal.get("status") == "pending":
-                            logging.info("Real forward-evidence learning proposal queued for user approval")
-            except asyncio.CancelledError:
-                raise
-            except Exception as real_proposal_exc:
-                logging.warning("Scheduled Real forward-learning proposal was not created: %s",
-                                type(real_proposal_exc).__name__)
-                try:
-                    ai_supervisor.record_event(
-                        event_id=f"scheduled-real-learning-proposal-error:{time.time_ns()}",
-                        account_mode="real", event_type="exception",
-                        payload={"component": "scheduled_real_learning_approval",
-                                 "error_type": type(real_proposal_exc).__name__,
-                                 "status": "proposal_creation_failed"}
-                    )
-                except Exception:
-                    pass
 
             await asyncio.sleep(interval)
 
@@ -6629,19 +5964,6 @@ async def exness_api_transaction_events(websocket: WebSocket, account_mode: str 
             pass
 
 
-@app.get("/engine/info")
-def engine_info():
-    return {"version":API_VERSION,"timeframes":list(TIMEFRAMES),
-      # What the sweep actually walks, which is narrower than what the app can analyse.
-      "scan_timeframes":list(scan_timeframes()),
-      "modes":["forex"],"risk_profile":"low",
-            "strategies":["EMA trend","MACD momentum","RSI filter","Bollinger mean context","Stochastic filter","Pin Bar","Engulfing","Breakout/Retest context","Liquidity sweep heuristic","ADX regime filter","Supertrend","Ichimoku context","CCI momentum","Williams %R filter","Aroon trend","Donchian breakout","Keltner breakout","DeMarker pressure","Bulls/Bears Power","ROC momentum","Awesome Oscillator"],
-      "indicator_calculation_endpoint":"indicator_values is included in POST /analyze responses",
-      "vision_endpoint":"POST /vision/reconstruct (calibrated candidate OHLC); POST /analyze-screen (explicit user-confirmed, unverified screenshot OHLC; analysis-only)",
-      "safety_endpoints":["POST /safety/evaluate-signal"],
-      "research_endpoints":["GET /research/methods","POST /research/eight-engine-ensemble","POST /research/eight-engine-strategy-consensus","POST /research/forecast-observations","PUT /research/forecast-observations/{forecast_id}/actual","GET /research/forecast-performance","GET /exness/research/execution-costs","GET /exness/accounts/{account_mode}/deals","GET /research/model-runtime/status","GET /research/model-runtime/preflight","POST /research/chronos2-forecast","POST /research/ttm-forecast","POST /research/foundation-forecast","POST /research/foundation-compare","POST /research/holt-forecast","POST /analysis/payout-economics","POST /analysis/market-regime","POST /analysis/signal-intelligence","POST /analysis/multi-timeframe","POST /risk/check","GET /ai/providers","GET /models/registry","GET /research/ai-integration-audit","POST /research/ai-runtime-validation","POST /ai/configure","POST /ai/test","POST /ai/review"],
-      "data_policy":"Exness account verification, instrument conditions and signed live tick/transaction WebSocket proxies are implemented; live feed availability requires credentialed verification; trading execution remains gated",
-      "execution":"analysis_only"}
 
 
 
@@ -6769,186 +6091,27 @@ def monte_carlo_risk_endpoint(
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
 
-@app.post("/research/ai-runtime-validation")
-def ai_runtime_validation_endpoint():
-    """Run local smoke tests using synthetic candles and cached weights only; no downloads."""
-    from ai_runtime_validation import run_ai_runtime_validation
-    return run_ai_runtime_validation()
 
 
-def _maybe_record_forecast(req, report: dict, horizon: int):
-    """Persist a forecast only when the request explicitly opts in."""
-    if not getattr(req, "record_observation", False):
-        return None
-    rows = report.get("forecast") or []
-    if not rows:
-        raise ValueError("Cannot record an empty forecast")
-    final = rows[-1]
-    predicted = final.get("median", final.get("forecast_close"))
-    if predicted is None or not math.isfinite(float(predicted)) or float(predicted) <= 0:
-        raise ValueError("Cannot record an invalid forecast price")
-    step_seconds = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600}[req.timeframe]
-    last_timestamp = req.candles[-1].timestamp if req.candles else None
-    target_timestamp = (int(last_timestamp) + step_seconds * horizon) if last_timestamp else None
-    from forecast_monitor import record_forecast
-    try:
-        regime = classify_regime(req.candles).get("regime", "unknown")
-    except Exception as exc:
-        regime = "unknown"
-    return record_forecast(
-        symbol=req.symbol, timeframe=req.timeframe,
-        model=str(report.get("model") or "unknown_model")[:64],
-        horizon_candles=horizon, origin_close=float(req.candles[-1].close),
-        forecast_close=float(predicted), target_timestamp=target_timestamp,
-        market_regime=regime,
-        account_mode=getattr(req, "account_mode", "unknown"))
 
 
-class FoundationForecastRequest(AnalyzeRequest):
-    model_id: str
-    prediction_length: int = Field(default=3, ge=1, le=12)
-    record_observation: bool = False
-    account_mode: str = Field(default="unknown", pattern="^(demo|real|unknown)$")
-
-    @model_validator(mode="after")
-    def validate_foundation_model(self):
-        from model_runtime_diagnostics import MODELS
-        if self.model_id not in MODELS:
-            raise ValueError(f"model_id must be one of: {', '.join(MODELS)}")
-        minimum = MODELS[self.model_id]["minimum_candles"]
-        if len(self.candles) < minimum:
-            raise ValueError(f"{self.model_id} requires at least {minimum} chronological candles")
-        return self
 
 
-@app.post("/research/foundation-forecast")
-def foundation_forecast_endpoint(req: FoundationForecastRequest):
-    """Explicit optional open-weight model inference; research only, never a trade signal."""
-    try:
-        from foundation_models_research import run_foundation_forecast
-        report = run_foundation_forecast(req.model_id, req.candles, req.timeframe, req.prediction_length)
-        observation = _maybe_record_forecast(req, report, req.prediction_length) if req.record_observation else None
-        return {"symbol":req.symbol,"timeframe":req.timeframe,"mode":req.mode,
-                "execution":"analysis_only","research":report,"observation":observation}
-    except RuntimeError as exc:
-        raise HTTPException(503, str(exc))
-    except ValueError as exc:
-        raise HTTPException(422, str(exc))
 
 
-class FoundationCompareRequest(AnalyzeRequest):
-    model_ids: List[str] = Field(min_length=1, max_length=6)
-    prediction_length: int = Field(default=3, ge=1, le=12)
-    record_observation: bool = False
-
-    @model_validator(mode="after")
-    def validate_foundation_models(self):
-        from foundation_models_research import MODEL_SPECS
-        if len(set(self.model_ids)) != len(self.model_ids):
-            raise ValueError("model_ids must not contain duplicates")
-        unknown = [item for item in self.model_ids if item not in MODEL_SPECS]
-        if unknown:
-            raise ValueError(f"Unsupported model_ids: {', '.join(unknown)}")
-        return self
 
 
-@app.post("/research/foundation-compare")
-def foundation_compare_endpoint(req: FoundationCompareRequest):
-    """Run explicitly selected optional models side by side; no live signal is emitted."""
-    from foundation_models_research import run_foundation_forecast
-    from forecast_monitor import performance_report
-    results = []
-    for model_id in req.model_ids:
-        try:
-            report = run_foundation_forecast(model_id, req.candles, req.timeframe, req.prediction_length)
-            observation = _maybe_record_forecast(req, report, req.prediction_length) if req.record_observation else None
-            results.append({"model_id":model_id,"status":"completed","research":report,"observation":observation})
-        except (RuntimeError, ValueError) as exc:
-            results.append({"model_id":model_id,"status":"unavailable_or_failed","error":str(exc)[:500]})
-    successful = [item["research"] for item in results if item["status"] == "completed"]
-    biases = [item["forecast_bias"] for item in successful]
-    consensus = (biases[0] if len(biases) >= 2 and all(value == biases[0] for value in biases)
-                 else "mixed" if len(biases) >= 2 else "insufficient_models" if biases else "unavailable")
-    history = performance_report(symbol=req.symbol, timeframe=req.timeframe,
-                                  horizon_candles=req.prediction_length, minimum_samples=30)
-    selected = set(req.model_ids)
-    eligible = [item for item in history["model_diagnostics"]["leaderboard"]
-                if item["eligible"] and item["model"] in selected]
-    eligible.sort(key=lambda item: (item["metrics"]["smape_pct"],
-                                    -item["metrics"]["directional_accuracy_pct"], item["model"]))
-    winner = eligible[0] if eligible else None
-    return {"symbol":req.symbol,"timeframe":req.timeframe,"prediction_length":req.prediction_length,
-            "results":results,"successful_models":len(successful),"requested_models":len(req.model_ids),
-            "directional_consensus":consensus,
-            "historical_best_model":winner,
-            "selection_policy":"Historical winner is reported only with at least 30 resolved observations per model for the same symbol, timeframe, and horizon; otherwise no winner is selected.",
-            "execution":"analysis_only","signal_generation":False,
-            "warning":"Agreement is not a calibrated probability or trade signal. A historical ranking does not guarantee future performance."}
 
 
-class Chronos2ForecastRequest(AnalyzeRequest):
-    prediction_length: int = Field(default=3, ge=1, le=12)
-    record_observation: bool = False
 
 
-@app.post("/research/chronos2-forecast")
-def chronos2_forecast_endpoint(req: Chronos2ForecastRequest):
-    """Explicitly invoked zero-shot foundation-model forecast; never a trade signal."""
-    try:
-        from chronos2_research import run_chronos2_forecast
-        report = run_chronos2_forecast(req.candles, req.timeframe, req.prediction_length)
-        observation = _maybe_record_forecast(req, report, req.prediction_length)
-        return {"symbol":req.symbol,"timeframe":req.timeframe,"mode":req.mode,
-                "execution":"analysis_only","research":report,"observation":observation}
-    except RuntimeError as exc:
-        raise HTTPException(503,str(exc))
-    except ValueError as exc:
-        raise HTTPException(422,str(exc))
-
-class TTMForecastRequest(AnalyzeRequest):
-    prediction_length: int = Field(default=3, ge=1, le=12)
-    record_observation: bool = False
-
-    @model_validator(mode="after")
-    def validate_ttm_history(self):
-        if len(self.candles) < 512:
-            raise ValueError("TTM requires at least 512 chronological candles")
-        return self
 
 
-@app.post("/research/ttm-forecast")
-def ttm_forecast_endpoint(req: TTMForecastRequest):
-    """Explicitly invoked IBM Granite TTM forecast; never a trade signal."""
-    try:
-        from ttm_research import run_ttm_forecast
-        report = run_ttm_forecast(req.candles, req.timeframe, req.prediction_length)
-        observation = _maybe_record_forecast(req, report, req.prediction_length)
-        return {"symbol":req.symbol,"timeframe":req.timeframe,"mode":req.mode,
-                "execution":"analysis_only","research":report,"observation":observation}
-    except RuntimeError as exc:
-        raise HTTPException(503,str(exc))
-    except ValueError as exc:
-        raise HTTPException(422,str(exc))
 
 
-class HoltForecastRequest(AnalyzeRequest):
-    prediction_length: int = Field(default=3, ge=1, le=12)
-    record_observation: bool = False
 
 
-@app.post("/research/holt-forecast")
-def holt_forecast_endpoint(req: HoltForecastRequest):
-    """Run a dependency-free damped Holt statistical forecast; research only."""
-    try:
-        from holt_forecast import run_holt_forecast
-        report = run_holt_forecast(req.candles, req.timeframe, req.prediction_length)
-        observation = _maybe_record_forecast(req, report, req.prediction_length)
-        return {"symbol": req.symbol, "timeframe": req.timeframe, "mode": req.mode,
-                "execution": "analysis_only", "research": report, "observation": observation}
-    except RuntimeError as exc:
-        raise HTTPException(503, str(exc))
-    except ValueError as exc:
-        raise HTTPException(422, str(exc))
+
 
 
 class ScreenshotCandleRequest(BaseModel):
@@ -6977,120 +6140,16 @@ def reconstruct_screen_candles(req: ScreenshotCandleRequest):
         raise HTTPException(503, "Screenshot vision dependencies are unavailable") from exc
 
 
-@app.get("/research/strategy-config")
-def get_strategy_config(account_mode: str = "demo",
-        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    """Read versioned account-scoped strategy controls; research-only."""
-    _require_supervisor_admin(x_admin_token)
-    if account_mode not in {"demo", "real"}:
-        raise HTTPException(422, "account_mode must be demo or real")
-    with strategy_config_store.account_scope(account_mode):
-        return strategy_config_store.get_config()
 
 
-@app.get("/research/strategy-config/history")
-def get_strategy_config_history(limit: int = 30, account_mode: str = "demo",
-        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    _require_supervisor_admin(x_admin_token)
-    if account_mode not in {"demo", "real"}:
-        raise HTTPException(422, "account_mode must be demo or real")
-    try:
-        with strategy_config_store.account_scope(account_mode):
-            return {"items": strategy_config_store.history(limit)}
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from None
 
 
-@app.put("/research/strategy-config")
-async def update_strategy_config(request: Request, account_mode: str = "demo",
-        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    """Save an explicit, authenticated user edit to research-only strategy controls."""
-    _require_supervisor_admin(x_admin_token, allow_delegation=False)
-    if account_mode not in {"demo", "real"}:
-        raise HTTPException(422, "account_mode must be demo or real")
-    try:
-        payload = await request.json()
-        if not isinstance(payload, dict):
-            raise ValueError("strategy_config_payload_must_be_object")
-        allowed = {"global", "strategies", "expected_revision", "reason"}
-        if set(payload) - allowed or not {"global", "strategies", "expected_revision"}.issubset(payload):
-            raise ValueError("strategy_config_requires_global_strategies_and_expected_revision")
-        expected_revision = payload["expected_revision"]
-        reason = payload.get("reason", "android_strategy_center")
-        config = {"global": payload["global"], "strategies": payload["strategies"]}
-        with strategy_config_store.account_scope(account_mode):
-            return strategy_config_store.save_config(config, expected_revision=expected_revision, reason=reason)
-    except ValueError as exc:
-        status = 409 if "revision_conflict" in str(exc) else 422
-        raise HTTPException(status, str(exc)) from None
 
 
-@app.post("/research/strategy-config/rollback")
-async def rollback_strategy_config(request: Request, account_mode: str = "demo",
-        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    _require_supervisor_admin(x_admin_token, allow_delegation=False)
-    if account_mode not in {"demo", "real"}:
-        raise HTTPException(422, "account_mode must be demo or real")
-    try:
-        payload = await request.json()
-        if not isinstance(payload, dict) or set(payload) != {"revision", "expected_revision"}:
-            raise ValueError("rollback_requires_revision_and_expected_revision")
-        with strategy_config_store.account_scope(account_mode):
-            return strategy_config_store.rollback(payload["revision"], expected_revision=payload["expected_revision"])
-    except ValueError as exc:
-        raise HTTPException(409 if "revision_conflict" in str(exc) else 422, str(exc)) from None
 
 
-@app.post("/research/walk-forward")
-def historical_walk_forward_endpoint(
-    req: HistoricalValidationRequest,
-    x_admin_token: str = Header(default="", alias="X-Admin-Token"),
-):
-    """Evaluate supplied timestamped OHLC data chronologically with explicit costs; never trades."""
-    _require_supervisor_admin(x_admin_token)
-    try:
-        from historical_validation import walk_forward_evaluate
-        with strategy_config_store.account_scope(req.account_mode):
-            saved = strategy_config_store.get_config()
-            report = walk_forward_evaluate(
-                req.candles, req.symbol, req.timeframe, market=req.market,
-                split_ratio=req.split_ratio, round_trip_cost_bps=req.round_trip_cost_bps,
-                strategy_config={"global": saved["global"], "strategies": saved["strategies"]},
-            )
-        report["account_mode"] = req.account_mode
-        return report
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from None
 
 
-@app.post("/research/strategy-ensemble")
-def strategy_ensemble_endpoint(req: AnalyzeRequest):
-    """Run the independent six-family strategy research layer; never executes trades."""
-    try:
-        from strategy_engine import evaluate_strategies
-        from exness_universe import infer_category
-        category, category_source = infer_category(req.symbol.upper().removesuffix("M").removesuffix("C"))
-        market = {
-            "forex_candidate": "forex", "commodities_candidate": "metals",
-            "indices_candidate": "indices", "crypto_candidate": "crypto",
-        }.get(category, "unknown")
-        if market == "metals" and req.symbol.upper().startswith(("USOIL", "UKOIL", "XNG", "NGAS")):
-            market = "energies"
-        with strategy_config_store.account_scope(req.account_mode):
-            saved_config = strategy_config_store.get_config()
-            report = evaluate_strategies(req.candles, req.timeframe,
-                config={"global": saved_config["global"], "strategies": saved_config["strategies"]},
-                market=market)
-        from strategy_forward_monitor import record_and_resolve as record_strategy_forward
-        report["forward_learning_journal"] = record_strategy_forward(
-            account_mode=req.account_mode, symbol=req.symbol, timeframe=req.timeframe,
-            candles=req.candles, strategy_report=report)
-        return {"symbol": req.symbol, "timeframe": req.timeframe, "account_mode": req.account_mode, "market": market,
-                "market_classification_source": category_source,
-                "strategy_config_revision": saved_config["revision"],
-                "execution": "analysis_only", "research": report}
-    except ValueError as exc:
-        raise HTTPException(422, str(exc))
 
 
 class ForecastObservationRequest(BaseModel):
@@ -7267,14 +6326,6 @@ def _require_research_worker_token(token: str) -> None:
         raise HTTPException(status_code=401, detail="Research worker authentication required")
 
 
-@app.get("/ai/supervisor/central-controller")
-def ai_central_controller_status(account_mode: str = "demo",
-        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    _require_supervisor_admin(x_admin_token)
-    if account_mode not in {"demo", "real"}:
-        raise HTTPException(422, "account_mode must be demo or real")
-    import central_ai_controller
-    return central_ai_controller.status(account_mode)
 
 
 @app.get("/ai/supervisor/workflows")
@@ -7459,461 +6510,20 @@ def ai_supervisor_status(x_admin_token: str = Header(default="", alias="X-Admin-
             "real_trading_enabled_by_ai": False}
 
 
-@app.get("/ai/supervisor/strategy-family-performance")
-def ai_supervisor_strategy_family_performance(
-        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    _require_supervisor_admin(x_admin_token)
-    return ai_supervisor.strategy_family_metrics()
 
 
-def _demo_strategy_learning_status(evidence: dict[str, Any] | None = None) -> dict[str, Any]:
-    """State plainly that Demo strategy weights have no closed-trade input yet.
-
-    Closed Demo deals are retained as deferred evidence while broker cost semantics
-    stay unverified, so the closed-trade table the strategy learner reads stays empty.
-    Forward signal accuracy is used for Real only; reporting that changes no setting.
-    """
-    if evidence is None:
-        evidence = ai_supervisor.strategy_family_metrics()
-    rows = evidence.get("results", []) if isinstance(evidence, dict) else []
-    closed_trades = sum(int(row.get("closed_demo_trades", 0) or 0)
-                        for row in rows if isinstance(row, dict))
-    try:
-        import strategy_forward_monitor
-        forward_samples = int(strategy_forward_monitor.performance_report(
-            account_mode="demo").get("resolved_samples", 0) or 0)
-    except Exception:
-        forward_samples = 0
-    blocked = closed_trades == 0
-    return {
-        "basis": "closed_cost_inclusive_demo_trades",
-        "status": "blocked" if blocked else "collecting",
-        "blocker": "broker_cost_sign_and_currency_semantics_unverified" if blocked else None,
-        "closed_demo_trades": closed_trades,
-        "minimum_closed_trades_per_strategy": 30,
-        "minimum_observed_days": 7,
-        "forward_signal_samples_available": forward_samples,
-        "forward_signals_used_for_demo_strategy_weights": False,
-        "note": ("Demo strategy weights need closed Demo deals with verified costs. Every closed "
-                 "deal is currently kept as deferred evidence, so no closed-trade outcome has "
-                 "reached the learner and no strategy weight can move until that is resolved."),
-    }
 
 
-def _research_optimizer_review_packet() -> dict[str, Any]:
-    """Expose isolated optimizer findings to AI and approval review without trusting them as broker evidence."""
-    bundle = research_evidence_store.latest_bundle(account_mode="demo")
-    reports = bundle.get("reports", {}) if isinstance(bundle, dict) else {}
-    envelope = reports.get("strategy_parameter_optimizer", {}) if isinstance(reports, dict) else {}
-    optimizer_available = isinstance(envelope, dict) and envelope.get("status") == "available"
-    if not isinstance(envelope, dict):
-        envelope = {}
-    summary = envelope.get("summary", {}) if optimizer_available else {}
-    if not isinstance(summary, dict):
-        summary = {}
-    changes = summary.get("changes", [])
-    if not isinstance(changes, list):
-        changes = []
-    strategy_candidates = []
-    for row in changes[:6]:
-        if not isinstance(row, dict):
-            continue
-        strategy_candidates.append({
-            "strategy_key": str(row.get("strategy_key", ""))[:64],
-            "status": str(row.get("status", "unknown"))[:64],
-            "current_minimum_strength": row.get("current_minimum_strength"),
-            "candidate_minimum_strength": row.get("candidate_minimum_strength"),
-            "validation_samples": row.get("validation_samples"),
-            "holdout_samples": row.get("holdout_samples"),
-            "baseline_holdout_expectancy_bps": row.get("baseline_holdout_expectancy_bps"),
-            "candidate_holdout_expectancy_bps": row.get("candidate_holdout_expectancy_bps"),
-        })
-    qualified = sum(1 for row in changes if isinstance(row, dict)
-                    and row.get("status") == "candidate_passed_holdout_research_only")
-    engine_envelope = reports.get("engine_weight_proposals", {}) if isinstance(reports, dict) else {}
-    if not isinstance(engine_envelope, dict):
-        engine_envelope = {}
-    engine_summary = engine_envelope.get("summary", {})
-    if not isinstance(engine_summary, dict):
-        engine_summary = {}
-    engine_groups = engine_summary.get("proposals", [])
-    if not isinstance(engine_groups, list):
-        engine_groups = []
-    # Defense in depth: Demo history review must never receive Real cohorts,
-    # even if an older or malformed stored bundle bypasses the store filter.
-    engine_groups = [
-        group for group in engine_groups if isinstance(group, dict)
-        and isinstance(group.get("cohort"), dict)
-        and group["cohort"].get("account_mode") == "demo"
-    ]
-    engine_cohort_count = len(engine_groups)
-    compact_engine_groups = []
-    for group in engine_groups[:4]:
-        if not isinstance(group, dict):
-            continue
-        cohort = group.get("cohort", {}) if isinstance(group.get("cohort"), dict) else {}
-        engine_candidates = group.get("candidates", [])
-        compact_engine_groups.append({
-            "account_mode": str(cohort.get("account_mode", "demo"))[:8],
-            "symbol": str(cohort.get("symbol", ""))[:24],
-            "timeframe": str(cohort.get("timeframe", ""))[:12],
-            "horizon_candles": cohort.get("horizon_candles"),
-            "candidates": [{
-                "engine": str(row.get("engine", ""))[:48],
-                "validation_samples": row.get("validation_samples"),
-                "proposed_weight_multiplier": row.get("proposed_weight_multiplier"),
-                "validation_directional_accuracy_pct": row.get("validation_directional_accuracy_pct"),
-            } for row in engine_candidates[:8] if isinstance(row, dict)] if isinstance(engine_candidates, list) else [],
-        })
-    # The isolated research worker exports summaries, not a broker-verifiable attestation.
-    # Therefore its output can inform AI review but can never independently authorize a setting change.
-    return {
-        "status": str(summary.get("status", "available" if optimizer_available else "not_provided"))[:64],
-        "engine_weight_research": {
-            "status": str(engine_summary.get("status", engine_envelope.get("status", "not_provided")))[:64],
-            "cohort_count": engine_cohort_count,
-            "groups": compact_engine_groups,
-            "approval_eligible": False,
-        },
-        "generated_at_utc": str(bundle.get("generated_at_utc", ""))[:40],
-        "candidate_count": len(changes),
-        "holdout_passed_research_candidates": qualified,
-        "account_mode": str(summary.get("account_mode", "unknown"))[:32],
-        "data_provenance": str(summary.get("data_provenance", "unknown"))[:80],
-        "cost_source": str(summary.get("cost_source", "unknown"))[:80],
-        "round_trip_cost_bps": summary.get("round_trip_cost_bps"),
-        "candidates": strategy_candidates,
-        "approval_eligible": False,
-        "block_reason": ("research_worker_summary_is_not_server_verified_exness_demo_cost_evidence"
-                         if optimizer_available else "research_optimizer_report_not_available"),
-        "production_settings_changed": False,
-        "real_data_used": False,
-        "orders_sent": False,
-    }
 
 
-@app.get("/ai/supervisor/optimization/proposals")
-def ai_supervisor_demo_optimization_proposals(account_mode: str = "demo",
-        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    """Return account-scoped research proposals; Real trade outcomes remain blocked pending cost attribution."""
-    _require_supervisor_admin(x_admin_token)
-    if account_mode not in {"demo", "real"}:
-        raise HTTPException(422, "account_mode must be demo or real")
-    if account_mode == "real":
-        import forecast_monitor
-        from engine_weight_learning import suggest_engine_weights
-        import strategy_forward_monitor
-        with engine_config_store.account_scope("real"), strategy_config_store.account_scope("real"):
-            strategy = strategy_config_store.get_config()
-            engines = engine_config_store.get_config()
-            forward = forecast_monitor.performance_report(limit=5000, minimum_samples=30, account_mode="real")
-            proposed_engines, engine_suggestions = suggest_engine_weights(
-                forward.get("records", []), engines, minimum_samples=30, account_mode="real")
-            proposed_strategy, strategy_suggestions = strategy_forward_monitor.suggest_weights(
-                account_mode="real", current_config=strategy, minimum_samples=30)
-            strategy_forward_evidence = strategy_forward_monitor.performance_report(account_mode="real")
-        return {"account_mode": "real", "current_config_revision": strategy["revision"],
-                "current_engine_config_revision": engines["revision"],
-                "suggestions": strategy_suggestions, "strategy_suggestions": strategy_suggestions,
-                "engine_suggestions": engine_suggestions,
-                "proposed_config": proposed_strategy,
-                "proposed_engine_config": proposed_engines,
-                "forward_forecast_samples": forward.get("metrics", {}).get("samples", 0),
-                "forward_strategy_samples": strategy_forward_evidence.get("resolved_samples", 0),
-                "qualified_comparable_engine_groups": sum(
-                    1 for row in engine_suggestions if int(row.get("comparable_groups", 0) or 0) > 0),
-                "forward_strategy_evidence": strategy_forward_evidence,
-                "automatic_changes_applied": False, "user_approval_required": True,
-                "real_trade_outcome_learning": False,
-                "real_learning_blocker": "verified_net_pnl_and_strategy_attribution_required",
-                "attribution_basis": "account_tagged_forward_forecast_and_strategy_signal_directional_accuracy_only"}
-    evidence = ai_supervisor.strategy_family_metrics()
-    current = strategy_config_store.get_config()
-    proposed = {"global": current["global"], "strategies": current["strategies"]}
-    suggestions = []
-    for row in evidence["results"]:
-        key = row["strategy_key"]
-        current_weight = float(current["strategies"][key]["weight"])
-        segments = row.get("by_instrument_timeframe", [])
-        strong_segments = [item for item in segments if item.get("eligible_for_adjustment")]
-        if row.get("eligible_for_adjustment") and strong_segments and row.get("expectancy_per_trade", 0) > 0:
-            suggested_weight = min(2.0, round(current_weight + 0.1, 2))
-            action = "suggest_small_weight_increase" if suggested_weight > current_weight else "hold_at_cap"
-            reason = "cost-inclusive Demo evidence met minimum trade/day, expectancy, PF and win-rate gates"
-        elif (row.get("closed_demo_trades", 0) >= 30 and row.get("observed_days", 0) >= 7
-              and row.get("expectancy_per_trade", 0) < 0
-              and (row.get("profit_factor") or 0) < 1.0):
-            suggested_weight = max(0.5, round(current_weight - 0.1, 2))
-            action = "suggest_small_weight_decrease" if suggested_weight < current_weight else "hold_at_floor"
-            reason = "negative cost-inclusive Demo expectancy and profit factor below one"
-        else:
-            suggested_weight = current_weight
-            action = "hold_insufficient_or_mixed_segment_evidence"
-            reason = "no sufficiently strong per-instrument/timeframe evidence for a safe adjustment"
-        proposed["strategies"][key]["weight"] = suggested_weight
-        suggestions.append({"strategy_key": key, "current_weight": current_weight,
-                            "suggested_weight": suggested_weight, "action": action,
-                            "reason": reason, "qualified_segments": len(strong_segments),
-                            "by_instrument_timeframe": segments})
-    return {"account_mode": "demo", "current_config_revision": current["revision"],
-            "suggestions": suggestions, "proposed_config": proposed,
-            "strategy_learning": _demo_strategy_learning_status(evidence),
-            "automatic_changes_applied": False, "user_approval_required": True,
-            "real_trading_enabled": False,
-            "attribution_basis": evidence["attribution_basis"]}
 
 
-@app.post("/ai/supervisor/optimization/proposals")
-def create_ai_learning_proposal(account_mode: str = "demo",
-        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    """Persist an account-scoped proposal; Real tuning uses isolated forward engine and strategy-signal evidence."""
-    _require_supervisor_admin(x_admin_token)
-    if account_mode not in {"demo", "real"}:
-        raise HTTPException(422, "account_mode must be demo or real")
-    if account_mode == "real":
-        import forecast_monitor
-        from engine_weight_learning import suggest_engine_weights
-        import strategy_forward_monitor
-        with engine_config_store.account_scope("real"), strategy_config_store.account_scope("real"):
-            strategy = strategy_config_store.get_config()
-            engines = engine_config_store.get_config()
-            forward = forecast_monitor.performance_report(limit=5000, minimum_samples=30, account_mode="real")
-            proposed_engines, engine_suggestions = suggest_engine_weights(
-                forward.get("records", []), engines, minimum_samples=30, account_mode="real")
-            proposed_strategy, strategy_suggestions = strategy_forward_monitor.suggest_weights(
-                account_mode="real", current_config=strategy, minimum_samples=30)
-            strategy_evidence = strategy_forward_monitor.performance_report(account_mode="real")
-            evidence = {
-                "account_mode": "real",
-                "source": "real_account_tagged_forward_forecast_and_strategy_signal_accuracy",
-                "strategy_learning_basis": "account_tagged_forward_signal_directional_accuracy",
-                "strategy_suggestions": strategy_suggestions,
-                "strategy_parameter_suggestions": [],
-                "engine_suggestions": engine_suggestions,
-                "forward_forecast_samples": forward.get("metrics", {}).get("samples", 0),
-                "forward_strategy_samples": strategy_evidence.get("resolved_samples", 0),
-                "forward_strategy_pending": strategy_evidence.get("pending_samples", 0),
-                "qualified_comparable_engine_groups": sum(
-                    1 for row in engine_suggestions if int(row.get("comparable_groups", 0) or 0) > 0),
-                "real_data_used": True,
-                "real_trade_outcomes_used": False,
-                "real_learning_blocker": "verified_net_pnl_and_trade_strategy_attribution_required_for_trade_outcome_learning",
-                "orders_sent": False,
-            }
-            qualified_engine = any(isinstance(row, dict) and str(row.get("action", "")).startswith("suggest_")
-                                   for row in engine_suggestions)
-            qualified_strategy = any(isinstance(row, dict) and str(row.get("action", "")).startswith("suggest_")
-                                     for row in strategy_suggestions)
-            if not (qualified_engine or qualified_strategy):
-                return {"status": "not_eligible", "proposal_id": None, "account_mode": "real",
-                        "reason": "insufficient_real_forward_forecast_or_strategy_signal_evidence",
-                        "forward_forecast_samples": evidence["forward_forecast_samples"],
-                        "forward_strategy_samples": evidence["forward_strategy_samples"],
-                        "approval_available": False, "proposal_saved": False,
-                        "automatic_changes_applied": False, "orders_sent": False}
-            proposal = learning_approval_store.create_proposal(
-                strategy_revision=strategy["revision"], engine_revision=engines["revision"],
-                strategy_config=proposed_strategy, engine_config=proposed_engines,
-                evidence=evidence, account_mode="real")
-        ai_supervisor.record_event(
-            event_id=f"learning-proposal-pending:{proposal['proposal_id']}",
-            account_mode="real", event_type="ai_review",
-            payload={"status": "pending", "component": "real_learning_approval",
-                     "reason": "account_scoped_forward_forecast_and_strategy_signal_evidence",
-                     "details": {"proposal_id": proposal["proposal_id"],
-                                 "summary": "مقترح تحسين لحساب Real مبني على توقعاته وإشارات استراتيجياته المستقبلية فقط؛ لم تُستخدم أرباح أو خسائر صفقات غير متحققة."}})
-        return {"proposal_id": proposal["proposal_id"], "status": "pending",
-                "account_mode": "real", "evidence": evidence,
-                "base_strategy_revision": strategy["revision"], "base_engine_revision": engines["revision"],
-                "user_approval_required": True, "automatic_changes_applied": False,
-                "orders_sent": False, "real_trading_enabled": False}
-    strategy = strategy_config_store.get_config()
-    engines = engine_config_store.get_config()
-    review = ai_supervisor_demo_optimization_proposals(x_admin_token=x_admin_token)
-    proposed_strategy = review["proposed_config"]
-    strategy_parameter_suggestions = ai_supervisor.strategy_strength_parameter_suggestions(strategy)
-    for suggestion in strategy_parameter_suggestions:
-        if suggestion.get("action") == "suggest_minimum_strength_increase":
-            proposed_strategy["strategies"][suggestion["strategy_key"]]["minimum_strength"] = suggestion["suggested_minimum_strength"]
-    # Strategy weights use closed, cost-inclusive Demo deals. Engine weights use
-    # only resolved forward forecasts, compared within identical symbol/timeframe/horizon.
-    import forecast_monitor
-    from engine_weight_learning import suggest_engine_weights
-    forward_report = forecast_monitor.performance_report(limit=5000, minimum_samples=30, account_mode="demo")
-    proposed_engines, engine_suggestions = suggest_engine_weights(
-        forward_report.get("records", []), engines, minimum_samples=30, account_mode="demo")
-    research_optimizer_packet = _research_optimizer_review_packet()
-    strategy_learning = _demo_strategy_learning_status()
-    evidence = {
-        "account_mode": "demo",
-        "research_optimizer": research_optimizer_packet,
-        "strategy_learning": strategy_learning,
-        "source": "closed_demo_cost_inclusive_outcomes_and_forward_forecasts",
-        "strategy_suggestions": review["suggestions"],
-        "strategy_parameter_suggestions": strategy_parameter_suggestions,
-        "engine_suggestions": engine_suggestions,
-        "forward_forecast_samples": forward_report.get("metrics", {}).get("samples", 0),
-        "qualified_comparable_engine_groups": sum(
-            1 for row in engine_suggestions if row.get("comparable_groups", 0) > 0),
-        "real_data_used": False,
-        "orders_sent": False,
-    }
-    # Do not create an approval button for a no-evidence/no-op proposal.
-    # A user click is not a substitute for the minimum Demo evidence gates.
-    qualified_strategy = any(
-        isinstance(row, dict) and str(row.get("action", "")).startswith("suggest_")
-        for row in evidence["strategy_suggestions"]
-    )
-    qualified_parameter = any(
-        isinstance(row, dict) and row.get("action") == "suggest_minimum_strength_increase"
-        for row in evidence["strategy_parameter_suggestions"]
-    )
-    qualified_engine = any(
-        isinstance(row, dict) and str(row.get("action", "")).startswith("suggest_")
-        for row in evidence["engine_suggestions"]
-    )
-    if not (qualified_strategy or qualified_parameter or qualified_engine):
-        return {
-            "status": "not_eligible", "proposal_id": None, "account_mode": "demo",
-            "reason": "insufficient_demo_evidence",
-            "closed_demo_samples": sum(
-                int(row.get("closed_demo_trades", 0) or 0)
-                for row in review["suggestions"] if isinstance(row, dict)
-            ),
-            "forward_forecast_samples": evidence["forward_forecast_samples"],
-            "qualified_comparable_engine_groups": evidence["qualified_comparable_engine_groups"],
-            "strategy_learning": strategy_learning,
-            "approval_available": False, "proposal_saved": False,
-            "automatic_changes_applied": False, "orders_sent": False,
-            "real_trading_enabled": False,
-        }
-    proposal = learning_approval_store.create_proposal(
-        strategy_revision=strategy["revision"], engine_revision=engines["revision"],
-        strategy_config=proposed_strategy, engine_config=proposed_engines, evidence=evidence,
-        account_mode="demo")
-    ai_supervisor.record_event(
-        event_id=f"learning-proposal-pending:{proposal['proposal_id']}",
-        account_mode="demo", event_type="ai_review",
-        payload={"status": "pending", "component": "demo_learning_approval",
-                 "reason": "demo_evidence_proposal_created",
-                 "details": {"proposal_id": proposal["proposal_id"],
-                             "summary": "اقتراح تحسين جديد مبني على أدلة Demo؛ يحتاج موافقتك قبل حفظ أي إعدادات."}})
-    return {
-        "proposal_id": proposal["proposal_id"], "status": "pending",
-        "account_mode": "demo", "evidence": evidence,
-        "base_strategy_revision": strategy["revision"],
-        "base_engine_revision": engines["revision"],
-        "user_approval_required": True, "automatic_changes_applied": False,
-        "orders_sent": False, "real_trading_enabled": False,
-    }
 
 
-@app.get("/ai/supervisor/optimization/proposals/pending")
-def list_ai_learning_proposals(limit: int = 20, account_mode: str | None = None,
-        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    _require_supervisor_admin(x_admin_token)
-    return {"items": learning_approval_store.list_proposals(limit, account_mode),
-            "execution": "approval_workflow_only", "real_trading_enabled": False}
 
 
-class LearningProposalDecisionRequest(BaseModel):
-    proposal_id: str = Field(min_length=32, max_length=32)
-    confirm: bool
-    note: str = Field(default="", max_length=240)
 
 
-@app.post("/ai/supervisor/optimization/decision")
-def decide_ai_learning_proposal(req: LearningProposalDecisionRequest,
-        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    """Apply only an explicitly approved, still-current Demo proposal; never sends orders."""
-    _require_supervisor_admin(x_admin_token, allow_delegation=False)
-    try:
-        proposal = learning_approval_store.get_proposal(req.proposal_id)
-        account_mode = proposal.get("account_mode", "demo")
-        if account_mode not in {"demo", "real"}:
-            raise HTTPException(status_code=409, detail="proposal_account_mode_invalid")
-        if not req.confirm:
-            rejected = learning_approval_store.decide(req.proposal_id, "rejected", req.note or "user_rejected")
-            ai_supervisor.record_event(
-                event_id=f"learning-proposal-rejected:{req.proposal_id}",
-                account_mode=account_mode, event_type="ai_review",
-                payload={"status": "rejected", "component": "demo_learning_approval",
-                         "reason": "explicit_user_rejection",
-                         "details": {"proposal_id": req.proposal_id,
-                                     "summary": "تم رفض اقتراح التعلم؛ لم تتغير إعدادات المحركات أو الاستراتيجيات."}})
-            return {"status": rejected["status"], "settings_changed": False,
-                    "orders_sent": False, "real_trading_enabled": False}
-        evidence = proposal.get("evidence", {})
-        strategy_suggestions = evidence.get("strategy_suggestions", [])
-        engine_suggestions = evidence.get("engine_suggestions", [])
-        qualified_strategy = any(
-            isinstance(row, dict) and str(row.get("action", "")).startswith("suggest_")
-            for row in strategy_suggestions if isinstance(strategy_suggestions, list)
-        )
-        parameter_suggestions = evidence.get("strategy_parameter_suggestions", [])
-        qualified_parameter = any(
-            isinstance(row, dict) and row.get("action") == "suggest_minimum_strength_increase"
-            for row in parameter_suggestions if isinstance(parameter_suggestions, list)
-        )
-        qualified_engine = any(
-            isinstance(row, dict) and str(row.get("action", "")).startswith("suggest_")
-            for row in engine_suggestions if isinstance(engine_suggestions, list)
-        )
-        if evidence.get("account_mode") != account_mode or evidence.get("real_data_used") is not (account_mode == "real"):
-            raise HTTPException(status_code=409, detail="proposal_account_evidence_invalid")
-        if account_mode == "real" and (qualified_strategy or qualified_parameter) and evidence.get("strategy_learning_basis") != "account_tagged_forward_signal_directional_accuracy":
-            raise HTTPException(status_code=409, detail="real_strategy_learning_requires_account_tagged_forward_signal_evidence")
-        if not (qualified_strategy or qualified_parameter or qualified_engine):
-            raise HTTPException(status_code=409, detail="insufficient_account_evidence_approval_blocked")
-        from contextlib import ExitStack
-        with ExitStack() as stack:
-            stack.enter_context(engine_config_store.account_scope(account_mode))
-            stack.enter_context(strategy_config_store.account_scope(account_mode))
-            strategy_now = strategy_config_store.get_config()
-            engines_now = engine_config_store.get_config()
-            if (strategy_now["revision"] != proposal["base_strategy_revision"]
-                    or engines_now["revision"] != proposal["base_engine_revision"]):
-                learning_approval_store.decide(req.proposal_id, "stale", "configuration_revision_changed")
-                raise HTTPException(status_code=409, detail="proposal_stale_refresh_required")
-            strategy_saved = False
-            engine_saved = False
-            try:
-                if proposal["engine_config"] != {"global": engines_now["global"], "engines": engines_now["engines"]}:
-                    engine_config_store.save_config(proposal["engine_config"],
-                        expected_revision=engines_now["revision"], reason=f"approved_{account_mode}_learning_proposal")
-                    engine_saved = True
-                if proposal["strategy_config"] != {"global": strategy_now["global"], "strategies": strategy_now["strategies"]}:
-                    strategy_config_store.save_config(proposal["strategy_config"],
-                        expected_revision=strategy_now["revision"], reason=f"approved_{account_mode}_learning_proposal")
-                    strategy_saved = True
-            except Exception:
-                if engine_saved:
-                    latest = engine_config_store.get_config()
-                    engine_config_store.rollback(engines_now["revision"], expected_revision=latest["revision"])
-                if strategy_saved:
-                    latest = strategy_config_store.get_config()
-                    strategy_config_store.rollback(strategy_now["revision"], expected_revision=latest["revision"])
-                raise
-            strategy_revision = strategy_config_store.get_config()["revision"]
-            engine_revision = engine_config_store.get_config()["revision"]
-        approved = learning_approval_store.decide(req.proposal_id, "approved", req.note or "user_approved")
-        ai_supervisor.record_event(
-            event_id=f"learning-proposal-approved:{req.proposal_id}",
-            account_mode=account_mode, event_type="ai_review",
-            payload={"status": "approved", "component": f"{account_mode}_learning_approval",
-                     "reason": "explicit_user_approval",
-                     "details": {"proposal_id": req.proposal_id,
-                                 "strategy_changed": strategy_saved,
-                                 "engine_changed": engine_saved}})
-        return {"status": approved["status"], "account_mode": account_mode,
-                "settings_changed": strategy_saved or engine_saved,
-                "strategy_revision": strategy_revision,
-                "engine_revision": engine_revision,
-                "orders_sent": False, "real_trading_enabled": False}
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from None
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from None
 
 
 @app.post("/ai/supervisor/local-real-review")
@@ -8138,113 +6748,6 @@ async def ai_supervisor_diagnose_errors(
             "can_execute_orders": False, "can_change_settings": False}
 
 
-@app.post("/ai/supervisor/local-demo-review")
-async def ai_supervisor_local_demo_review(
-        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    """Use the server-local model to review Demo-only strategy evidence; never mutate config."""
-    _require_supervisor_admin(x_admin_token)
-    state = await local_ai_runtime.readiness()
-    if not state.get("ready"):
-        raise HTTPException(status_code=503, detail={
-            "code": "local_ai_not_ready",
-            "reason": state.get("reason", "local_ai_unavailable"),
-            "settings_changed": False, "orders_sent": False,
-        })
-    evidence = ai_supervisor.strategy_family_metrics()
-    current = strategy_config_store.get_config()
-    deterministic_review = ai_supervisor_demo_optimization_proposals(x_admin_token=x_admin_token)
-    deterministic_suggestions = [
-        {key: item.get(key) for key in (
-            "strategy_key", "current_weight", "suggested_weight", "action",
-            "reason", "qualified_segments"
-        )}
-        for item in deterministic_review.get("suggestions", [])
-    ]
-    engines = engine_config_store.get_config()
-    provider_snapshot = ai_provider_status()
-    provider_snapshot["local"] = {
-        "configured": bool(state.get("enabled")),
-        "ready": bool(state.get("ready")),
-        "runtime": "llama.cpp",
-        "location": "backend_server_only",
-    }
-    # Build a compact, sanitized evidence packet; no broker IDs, credentials, or Real outcomes.
-    packet = {
-        "account_mode": "demo",
-        "strategy_performance": evidence,
-        "deterministic_demo_suggestions": deterministic_suggestions,
-        "engine_configuration": {
-            "revision": engines["revision"],
-            "global": engines["global"],
-            "engines": {
-                key: {"enabled": value.get("enabled"), "weight": value.get("weight"),
-                      "timeframes": value.get("timeframes", [])}
-                for key, value in engines["engines"].items()
-            },
-        },
-        "ai_provider_health": {
-            key: {"configured": value.get("configured", False),
-                  "ready": value.get("ready", value.get("configured", False)),
-                  "model": value.get("model"),
-                  "metrics": value.get("metrics", {})}
-            for key, value in provider_snapshot.items() if isinstance(value, dict)
-        },
-        "current_strategy_config": {
-            "revision": current["revision"],
-            "global": current["global"],
-            "strategies": {
-                key: {"enabled": value.get("enabled"), "weight": value.get("weight"),
-                      "minimum_strength": value.get("minimum_strength")}
-                for key, value in current["strategies"].items()
-            },
-        },
-        "policy": {
-            "only_closed_demo_trades_with_verified_execution_costs": True,
-            "real_data_excluded": True,
-            "strategy_attribution_is_not_causal_proof": True,
-            "minimum_evidence_gate": "30 closed trades over at least 7 days, positive expectancy, PF >= 1.2 and win rate >= 52%",
-            "no_automatic_config_changes": True,
-            "no_orders_or_real_trading_permissions": True,
-        },
-    }
-    prompt = (
-        "أنت العقل المحلي المشرف على Trade Signal Lab. حلل بيانات Demo المرفقة فقط، "
-        "واستخدم أدوات القراءة المتاحة للتحقق من إعدادات الاستراتيجيات وملخص Demo والمحركات ومزودي AI. "
-        "راجع الاستراتيجيات الست والمحركات الثمانية وحالة مزودي AI كلًّا على حدة، واذكر لكل استراتيجية: الحالة (زيادة وزن صغيرة/خفض وزن صغير/تثبيت/بيانات غير كافية)، "
-        "الدليل الرقمي، الأسواق والأطر التي يظهر فيها الدليل، والمخاطر أو فجوات العينة. "
-        "لا تستنتج السببية من مطابقة الإشارة، ولا تخترع نتائج أو تكاليف. "
-        "لا تقترح تغييرًا إذا لم تجتز العينة بوابة 30 صفقة و7 أيام وExpectancy موجب وPF لا يقل عن 1.2 وWin rate لا يقل عن 52%. "
-        "قارن اقتراحات القواعد الحسابية مع رأيك، وبيّن أي اختلاف دون تجاوزها. "
-        "أخرج ملخصًا عربيًا موجزًا بعناوين واضحة. "
-        "هذه مراجعة استشارية فقط: ممنوع تعديل أي إعداد أو وزن، ممنوع تنفيذ أوامر، وممنوع تفعيل Real. "
-        "بيانات Demo المجمعة: " + json.dumps(packet, ensure_ascii=False, separators=(",", ":"), allow_nan=False)[:10000]
-    )
-    try:
-        result = await local_ai_runtime.chat([{"role": "user", "content": prompt}], max_tokens=420)
-    except (ValueError, RuntimeError) as exc:
-        raise HTTPException(status_code=503, detail={"code": str(exc)[:100], "settings_changed": False}) from None
-    except httpx.HTTPError:
-        raise HTTPException(status_code=503, detail={"code": "local_ai_server_unavailable", "settings_changed": False}) from None
-    summary = str(result.get("reply", "")).strip()[:2400]
-    if summary:
-        ai_supervisor.record_event(
-            event_id=f"local-demo-strategy-review:{time.time_ns()}",
-            account_mode="system", event_type="ai_review",
-            payload={"status": "reviewed", "component": "local_ai_demo_strategy_advisor",
-                     "reason": "demo_only_strategy_evidence_review",
-                     "details": {"summary": summary[:900], "strategy_revision": current["revision"]}}
-        )
-    return {
-        "status": "reviewed", "provider": "local", "model": result.get("model"),
-        "summary": summary, "account_mode": "demo",
-        "strategy_performance": evidence,
-        "current_config_revision": current["revision"],
-        "automatic_changes_applied": False, "user_approval_required": True,
-        "orders_sent": False, "real_trading_enabled": False,
-        "advisory_only": True, "tool_permissions": "read_only",
-    }
-
-
 @app.get("/ai/supervisor/events")
 def ai_supervisor_events(account_mode: Optional[str] = None, limit: int = 50,
                          x_admin_token: str = Header(default="", alias="X-Admin-Token")):
@@ -8270,12 +6773,6 @@ def ai_supervisor_record_event(req: SupervisorEventRequest,
         raise HTTPException(status_code=422, detail=str(exc)) from None
 
 
-@app.get("/ai/supervisor/strategies")
-def ai_supervisor_strategies(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    _require_supervisor_admin(x_admin_token)
-    return {"items": ai_supervisor.list_strategies(),
-            "learning_policy": "Demo-only, closed outcomes with execution costs included",
-            "automatic_promotion": False}
 
 
 @app.post("/ai/supervisor/review")
@@ -8291,7 +6788,6 @@ async def ai_supervisor_review(x_admin_token: str = Header(default="", alias="X-
                 "can_enable_real_trading": False}
     snapshot = {
         "journal": ai_supervisor.status(),
-        "strategies": ai_supervisor.list_strategies(),
         "recent_system_events": ai_supervisor.recent_events("system", 30),
         "recent_demo_events": ai_supervisor.recent_events("demo", 30),
         # Real-account event details remain visible only in the authenticated app
@@ -8660,178 +7156,24 @@ async def ai_review_endpoint(req: AIReviewRequest):
             "disclaimer":"LLMs can hallucinate and are not calibrated trading predictors. AI output is advisory, not a probability of profit."}
 
 
-@app.get("/research/engine-config")
-def get_engine_config(account_mode: str = "demo",
-        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    _require_supervisor_admin(x_admin_token)
-    if account_mode not in {"demo", "real"}:
-        raise HTTPException(422, "account_mode must be demo or real")
-    with engine_config_store.account_scope(account_mode):
-        return engine_config_store.get_config()
 
 
-@app.get("/research/engine-config/history")
-def get_engine_config_history(limit: int = 30, account_mode: str = "demo",
-        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    _require_supervisor_admin(x_admin_token)
-    if account_mode not in {"demo", "real"}:
-        raise HTTPException(422, "account_mode must be demo or real")
-    try:
-        with engine_config_store.account_scope(account_mode):
-            return {"items": engine_config_store.history(limit)}
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from None
 
 
-@app.put("/research/engine-config")
-async def update_engine_config(request: Request, account_mode: str = "demo",
-        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    """Save explicit, authenticated research-only engine weights and timeframe coverage."""
-    _require_supervisor_admin(x_admin_token, allow_delegation=False)
-    if account_mode not in {"demo", "real"}:
-        raise HTTPException(422, "account_mode must be demo or real")
-    try:
-        payload = await request.json()
-        if not isinstance(payload, dict):
-            raise ValueError("engine_config_payload_must_be_object")
-        allowed = {"global", "engines", "expected_revision"}
-        if set(payload) != allowed:
-            raise ValueError("engine_config_requires_global_engines_and_expected_revision")
-        config = {"global": payload["global"], "engines": payload["engines"]}
-        with engine_config_store.account_scope(account_mode):
-            return engine_config_store.save_config(config, payload["expected_revision"], "android_engine_center")
-    except ValueError as exc:
-        status = 409 if "revision_conflict" in str(exc) else 422
-        raise HTTPException(status, str(exc)) from None
 
 
-@app.post("/research/engine-config/rollback")
-async def rollback_engine_config(request: Request, account_mode: str = "demo",
-        x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    _require_supervisor_admin(x_admin_token, allow_delegation=False)
-    if account_mode not in {"demo", "real"}:
-        raise HTTPException(422, "account_mode must be demo or real")
-    try:
-        payload = await request.json()
-        if not isinstance(payload, dict) or set(payload) != {"revision", "expected_revision"}:
-            raise ValueError("engine_rollback_requires_revision_and_expected_revision")
-        with engine_config_store.account_scope(account_mode):
-            return engine_config_store.rollback(payload["revision"], payload["expected_revision"])
-    except ValueError as exc:
-        raise HTTPException(409 if "revision_conflict" in str(exc) else 422, str(exc)) from None
 
 
-@app.get("/admin/engine-memory-record")
-def admin_engine_memory_record(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
-    """Engine memory-record detail: path, counters and last error. Admin only."""
-    if not _admin_authorized(x_admin_token):
-        raise HTTPException(403, "Valid X-Admin-Token is required")
-    from eight_engine_runtime import memory_record_status
-    return memory_record_status()
 
 
-@app.post("/research/eight-engine-ensemble")
-def eight_engine_ensemble_endpoint(
-    req: AnalyzeRequest,
-    x_admin_token: str = Header(default="", alias="X-Admin-Token"),
-):
-    """Run the configured subset of local engines in isolated processes; research only."""
-    if not _admin_authorized(x_admin_token):
-        raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required for eight-engine inference")
-    if len(req.candles) < 512:
-        raise HTTPException(status_code=422, detail="Seven-engine inference requires at least 512 chronological candles")
-    try:
-        from eight_engine_runtime import run_eight_engine_ensemble
-        with engine_config_store.account_scope(req.account_mode):
-            engine_config = engine_config_store.get_config()
-            report = run_eight_engine_ensemble(req.candles, req.timeframe,
-                                               prediction_length=3, engine_config=engine_config)
-        from forecast_monitor import record_engine_ensemble_forecasts
-        calibration_journal = record_engine_ensemble_forecasts(
-            symbol=req.symbol, timeframe=req.timeframe, candles=req.candles,
-            ensemble=report, account_mode=req.account_mode)
-        return {"symbol": req.symbol, "timeframe": req.timeframe,
-                "account_mode": req.account_mode,
-                "execution": "research_only_no_orders_sent", "ensemble": report,
-                "forward_calibration_journal": calibration_journal}
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from None
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from None
 
 
-@app.post("/research/eight-engine-strategy-consensus")
-def eight_engine_strategy_consensus_endpoint(
-    req: AnalyzeRequest,
-    x_admin_token: str = Header(default="", alias="X-Admin-Token"),
-):
-    """Run the eight local models and six OHLC strategies as one research-only decision."""
-    if not _admin_authorized(x_admin_token):
-        raise HTTPException(status_code=403, detail="Valid X-Admin-Token is required for ensemble inference")
-    if len(req.candles) < 512:
-        raise HTTPException(status_code=422, detail="Consensus requires at least 512 chronological candles")
-    try:
-        import central_ai_controller
-        return central_ai_controller.run_research_analysis(
-            symbol=req.symbol, timeframe=req.timeframe, candles=req.candles,
-            account_mode=req.account_mode
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from None
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from None
 
 
-@app.get("/research/model-runtime/status")
-def model_runtime_status_endpoint():
-    """Offline optional-model diagnostics; does not download or load model weights."""
-    from model_runtime_diagnostics import model_runtime_status
-    return model_runtime_status()
 
 
-@app.get("/research/model-runtime/preflight")
-def model_runtime_preflight_endpoint(model_id: str, candle_count: int, timeframe: str = "1m"):
-    """Check optional model dependencies and minimum history before explicit inference."""
-    from model_runtime_diagnostics import model_preflight
-    try:
-        return model_preflight(model_id, candle_count, timeframe)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
 
 
-@app.get("/research/methods")
-def research_methods():
-    return {
-        "implemented_live_data_workflows": [
-            "Exness account-scoped closed-candle acquisition",
-            "Sequential isolated CPU inference for the eight approved forecasting engines",
-            "Six OHLC strategy families evaluated on the same closed-candle window",
-            "Fail-closed fusion requiring a complete engine ensemble and strategy agreement",
-            "Forward-only forecast journaling with idempotent origin keys",
-            "Automatic resolution against the exact subsequent closed target candle",
-            "MAE, sMAPE, directional accuracy, sample counts and model drift diagnostics",
-            "Read-only Exness bid/ask spread and deal-commission observations",
-            "Risk staging, daily-loss limits, position checks and broker-rule validation",
-            "Restart reconciliation of broker operations and attached stop-loss/take-profit protection",
-        ],
-        "research_controls": [
-            "Versioned strategy enablement, weights, markets, regimes, timeframes and thresholds with rollback",
-            "Versioned eight-engine enablement, weights, timeframe filters and configurable quorum",
-            "Chronological cost-aware holdout evaluation on caller-supplied timestamped OHLC",
-            "Demo-only strategy-family attribution and read-only weight suggestions by instrument/timeframe",
-        ],
-        "not_implemented_or_not_claimed": [
-            "guaranteed-profit strategy",
-            "Verified Exness tick-history ingestion, bid/ask-aware intrabar backtesting and archived-data optimization",
-            "Guaranteed-profit strategy or calibrated probability of profit",
-            "Validated execution-cost model before matched slippage evidence exists",
-            "Automatic promotion of a model or threshold based on its own evaluation data",
-            "Order-book liquidity inference from OHLC-only liquidity-sweep heuristics",
-            "Live trading readiness before current Blitz inference, forward calibration and broker reconciliation are verified",
-        ],
-        "execution": "analysis_only",
-        "live_eligible": False,
-    }
 
 
 @app.post("/analysis/signal-intelligence")

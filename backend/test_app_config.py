@@ -16,11 +16,7 @@ from app_config import (
 INPUT_SOURCES = {
     "build_config", "user", "user_once", "server_only", "server_only_once",
 }
-ENGINES = ("chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
-           "toto_2_22m", "toto_2_4m", "tirex")
-STRATEGIES = ("ema_directional_efficiency_trend", "donchian_atr_breakout",
-              "bollinger_rsi_mean_reversion", "macd_roc_momentum",
-              "volatility_expansion", "liquidity_sweep_reversal")
+ENGINES = ("chronos_3_mini",)
 
 
 def sample_payload() -> dict:
@@ -32,7 +28,6 @@ def sample_payload() -> dict:
                      "gateway_valid": False, "gateway_requires_update": False},
         },
         engines=ENGINES,
-        strategies=STRATEGIES,
         providers=["gemini", "groq"],
         now=datetime(2026, 12, 16, 9, 30, tzinfo=timezone.utc),
     )
@@ -45,7 +40,6 @@ def test_payload_is_stable_and_marks_itself_secret_free():
     assert payload["server_time_utc"] == "2026-12-16T09:30:00Z"
     assert payload["market"]["timeframes"] == ["1m", "5m", "15m", "1h"]
     assert payload["research"]["engines"] == list(ENGINES)
-    assert payload["research"]["strategies"] == list(STRATEGIES)
     assert payload["ai"]["providers"] == [
         {"name": "gemini", "configured": True},
         {"name": "groq", "configured": True},

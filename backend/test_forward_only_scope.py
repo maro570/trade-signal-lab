@@ -28,5 +28,7 @@ def test_historical_optimizer_modules_and_dependency_manifest_are_absent():
         "requirements-ml-optuna.txt",
     )
     assert all(not (backend / name).exists() for name in retired)
-    assert (backend / "TSL_PREPARE_EIGHT_ENGINES.py").is_file()
-    assert (backend / "TSL_SERVER_READINESS_AUDIT.py").is_file()
+    # Retired with the eight-engine layer on 2026-12-20: the single engine has no
+    # batch preparation script and no readiness audit of its own.
+    assert not (backend / "TSL_PREPARE_EIGHT_ENGINES.py").exists()
+    assert not (backend / "TSL_SERVER_READINESS_AUDIT.py").exists()

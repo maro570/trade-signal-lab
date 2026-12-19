@@ -1,5 +1,0 @@
-# Optional Chronos-2 inference. This can install PyTorch/Transformers and download
-# model weights (~120M parameters) only when the forecast endpoint is first called.
-# Not installed by the base backend requirements.
-chronos-forecasting>=2.0,<3.0
-pandas>=2.0,<4.0

@@ -13,7 +13,6 @@ import time
 from pathlib import Path
 from typing import Any
 from timeframe_catalog import TIMEFRAME_SECONDS, TIMEFRAMES
-from engine_config_store import ENGINE_IDS as APPROVED_ENGINE_IDS
 
 # Built from the catalog so a query can never ask for a frame that no longer exists.
 _TIMEFRAME_SQL_IN = ",".join("'%s'" % frame for frame in TIMEFRAMES)
@@ -27,74 +26,6 @@ def _db_path() -> Path:
         return Path(raw).expanduser()
     data_dir = os.getenv("TSL_DATA_DIR", "").strip()
     return Path(data_dir).expanduser() / "forecast_monitor.sqlite3" if data_dir else DEFAULT_DB
-
-
-def research_snapshot(limit: int = 10000, max_age_days: int = 365) -> dict[str, Any]:
-    """Export a bounded, read-only, identifier-free snapshot for the isolated research worker."""
-    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10000:
-        raise ValueError("research_snapshot_limit_must_be_between_1_and_10000")
-    if isinstance(max_age_days, bool) or not isinstance(max_age_days, int) or not 1 <= max_age_days <= 3650:
-        raise ValueError("research_snapshot_max_age_days_must_be_between_1_and_3650")
-    cutoff = int(time.time()) - max_age_days * 86400
-    window_start = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(cutoff))
-    path = _db_path()
-    if not path.is_file():
-        return {
-            "schema_version": 1, "source": "forecast_monitor_read_only",
-            "status": "not_provided", "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "row_count": 0, "limit": limit, "max_age_days": max_age_days, "window_start_utc": window_start, "truncated": False, "rows": [],
-        }
-    uri = path.resolve().as_uri() + "?mode=ro"
-    conn = sqlite3.connect(uri, uri=True, timeout=5)
-    conn.row_factory = sqlite3.Row
-    try:
-        tables = {row["name"] for row in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table'")}
-        if "forecast_observations" not in tables:
-            return {
-                "schema_version": 1, "source": "forecast_monitor_read_only",
-                "status": "not_provided", "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                "row_count": 0, "limit": limit, "max_age_days": max_age_days, "window_start_utc": window_start, "truncated": False, "rows": [],
-            }
-        columns = {row["name"] for row in conn.execute(
-            "PRAGMA table_info(forecast_observations)")}
-        required = {
-            "symbol", "timeframe", "model", "horizon_candles", "origin_close",
-            "forecast_close", "actual_close", "created_at", "resolved_at",
-            "account_mode", "ensemble_complete",
-        }
-        if not required.issubset(columns):
-            raise RuntimeError("forecast_journal_schema_not_ready")
-        regime_expr = "market_regime" if "market_regime" in columns else "'unknown' AS market_regime"
-        target_expr = "target_timestamp" if "target_timestamp" in columns else "NULL AS target_timestamp"
-        query = f"""SELECT symbol,timeframe,model,horizon_candles,origin_close,
-                           forecast_close,actual_close,created_at,resolved_at,
-                           account_mode,ensemble_complete,{target_expr},{regime_expr}
-                    FROM forecast_observations
-                    WHERE actual_close IS NOT NULL AND ensemble_complete=1
-                      AND account_mode IN ('demo','real')
-                      AND timeframe IN (""" + _TIMEFRAME_SQL_IN + """)
-                      AND COALESCE(resolved_at,created_at) >= ?
-                    ORDER BY COALESCE(target_timestamp,resolved_at,created_at) DESC
-                    LIMIT ?"""
-        rows = [dict(row) for row in conn.execute(query, (cutoff, limit + 1))]
-        truncated = len(rows) > limit
-        rows = rows[:limit]
-        rows.reverse()
-        return {
-            "schema_version": 1,
-            "source": "forecast_monitor_read_only",
-            "status": "available" if rows else "no_verified_rows",
-            "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "row_count": len(rows),
-            "limit": limit,
-            "max_age_days": max_age_days,
-            "window_start_utc": window_start,
-            "truncated": truncated,
-            "rows": rows,
-        }
-    finally:
-        conn.close()
 
 
 def _migrate_legacy_database_if_needed(target: Path) -> None:
@@ -495,111 +426,15 @@ def resolve_due_engine_forecasts(*, symbol: str, timeframe: str, candles: list[A
             resolved += max(0, cur.rowcount)
     return resolved
 
-def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
-                                     candles: list[Any], ensemble: dict[str, Any],
-                                     account_mode: str = "unknown") -> dict[str, int]:
-    """Journal each successful engine's horizon forecast once and resolve matured rows."""
-    if account_mode not in {"demo", "real"}:
-        raise ValueError("complete_engine_forecasts_require_explicit_account_mode")
-    if timeframe not in _TIMEFRAME_SECONDS:
-        raise ValueError("Unsupported timeframe")
-    if len(candles) < 512:
-        raise ValueError("Engine forecast journal requires 512 candles")
-    origin = candles[-1]
-    origin_timestamp = int(_candle_value(origin, "timestamp"))
-    if origin_timestamp > 10**12:
-        origin_timestamp //= 1000
-    origin_close = float(_candle_value(origin, "close"))
-    if origin_timestamp <= 0 or not math.isfinite(origin_close) or origin_close <= 0:
-        raise ValueError("Invalid forecast origin candle")
-    resolved = resolve_due_engine_forecasts(symbol=symbol, timeframe=timeframe, candles=candles)
-    rows = ensemble.get("engines", []) if isinstance(ensemble, dict) else []
-    if not isinstance(rows, list):
-        rows = []
-    if origin_timestamp + _TIMEFRAME_SECONDS[timeframe] > int(time.time()):
-        return {"recorded": 0, "duplicates_or_existing": 0, "resolved": resolved,
-                "engines_seen": len(rows), "skipped_open_origin_candle": 1}
-    # The approved inventory is the contract: a batch is journaled only when every
-    # approved engine reported, so a retired engine cannot keep the journal empty.
-    expected_engines = set(APPROVED_ENGINE_IDS)
-    required_engines = len(expected_engines)
-    engine_ids = [
-        str(item.get("engine_id", "")).strip().lower()
-        for item in rows if isinstance(item, dict)
-    ]
-    forecast_lists = [
-        item.get("forecast_close") for item in rows if isinstance(item, dict)
-    ]
-    lengths = {len(values) for values in forecast_lists if isinstance(values, list)}
-    try:
-        engines_succeeded = int(ensemble.get("engines_succeeded", 0) or 0) if isinstance(ensemble, dict) else 0
-    except (TypeError, ValueError):
-        engines_succeeded = 0
-    complete_batch = (
-        isinstance(ensemble, dict)
-        and ensemble.get("complete") is True
-        and engines_succeeded == required_engines
-        and len(rows) == required_engines
-        and set(engine_ids) == expected_engines
-        and len(engine_ids) == required_engines
-        and len(forecast_lists) == required_engines
-        and len(lengths) == 1
-        and bool(lengths)
-        and 1 <= next(iter(lengths)) <= 12
-        and all(isinstance(values, list) and values
-                and all(not isinstance(value, bool) and isinstance(value, (int, float))
-                        and math.isfinite(float(value)) and float(value) > 0 for value in values)
-                for values in forecast_lists)
-    )
-    if not complete_batch:
-        return {"recorded": 0, "duplicates_or_existing": 0, "resolved": resolved,
-                "engines_seen": len(rows), "skipped_incomplete_ensemble": 1}
-    recorded = duplicates = 0
-    for engine in rows:
-        if not isinstance(engine, dict):
-            continue
-        engine_id = str(engine.get("engine_id", "")).strip().lower()
-        values = engine.get("forecast_close")
-        if not engine_id or not isinstance(values, list) or not values:
-            continue
-        for horizon, raw_forecast in enumerate(values[:12], start=1):
-            try:
-                forecast_close = float(raw_forecast)
-            except (TypeError, ValueError):
-                continue
-            if not math.isfinite(forecast_close) or forecast_close <= 0:
-                continue
-            # Version the source key so previously stored partial/legacy rows
-            # cannot block a verified complete-batch observation for the same candle.
-            # The prefix is a stored schema key, not a count claim: renaming it
-            # would orphan every journaled forecast row written under it.
-            source_key = f"eight-engine-complete-v1:{account_mode}:{symbol.strip().upper()}:{timeframe}:{engine_id}:{origin_timestamp}:{horizon}"
-            initialize_store()
-            with _connect() as conn:
-                exists = conn.execute("SELECT 1 FROM forecast_observations WHERE source_key=?", (source_key,)).fetchone()
-            if exists:
-                duplicates += 1
-                continue
-            record_forecast(symbol=symbol, timeframe=timeframe, model=engine_id,
-                horizon_candles=horizon, origin_close=origin_close, forecast_close=forecast_close,
-                target_timestamp=origin_timestamp + _TIMEFRAME_SECONDS[timeframe] * horizon,
-                market_regime="unknown", source_key=source_key, account_mode=account_mode,
-                ensemble_complete=True)
-            recorded += 1
-    return {"recorded": recorded, "duplicates_or_existing": duplicates,
-            "resolved": resolved, "engines_seen": len(rows)}
-
-
 def record_single_engine_forecasts(*, symbol: str, timeframe: str, candles: list[Any],
                                    engine: dict[str, Any],
                                    account_mode: str = "unknown") -> dict[str, int]:
-    """Journal one engine's horizon forecasts, for the Demo-only single-engine path.
+    """Journal the one engine's horizon forecasts for the calibration gate.
 
-    record_engine_ensemble_forecasts refuses anything that is not the approved eight, which
-    is the right rule for the ensemble and the wrong one for a path that deliberately runs
-    one engine. The rows here carry the same shape and their own source-key prefix, and are
-    marked record_kind='demo_single_engine' so the calibration gate can score them while the
-    research snapshot stays with the ensemble-verified rows.
+    This is the only forecast writer left: the ensemble recorder was removed with the
+    ensemble on 2026-12-20. Rows are marked record_kind='demo_single_engine' so a reader
+    can tell which path wrote them, and the gate scores them exactly as it scored the
+    ensemble's rows: what this engine did on this cell, not which batch produced it.
     """
     if account_mode not in {"demo", "real"}:
         raise ValueError("single_engine_forecasts_require_explicit_account_mode")
