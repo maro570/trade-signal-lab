@@ -5561,6 +5561,38 @@ def _demo_autoresume_after_restart() -> dict:
     return outcome
 
 
+_demo_autoresume_task: "asyncio.Task | None" = None
+
+
+async def _demo_autoresume_with_retry(attempts: int = 15, delay: float = 60.0) -> None:
+    """Keep trying to re-arm the demo for a while after a restart.
+
+    The broker check inside the resume is a live read, and the broker throttles this
+    account: one HTTP 429 at boot used to leave the demo disarmed until a person
+    noticed. Retrying delays the arming instead of cancelling it. Retries stop the
+    moment the answer cannot change - armed, a user stop, closed gates, or a mode that
+    is not the demo book - and they never widen what the resume is allowed to arm.
+    """
+    terminal = {"already_armed", "stopped_by_user", "autoresume_disabled",
+                "active_account_not_demo", "stored_mode_not_demo",
+                "demo_profile_not_configured"}
+    for attempt in range(max(1, attempts)):
+        try:
+            outcome = await asyncio.to_thread(_demo_autoresume_after_restart)
+        except Exception:
+            logging.exception("Demo auto-resume attempt failed; will retry")
+            outcome = {"resumed": False, "reason": "exception"}
+        reason = str(outcome.get("reason", ""))
+        if outcome.get("resumed"):
+            return
+        if reason.split(":", 1)[0] in terminal or reason in terminal:
+            logging.warning("Demo auto-resume stopped: %s", reason)
+            return
+        if attempt + 1 < attempts:
+            await asyncio.sleep(delay)
+    logging.warning("Demo auto-resume gave up after %s attempts", attempts)
+
+
 
 # How old a lifecycle check may be before the book counts as unknown rather than flat. A
 # snapshot that failed leaves the last good count in place, so age is what tells a confirmed
@@ -6091,10 +6123,8 @@ async def _auto_live_start_loop():
     # demo book, which re-arms itself after a host restart once the broker confirms it is
     # a trial account. See _demo_autoresume_after_restart: it has no way to name real.
     _fail_closed_after_backend_restart()
-    try:
-        await asyncio.to_thread(_demo_autoresume_after_restart)
-    except Exception:
-        logging.exception("Demo auto-resume failed; the book stays disarmed")
+    global _demo_autoresume_task
+    _demo_autoresume_task = asyncio.create_task(_demo_autoresume_with_retry())
     # Apply additive forecast-journal migrations before any read-only learning
     # status tool can inspect the store. Failure remains fail-closed for learning.
     try:
