@@ -72,6 +72,24 @@ def two_way_cluster(rows, key_a, key_b, value):
             "var": var, "clusters_a": ga, "clusters_b": gb, "clusters_ab": gab}
 
 
+def one_way_cluster(rows, key, value):
+    """Mean with a one-way cluster-robust standard error."""
+    n = len(rows)
+    if n < 2:
+        return None
+    mean = sum(r[value] for r in rows) / n
+    groups = {}
+    for r in rows:
+        groups[r[key]] = groups.get(r[key], 0.0) + (r[value] - mean)
+    g = len(groups)
+    if g < 2:
+        return None
+    ss = sum(v * v for v in groups.values())
+    var = (g / (g - 1.0)) * ss / (n * n)
+    se = math.sqrt(var) if var > 0 else None
+    return {"mean": mean, "se": se, "var": var, "clusters_b": g}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rows", nargs="+", required=True)
@@ -127,6 +145,17 @@ def main():
 
     pooled = two_way_cluster(taken, "inst", "week", "net_r")
     pooled_gross = two_way_cluster(taken, "inst", "week", "gross_r")
+    # With a single instrument the instrument dimension has one cluster, so two-way
+    # clustering is not defined. Fall back to week-only clustering and label the basis
+    # rather than reporting no interval at all.
+    cluster_basis = "instrument+week"
+    if not pooled or pooled.get("se") is None:
+        pool_w = one_way_cluster(taken, "week", "net_r")
+        gross_w = one_way_cluster(taken, "week", "gross_r")
+        if pool_w:
+            pooled = pool_w
+            pooled_gross = gross_w
+            cluster_basis = "week only (single instrument: instrument clustering undefined)"
     result = {
         "rows_scored": len(rows),
         "dev_observations": len(dev),
@@ -138,6 +167,8 @@ def main():
         "pooled_net": pooled,
         "pooled_gross": pooled_gross,
         "total_cost_charged_r": round(sum(r["cost_r"] for r in taken), 1),
+        "cluster_basis": cluster_basis,
+        "instruments_scored": sorted({r["inst"] for r in taken}),
         "mean_cost_r": round(sum(r["cost_r"] for r in taken) / len(taken), 4),
         "mean_gross_r": round(sum(r["gross_r"] for r in taken) / len(taken), 4),
         "mean_net_r": round(sum(r["net_r"] for r in taken) / len(taken), 4),
