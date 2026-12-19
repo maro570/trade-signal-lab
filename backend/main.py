@@ -6220,7 +6220,13 @@ async def _auto_live_start_loop():
                 if time.time() - _last_lifecycle_heal_attempt >= 300:
                     _last_lifecycle_heal_attempt = time.time()
                     try:
-                        await asyncio.to_thread(_demo_autoresume_after_restart)
+                        outcome = await asyncio.to_thread(_demo_autoresume_after_restart)
+                        # A heal that cannot arm is the interesting one: say why, once every
+                        # five minutes, so a book waiting on the broker reads differently
+                        # from a book nobody is trying to bring back.
+                        reason = str(outcome.get("reason", "")) if isinstance(outcome, dict) else ""
+                        if reason and reason != "already_armed":
+                            logging.warning("Demo lifecycle heal attempt: %s", reason)
                     except Exception:
                         logging.exception("Demo lifecycle heal attempt failed")
                 from scan_universe import scan_batch_per_cycle
