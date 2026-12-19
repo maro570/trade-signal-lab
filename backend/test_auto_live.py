@@ -753,7 +753,6 @@ def test_the_caps_are_separate_per_account(monkeypatch):
 def test_multiple_positions_refusal_does_not_pin_all_assets_scanner(tmp_path, monkeypatch):
     import main
     import forecast_monitor
-    import strategy_forward_monitor
 
     main, _ = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
     import time
@@ -768,9 +767,7 @@ def test_multiple_positions_refusal_does_not_pin_all_assets_scanner(tmp_path, mo
     monkeypatch.setattr(main, "_auto_live_candles", lambda *a, **k: fresh_candles)
     monkeypatch.setattr(main, "_auto_scan_universe", lambda *a, **k: ["EURUSD", "GBPUSD"])
     monkeypatch.setattr(main, "_auto_scan_pairs", lambda universe: [("EURUSD", "5m"), ("GBPUSD", "5m")])
-    monkeypatch.setattr(forecast_monitor, "record_engine_ensemble_forecasts",
-                        lambda **kwargs: {"recorded": 0})
-    monkeypatch.setattr(strategy_forward_monitor, "record_and_resolve",
+    monkeypatch.setattr(forecast_monitor, "record_single_engine_forecasts",
                         lambda **kwargs: {"recorded": 0})
     def refuse_ambiguous_close(*args, **kwargs):
         raise ValueError("exit_refused_multiple_positions_for_instrument")

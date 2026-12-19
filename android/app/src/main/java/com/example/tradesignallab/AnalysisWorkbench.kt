@@ -193,12 +193,15 @@ fun AnalysisWorkbench(
                             val analysisResult = withContext(Dispatchers.IO) {
                                 runCatching {
                                     TradeApiClient.setApiToken(backendApiToken)
+                                    // The workbench is research-only and has no account
+                                    // selector of its own, so it analyses the demo profile's
+                                    // candles exactly as it fetched them.
                                     TradeApiClient.analyze(
                                         baseUrl = baseUrl,
                                         symbol = instrument.trim(),
                                         timeframe = timeframe,
-                                        mode = accountMode,
-                                        candlesJson = candles
+                                        mode = "demo",
+                                        candlesJson = candles.toString()
                                     )
                                 }
                             }
