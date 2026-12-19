@@ -3425,6 +3425,9 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
         (account_state or {}).get("equity") or (account_state or {}).get("balance"),
         candidate={"instrument": candidate.get("instrument"), "volume": volume,
                    "price": levels["entry"], "contract_size": conditions.get("contract_size")},
+        # Demo exercise run only: the sample needs more than one position on a side, and the
+        # exercise journal already counts correlated tickets as a single idea.
+        allow_same_side=_exercise_mode_active(client, candidate.get("account_mode")),
     )
     try:
         auto_live.set_state(usd_exposure_net=exposure.get("projected_usd") or "",

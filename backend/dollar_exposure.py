@@ -108,13 +108,19 @@ def net_usd_exposure(positions: Iterable[dict[str, Any]]) -> dict[str, Any]:
 
 
 def check(positions: Iterable[dict[str, Any]], equity: Any, candidate: dict[str, Any] | None = None,
-          cap: float | None = None) -> dict[str, Any]:
+          cap: float | None = None, allow_same_side: bool = False) -> dict[str, Any]:
     """Whether the book, with [candidate] added, stays inside the dollar exposure cap.
 
     Fails closed on an unreadable equity: a cap that cannot be compared to the account is
     not a cap. A candidate is expressed the same way as a position (instrument, volume,
     price), so the check is the same arithmetic for the book and for the trade about to
     join it.
+
+    `allow_same_side` turns off the same-side rule and nothing else. It exists for the demo
+    exercise run, where the point is a sample: the rule refuses a second bet on the same
+    dollar side whatever its size, which on a demo would stop the run at one position. The
+    exercise journal counts correlated tickets as one idea, so the measurement keeps the
+    thing the rule is protecting.
     """
     limit = cap_pct() if cap is None else float(cap)
     book = list(positions or [])
@@ -129,7 +135,7 @@ def check(positions: Iterable[dict[str, Any]], equity: Any, candidate: dict[str,
         # already does is a second helping of one bet, whatever its size.
         if current["net"] != 0 and candidate_exposure != 0:
             same_side = (current["net"] > 0) == (candidate_exposure > 0)
-    if same_side:
+    if same_side and not allow_same_side:
         return {"allowed": False, "reason": "net_usd_exposure_same_side",
                 "cap_pct": limit, "cap_usd": None,
                 "equity": str(equity) if equity is not None else None,
