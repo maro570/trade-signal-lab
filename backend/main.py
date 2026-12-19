@@ -5093,8 +5093,12 @@ def exness_live_auto_status(account_mode: str | None = None):
             "pending_candidate": (json.loads(st["pending_candidate"]) if st.get("pending_candidate") else None),
             "limits": {"max_volume": str(_configured_live_volume_cap(st.get("account_mode") or "real")),
                        "max_volume_by_account": {mode: str(_configured_live_volume_cap(mode)) for mode in DEFAULT_VOLUME_CAP},
-                       "max_open_positions": 1, "max_daily_orders": None,
-                       "app_daily_analysis_request_cap": None, "app_daily_order_request_cap": (_live_daily_open_limit() or None),
+                       # The ceilings the execution path actually applies for this account, so the
+                       # status cannot report the strict default while an exercise run uses more.
+                       "max_open_positions": _open_position_ceiling(st.get("account_mode")),
+                       "max_daily_orders": None,
+                       "app_daily_analysis_request_cap": None,
+                       "app_daily_order_request_cap": (_live_daily_open_limit(st.get("account_mode")) or None),
                        "max_daily_loss_pct": _live_daily_loss_limit(),
                        "max_net_usd_exposure_pct": __import__("dollar_exposure").cap_pct()},
             # The shadow ledger is the evidence behind the system's own claims, and the
