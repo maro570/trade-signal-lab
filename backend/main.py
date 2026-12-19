@@ -404,6 +404,11 @@ class AnalysisResponse(BaseModel):
     strategies: List[str] = []
     risk_notes: List[str] = []
     indicator_values: Dict[str, Any] = Field(default_factory=dict)
+    # The holding horizon the trade would be entered on, and the four entry gates that can
+    # only remove an entry. Both are informational on this response: neither can change the
+    # direction, the levels or the size above.
+    holding_horizon: Dict[str, Any] = Field(default_factory=dict)
+    entry_gates: Dict[str, Any] = Field(default_factory=dict)
 
 def ema(values, period):
     alpha = 2.0 / (period + 1)
@@ -625,10 +630,24 @@ def analyze(req: AnalyzeRequest, source="user_supplied", live=False):
         direction="CALL" if req.mode=="fixed_time" else "BUY"; reasons=ur
     elif quality=="accepted" and not hard_no_trade and down>=45 and down>=up+15:
         direction="PUT" if req.mode=="fixed_time" else "SELL"; reasons=dr
+    # The horizon the trade would be held on, and the gates that can only remove it. The
+    # horizon is measured in days and converted to this frame's bars here so the app shows
+    # the number the candidate will carry rather than a frame-specific guess. A gate with
+    # too little history abstains and says so; it never refuses an entry on missing evidence.
+    horizon: Dict[str, Any] = {}
+    gates: Dict[str, Any] = {}
+    try:
+        import holding_horizon, entry_gates
+        horizon = holding_horizon.payload(req.timeframe)
+        gates = entry_gates.evaluate(direction, cs, spread_pct=None, recent_spreads=None)
+    except Exception as exc:
+        logging.warning("Holding horizon or entry gates unavailable: %s: %s",
+                        type(exc).__name__, str(exc)[:160])
     return AnalysisResponse(symbol=req.symbol,timeframe=req.timeframe,mode=req.mode,direction=direction,
         score=min(score,100),reasons=reasons,data_source=source,is_live_data=live,
         disclaimer="درجة توافق قواعد وليست احتمال ربح أو ضمانًا. لا يُسمح بالتنفيذ إلا عبر مسار Exness الحي المحمي.",
-        regime=advanced_regime["regime"],quality=quality,strategies=used,risk_notes=risk,indicator_values=indicator_values)
+        regime=advanced_regime["regime"],quality=quality,strategies=used,risk_notes=risk,indicator_values=indicator_values,
+        holding_horizon=horizon,entry_gates=gates)
 
 @app.post("/indicators/series")
 def indicator_series_endpoint(req: AnalyzeRequest):
@@ -4217,8 +4236,12 @@ def _auto_live_cycle_for_active_account() -> dict:
                 # and ask. The tick is the direct measurement; the candle form is a fallback.
                 # An unobserved cost is logged at error level and counted, because a net
                 # number computed from a missing cost is a gross number wearing a label.
-                cost = {"spread_pct": None, "commission_pct": None,
-                        "cost_pct": None, "basis": "unobserved"}
+                # The cost is now all-in: spread, commission, swap for the holding period and
+                # slippage, each observed or absent. Only the spread is observable before the
+                # trade exists, so the other three are recorded as missing rather than as zero,
+                # and the basis says so.
+                import all_in_cost
+                cost = all_in_cost.describe_all_in()
                 try:
                     import trade_cost
                     spread_pct = None
@@ -4236,7 +4259,7 @@ def _auto_live_cycle_for_active_account() -> dict:
                             1, "both")
                         spread_pct = trade_cost.spread_pct_from_candles(quoted, float(latest.close))
                     if spread_pct is not None:
-                        cost = trade_cost.describe(spread_pct=spread_pct)
+                        cost = all_in_cost.describe_all_in(spread_pct=spread_pct)
                 except Exception as exc:
                     logging.error("Candidate cost observation failed for %s: %s: %s",
                                   instrument, type(exc).__name__, str(exc)[:160])
@@ -4252,9 +4275,22 @@ def _auto_live_cycle_for_active_account() -> dict:
                 # fifth of the edge is gone before the market moves - but it is still
                 # recorded, marked ineligible with its cost_per_r, so the flow this removes
                 # stays visible instead of vanishing from the ledger.
-                cost_per_r = trade_cost.cost_per_r(cost.get("spread_pct"), candidate.get("entry"),
-                                                   candidate.get("stop_loss"))
+                cost_per_r = all_in_cost.cost_per_r(cost.get("cost_pct"), candidate.get("entry"),
+                                                    candidate.get("stop_loss"))
                 candidate["cost_per_r"] = cost_per_r
+                # The horizon travels with the candidate: how long it is meant to be held, how
+                # many nights of swap that carries, and when it is due out. The ledger and the
+                # app read these instead of inferring a holding period from the frame.
+                try:
+                    import holding_horizon
+                    horizon = holding_horizon.payload(timeframe)
+                    candidate["holding_horizon_days"] = horizon["days"]
+                    candidate["holding_nights"] = horizon["nights"]
+                    candidate["exit_due_at"] = holding_horizon.exit_due_at(
+                        int(candidate.get("candle_timestamp") or time.time()), horizon["days"])
+                except (ValueError, TypeError) as exc:
+                    logging.warning("Holding horizon unavailable for %s %s: %s",
+                                    instrument, timeframe, type(exc).__name__)
                 # A spread that could not be observed is not a cheap one, it is an unmeasured
                 # one, so it is left unknown rather than passed or failed: the counter above
                 # and the error log already carry that state, and the ledger keeps eligible

@@ -38,7 +38,9 @@ def test_an_instrument_with_enough_wide_rows_is_pruned_with_its_numbers(tmp_path
     assert row["pruned"] is True
     assert row["scored"] == instrument_cost_profile.MIN_SCORED_ROWS
     assert row["median_cost_per_r"] == 32.0
-    assert row["reason"] == "median_cost_per_r_above_ceiling"
+    assert row["reason"] == "realised_cost_per_r_above_ceiling"
+    # The realised figure is what the decision uses; the median stays as a diagnostic.
+    assert row["realised_cost_per_r"] == 32.0
 
 
 def test_a_handful_of_wide_rows_is_not_enough_to_prune(tmp_path):
