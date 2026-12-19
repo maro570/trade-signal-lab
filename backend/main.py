@@ -2799,6 +2799,34 @@ def _demo_single_engine_allowed(account_mode: str) -> Optional[str]:
     return None
 
 
+def _calibration_gate_block(account_mode: str, instrument: str, timeframe: str,
+                            engine_report: dict) -> Optional[str]:
+    """The calibration gate's veto as a reason string, or None when the cell may trade.
+
+    Demo only: real is locked by its own flags, and this does not touch them. The gate asks
+    whether this engine's realised hit rate on this instrument and timeframe clears the
+    break-even rate this slot's measured cost implies, by more than chance would. It fails
+    closed, and the reason names which state stopped it so a block can be read rather than
+    guessed at.
+    """
+    if account_mode != "demo":
+        return None
+    engine_id = str((engine_report or {}).get("engine_id") or "").strip()
+    if not engine_id:
+        return "calibration_gate_blocked:no_engine_identified"
+    try:
+        import calibration_gate
+        decision = calibration_gate.evaluate(engine_id, instrument, timeframe)
+    except Exception as exc:  # noqa: BLE001 - a gate that cannot answer must not allow
+        return "calibration_gate_blocked:gate_error_" + type(exc).__name__
+    if decision.get("allowed") is True:
+        return None
+    return ("calibration_gate_blocked:" + str(decision.get("state"))
+            + ":effective_" + str(decision.get("effective_observations", 0))
+            + "_of_" + str(decision.get("minimum_effective_observations",
+                                        calibration_gate.MIN_EFFECTIVE_OBSERVATIONS)))
+
+
 def _run_demo_single_engine(engine_id: str, candles: list, timeframe: str,
                             instrument: str) -> dict:
     """Run exactly one approved engine and report it in ensemble shape.
@@ -4422,13 +4450,21 @@ def _auto_live_cycle_for_active_account() -> dict:
                 scan_wait_forecast_sampled=int(st.get("scan_wait_forecast_sampled", "0")) + 1)
         demo_engine_id = _demo_single_engine_allowed(mode)
         if demo_engine_id:
-            # Demo-only path: one approved engine, no ensemble and no calibration
-            # journal write (a single forecast is not a comparable ensemble).
+            # Demo-only path: one approved engine, no ensemble. Its forecast is journaled
+            # for the calibration gate rather than for ensemble calibration: one engine is
+            # not a comparable batch, and the row says so.
             engine_report = _run_demo_single_engine(
                 demo_engine_id, candles[-512:], timeframe, instrument)
             if engine_report.get("complete") is not True:
                 return done("WAIT", "demo_single_engine_incomplete:"
                             + str(engine_report.get("error", "failed"))[:120])
+            try:
+                from forecast_monitor import record_single_engine_forecasts
+                record_single_engine_forecasts(
+                    symbol=instrument, timeframe=timeframe, candles=candles[-512:],
+                    engine=(engine_report.get("engines") or [{}])[0], account_mode=mode)
+            except Exception as exc:  # noqa: BLE001 - a journal fault must not stop the run
+                logging.warning("Single-engine forecast journal failed: %s", type(exc).__name__)
             consensus = _demo_single_engine_consensus(
                 engine_report, strategy_report, demo_engine_id)
         else:
@@ -4487,6 +4523,14 @@ def _auto_live_cycle_for_active_account() -> dict:
         else:
             auto_live.set_state(last_candle_ts=candle_ts)
         if consensus.get("direction") in {"BUY", "SELL"}:
+            # The calibration gate sits in front of every demo entry: an engine that has
+            # not cleared its own measured cost, by more than chance, does not trade. It
+            # cannot create or size an entry, only refuse one, and the reason it gives is
+            # the state that stopped it rather than a bare WAIT.
+            gate_block = _calibration_gate_block(mode, instrument, timeframe, engine_report)
+            if gate_block:
+                auto_live.set_state(scan_skipped=int(st.get("scan_skipped", "0")) + 1)
+                return done("WAIT", gate_block, candle_ts, advance=bool(scan_context))
             # A signal in a dead market is not an opportunity. Refuse it here, before it
             # becomes a candidate, and carry the reason so the skip is visible.
             try:

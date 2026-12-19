@@ -179,6 +179,12 @@ def initialize_store() -> None:
             # Historical rows were written before the all-eight gate was enforced.
             # Preserve them but exclude them from trusted directional learning.
             conn.execute("ALTER TABLE forecast_observations ADD COLUMN ensemble_complete INTEGER NOT NULL DEFAULT 0")
+        if "record_kind" not in columns:
+            # Which path wrote the row: the approved ensemble, or the Demo-only
+            # single-engine path. Defaulted for rows already stored so nothing keeps a
+            # meaning it did not have; the calibration gate reads the single-engine rows
+            # and the research snapshot stays with the ensemble-verified ones.
+            conn.execute("ALTER TABLE forecast_observations ADD COLUMN record_kind TEXT NOT NULL DEFAULT 'ensemble'")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_forecast_source_key ON forecast_observations(source_key) WHERE source_key IS NOT NULL")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_forecast_lookup ON forecast_observations(symbol, timeframe, model, created_at)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_forecast_pending ON forecast_observations(actual_close, target_timestamp)")
@@ -190,21 +196,24 @@ def record_forecast(*, symbol: str, timeframe: str, model: str,
                     forecast_close: float, target_timestamp: int | None = None,
                     market_regime: str = "unknown", source_key: str | None = None,
                     account_mode: str = "unknown",
-                    ensemble_complete: bool = False) -> dict[str, Any]:
+                    ensemble_complete: bool = False,
+                    record_kind: str = "ensemble") -> dict[str, Any]:
     if not isinstance(ensemble_complete, bool):
         raise ValueError("ensemble_complete_must_be_boolean")
+    if record_kind not in {"ensemble", "demo_single_engine"}:
+        raise ValueError("unsupported_record_kind")
     if ensemble_complete and account_mode not in {"demo", "real"}:
         raise ValueError("verified_forecast_requires_explicit_account_mode")
     initialize_store()
     with _connect() as conn:
         cur = conn.execute("""INSERT OR IGNORE INTO forecast_observations
-            (created_at,symbol,timeframe,model,horizon_candles,origin_close,forecast_close,target_timestamp,market_regime,source_key,account_mode,ensemble_complete)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (created_at,symbol,timeframe,model,horizon_candles,origin_close,forecast_close,target_timestamp,market_regime,source_key,account_mode,ensemble_complete,record_kind)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (int(time.time()), symbol.strip().upper(), timeframe, model.strip().lower(),
              horizon_candles, origin_close, forecast_close, target_timestamp,
              (market_regime or "unknown").strip().lower()[:32], source_key,
              account_mode.strip().lower() if account_mode in {"demo", "real"} else "unknown",
-             1 if ensemble_complete else 0))
+             1 if ensemble_complete else 0, record_kind))
         row = (conn.execute("SELECT * FROM forecast_observations WHERE source_key=?", (source_key,)).fetchone()
                if source_key and cur.rowcount == 0 else
                conn.execute("SELECT * FROM forecast_observations WHERE id=?", (cur.lastrowid,)).fetchone())
@@ -474,7 +483,8 @@ def resolve_due_engine_forecasts(*, symbol: str, timeframe: str, candles: list[A
         rows = conn.execute(
             f"SELECT id,target_timestamp FROM forecast_observations "
             f"WHERE symbol=? AND timeframe=? AND actual_close IS NULL "
-            f"AND ensemble_complete=1 AND target_timestamp IN ({placeholders})",
+            f"AND (ensemble_complete=1 OR record_kind='demo_single_engine') "
+            f"AND target_timestamp IN ({placeholders})",
             [symbol.strip().upper(), timeframe, *actuals.keys()]).fetchall()
         now = int(time.time())
         for row in rows:
@@ -578,3 +588,88 @@ def record_engine_ensemble_forecasts(*, symbol: str, timeframe: str,
             recorded += 1
     return {"recorded": recorded, "duplicates_or_existing": duplicates,
             "resolved": resolved, "engines_seen": len(rows)}
+
+
+def record_single_engine_forecasts(*, symbol: str, timeframe: str, candles: list[Any],
+                                   engine: dict[str, Any],
+                                   account_mode: str = "unknown") -> dict[str, int]:
+    """Journal one engine's horizon forecasts, for the Demo-only single-engine path.
+
+    record_engine_ensemble_forecasts refuses anything that is not the approved eight, which
+    is the right rule for the ensemble and the wrong one for a path that deliberately runs
+    one engine. The rows here carry the same shape and their own source-key prefix, and are
+    marked record_kind='demo_single_engine' so the calibration gate can score them while the
+    research snapshot stays with the ensemble-verified rows.
+    """
+    if account_mode not in {"demo", "real"}:
+        raise ValueError("single_engine_forecasts_require_explicit_account_mode")
+    if timeframe not in _TIMEFRAME_SECONDS:
+        raise ValueError("Unsupported timeframe")
+    if len(candles) < 512:
+        raise ValueError("Engine forecast journal requires 512 candles")
+    engine_id = str(engine.get("engine_id", "")).strip().lower() if isinstance(engine, dict) else ""
+    values = engine.get("forecast_close") if isinstance(engine, dict) else None
+    if not engine_id or not isinstance(values, list) or not values:
+        return {"recorded": 0, "duplicates_or_existing": 0, "resolved": 0, "engines_seen": 0}
+    origin = candles[-1]
+    origin_timestamp = int(_candle_value(origin, "timestamp"))
+    if origin_timestamp > 10**12:
+        origin_timestamp //= 1000
+    origin_close = float(_candle_value(origin, "close"))
+    if origin_timestamp <= 0 or not math.isfinite(origin_close) or origin_close <= 0:
+        raise ValueError("Invalid forecast origin candle")
+    resolved = resolve_due_engine_forecasts(symbol=symbol, timeframe=timeframe, candles=candles)
+    if origin_timestamp + _TIMEFRAME_SECONDS[timeframe] > int(time.time()):
+        return {"recorded": 0, "duplicates_or_existing": 0, "resolved": resolved,
+                "engines_seen": 1, "skipped_open_origin_candle": 1}
+    recorded = duplicates = 0
+    for horizon, raw_forecast in enumerate(values[:12], start=1):
+        try:
+            forecast_close = float(raw_forecast)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(forecast_close) or forecast_close <= 0:
+            continue
+        source_key = (f"demo-single-engine-v1:{account_mode}:{symbol.strip().upper()}:"
+                      f"{timeframe}:{engine_id}:{origin_timestamp}:{horizon}")
+        if _source_key_exists(source_key):
+            duplicates += 1
+            continue
+        record_forecast(symbol=symbol, timeframe=timeframe, model=engine_id,
+            horizon_candles=horizon, origin_close=origin_close, forecast_close=forecast_close,
+            target_timestamp=origin_timestamp + _TIMEFRAME_SECONDS[timeframe] * horizon,
+            market_regime="unknown", source_key=source_key, account_mode=account_mode,
+            ensemble_complete=False, record_kind="demo_single_engine")
+        recorded += 1
+    return {"recorded": recorded, "duplicates_or_existing": duplicates,
+            "resolved": resolved, "engines_seen": 1}
+
+
+def _source_key_exists(source_key: str) -> bool:
+    initialize_store()
+    with _connect() as conn:
+        return conn.execute("SELECT 1 FROM forecast_observations WHERE source_key=?",
+                            (source_key,)).fetchone() is not None
+
+
+def resolved_engine_observations(model: str, symbol: str, timeframe: str, *,
+                                 horizon: int, since: int) -> list[dict[str, Any]]:
+    """Resolved rows for one engine on one cell, oldest first, ready to be scored.
+
+    Only rows whose target candle has closed and been recorded come back, so nothing can
+    score a forecast against a candle that was still forming. Both the ensemble rows and
+    the Demo single-engine rows are returned: the gate asks what this engine did, not which
+    path happened to run it.
+    """
+    initialize_store()
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT id,origin_close,forecast_close,actual_close,target_timestamp,"
+            "horizon_candles,record_kind FROM forecast_observations "
+            "WHERE model=? AND symbol=? AND timeframe=? AND horizon_candles=? "
+            "AND actual_close IS NOT NULL AND target_timestamp IS NOT NULL "
+            "AND created_at >= ? AND (ensemble_complete=1 OR record_kind='demo_single_engine') "
+            "ORDER BY target_timestamp ASC",
+            (str(model).strip().lower(), str(symbol).strip().upper(), timeframe,
+             int(horizon), int(since))).fetchall()
+    return [dict(row) for row in rows]

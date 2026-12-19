@@ -144,3 +144,16 @@ def test_a_demo_only_engine_cannot_enter_the_ensemble_by_any_route():
         assert engine_id not in CAPACITY_ENGINE_IDS
         assert engine_id not in capacity_subset([engine_id, *CAPACITY_ENGINE_IDS])
         assert eight_engine_runtime.engine_peak_rss_mb(engine_id) > 0
+
+
+def test_the_calibration_gate_blocks_demo_entries_and_never_touches_real():
+    """Fail closed: no journal history means no trade, and the reason says which state."""
+    import main
+
+    blocked = main._calibration_gate_block("demo", "EURUSD", "5m", {"engine_id": "chronos_3_mini"})
+    assert blocked is not None
+    assert blocked.startswith("calibration_gate_blocked:")
+    assert main._calibration_gate_block("real", "EURUSD", "5m",
+                                        {"engine_id": "chronos_3_mini"}) is None
+    assert main._calibration_gate_block("demo", "EURUSD", "5m", {}) == (
+        "calibration_gate_blocked:no_engine_identified")
