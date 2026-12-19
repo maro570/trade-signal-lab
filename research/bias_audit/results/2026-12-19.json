@@ -1,0 +1,4599 @@
+{
+ "alpha158": {
+  "bars_used": 12000,
+  "causality": {
+   "checked": 29,
+   "factors": 163,
+   "factors_that_moved": {},
+   "passed": true
+  },
+  "decile_spread": {
+   "CNTN5": {
+    "folds": 5,
+    "folds_positive": 4,
+    "spread_bps": 1.146,
+    "t_stat": 1.169
+   },
+   "MIN10": {
+    "folds": 5,
+    "folds_positive": 2,
+    "spread_bps": -0.734,
+    "t_stat": -1.019
+   },
+   "QTLD10": {
+    "folds": 5,
+    "folds_positive": 2,
+    "spread_bps": -0.96,
+    "t_stat": -0.555
+   },
+   "RANK10": {
+    "folds": 5,
+    "folds_positive": 1,
+    "spread_bps": -1.974,
+    "t_stat": -1.09
+   },
+   "RSV10": {
+    "folds": 5,
+    "folds_positive": 3,
+    "spread_bps": 1.295,
+    "t_stat": 0.749
+   }
+  },
+  "information": {
+   "baseline": {
+    "folds": 5,
+    "folds_positive": 4,
+    "ic_sd": 0.024742,
+    "mean_ic": 0.001763,
+    "t_stat": 0.159
+   },
+   "baseline_features": 13,
+   "best_single_factors": [
+    {
+     "factor": "QTLD10",
+     "folds": 5,
+     "folds_positive": 5,
+     "ic_sd": 0.026875,
+     "mean_ic": 0.053548,
+     "t_stat": 4.455
+    },
+    {
+     "factor": "RANK10",
+     "folds": 5,
+     "folds_positive": 0,
+     "ic_sd": 0.025627,
+     "mean_ic": -0.052961,
+     "t_stat": -4.621
+    },
+    {
+     "factor": "MIN10",
+     "folds": 5,
+     "folds_positive": 5,
+     "ic_sd": 0.027806,
+     "mean_ic": 0.051296,
+     "t_stat": 4.125
+    },
+    {
+     "factor": "CNTN5",
+     "folds": 5,
+     "folds_positive": 5,
+     "ic_sd": 0.0136,
+     "mean_ic": 0.05021,
+     "t_stat": 8.255
+    },
+    {
+     "factor": "RSV10",
+     "folds": 5,
+     "folds_positive": 0,
+     "ic_sd": 0.030522,
+     "mean_ic": -0.049646,
+     "t_stat": -3.637
+    },
+    {
+     "factor": "MA10",
+     "folds": 5,
+     "folds_positive": 5,
+     "ic_sd": 0.02981,
+     "mean_ic": 0.047956,
+     "t_stat": 3.597
+    },
+    {
+     "factor": "RANK20",
+     "folds": 5,
+     "folds_positive": 0,
+     "ic_sd": 0.028481,
+     "mean_ic": -0.046875,
+     "t_stat": -3.68
+    },
+    {
+     "factor": "IMXD5",
+     "folds": 5,
+     "folds_positive": 0,
+     "ic_sd": 0.026324,
+     "mean_ic": -0.046792,
+     "t_stat": -3.975
+    },
+    {
+     "factor": "QTLU10",
+     "folds": 5,
+     "folds_positive": 5,
+     "ic_sd": 0.036461,
+     "mean_ic": 0.046659,
+     "t_stat": 2.861
+    },
+    {
+     "factor": "IMIN10",
+     "folds": 5,
+     "folds_positive": 5,
+     "ic_sd": 0.025578,
+     "mean_ic": 0.045589,
+     "t_stat": 3.986
+    }
+   ],
+   "bonferroni_ic_threshold": 0.027456,
+   "factors": 163,
+   "factors_clearing_threshold": 67,
+   "test_rows": 5970,
+   "with_factors": {
+    "folds": 5,
+    "folds_positive": 2,
+    "ic_sd": 0.037835,
+    "mean_ic": 0.005211,
+    "t_stat": 0.308
+   }
+  },
+  "seconds": 3.6,
+  "symbol": "BTCUSDT",
+  "timeframe": "5m"
+ },
+ "audit": "bias_audit",
+ "config_note": "crypto frames use the default strategy configuration with crypto added to each market list; no threshold, weight or rule changed",
+ "controls": {
+  "causal_model": {
+   "checked": 32,
+   "mismatch_count": 0,
+   "mismatches": []
+  },
+  "leaking_model": {
+   "checked": 32,
+   "mismatch_count": 14,
+   "mismatches": [
+    {
+     "full": "BUY",
+     "index": 120,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 180,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 300,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 360,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 420,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 480,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 540,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 600,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 660,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 720,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 960,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 1020,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 1260,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 1320,
+     "truncated": "SELL"
+    }
+   ]
+  },
+  "repaint_control": {
+   "checked": 32,
+   "mismatch_count": 15,
+   "mismatches": [
+    {
+     "full": "BUY",
+     "index": 120,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 180,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 240,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 480,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 780,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 840,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 900,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 1140,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 1260,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 1560,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 1620,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 1740,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 1800,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 1920,
+     "truncated": "SELL"
+    },
+    {
+     "full": "BUY",
+     "index": 1980,
+     "truncated": "SELL"
+    }
+   ]
+  }
+ },
+ "cost_assumption": {
+  "crypto_round_trip_bps": [
+   0.0,
+   10.0
+  ],
+  "fx_round_trip_bps": [
+   0.0,
+   5.0,
+   10.0
+  ],
+  "note": "caller-supplied round-trip cost, not a broker fill; no Exness bid/ask was reachable"
+ },
+ "crypto": {
+  "BTCUSDT": {
+   "1h": {
+    "bars_available": 2928,
+    "bars_used": 2000,
+    "config_note": "market list widened to include crypto; rules unchanged",
+    "cost_table": {
+     "0.0": {
+      "bollinger_rsi_mean_reversion": {
+       "mean_bps": -2.2601,
+       "trades": 1
+      },
+      "consensus": {
+       "mean_bps": -1.0467,
+       "trades": 129
+      },
+      "donchian_atr_breakout": {
+       "mean_bps": 2.2749,
+       "trades": 35
+      },
+      "ema_directional_efficiency_trend": {
+       "mean_bps": -0.918,
+       "trades": 161
+      },
+      "liquidity_sweep_reversal": {
+       "mean_bps": -9.9886,
+       "trades": 7
+      },
+      "macd_roc_momentum": {
+       "mean_bps": -2.2522,
+       "trades": 364
+      },
+      "volatility_expansion": {
+       "mean_bps": -11.8252,
+       "trades": 51
+      }
+     },
+     "10.0": {
+      "bollinger_rsi_mean_reversion": {
+       "mean_bps": -12.2601,
+       "trades": 1
+      },
+      "consensus": {
+       "mean_bps": -11.0467,
+       "trades": 129
+      },
+      "donchian_atr_breakout": {
+       "mean_bps": -7.7251,
+       "trades": 35
+      },
+      "ema_directional_efficiency_trend": {
+       "mean_bps": -10.918,
+       "trades": 161
+      },
+      "liquidity_sweep_reversal": {
+       "mean_bps": -19.9886,
+       "trades": 7
+      },
+      "macd_roc_momentum": {
+       "mean_bps": -12.2522,
+       "trades": 364
+      },
+      "volatility_expansion": {
+       "mean_bps": -21.8252,
+       "trades": 51
+      }
+     }
+    },
+    "dropped_incomplete_buckets": 0,
+    "leak_value": {
+     "bars": 800,
+     "decisions_compared": 178,
+     "direction_flips": 98,
+     "hindsight_gain_bps": 48.1855,
+     "honest_mean_bps": -11.0467,
+     "honest_trades": 129,
+     "peeking_mean_bps": 37.1388,
+     "peeking_trades": 129
+    },
+    "monte_carlo": {
+     "consensus": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -22.211367,
+       "mean_p95_bps": -0.25183,
+       "mean_total_bps": -1404.0522,
+       "median_total_bps": -1370.8056,
+       "observed_mean_bps": -11.046659,
+       "observed_total_bps": -1425.019,
+       "p05_total_bps": -2865.2664,
+       "p95_total_bps": -32.4861,
+       "share_below_observed": 0.4822,
+       "share_positive": 0.0478
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -22.58446,
+       "mean_p95_bps": 1.231483,
+       "mean_total_bps": -1443.8809,
+       "median_total_bps": -1450.8461,
+       "observed_mean_bps": -11.046659,
+       "observed_total_bps": -1425.019,
+       "p05_total_bps": -2913.3954,
+       "p95_total_bps": 158.8613,
+       "share_below_observed": 0.5167,
+       "share_positive": 0.0644
+      },
+      "mean_bps": -11.046659,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 1803.4301,
+       "observed_max_drawdown_bps": 1425.019,
+       "p05_max_drawdown_bps": 1458.3174,
+       "p95_max_drawdown_bps": 2277.4919,
+       "worse_than_observed_share": 0.9867
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": -0.020893,
+       "null_sd_bps": 7.589017,
+       "observed_mean_bps": -11.046659,
+       "p_value_two_sided": 0.142222
+      },
+      "total_bps": -1425.019,
+      "trades": 129,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.4031
+     },
+     "donchian_atr_breakout": {
+      "block_bootstrap": null,
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -39.209547,
+       "mean_p95_bps": 21.150907,
+       "mean_total_bps": -296.5877,
+       "median_total_bps": -300.8025,
+       "observed_mean_bps": -7.725086,
+       "observed_total_bps": -270.378,
+       "p05_total_bps": -1372.3341,
+       "p95_total_bps": 740.2817,
+       "share_below_observed": 0.5144,
+       "share_positive": 0.3344
+      },
+      "mean_bps": -7.725086,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 727.5667,
+       "observed_max_drawdown_bps": 850.1102,
+       "p05_max_drawdown_bps": 483.3302,
+       "p95_max_drawdown_bps": 1038.0039,
+       "worse_than_observed_share": 0.2456
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": -0.986273,
+       "null_sd_bps": 18.489254,
+       "observed_mean_bps": -7.725086,
+       "p_value_two_sided": 0.7
+      },
+      "total_bps": -270.378,
+      "trades": 35,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.4571
+     },
+     "ema_directional_efficiency_trend": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -20.596038,
+       "mean_p95_bps": -0.715407,
+       "mean_total_bps": -1686.6691,
+       "median_total_bps": -1675.1972,
+       "observed_mean_bps": -10.917975,
+       "observed_total_bps": -1757.794,
+       "p05_total_bps": -3315.9621,
+       "p95_total_bps": -115.1805,
+       "share_below_observed": 0.4722,
+       "share_positive": 0.04
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -22.298691,
+       "mean_p95_bps": 0.271353,
+       "mean_total_bps": -1725.0688,
+       "median_total_bps": -1692.438,
+       "observed_mean_bps": -10.917975,
+       "observed_total_bps": -1757.794,
+       "p05_total_bps": -3590.0893,
+       "p95_total_bps": 43.6879,
+       "share_below_observed": 0.4756,
+       "share_positive": 0.0533
+      },
+      "mean_bps": -10.917975,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 2078.6629,
+       "observed_max_drawdown_bps": 1757.794,
+       "p05_max_drawdown_bps": 1790.208,
+       "p95_max_drawdown_bps": 2581.4026,
+       "worse_than_observed_share": 0.9878
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": 0.263881,
+       "null_sd_bps": 6.564184,
+       "observed_mean_bps": -10.917975,
+       "p_value_two_sided": 0.093333
+      },
+      "total_bps": -1757.794,
+      "trades": 161,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.4161
+     },
+     "macd_roc_momentum": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -18.420177,
+       "mean_p95_bps": -6.082801,
+       "mean_total_bps": -4401.7724,
+       "median_total_bps": -4326.5445,
+       "observed_mean_bps": -12.252203,
+       "observed_total_bps": -4459.8019,
+       "p05_total_bps": -6704.9446,
+       "p95_total_bps": -2214.1395,
+       "share_below_observed": 0.4644,
+       "share_positive": 0.0011
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -18.216943,
+       "mean_p95_bps": -5.900806,
+       "mean_total_bps": -4422.8034,
+       "median_total_bps": -4456.5708,
+       "observed_mean_bps": -12.252203,
+       "observed_total_bps": -4459.8019,
+       "p05_total_bps": -6630.9671,
+       "p95_total_bps": -2147.8935,
+       "share_below_observed": 0.5,
+       "share_positive": 0.0
+      },
+      "mean_bps": -12.252203,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 4684.9707,
+       "observed_max_drawdown_bps": 4492.0797,
+       "p05_max_drawdown_bps": 4459.8019,
+       "p95_max_drawdown_bps": 5253.2996,
+       "worse_than_observed_share": 0.8611
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": -0.011623,
+       "null_sd_bps": 3.919959,
+       "observed_mean_bps": -12.252203,
+       "p_value_two_sided": 0.002222
+      },
+      "total_bps": -4459.8019,
+      "trades": 364,
+      "verdict": "reliably_negative",
+      "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+      "win_rate": 0.3599
+     },
+     "volatility_expansion": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -34.135459,
+       "mean_p95_bps": -8.234541,
+       "mean_total_bps": -1125.8954,
+       "median_total_bps": -1147.0132,
+       "observed_mean_bps": -21.825196,
+       "observed_total_bps": -1113.085,
+       "p05_total_bps": -1740.9084,
+       "p95_total_bps": -419.9616,
+       "share_below_observed": 0.5344,
+       "share_positive": 0.0022
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -37.79723,
+       "mean_p95_bps": -6.589677,
+       "mean_total_bps": -1128.7447,
+       "median_total_bps": -1148.9788,
+       "observed_mean_bps": -21.825196,
+       "observed_total_bps": -1113.085,
+       "p05_total_bps": -1927.6587,
+       "p95_total_bps": -336.0735,
+       "share_below_observed": 0.5378,
+       "share_positive": 0.0122
+      },
+      "mean_bps": -21.825196,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 1186.2365,
+       "observed_max_drawdown_bps": 1336.1351,
+       "p05_max_drawdown_bps": 1113.085,
+       "p95_max_drawdown_bps": 1443.0749,
+       "worse_than_observed_share": 0.1944
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": 0.161928,
+       "null_sd_bps": 10.154029,
+       "observed_mean_bps": -21.825196,
+       "p_value_two_sided": 0.026667
+      },
+      "total_bps": -1113.085,
+      "trades": 51,
+      "verdict": "reliably_negative",
+      "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+      "win_rate": 0.2941
+     }
+    },
+    "monte_carlo_gross": {
+     "consensus": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -12.211367,
+       "mean_p95_bps": 9.74817,
+       "mean_total_bps": -114.0522,
+       "median_total_bps": -80.8056,
+       "observed_mean_bps": -1.046659,
+       "observed_total_bps": -135.019,
+       "p05_total_bps": -1575.2664,
+       "p95_total_bps": 1257.5139,
+       "share_below_observed": 0.4822,
+       "share_positive": 0.4622
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -12.58446,
+       "mean_p95_bps": 11.231483,
+       "mean_total_bps": -153.8809,
+       "median_total_bps": -160.8461,
+       "observed_mean_bps": -1.046659,
+       "observed_total_bps": -135.019,
+       "p05_total_bps": -1623.3954,
+       "p95_total_bps": 1448.8613,
+       "share_below_observed": 0.5167,
+       "share_positive": 0.4178
+      },
+      "mean_bps": -1.046659,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 1058.2824,
+       "observed_max_drawdown_bps": 974.0633,
+       "p05_max_drawdown_bps": 701.0189,
+       "p95_max_drawdown_bps": 1523.3063,
+       "worse_than_observed_share": 0.6167
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": -0.050523,
+       "null_sd_bps": 7.555588,
+       "observed_mean_bps": -1.046659,
+       "p_value_two_sided": 0.878333
+      },
+      "total_bps": -135.019,
+      "trades": 129,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.4651
+     },
+     "donchian_atr_breakout": {
+      "block_bootstrap": null,
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -29.209547,
+       "mean_p95_bps": 31.150907,
+       "mean_total_bps": 53.4123,
+       "median_total_bps": 49.1975,
+       "observed_mean_bps": 2.274914,
+       "observed_total_bps": 79.622,
+       "p05_total_bps": -1022.3341,
+       "p95_total_bps": 1090.2817,
+       "share_below_observed": 0.5144,
+       "share_positive": 0.5333
+      },
+      "mean_bps": 2.274914,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 592.9448,
+       "observed_max_drawdown_bps": 720.1102,
+       "p05_max_drawdown_bps": 389.5029,
+       "p95_max_drawdown_bps": 883.9795,
+       "worse_than_observed_share": 0.2278
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": -1.077067,
+       "null_sd_bps": 18.430583,
+       "observed_mean_bps": 2.274914,
+       "p_value_two_sided": 0.905
+      },
+      "total_bps": 79.622,
+      "trades": 35,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.4857
+     },
+     "ema_directional_efficiency_trend": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -10.596038,
+       "mean_p95_bps": 9.284593,
+       "mean_total_bps": -76.6691,
+       "median_total_bps": -65.1972,
+       "observed_mean_bps": -0.917975,
+       "observed_total_bps": -147.794,
+       "p05_total_bps": -1705.9621,
+       "p95_total_bps": 1494.8195,
+       "share_below_observed": 0.4722,
+       "share_positive": 0.4689
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -12.298691,
+       "mean_p95_bps": 10.271353,
+       "mean_total_bps": -115.0688,
+       "median_total_bps": -82.438,
+       "observed_mean_bps": -0.917975,
+       "observed_total_bps": -147.794,
+       "p05_total_bps": -1980.0893,
+       "p95_total_bps": 1653.6879,
+       "share_below_observed": 0.4756,
+       "share_positive": 0.4689
+      },
+      "mean_bps": -0.917975,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 1110.5554,
+       "observed_max_drawdown_bps": 1273.9326,
+       "p05_max_drawdown_bps": 754.2993,
+       "p95_max_drawdown_bps": 1652.4936,
+       "worse_than_observed_share": 0.3122
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": 0.225303,
+       "null_sd_bps": 6.502966,
+       "observed_mean_bps": -0.917975,
+       "p_value_two_sided": 0.886111
+      },
+      "total_bps": -147.794,
+      "trades": 161,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.4969
+     },
+     "macd_roc_momentum": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -8.420177,
+       "mean_p95_bps": 3.917199,
+       "mean_total_bps": -761.7724,
+       "median_total_bps": -686.5445,
+       "observed_mean_bps": -2.252203,
+       "observed_total_bps": -819.8019,
+       "p05_total_bps": -3064.9446,
+       "p95_total_bps": 1425.8605,
+       "share_below_observed": 0.4644,
+       "share_positive": 0.3056
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -8.216943,
+       "mean_p95_bps": 4.099194,
+       "mean_total_bps": -782.8034,
+       "median_total_bps": -816.5708,
+       "observed_mean_bps": -2.252203,
+       "observed_total_bps": -819.8019,
+       "p05_total_bps": -2990.9671,
+       "p95_total_bps": 1492.1065,
+       "share_below_observed": 0.5,
+       "share_positive": 0.2878
+      },
+      "mean_bps": -2.252203,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 1810.0601,
+       "observed_max_drawdown_bps": 2015.0509,
+       "p05_max_drawdown_bps": 1272.3914,
+       "p95_max_drawdown_bps": 2577.0135,
+       "worse_than_observed_share": 0.3211
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": -0.004785,
+       "null_sd_bps": 3.86517,
+       "observed_mean_bps": -2.252203,
+       "p_value_two_sided": 0.562222
+      },
+      "total_bps": -819.8019,
+      "trades": 364,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.4725
+     },
+     "volatility_expansion": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -24.135459,
+       "mean_p95_bps": 1.765459,
+       "mean_total_bps": -615.8954,
+       "median_total_bps": -637.0132,
+       "observed_mean_bps": -11.825196,
+       "observed_total_bps": -603.085,
+       "p05_total_bps": -1230.9084,
+       "p95_total_bps": 90.0384,
+       "share_below_observed": 0.5356,
+       "share_positive": 0.0789
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -27.79723,
+       "mean_p95_bps": 3.410323,
+       "mean_total_bps": -618.7447,
+       "median_total_bps": -638.9788,
+       "observed_mean_bps": -11.825196,
+       "observed_total_bps": -603.085,
+       "p05_total_bps": -1417.6587,
+       "p95_total_bps": 173.9265,
+       "share_below_observed": 0.5378,
+       "share_positive": 0.1056
+      },
+      "mean_bps": -11.825196,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 789.0245,
+       "observed_max_drawdown_bps": 926.1351,
+       "p05_max_drawdown_bps": 612.4748,
+       "p95_max_drawdown_bps": 1030.9187,
+       "worse_than_observed_share": 0.2078
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": 0.12707,
+       "null_sd_bps": 9.8103,
+       "observed_mean_bps": -11.825196,
+       "p_value_two_sided": 0.243333
+      },
+      "total_bps": -603.085,
+      "trades": 51,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.3725
+     }
+    },
+    "repaint": {
+     "checked": 42,
+     "examples": {},
+     "horizon": 200,
+     "repainted_indicators": {}
+    },
+    "report_field_drift": {
+     "checked": 47,
+     "worst_absolute_drift": {
+      "atr": 0.0,
+      "atr_pct": 0.0,
+      "ema_20": 0.0,
+      "ema_50": 3.5288e-06,
+      "rsi_14": 0.0
+     }
+    },
+    "trade_counts": {
+     "bollinger_rsi_mean_reversion": 1,
+     "consensus": 129,
+     "donchian_atr_breakout": 35,
+     "ema_directional_efficiency_trend": 161,
+     "liquidity_sweep_reversal": 7,
+     "macd_roc_momentum": 364,
+     "volatility_expansion": 51
+    },
+    "window_length_invariance": {
+     "checked": 47,
+     "mismatch_count": 0,
+     "mismatches": [],
+     "windows": [
+      512,
+      1000,
+      2000
+     ]
+    }
+   },
+   "5m": {
+    "bars_available": 35136,
+    "bars_used": 2000,
+    "config_note": "market list widened to include crypto; rules unchanged",
+    "cost_table": {
+     "0.0": {
+      "bollinger_rsi_mean_reversion": {
+       "mean_bps": -4.2221,
+       "trades": 2
+      },
+      "consensus": {
+       "mean_bps": -1.1908,
+       "trades": 155
+      },
+      "donchian_atr_breakout": {
+       "mean_bps": -2.6584,
+       "trades": 51
+      },
+      "ema_directional_efficiency_trend": {
+       "mean_bps": -1.1576,
+       "trades": 180
+      },
+      "liquidity_sweep_reversal": {
+       "mean_bps": -0.2325,
+       "trades": 4
+      },
+      "macd_roc_momentum": {
+       "mean_bps": 0.5072,
+       "trades": 358
+      },
+      "volatility_expansion": {
+       "mean_bps": 1.3948,
+       "trades": 53
+      }
+     },
+     "10.0": {
+      "bollinger_rsi_mean_reversion": {
+       "mean_bps": -14.2221,
+       "trades": 2
+      },
+      "consensus": {
+       "mean_bps": -11.1908,
+       "trades": 155
+      },
+      "donchian_atr_breakout": {
+       "mean_bps": -12.6584,
+       "trades": 51
+      },
+      "ema_directional_efficiency_trend": {
+       "mean_bps": -11.1576,
+       "trades": 180
+      },
+      "liquidity_sweep_reversal": {
+       "mean_bps": -10.2325,
+       "trades": 4
+      },
+      "macd_roc_momentum": {
+       "mean_bps": -9.4928,
+       "trades": 358
+      },
+      "volatility_expansion": {
+       "mean_bps": -8.6052,
+       "trades": 53
+      }
+     }
+    },
+    "dropped_incomplete_buckets": 0,
+    "leak_value": {
+     "bars": 800,
+     "decisions_compared": 219,
+     "direction_flips": 129,
+     "hindsight_gain_bps": 10.6963,
+     "honest_mean_bps": -11.1908,
+     "honest_trades": 155,
+     "peeking_mean_bps": -0.4945,
+     "peeking_trades": 155
+    },
+    "monte_carlo": {
+     "consensus": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -12.931351,
+       "mean_p95_bps": -9.226535,
+       "mean_total_bps": -1733.4768,
+       "median_total_bps": -1748.851,
+       "observed_mean_bps": -11.190815,
+       "observed_total_bps": -1734.5764,
+       "p05_total_bps": -2004.3594,
+       "p95_total_bps": -1430.1129,
+       "share_below_observed": 0.5356,
+       "share_positive": 0.0
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -13.170665,
+       "mean_p95_bps": -9.205727,
+       "mean_total_bps": -1736.2397,
+       "median_total_bps": -1735.5189,
+       "observed_mean_bps": -11.190815,
+       "observed_total_bps": -1734.5764,
+       "p05_total_bps": -2041.4531,
+       "p95_total_bps": -1426.8877,
+       "share_below_observed": 0.5022,
+       "share_positive": 0.0
+      },
+      "mean_bps": -11.190815,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 1734.5764,
+       "observed_max_drawdown_bps": 1734.5764,
+       "p05_max_drawdown_bps": 1734.5764,
+       "p95_max_drawdown_bps": 1764.5344,
+       "worse_than_observed_share": 0.6367
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": 0.050788,
+       "null_sd_bps": 1.472044,
+       "observed_mean_bps": -11.190815,
+       "p_value_two_sided": 0.0
+      },
+      "total_bps": -1734.5764,
+      "trades": 155,
+      "verdict": "reliably_negative",
+      "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+      "win_rate": 0.2065
+     },
+     "donchian_atr_breakout": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -14.410444,
+       "mean_p95_bps": -10.814254,
+       "mean_total_bps": -643.8652,
+       "median_total_bps": -644.027,
+       "observed_mean_bps": -12.658352,
+       "observed_total_bps": -645.5759,
+       "p05_total_bps": -734.9326,
+       "p95_total_bps": -551.527,
+       "share_below_observed": 0.4911,
+       "share_positive": 0.0
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -16.483409,
+       "mean_p95_bps": -8.733771,
+       "mean_total_bps": -645.2811,
+       "median_total_bps": -650.449,
+       "observed_mean_bps": -12.658352,
+       "observed_total_bps": -645.5759,
+       "p05_total_bps": -840.6538,
+       "p95_total_bps": -445.4223,
+       "share_below_observed": 0.5167,
+       "share_positive": 0.0
+      },
+      "mean_bps": -12.658352,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 645.7559,
+       "observed_max_drawdown_bps": 645.5759,
+       "p05_max_drawdown_bps": 645.5759,
+       "p95_max_drawdown_bps": 683.4831,
+       "worse_than_observed_share": 0.5167
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": -0.073155,
+       "null_sd_bps": 3.021354,
+       "observed_mean_bps": -12.658352,
+       "p_value_two_sided": 0.0
+      },
+      "total_bps": -645.5759,
+      "trades": 51,
+      "verdict": "reliably_negative",
+      "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+      "win_rate": 0.2157
+     },
+     "ema_directional_efficiency_trend": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -12.601976,
+       "mean_p95_bps": -9.825833,
+       "mean_total_bps": -2013.7295,
+       "median_total_bps": -2012.5576,
+       "observed_mean_bps": -11.157604,
+       "observed_total_bps": -2008.3687,
+       "p05_total_bps": -2268.3557,
+       "p95_total_bps": -1768.65,
+       "share_below_observed": 0.5167,
+       "share_positive": 0.0
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -12.793931,
+       "mean_p95_bps": -9.48391,
+       "mean_total_bps": -2006.1701,
+       "median_total_bps": -2002.3059,
+       "observed_mean_bps": -11.157604,
+       "observed_total_bps": -2008.3687,
+       "p05_total_bps": -2302.9076,
+       "p95_total_bps": -1707.1038,
+       "share_below_observed": 0.4833,
+       "share_positive": 0.0
+      },
+      "mean_bps": -11.157604,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 2008.3687,
+       "observed_max_drawdown_bps": 2008.3687,
+       "p05_max_drawdown_bps": 2008.3687,
+       "p95_max_drawdown_bps": 2033.4709,
+       "worse_than_observed_share": 0.5822
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": -0.010781,
+       "null_sd_bps": 1.300626,
+       "observed_mean_bps": -11.157604,
+       "p_value_two_sided": 0.0
+      },
+      "total_bps": -2008.3687,
+      "trades": 180,
+      "verdict": "reliably_negative",
+      "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+      "win_rate": 0.1778
+     },
+     "macd_roc_momentum": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -10.311502,
+       "mean_p95_bps": -8.505068,
+       "mean_total_bps": -3372.4445,
+       "median_total_bps": -3373.2607,
+       "observed_mean_bps": -9.492787,
+       "observed_total_bps": -3398.4176,
+       "p05_total_bps": -3691.5178,
+       "p95_total_bps": -3044.8144,
+       "share_below_observed": 0.45,
+       "share_positive": 0.0
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -10.871038,
+       "mean_p95_bps": -8.149646,
+       "mean_total_bps": -3408.8418,
+       "median_total_bps": -3410.0798,
+       "observed_mean_bps": -9.492787,
+       "observed_total_bps": -3398.4176,
+       "p05_total_bps": -3891.8317,
+       "p95_total_bps": -2917.5731,
+       "share_below_observed": 0.52,
+       "share_positive": 0.0
+      },
+      "mean_bps": -9.492787,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 3400.8631,
+       "observed_max_drawdown_bps": 3398.4176,
+       "p05_max_drawdown_bps": 3398.4176,
+       "p95_max_drawdown_bps": 3451.4958,
+       "worse_than_observed_share": 0.7033
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": -0.024096,
+       "null_sd_bps": 0.948604,
+       "observed_mean_bps": -9.492787,
+       "p_value_two_sided": 0.0
+      },
+      "total_bps": -3398.4176,
+      "trades": 358,
+      "verdict": "reliably_negative",
+      "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+      "win_rate": 0.2039
+     },
+     "volatility_expansion": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -11.978013,
+       "mean_p95_bps": -5.566748,
+       "mean_total_bps": -453.6097,
+       "median_total_bps": -448.7763,
+       "observed_mean_bps": -8.605187,
+       "observed_total_bps": -456.0749,
+       "p05_total_bps": -634.8347,
+       "p95_total_bps": -295.0377,
+       "share_below_observed": 0.4678,
+       "share_positive": 0.0
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -12.435888,
+       "mean_p95_bps": -4.951088,
+       "mean_total_bps": -461.5496,
+       "median_total_bps": -465.7786,
+       "observed_mean_bps": -8.605187,
+       "observed_total_bps": -456.0749,
+       "p05_total_bps": -659.1021,
+       "p95_total_bps": -262.4077,
+       "share_below_observed": 0.5278,
+       "share_positive": 0.0
+      },
+      "mean_bps": -8.605187,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 465.9607,
+       "observed_max_drawdown_bps": 511.5967,
+       "p05_max_drawdown_bps": 456.0749,
+       "p95_max_drawdown_bps": 506.7664,
+       "worse_than_observed_share": 0.0356
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": -0.031392,
+       "null_sd_bps": 2.535885,
+       "observed_mean_bps": -8.605187,
+       "p_value_two_sided": 0.001111
+      },
+      "total_bps": -456.0749,
+      "trades": 53,
+      "verdict": "reliably_negative",
+      "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+      "win_rate": 0.283
+     }
+    },
+    "monte_carlo_gross": {
+     "consensus": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -2.931351,
+       "mean_p95_bps": 0.773465,
+       "mean_total_bps": -183.4768,
+       "median_total_bps": -198.851,
+       "observed_mean_bps": -1.190815,
+       "observed_total_bps": -184.5764,
+       "p05_total_bps": -454.3594,
+       "p95_total_bps": 119.8871,
+       "share_below_observed": 0.5356,
+       "share_positive": 0.1722
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -3.170665,
+       "mean_p95_bps": 0.794273,
+       "mean_total_bps": -186.2397,
+       "median_total_bps": -185.5189,
+       "observed_mean_bps": -1.190815,
+       "observed_total_bps": -184.5764,
+       "p05_total_bps": -491.4531,
+       "p95_total_bps": 123.1123,
+       "share_below_observed": 0.5022,
+       "share_positive": 0.1489
+      },
+      "mean_bps": -1.190815,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 284.7534,
+       "observed_max_drawdown_bps": 370.4647,
+       "p05_max_drawdown_bps": 210.3634,
+       "p95_max_drawdown_bps": 381.5155,
+       "worse_than_observed_share": 0.0744
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": 0.010072,
+       "null_sd_bps": 1.160838,
+       "observed_mean_bps": -1.190815,
+       "p_value_two_sided": 0.305556
+      },
+      "total_bps": -184.5764,
+      "trades": 155,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.4323
+     },
+     "donchian_atr_breakout": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -4.410444,
+       "mean_p95_bps": -0.814254,
+       "mean_total_bps": -133.8652,
+       "median_total_bps": -134.027,
+       "observed_mean_bps": -2.658352,
+       "observed_total_bps": -135.5759,
+       "p05_total_bps": -224.9326,
+       "p95_total_bps": -41.527,
+       "share_below_observed": 0.49,
+       "share_positive": 0.0056
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -6.483409,
+       "mean_p95_bps": 1.266229,
+       "mean_total_bps": -135.2811,
+       "median_total_bps": -140.449,
+       "observed_mean_bps": -2.658352,
+       "observed_total_bps": -135.5759,
+       "p05_total_bps": -330.6538,
+       "p95_total_bps": 64.5777,
+       "share_below_observed": 0.5167,
+       "share_positive": 0.1356
+      },
+      "mean_bps": -2.658352,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 188.3617,
+       "observed_max_drawdown_bps": 170.6395,
+       "p05_max_drawdown_bps": 141.6796,
+       "p95_max_drawdown_bps": 252.0959,
+       "worse_than_observed_share": 0.7111
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": -0.108013,
+       "null_sd_bps": 2.461235,
+       "observed_mean_bps": -2.658352,
+       "p_value_two_sided": 0.288889
+      },
+      "total_bps": -135.5759,
+      "trades": 51,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.3725
+     },
+     "ema_directional_efficiency_trend": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -2.601976,
+       "mean_p95_bps": 0.174167,
+       "mean_total_bps": -213.7295,
+       "median_total_bps": -212.5576,
+       "observed_mean_bps": -1.157604,
+       "observed_total_bps": -208.3687,
+       "p05_total_bps": -468.3557,
+       "p95_total_bps": 31.35,
+       "share_below_observed": 0.5167,
+       "share_positive": 0.08
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -2.793931,
+       "mean_p95_bps": 0.51609,
+       "mean_total_bps": -206.1701,
+       "median_total_bps": -202.3059,
+       "observed_mean_bps": -1.157604,
+       "observed_total_bps": -208.3687,
+       "p05_total_bps": -502.9076,
+       "p95_total_bps": 92.8962,
+       "share_below_observed": 0.4833,
+       "share_positive": 0.14
+      },
+      "mean_bps": -1.157604,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 300.545,
+       "observed_max_drawdown_bps": 365.9067,
+       "p05_max_drawdown_bps": 230.5907,
+       "p95_max_drawdown_bps": 400.3403,
+       "worse_than_observed_share": 0.1322
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": -0.052941,
+       "null_sd_bps": 0.989627,
+       "observed_mean_bps": -1.157604,
+       "p_value_two_sided": 0.253889
+      },
+      "total_bps": -208.3687,
+      "trades": 180,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.4556
+     },
+     "macd_roc_momentum": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -0.311502,
+       "mean_p95_bps": 1.494932,
+       "mean_total_bps": 207.5555,
+       "median_total_bps": 206.7393,
+       "observed_mean_bps": 0.507213,
+       "observed_total_bps": 181.5824,
+       "p05_total_bps": -111.5178,
+       "p95_total_bps": 535.1856,
+       "share_below_observed": 0.45,
+       "share_positive": 0.8367
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -0.871038,
+       "mean_p95_bps": 1.850354,
+       "mean_total_bps": 171.1582,
+       "median_total_bps": 169.9202,
+       "observed_mean_bps": 0.507213,
+       "observed_total_bps": 181.5824,
+       "p05_total_bps": -311.8317,
+       "p95_total_bps": 662.4269,
+       "share_below_observed": 0.52,
+       "share_positive": 0.7267
+      },
+      "mean_bps": 0.507213,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 243.1098,
+       "observed_max_drawdown_bps": 212.8312,
+       "p05_max_drawdown_bps": 163.481,
+       "p95_max_drawdown_bps": 383.4955,
+       "worse_than_observed_share": 0.6856
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": -0.016772,
+       "null_sd_bps": 0.802648,
+       "observed_mean_bps": 0.507213,
+       "p_value_two_sided": 0.535
+      },
+      "total_bps": 181.5824,
+      "trades": 358,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.4693
+     },
+     "volatility_expansion": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -1.978013,
+       "mean_p95_bps": 4.433252,
+       "mean_total_bps": 76.3903,
+       "median_total_bps": 81.2237,
+       "observed_mean_bps": 1.394813,
+       "observed_total_bps": 73.9251,
+       "p05_total_bps": -104.8347,
+       "p95_total_bps": 234.9623,
+       "share_below_observed": 0.4678,
+       "share_positive": 0.7856
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -2.435888,
+       "mean_p95_bps": 5.048912,
+       "mean_total_bps": 68.4504,
+       "median_total_bps": 64.2214,
+       "observed_mean_bps": 1.394813,
+       "observed_total_bps": 73.9251,
+       "p05_total_bps": -129.1021,
+       "p95_total_bps": 267.5923,
+       "share_below_observed": 0.5278,
+       "share_positive": 0.7289
+      },
+      "mean_bps": 1.394813,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 89.9683,
+       "observed_max_drawdown_bps": 120.659,
+       "p05_max_drawdown_bps": 58.1511,
+       "p95_max_drawdown_bps": 143.1664,
+       "worse_than_observed_share": 0.1522
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": -0.061791,
+       "null_sd_bps": 2.194993,
+       "observed_mean_bps": 1.394813,
+       "p_value_two_sided": 0.535
+      },
+      "total_bps": 73.9251,
+      "trades": 53,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.5094
+     }
+    },
+    "repaint": {
+     "checked": 42,
+     "examples": {},
+     "horizon": 200,
+     "repainted_indicators": {}
+    },
+    "report_field_drift": {
+     "checked": 47,
+     "worst_absolute_drift": {
+      "atr": 0.0,
+      "atr_pct": 0.0,
+      "ema_20": 0.0,
+      "ema_50": 1.2646e-06,
+      "rsi_14": 0.0
+     }
+    },
+    "trade_counts": {
+     "bollinger_rsi_mean_reversion": 2,
+     "consensus": 155,
+     "donchian_atr_breakout": 51,
+     "ema_directional_efficiency_trend": 180,
+     "liquidity_sweep_reversal": 4,
+     "macd_roc_momentum": 358,
+     "volatility_expansion": 53
+    },
+    "window_length_invariance": {
+     "checked": 47,
+     "mismatch_count": 0,
+     "mismatches": [],
+     "windows": [
+      512,
+      1000,
+      2000
+     ]
+    }
+   },
+   "forming_bar_5m": {
+    "buckets": 150,
+    "by_fraction": {
+     "0.25": {
+      "closed_mean_bps": 1.9207,
+      "compared": 150,
+      "flip_rate": 0.133333,
+      "flips": 20,
+      "partial_mean_bps": -2.9825
+     },
+     "0.5": {
+      "closed_mean_bps": 1.9207,
+      "compared": 150,
+      "flip_rate": 0.113333,
+      "flips": 17,
+      "partial_mean_bps": -1.6475
+     },
+     "0.75": {
+      "closed_mean_bps": 1.9207,
+      "compared": 150,
+      "flip_rate": 0.073333,
+      "flips": 11,
+      "partial_mean_bps": 0.3121
+     }
+    },
+    "frame_seconds": 300
+   }
+  },
+  "ETHUSDT": {
+   "1h": {
+    "bars_available": 2928,
+    "bars_used": 2000,
+    "config_note": "market list widened to include crypto; rules unchanged",
+    "cost_table": {
+     "0.0": {
+      "bollinger_rsi_mean_reversion": {
+       "mean_bps": -27.5637,
+       "trades": 2
+      },
+      "consensus": {
+       "mean_bps": -2.1943,
+       "trades": 119
+      },
+      "donchian_atr_breakout": {
+       "mean_bps": 4.5715,
+       "trades": 33
+      },
+      "ema_directional_efficiency_trend": {
+       "mean_bps": 0.4433,
+       "trades": 142
+      },
+      "liquidity_sweep_reversal": {
+       "mean_bps": 34.8207,
+       "trades": 2
+      },
+      "macd_roc_momentum": {
+       "mean_bps": -2.1533,
+       "trades": 326
+      },
+      "volatility_expansion": {
+       "mean_bps": -1.632,
+       "trades": 43
+      }
+     },
+     "10.0": {
+      "bollinger_rsi_mean_reversion": {
+       "mean_bps": -37.5637,
+       "trades": 2
+      },
+      "consensus": {
+       "mean_bps": -12.1943,
+       "trades": 119
+      },
+      "donchian_atr_breakout": {
+       "mean_bps": -5.4285,
+       "trades": 33
+      },
+      "ema_directional_efficiency_trend": {
+       "mean_bps": -9.5567,
+       "trades": 142
+      },
+      "liquidity_sweep_reversal": {
+       "mean_bps": 24.8207,
+       "trades": 2
+      },
+      "macd_roc_momentum": {
+       "mean_bps": -12.1533,
+       "trades": 326
+      },
+      "volatility_expansion": {
+       "mean_bps": -11.632,
+       "trades": 43
+      }
+     }
+    },
+    "dropped_incomplete_buckets": 0,
+    "leak_value": {
+     "bars": 800,
+     "decisions_compared": 168,
+     "direction_flips": 99,
+     "hindsight_gain_bps": 66.5277,
+     "honest_mean_bps": -12.1943,
+     "honest_trades": 119,
+     "peeking_mean_bps": 54.3334,
+     "peeking_trades": 119
+    },
+    "monte_carlo": {
+     "consensus": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -29.592489,
+       "mean_p95_bps": 3.171108,
+       "mean_total_bps": -1457.9108,
+       "median_total_bps": -1387.9952,
+       "observed_mean_bps": -12.194347,
+       "observed_total_bps": -1451.1273,
+       "p05_total_bps": -3521.5062,
+       "p95_total_bps": 377.3619,
+       "share_below_observed": 0.48,
+       "share_positive": 0.1044
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -26.228467,
+       "mean_p95_bps": 2.306318,
+       "mean_total_bps": -1452.1213,
+       "median_total_bps": -1466.6271,
+       "observed_mean_bps": -12.194347,
+       "observed_total_bps": -1451.1273,
+       "p05_total_bps": -3121.1876,
+       "p95_total_bps": 274.4519,
+       "share_below_observed": 0.5067,
+       "share_positive": 0.0844
+      },
+      "mean_bps": -12.194347,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 1856.4336,
+       "observed_max_drawdown_bps": 1745.1281,
+       "p05_max_drawdown_bps": 1495.8548,
+       "p95_max_drawdown_bps": 2368.1369,
+       "worse_than_observed_share": 0.6511
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": 0.233443,
+       "null_sd_bps": 8.860725,
+       "observed_mean_bps": -12.194347,
+       "p_value_two_sided": 0.162778
+      },
+      "total_bps": -1451.1273,
+      "trades": 119,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.3866
+     },
+     "donchian_atr_breakout": {
+      "block_bootstrap": null,
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -36.337611,
+       "mean_p95_bps": 25.719457,
+       "mean_total_bps": -204.0023,
+       "median_total_bps": -228.6912,
+       "observed_mean_bps": -5.428454,
+       "observed_total_bps": -179.139,
+       "p05_total_bps": -1199.1412,
+       "p95_total_bps": 848.7421,
+       "share_below_observed": 0.5311,
+       "share_positive": 0.3544
+      },
+      "mean_bps": -5.428454,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 638.0133,
+       "observed_max_drawdown_bps": 712.7436,
+       "p05_max_drawdown_bps": 425.4342,
+       "p95_max_drawdown_bps": 902.5394,
+       "worse_than_observed_share": 0.3267
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": 0.08121,
+       "null_sd_bps": 18.53263,
+       "observed_mean_bps": -5.428454,
+       "p_value_two_sided": 0.78
+      },
+      "total_bps": -179.139,
+      "trades": 33,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.5455
+     },
+     "ema_directional_efficiency_trend": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -23.839967,
+       "mean_p95_bps": 3.595068,
+       "mean_total_bps": -1351.8257,
+       "median_total_bps": -1271.2418,
+       "observed_mean_bps": -9.556705,
+       "observed_total_bps": -1357.0521,
+       "p05_total_bps": -3385.2753,
+       "p95_total_bps": 510.4997,
+       "share_below_observed": 0.4722,
+       "share_positive": 0.1456
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -22.808912,
+       "mean_p95_bps": 2.485448,
+       "mean_total_bps": -1380.2904,
+       "median_total_bps": -1343.6496,
+       "observed_mean_bps": -9.556705,
+       "observed_total_bps": -1357.0521,
+       "p05_total_bps": -3238.8655,
+       "p95_total_bps": 352.9337,
+       "share_below_observed": 0.4956,
+       "share_positive": 0.1
+      },
+      "mean_bps": -9.556705,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 1862.6116,
+       "observed_max_drawdown_bps": 1763.9912,
+       "p05_max_drawdown_bps": 1445.465,
+       "p95_max_drawdown_bps": 2475.3865,
+       "worse_than_observed_share": 0.6222
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": 0.332245,
+       "null_sd_bps": 7.903751,
+       "observed_mean_bps": -9.556705,
+       "p_value_two_sided": 0.226111
+      },
+      "total_bps": -1357.0521,
+      "trades": 142,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.4085
+     },
+     "macd_roc_momentum": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -21.468508,
+       "mean_p95_bps": -3.8106,
+       "mean_total_bps": -3979.6523,
+       "median_total_bps": -3988.2205,
+       "observed_mean_bps": -12.153275,
+       "observed_total_bps": -3961.9678,
+       "p05_total_bps": -6998.7335,
+       "p95_total_bps": -1242.2557,
+       "share_below_observed": 0.5078,
+       "share_positive": 0.01
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -19.9993,
+       "mean_p95_bps": -4.28268,
+       "mean_total_bps": -3951.8962,
+       "median_total_bps": -3938.1197,
+       "observed_mean_bps": -12.153275,
+       "observed_total_bps": -3961.9678,
+       "p05_total_bps": -6519.7717,
+       "p95_total_bps": -1396.1536,
+       "share_below_observed": 0.4933,
+       "share_positive": 0.0044
+      },
+      "mean_bps": -12.153275,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 4299.0104,
+       "observed_max_drawdown_bps": 3997.125,
+       "p05_max_drawdown_bps": 3968.0558,
+       "p95_max_drawdown_bps": 4985.8711,
+       "worse_than_observed_share": 0.9033
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": 0.090524,
+       "null_sd_bps": 4.624804,
+       "observed_mean_bps": -12.153275,
+       "p_value_two_sided": 0.006111
+      },
+      "total_bps": -3961.9678,
+      "trades": 326,
+      "verdict": "reliably_negative",
+      "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+      "win_rate": 0.3528
+     },
+     "volatility_expansion": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -30.925028,
+       "mean_p95_bps": 8.100586,
+       "mean_total_bps": -510.0686,
+       "median_total_bps": -505.6033,
+       "observed_mean_bps": -11.631976,
+       "observed_total_bps": -500.175,
+       "p05_total_bps": -1329.7762,
+       "p95_total_bps": 348.3252,
+       "share_below_observed": 0.5056,
+       "share_positive": 0.1689
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -31.788355,
+       "mean_p95_bps": 14.016044,
+       "mean_total_bps": -464.5226,
+       "median_total_bps": -510.6432,
+       "observed_mean_bps": -11.631976,
+       "observed_total_bps": -500.175,
+       "p05_total_bps": -1366.8993,
+       "p95_total_bps": 602.6899,
+       "share_below_observed": 0.5089,
+       "share_positive": 0.2222
+      },
+      "mean_bps": -11.631976,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 793.3088,
+       "observed_max_drawdown_bps": 1081.0721,
+       "p05_max_drawdown_bps": 551.5773,
+       "p95_max_drawdown_bps": 1078.2024,
+       "worse_than_observed_share": 0.0433
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": 0.43541,
+       "null_sd_bps": 14.291971,
+       "observed_mean_bps": -11.631976,
+       "p_value_two_sided": 0.428889
+      },
+      "total_bps": -500.175,
+      "trades": 43,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.3721
+     }
+    },
+    "monte_carlo_gross": {
+     "consensus": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -19.592489,
+       "mean_p95_bps": 13.171108,
+       "mean_total_bps": -267.9108,
+       "median_total_bps": -197.9952,
+       "observed_mean_bps": -2.194347,
+       "observed_total_bps": -261.1273,
+       "p05_total_bps": -2331.5062,
+       "p95_total_bps": 1567.3619,
+       "share_below_observed": 0.48,
+       "share_positive": 0.4322
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -16.228467,
+       "mean_p95_bps": 12.306318,
+       "mean_total_bps": -262.1213,
+       "median_total_bps": -276.6271,
+       "observed_mean_bps": -2.194347,
+       "observed_total_bps": -261.1273,
+       "p05_total_bps": -1931.1876,
+       "p95_total_bps": 1464.4519,
+       "share_below_observed": 0.5067,
+       "share_positive": 0.4078
+      },
+      "mean_bps": -2.194347,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 1129.4635,
+       "observed_max_drawdown_bps": 1345.1281,
+       "p05_max_drawdown_bps": 786.949,
+       "p95_max_drawdown_bps": 1626.029,
+       "worse_than_observed_share": 0.2278
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": 0.198896,
+       "null_sd_bps": 8.764307,
+       "observed_mean_bps": -2.194347,
+       "p_value_two_sided": 0.818333
+      },
+      "total_bps": -261.1273,
+      "trades": 119,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.4622
+     },
+     "donchian_atr_breakout": {
+      "block_bootstrap": null,
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -26.337611,
+       "mean_p95_bps": 35.719457,
+       "mean_total_bps": 125.9977,
+       "median_total_bps": 101.3088,
+       "observed_mean_bps": 4.571546,
+       "observed_total_bps": 150.861,
+       "p05_total_bps": -869.1412,
+       "p95_total_bps": 1178.7421,
+       "share_below_observed": 0.5311,
+       "share_positive": 0.5578
+      },
+      "mean_bps": 4.571546,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 486.9246,
+       "observed_max_drawdown_bps": 538.2927,
+       "p05_max_drawdown_bps": 318.1849,
+       "p95_max_drawdown_bps": 730.4416,
+       "worse_than_observed_share": 0.3689
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": -0.01071,
+       "null_sd_bps": 18.561835,
+       "observed_mean_bps": 4.571546,
+       "p_value_two_sided": 0.815556
+      },
+      "total_bps": 150.861,
+      "trades": 33,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.5758
+     },
+     "ema_directional_efficiency_trend": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -13.839967,
+       "mean_p95_bps": 13.595068,
+       "mean_total_bps": 68.1743,
+       "median_total_bps": 148.7582,
+       "observed_mean_bps": 0.443295,
+       "observed_total_bps": 62.9479,
+       "p05_total_bps": -1965.2753,
+       "p95_total_bps": 1930.4997,
+       "share_below_observed": 0.4722,
+       "share_positive": 0.5489
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -12.808912,
+       "mean_p95_bps": 12.485448,
+       "mean_total_bps": 39.7096,
+       "median_total_bps": 76.3504,
+       "observed_mean_bps": 0.443295,
+       "observed_total_bps": 62.9479,
+       "p05_total_bps": -1818.8655,
+       "p95_total_bps": 1772.9337,
+       "share_below_observed": 0.4956,
+       "share_positive": 0.5222
+      },
+      "mean_bps": 0.443295,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 1138.0021,
+       "observed_max_drawdown_bps": 1503.9912,
+       "p05_max_drawdown_bps": 767.9099,
+       "p95_max_drawdown_bps": 1654.2772,
+       "worse_than_observed_share": 0.12
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": 0.294999,
+       "null_sd_bps": 7.919944,
+       "observed_mean_bps": 0.443295,
+       "p_value_two_sided": 0.957778
+      },
+      "total_bps": 62.9479,
+      "trades": 142,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.4859
+     },
+     "macd_roc_momentum": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -11.468508,
+       "mean_p95_bps": 6.1894,
+       "mean_total_bps": -719.6523,
+       "median_total_bps": -728.2205,
+       "observed_mean_bps": -2.153275,
+       "observed_total_bps": -701.9678,
+       "p05_total_bps": -3738.7335,
+       "p95_total_bps": 2017.7443,
+       "share_below_observed": 0.5078,
+       "share_positive": 0.3589
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -9.9993,
+       "mean_p95_bps": 5.71732,
+       "mean_total_bps": -691.8962,
+       "median_total_bps": -678.1197,
+       "observed_mean_bps": -2.153275,
+       "observed_total_bps": -701.9678,
+       "p05_total_bps": -3259.7717,
+       "p95_total_bps": 1863.8464,
+       "share_below_observed": 0.4933,
+       "share_positive": 0.32
+      },
+      "mean_bps": -2.153275,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 1868.7828,
+       "observed_max_drawdown_bps": 2248.6517,
+       "p05_max_drawdown_bps": 1290.1514,
+       "p95_max_drawdown_bps": 2716.4489,
+       "worse_than_observed_share": 0.2256
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": 0.092637,
+       "null_sd_bps": 4.575867,
+       "observed_mean_bps": -2.153275,
+       "p_value_two_sided": 0.661111
+      },
+      "total_bps": -701.9678,
+      "trades": 326,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.454
+     },
+     "volatility_expansion": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -20.925028,
+       "mean_p95_bps": 18.100586,
+       "mean_total_bps": -80.0686,
+       "median_total_bps": -75.6033,
+       "observed_mean_bps": -1.631976,
+       "observed_total_bps": -70.175,
+       "p05_total_bps": -899.7762,
+       "p95_total_bps": 778.3252,
+       "share_below_observed": 0.5056,
+       "share_positive": 0.4478
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -21.788355,
+       "mean_p95_bps": 24.016044,
+       "mean_total_bps": -34.5226,
+       "median_total_bps": -80.6432,
+       "observed_mean_bps": -1.631976,
+       "observed_total_bps": -70.175,
+       "p05_total_bps": -936.8993,
+       "p95_total_bps": 1032.6899,
+       "share_below_observed": 0.5089,
+       "share_positive": 0.4444
+      },
+      "mean_bps": -1.631976,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 568.6422,
+       "observed_max_drawdown_bps": 761.0721,
+       "p05_max_drawdown_bps": 381.4648,
+       "p95_max_drawdown_bps": 820.8848,
+       "worse_than_observed_share": 0.1133
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": 0.37417,
+       "null_sd_bps": 14.21834,
+       "observed_mean_bps": -1.631976,
+       "p_value_two_sided": 0.920556
+      },
+      "total_bps": -70.175,
+      "trades": 43,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.4884
+     }
+    },
+    "repaint": {
+     "checked": 42,
+     "examples": {},
+     "horizon": 200,
+     "repainted_indicators": {}
+    },
+    "report_field_drift": {
+     "checked": 47,
+     "worst_absolute_drift": {
+      "atr": 0.0,
+      "atr_pct": 0.0,
+      "ema_20": 0.0,
+      "ema_50": 1.586e-07,
+      "rsi_14": 0.0
+     }
+    },
+    "trade_counts": {
+     "bollinger_rsi_mean_reversion": 2,
+     "consensus": 119,
+     "donchian_atr_breakout": 33,
+     "ema_directional_efficiency_trend": 142,
+     "liquidity_sweep_reversal": 2,
+     "macd_roc_momentum": 326,
+     "volatility_expansion": 43
+    },
+    "window_length_invariance": {
+     "checked": 47,
+     "mismatch_count": 0,
+     "mismatches": [],
+     "windows": [
+      512,
+      1000,
+      2000
+     ]
+    }
+   },
+   "5m": {
+    "bars_available": 35136,
+    "bars_used": 2000,
+    "config_note": "market list widened to include crypto; rules unchanged",
+    "cost_table": {
+     "0.0": {
+      "bollinger_rsi_mean_reversion": {
+       "mean_bps": -2.3615,
+       "trades": 6
+      },
+      "consensus": {
+       "mean_bps": -2.6845,
+       "trades": 131
+      },
+      "donchian_atr_breakout": {
+       "mean_bps": -3.6537,
+       "trades": 33
+      },
+      "ema_directional_efficiency_trend": {
+       "mean_bps": -0.9444,
+       "trades": 148
+      },
+      "liquidity_sweep_reversal": {
+       "mean_bps": -3.8955,
+       "trades": 3
+      },
+      "macd_roc_momentum": {
+       "mean_bps": 0.3621,
+       "trades": 336
+      },
+      "volatility_expansion": {
+       "mean_bps": 0.203,
+       "trades": 46
+      }
+     },
+     "10.0": {
+      "bollinger_rsi_mean_reversion": {
+       "mean_bps": -12.3615,
+       "trades": 6
+      },
+      "consensus": {
+       "mean_bps": -12.6845,
+       "trades": 131
+      },
+      "donchian_atr_breakout": {
+       "mean_bps": -13.6537,
+       "trades": 33
+      },
+      "ema_directional_efficiency_trend": {
+       "mean_bps": -10.9444,
+       "trades": 148
+      },
+      "liquidity_sweep_reversal": {
+       "mean_bps": -13.8955,
+       "trades": 3
+      },
+      "macd_roc_momentum": {
+       "mean_bps": -9.6379,
+       "trades": 336
+      },
+      "volatility_expansion": {
+       "mean_bps": -9.797,
+       "trades": 46
+      }
+     }
+    },
+    "dropped_incomplete_buckets": 0,
+    "leak_value": {
+     "bars": 800,
+     "decisions_compared": 188,
+     "direction_flips": 116,
+     "hindsight_gain_bps": 12.5056,
+     "honest_mean_bps": -12.6845,
+     "honest_trades": 131,
+     "peeking_mean_bps": -0.1789,
+     "peeking_trades": 130
+    },
+    "monte_carlo": {
+     "consensus": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -15.135479,
+       "mean_p95_bps": -10.139945,
+       "mean_total_bps": -1662.8564,
+       "median_total_bps": -1666.2266,
+       "observed_mean_bps": -12.684522,
+       "observed_total_bps": -1661.6724,
+       "p05_total_bps": -1982.7477,
+       "p95_total_bps": -1328.3328,
+       "share_below_observed": 0.5133,
+       "share_positive": 0.0
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -15.093139,
+       "mean_p95_bps": -10.39251,
+       "mean_total_bps": -1660.4606,
+       "median_total_bps": -1655.666,
+       "observed_mean_bps": -12.684522,
+       "observed_total_bps": -1661.6724,
+       "p05_total_bps": -1977.2013,
+       "p95_total_bps": -1361.4188,
+       "share_below_observed": 0.4889,
+       "share_positive": 0.0
+      },
+      "mean_bps": -12.684522,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 1661.6724,
+       "observed_max_drawdown_bps": 1661.6724,
+       "p05_max_drawdown_bps": 1661.6724,
+       "p95_max_drawdown_bps": 1690.8451,
+       "worse_than_observed_share": 0.88
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": 0.016886,
+       "null_sd_bps": 1.809887,
+       "observed_mean_bps": -12.684522,
+       "p_value_two_sided": 0.0
+      },
+      "total_bps": -1661.6724,
+      "trades": 131,
+      "verdict": "reliably_negative",
+      "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+      "win_rate": 0.1756
+     },
+     "donchian_atr_breakout": {
+      "block_bootstrap": null,
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -18.838322,
+       "mean_p95_bps": -8.803733,
+       "mean_total_bps": -452.2995,
+       "median_total_bps": -447.4635,
+       "observed_mean_bps": -13.653739,
+       "observed_total_bps": -450.5734,
+       "p05_total_bps": -621.6646,
+       "p95_total_bps": -290.5232,
+       "share_below_observed": 0.4889,
+       "share_positive": 0.0
+      },
+      "mean_bps": -13.653739,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 453.6793,
+       "observed_max_drawdown_bps": 461.5809,
+       "p05_max_drawdown_bps": 450.5734,
+       "p95_max_drawdown_bps": 489.8378,
+       "worse_than_observed_share": 0.3756
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": 0.300004,
+       "null_sd_bps": 4.044066,
+       "observed_mean_bps": -13.653739,
+       "p_value_two_sided": 0.000556
+      },
+      "total_bps": -450.5734,
+      "trades": 33,
+      "verdict": "reliably_negative",
+      "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+      "win_rate": 0.2121
+     },
+     "ema_directional_efficiency_trend": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -12.919802,
+       "mean_p95_bps": -8.745533,
+       "mean_total_bps": -1614.4694,
+       "median_total_bps": -1615.5406,
+       "observed_mean_bps": -10.944387,
+       "observed_total_bps": -1619.7693,
+       "p05_total_bps": -1912.1306,
+       "p95_total_bps": -1294.3389,
+       "share_below_observed": 0.49,
+       "share_positive": 0.0
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -12.832938,
+       "mean_p95_bps": -8.908593,
+       "mean_total_bps": -1620.0085,
+       "median_total_bps": -1625.3382,
+       "observed_mean_bps": -10.944387,
+       "observed_total_bps": -1619.7693,
+       "p05_total_bps": -1899.2748,
+       "p95_total_bps": -1318.4718,
+       "share_below_observed": 0.5144,
+       "share_positive": 0.0
+      },
+      "mean_bps": -10.944387,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 1620.5893,
+       "observed_max_drawdown_bps": 1619.7693,
+       "p05_max_drawdown_bps": 1619.7693,
+       "p95_max_drawdown_bps": 1658.1591,
+       "worse_than_observed_share": 0.76
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": 0.082818,
+       "null_sd_bps": 1.63013,
+       "observed_mean_bps": -10.944387,
+       "p_value_two_sided": 0.0
+      },
+      "total_bps": -1619.7693,
+      "trades": 148,
+      "verdict": "reliably_negative",
+      "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+      "win_rate": 0.1959
+     },
+     "macd_roc_momentum": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -10.847155,
+       "mean_p95_bps": -8.409333,
+       "mean_total_bps": -3223.6527,
+       "median_total_bps": -3219.4163,
+       "observed_mean_bps": -9.637856,
+       "observed_total_bps": -3238.3195,
+       "p05_total_bps": -3644.6439,
+       "p95_total_bps": -2825.5357,
+       "share_below_observed": 0.4678,
+       "share_positive": 0.0
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -11.109149,
+       "mean_p95_bps": -8.223953,
+       "mean_total_bps": -3234.9749,
+       "median_total_bps": -3235.3866,
+       "observed_mean_bps": -9.637856,
+       "observed_total_bps": -3238.3195,
+       "p05_total_bps": -3732.6742,
+       "p95_total_bps": -2763.2483,
+       "share_below_observed": 0.4967,
+       "share_positive": 0.0
+      },
+      "mean_bps": -9.637856,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 3240.6223,
+       "observed_max_drawdown_bps": 3238.3195,
+       "p05_max_drawdown_bps": 3238.3195,
+       "p95_max_drawdown_bps": 3297.655,
+       "worse_than_observed_share": 0.7611
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": -0.014285,
+       "null_sd_bps": 1.042981,
+       "observed_mean_bps": -9.637856,
+       "p_value_two_sided": 0.0
+      },
+      "total_bps": -3238.3195,
+      "trades": 336,
+      "verdict": "reliably_negative",
+      "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+      "win_rate": 0.1964
+     },
+     "volatility_expansion": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -14.176597,
+       "mean_p95_bps": -5.882398,
+       "mean_total_bps": -451.8327,
+       "median_total_bps": -450.0404,
+       "observed_mean_bps": -9.796966,
+       "observed_total_bps": -450.6604,
+       "p05_total_bps": -652.1235,
+       "p95_total_bps": -270.5903,
+       "share_below_observed": 0.4989,
+       "share_positive": 0.0
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -13.796741,
+       "mean_p95_bps": -5.993782,
+       "mean_total_bps": -456.4843,
+       "median_total_bps": -457.0971,
+       "observed_mean_bps": -9.796966,
+       "observed_total_bps": -450.6604,
+       "p05_total_bps": -634.6501,
+       "p95_total_bps": -275.714,
+       "share_below_observed": 0.5278,
+       "share_positive": 0.0
+      },
+      "mean_bps": -9.796966,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 454.2013,
+       "observed_max_drawdown_bps": 492.1359,
+       "p05_max_drawdown_bps": 450.6604,
+       "p95_max_drawdown_bps": 485.1325,
+       "worse_than_observed_share": 0.0233
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": 0.116514,
+       "null_sd_bps": 2.714603,
+       "observed_mean_bps": -9.796966,
+       "p_value_two_sided": 0.0
+      },
+      "total_bps": -450.6604,
+      "trades": 46,
+      "verdict": "reliably_negative",
+      "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+      "win_rate": 0.2391
+     }
+    },
+    "monte_carlo_gross": {
+     "consensus": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -5.135479,
+       "mean_p95_bps": -0.139945,
+       "mean_total_bps": -352.8564,
+       "median_total_bps": -356.2266,
+       "observed_mean_bps": -2.684522,
+       "observed_total_bps": -351.6724,
+       "p05_total_bps": -672.7477,
+       "p95_total_bps": -18.3328,
+       "share_below_observed": 0.5133,
+       "share_positive": 0.04
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -5.093139,
+       "mean_p95_bps": -0.39251,
+       "mean_total_bps": -350.4606,
+       "median_total_bps": -345.666,
+       "observed_mean_bps": -2.684522,
+       "observed_total_bps": -351.6724,
+       "p05_total_bps": -667.2013,
+       "p95_total_bps": -51.4188,
+       "share_below_observed": 0.4889,
+       "share_positive": 0.0211
+      },
+      "mean_bps": -2.684522,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 400.0314,
+       "observed_max_drawdown_bps": 500.5104,
+       "p05_max_drawdown_bps": 351.6724,
+       "p95_max_drawdown_bps": 485.5788,
+       "worse_than_observed_share": 0.0222
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": -0.013733,
+       "null_sd_bps": 1.405518,
+       "observed_mean_bps": -2.684522,
+       "p_value_two_sided": 0.055
+      },
+      "total_bps": -351.6724,
+      "trades": 131,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.4046
+     },
+     "donchian_atr_breakout": {
+      "block_bootstrap": null,
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -8.838322,
+       "mean_p95_bps": 1.196267,
+       "mean_total_bps": -122.2995,
+       "median_total_bps": -117.4635,
+       "observed_mean_bps": -3.653739,
+       "observed_total_bps": -120.5734,
+       "p05_total_bps": -291.6646,
+       "p95_total_bps": 39.4768,
+       "share_below_observed": 0.4889,
+       "share_positive": 0.11
+      },
+      "mean_bps": -3.653739,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 164.7274,
+       "observed_max_drawdown_bps": 232.3671,
+       "p05_max_drawdown_bps": 122.6948,
+       "p95_max_drawdown_bps": 222.6194,
+       "worse_than_observed_share": 0.0356
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": 0.208085,
+       "null_sd_bps": 3.293133,
+       "observed_mean_bps": -3.653739,
+       "p_value_two_sided": 0.27
+      },
+      "total_bps": -120.5734,
+      "trades": 33,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.3636
+     },
+     "ema_directional_efficiency_trend": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -2.919802,
+       "mean_p95_bps": 1.254467,
+       "mean_total_bps": -134.4694,
+       "median_total_bps": -135.5406,
+       "observed_mean_bps": -0.944387,
+       "observed_total_bps": -139.7693,
+       "p05_total_bps": -432.1306,
+       "p95_total_bps": 185.6611,
+       "share_below_observed": 0.49,
+       "share_positive": 0.23
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -2.832938,
+       "mean_p95_bps": 1.091407,
+       "mean_total_bps": -140.0085,
+       "median_total_bps": -145.3382,
+       "observed_mean_bps": -0.944387,
+       "observed_total_bps": -139.7693,
+       "p05_total_bps": -419.2748,
+       "p95_total_bps": 161.5282,
+       "share_below_observed": 0.5144,
+       "share_positive": 0.2122
+      },
+      "mean_bps": -0.944387,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 261.3896,
+       "observed_max_drawdown_bps": 303.2856,
+       "p05_max_drawdown_bps": 189.5688,
+       "p95_max_drawdown_bps": 370.5302,
+       "worse_than_observed_share": 0.2744
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": 0.045431,
+       "null_sd_bps": 1.332226,
+       "observed_mean_bps": -0.944387,
+       "p_value_two_sided": 0.476667
+      },
+      "total_bps": -139.7693,
+      "trades": 148,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.4662
+     },
+     "macd_roc_momentum": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -0.847155,
+       "mean_p95_bps": 1.590667,
+       "mean_total_bps": 136.3473,
+       "median_total_bps": 140.5837,
+       "observed_mean_bps": 0.362144,
+       "observed_total_bps": 121.6805,
+       "p05_total_bps": -284.6439,
+       "p95_total_bps": 534.4643,
+       "share_below_observed": 0.4678,
+       "share_positive": 0.6944
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -1.109149,
+       "mean_p95_bps": 1.776047,
+       "mean_total_bps": 125.0251,
+       "median_total_bps": 124.6134,
+       "observed_mean_bps": 0.362144,
+       "observed_total_bps": 121.6805,
+       "p05_total_bps": -372.6742,
+       "p95_total_bps": 596.7517,
+       "share_below_observed": 0.4967,
+       "share_positive": 0.6733
+      },
+      "mean_bps": 0.362144,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 263.5526,
+       "observed_max_drawdown_bps": 208.965,
+       "p05_max_drawdown_bps": 176.5176,
+       "p95_max_drawdown_bps": 403.6991,
+       "worse_than_observed_share": 0.8189
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": -0.007407,
+       "null_sd_bps": 0.9016,
+       "observed_mean_bps": 0.362144,
+       "p_value_two_sided": 0.695
+      },
+      "total_bps": 121.6805,
+      "trades": 336,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.4792
+     },
+     "volatility_expansion": {
+      "block_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -4.176597,
+       "mean_p95_bps": 4.117602,
+       "mean_total_bps": 8.1673,
+       "median_total_bps": 9.9596,
+       "observed_mean_bps": 0.203034,
+       "observed_total_bps": 9.3396,
+       "p05_total_bps": -192.1235,
+       "p95_total_bps": 189.4097,
+       "share_below_observed": 0.4989,
+       "share_positive": 0.5256
+      },
+      "iid_bootstrap": {
+       "draws": 900,
+       "mean_p05_bps": -3.796741,
+       "mean_p95_bps": 4.006218,
+       "mean_total_bps": 3.5157,
+       "median_total_bps": 2.9029,
+       "observed_mean_bps": 0.203034,
+       "observed_total_bps": 9.3396,
+       "p05_total_bps": -174.6501,
+       "p95_total_bps": 184.286,
+       "share_below_observed": 0.5278,
+       "share_positive": 0.5089
+      },
+      "mean_bps": 0.203034,
+      "order_permutation": {
+       "draws": 900,
+       "median_max_drawdown_bps": 96.9962,
+       "observed_max_drawdown_bps": 148.8601,
+       "p05_max_drawdown_bps": 61.9728,
+       "p95_max_drawdown_bps": 149.1506,
+       "worse_than_observed_share": 0.0511
+      },
+      "sign_flip": {
+       "draws": 1800,
+       "null_mean_bps": 0.066997,
+       "null_sd_bps": 2.267877,
+       "observed_mean_bps": 0.203034,
+       "p_value_two_sided": 0.929444
+      },
+      "total_bps": 9.3396,
+      "trades": 46,
+      "verdict": "inside_the_noise",
+      "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+      "win_rate": 0.5652
+     }
+    },
+    "repaint": {
+     "checked": 42,
+     "examples": {},
+     "horizon": 200,
+     "repainted_indicators": {}
+    },
+    "report_field_drift": {
+     "checked": 47,
+     "worst_absolute_drift": {
+      "atr": 0.0,
+      "atr_pct": 0.0,
+      "ema_20": 0.0,
+      "ema_50": 3.82e-08,
+      "rsi_14": 0.0
+     }
+    },
+    "trade_counts": {
+     "bollinger_rsi_mean_reversion": 6,
+     "consensus": 131,
+     "donchian_atr_breakout": 33,
+     "ema_directional_efficiency_trend": 148,
+     "liquidity_sweep_reversal": 3,
+     "macd_roc_momentum": 336,
+     "volatility_expansion": 46
+    },
+    "window_length_invariance": {
+     "checked": 47,
+     "mismatch_count": 0,
+     "mismatches": [],
+     "windows": [
+      512,
+      1000,
+      2000
+     ]
+    }
+   },
+   "forming_bar_5m": {
+    "buckets": 150,
+    "by_fraction": {
+     "0.25": {
+      "closed_mean_bps": 3.0603,
+      "compared": 150,
+      "flip_rate": 0.1,
+      "flips": 15,
+      "partial_mean_bps": 0.9924
+     },
+     "0.5": {
+      "closed_mean_bps": 3.0603,
+      "compared": 150,
+      "flip_rate": 0.093333,
+      "flips": 14,
+      "partial_mean_bps": -0.8369
+     },
+     "0.75": {
+      "closed_mean_bps": 3.0603,
+      "compared": 150,
+      "flip_rate": 0.06,
+      "flips": 9,
+      "partial_mean_bps": 2.0574
+     }
+    },
+    "frame_seconds": 300
+   }
+  }
+ },
+ "data": {
+  "crypto": {
+   "bars_1m_per_symbol": 175680,
+   "derived": "5m (35136 bars), 1h (2928 bars)",
+   "raw": "1m, Aug-Nov 2026",
+   "source": "Binance public data (data.binance.vision) monthly klines",
+   "symbols": [
+    "BTCUSDT",
+    "ETHUSDT"
+   ]
+  },
+  "fx": {
+   "bars_available_per_symbol": 17201,
+   "bars_used": 2000,
+   "source": "Yahoo Finance chart API, mid prices",
+   "symbols": [
+    "EURUSD=X",
+    "GBPUSD=X",
+    "USDJPY=X"
+   ],
+   "timeframe": "1h"
+  },
+  "note": "no Exness candles: the audit never contacted the broker or the live app"
+ },
+ "date": "2026-12-19",
+ "engine": "backend/strategy_engine.evaluate_strategies (production code, unmodified)",
+ "fx": {
+  "EURUSD": {
+   "bars_available": 17201,
+   "bars_used": 2000,
+   "cost_table": {
+    "0.0": {
+     "bollinger_rsi_mean_reversion": {
+      "mean_bps": -4.2868,
+      "trades": 9
+     },
+     "consensus": {
+      "mean_bps": 0.7081,
+      "trades": 204
+     },
+     "donchian_atr_breakout": {
+      "mean_bps": 0.1428,
+      "trades": 77
+     },
+     "ema_directional_efficiency_trend": {
+      "mean_bps": 0.4608,
+      "trades": 223
+     },
+     "liquidity_sweep_reversal": {
+      "mean_bps": -4.7076,
+      "trades": 3
+     },
+     "macd_roc_momentum": {
+      "mean_bps": 0.676,
+      "trades": 392
+     },
+     "volatility_expansion": {
+      "mean_bps": 0.7806,
+      "trades": 98
+     }
+    },
+    "10.0": {
+     "bollinger_rsi_mean_reversion": {
+      "mean_bps": -14.2868,
+      "trades": 9
+     },
+     "consensus": {
+      "mean_bps": -9.2919,
+      "trades": 204
+     },
+     "donchian_atr_breakout": {
+      "mean_bps": -9.8572,
+      "trades": 77
+     },
+     "ema_directional_efficiency_trend": {
+      "mean_bps": -9.5392,
+      "trades": 223
+     },
+     "liquidity_sweep_reversal": {
+      "mean_bps": -14.7076,
+      "trades": 3
+     },
+     "macd_roc_momentum": {
+      "mean_bps": -9.324,
+      "trades": 392
+     },
+     "volatility_expansion": {
+      "mean_bps": -9.2194,
+      "trades": 98
+     }
+    }
+   },
+   "first_bar": 1787605200,
+   "last_bar": 1797631200,
+   "leak_value": {
+    "bars": 800,
+    "decisions_compared": 277,
+    "direction_flips": 147,
+    "hindsight_gain_bps": 4.6895,
+    "honest_mean_bps": -9.2919,
+    "honest_trades": 204,
+    "peeking_mean_bps": -4.6024,
+    "peeking_trades": 205
+   },
+   "market": "forex",
+   "monte_carlo": {
+    "consensus": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -10.097848,
+      "mean_p95_bps": -8.501316,
+      "mean_total_bps": -1894.7633,
+      "median_total_bps": -1893.4617,
+      "observed_mean_bps": -9.291886,
+      "observed_total_bps": -1895.5447,
+      "p05_total_bps": -2059.961,
+      "p95_total_bps": -1734.2686,
+      "share_below_observed": 0.4907,
+      "share_positive": 0.0
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -10.092873,
+      "mean_p95_bps": -8.499458,
+      "mean_total_bps": -1895.2935,
+      "median_total_bps": -1895.2149,
+      "observed_mean_bps": -9.291886,
+      "observed_total_bps": -1895.5447,
+      "p05_total_bps": -2058.946,
+      "p95_total_bps": -1733.8895,
+      "share_below_observed": 0.4973,
+      "share_positive": 0.0
+     },
+     "mean_bps": -9.291886,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 1895.5447,
+      "observed_max_drawdown_bps": 1895.5447,
+      "p05_max_drawdown_bps": 1895.5447,
+      "p95_max_drawdown_bps": 1904.4974,
+      "worse_than_observed_share": 0.3317
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": 0.000725,
+      "null_sd_bps": 0.822574,
+      "observed_mean_bps": -9.291886,
+      "p_value_two_sided": 0.0
+     },
+     "total_bps": -1895.5447,
+     "trades": 204,
+     "verdict": "reliably_negative",
+     "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+     "win_rate": 0.0784
+    },
+    "donchian_atr_breakout": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -10.819179,
+      "mean_p95_bps": -8.655773,
+      "mean_total_bps": -757.3282,
+      "median_total_bps": -760.2276,
+      "observed_mean_bps": -9.857244,
+      "observed_total_bps": -759.0078,
+      "p05_total_bps": -833.0767,
+      "p95_total_bps": -666.4945,
+      "share_below_observed": 0.5137,
+      "share_positive": 0.0
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -11.183196,
+      "mean_p95_bps": -8.570012,
+      "mean_total_bps": -761.1262,
+      "median_total_bps": -760.7626,
+      "observed_mean_bps": -9.857244,
+      "observed_total_bps": -759.0078,
+      "p05_total_bps": -861.1061,
+      "p95_total_bps": -659.8909,
+      "share_below_observed": 0.5093,
+      "share_positive": 0.0
+     },
+     "mean_bps": -9.857244,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 759.0078,
+      "observed_max_drawdown_bps": 759.0078,
+      "p05_max_drawdown_bps": 759.0078,
+      "p95_max_drawdown_bps": 763.4224,
+      "worse_than_observed_share": 0.7113
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": 0.019304,
+      "null_sd_bps": 1.366123,
+      "observed_mean_bps": -9.857244,
+      "p_value_two_sided": 0.0
+     },
+     "total_bps": -759.0078,
+     "trades": 77,
+     "verdict": "reliably_negative",
+     "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+     "win_rate": 0.0779
+    },
+    "ema_directional_efficiency_trend": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -10.188622,
+      "mean_p95_bps": -8.906901,
+      "mean_total_bps": -2125.9619,
+      "median_total_bps": -2122.2748,
+      "observed_mean_bps": -9.539214,
+      "observed_total_bps": -2127.2448,
+      "p05_total_bps": -2272.0626,
+      "p95_total_bps": -1986.2389,
+      "share_below_observed": 0.4743,
+      "share_positive": 0.0
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -10.255749,
+      "mean_p95_bps": -8.794363,
+      "mean_total_bps": -2125.7257,
+      "median_total_bps": -2128.5623,
+      "observed_mean_bps": -9.539214,
+      "observed_total_bps": -2127.2448,
+      "p05_total_bps": -2287.032,
+      "p95_total_bps": -1961.143,
+      "share_below_observed": 0.5047,
+      "share_positive": 0.0
+     },
+     "mean_bps": -9.539214,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 2127.2448,
+      "observed_max_drawdown_bps": 2127.2448,
+      "p05_max_drawdown_bps": 2127.2448,
+      "p95_max_drawdown_bps": 2135.5877,
+      "worse_than_observed_share": 0.1467
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": -0.000126,
+      "null_sd_bps": 0.778225,
+      "observed_mean_bps": -9.539214,
+      "p_value_two_sided": 0.0
+     },
+     "total_bps": -2127.2448,
+     "trades": 223,
+     "verdict": "reliably_negative",
+     "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+     "win_rate": 0.0538
+    },
+    "macd_roc_momentum": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -9.984608,
+      "mean_p95_bps": -8.675111,
+      "mean_total_bps": -3654.6744,
+      "median_total_bps": -3651.767,
+      "observed_mean_bps": -9.323979,
+      "observed_total_bps": -3654.9999,
+      "p05_total_bps": -3913.9662,
+      "p95_total_bps": -3400.6433,
+      "share_below_observed": 0.492,
+      "share_positive": 0.0
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -9.869549,
+      "mean_p95_bps": -8.747796,
+      "mean_total_bps": -3655.1122,
+      "median_total_bps": -3658.1944,
+      "observed_mean_bps": -9.323979,
+      "observed_total_bps": -3654.9999,
+      "p05_total_bps": -3868.8633,
+      "p95_total_bps": -3429.136,
+      "share_below_observed": 0.508,
+      "share_positive": 0.0
+     },
+     "mean_bps": -9.323979,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 3654.9999,
+      "observed_max_drawdown_bps": 3654.9999,
+      "p05_max_drawdown_bps": 3654.9999,
+      "p95_max_drawdown_bps": 3663.2306,
+      "worse_than_observed_share": 0.754
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": -0.003684,
+      "null_sd_bps": 0.579433,
+      "observed_mean_bps": -9.323979,
+      "p_value_two_sided": 0.0
+     },
+     "total_bps": -3654.9999,
+     "trades": 392,
+     "verdict": "reliably_negative",
+     "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+     "win_rate": 0.074
+    },
+    "volatility_expansion": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -11.039099,
+      "mean_p95_bps": -7.222036,
+      "mean_total_bps": -898.2956,
+      "median_total_bps": -900.3235,
+      "observed_mean_bps": -9.219412,
+      "observed_total_bps": -903.5023,
+      "p05_total_bps": -1081.8317,
+      "p95_total_bps": -707.7595,
+      "share_below_observed": 0.4863,
+      "share_positive": 0.0
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -10.630265,
+      "mean_p95_bps": -7.753185,
+      "mean_total_bps": -903.7794,
+      "median_total_bps": -905.5629,
+      "observed_mean_bps": -9.219412,
+      "observed_total_bps": -903.5023,
+      "p05_total_bps": -1041.766,
+      "p95_total_bps": -759.8121,
+      "share_below_observed": 0.5087,
+      "share_positive": 0.0
+     },
+     "mean_bps": -9.219412,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 903.5023,
+      "observed_max_drawdown_bps": 903.5023,
+      "p05_max_drawdown_bps": 903.5023,
+      "p95_max_drawdown_bps": 914.865,
+      "worse_than_observed_share": 0.723
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": 0.003226,
+      "null_sd_bps": 1.266963,
+      "observed_mean_bps": -9.219412,
+      "p_value_two_sided": 0.0
+     },
+     "total_bps": -903.5023,
+     "trades": 98,
+     "verdict": "reliably_negative",
+     "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+     "win_rate": 0.1224
+    }
+   },
+   "monte_carlo_gross": {
+    "consensus": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -0.097848,
+      "mean_p95_bps": 1.498684,
+      "mean_total_bps": 145.2367,
+      "median_total_bps": 146.5383,
+      "observed_mean_bps": 0.708114,
+      "observed_total_bps": 144.4553,
+      "p05_total_bps": -19.961,
+      "p95_total_bps": 305.7314,
+      "share_below_observed": 0.4907,
+      "share_positive": 0.9253
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -0.092873,
+      "mean_p95_bps": 1.500542,
+      "mean_total_bps": 144.7065,
+      "median_total_bps": 144.7851,
+      "observed_mean_bps": 0.708114,
+      "observed_total_bps": 144.4553,
+      "p05_total_bps": -18.946,
+      "p95_total_bps": 306.1105,
+      "share_below_observed": 0.4973,
+      "share_positive": 0.934
+     },
+     "mean_bps": 0.708114,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 64.5857,
+      "observed_max_drawdown_bps": 70.491,
+      "p05_max_drawdown_bps": 42.7542,
+      "p95_max_drawdown_bps": 102.1353,
+      "worse_than_observed_share": 0.3667
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": 0.005072,
+      "null_sd_bps": 0.497892,
+      "observed_mean_bps": 0.708114,
+      "p_value_two_sided": 0.155833
+     },
+     "total_bps": 144.4553,
+     "trades": 204,
+     "verdict": "inside_the_noise",
+     "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+     "win_rate": 0.4608
+    },
+    "donchian_atr_breakout": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -0.819179,
+      "mean_p95_bps": 1.344227,
+      "mean_total_bps": 12.6718,
+      "median_total_bps": 9.7724,
+      "observed_mean_bps": 0.142756,
+      "observed_total_bps": 10.9922,
+      "p05_total_bps": -63.0767,
+      "p95_total_bps": 103.5055,
+      "share_below_observed": 0.5137,
+      "share_positive": 0.567
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -1.183196,
+      "mean_p95_bps": 1.429988,
+      "mean_total_bps": 8.8738,
+      "median_total_bps": 9.2374,
+      "observed_mean_bps": 0.142756,
+      "observed_total_bps": 10.9922,
+      "p05_total_bps": -91.1061,
+      "p95_total_bps": 110.1091,
+      "share_below_observed": 0.5093,
+      "share_positive": 0.559
+     },
+     "mean_bps": 0.142756,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 55.2487,
+      "observed_max_drawdown_bps": 43.3044,
+      "p05_max_drawdown_bps": 36.5477,
+      "p95_max_drawdown_bps": 86.1971,
+      "worse_than_observed_share": 0.8247
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": 0.006967,
+      "null_sd_bps": 0.785642,
+      "observed_mean_bps": 0.142756,
+      "p_value_two_sided": 0.856333
+     },
+     "total_bps": 10.9922,
+     "trades": 77,
+     "verdict": "inside_the_noise",
+     "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+     "win_rate": 0.4286
+    },
+    "ema_directional_efficiency_trend": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -0.188622,
+      "mean_p95_bps": 1.093099,
+      "mean_total_bps": 104.0381,
+      "median_total_bps": 107.7252,
+      "observed_mean_bps": 0.460786,
+      "observed_total_bps": 102.7552,
+      "p05_total_bps": -42.0626,
+      "p95_total_bps": 243.7611,
+      "share_below_observed": 0.4743,
+      "share_positive": 0.881
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -0.255749,
+      "mean_p95_bps": 1.205637,
+      "mean_total_bps": 104.2743,
+      "median_total_bps": 101.4377,
+      "observed_mean_bps": 0.460786,
+      "observed_total_bps": 102.7552,
+      "p05_total_bps": -57.032,
+      "p95_total_bps": 268.857,
+      "share_below_observed": 0.5047,
+      "share_positive": 0.848
+     },
+     "mean_bps": 0.460786,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 71.6637,
+      "observed_max_drawdown_bps": 62.5986,
+      "p05_max_drawdown_bps": 48.1865,
+      "p95_max_drawdown_bps": 114.0993,
+      "worse_than_observed_share": 0.6957
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": 0.005539,
+      "null_sd_bps": 0.445747,
+      "observed_mean_bps": 0.460786,
+      "p_value_two_sided": 0.301667
+     },
+     "total_bps": 102.7552,
+     "trades": 223,
+     "verdict": "inside_the_noise",
+     "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+     "win_rate": 0.4305
+    },
+    "macd_roc_momentum": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": 0.015392,
+      "mean_p95_bps": 1.324889,
+      "mean_total_bps": 265.3256,
+      "median_total_bps": 268.233,
+      "observed_mean_bps": 0.676021,
+      "observed_total_bps": 265.0001,
+      "p05_total_bps": 6.0338,
+      "p95_total_bps": 519.3567,
+      "share_below_observed": 0.492,
+      "share_positive": 0.9547
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": 0.130451,
+      "mean_p95_bps": 1.252204,
+      "mean_total_bps": 264.8878,
+      "median_total_bps": 261.8056,
+      "observed_mean_bps": 0.676021,
+      "observed_total_bps": 265.0001,
+      "p05_total_bps": 51.1367,
+      "p95_total_bps": 490.864,
+      "share_below_observed": 0.508,
+      "share_positive": 0.9827
+     },
+     "mean_bps": 0.676021,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 79.7027,
+      "observed_max_drawdown_bps": 94.8009,
+      "p05_max_drawdown_bps": 53.904,
+      "p95_max_drawdown_bps": 126.8649,
+      "worse_than_observed_share": 0.2657
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": -0.000479,
+      "null_sd_bps": 0.344364,
+      "observed_mean_bps": 0.676021,
+      "p_value_two_sided": 0.050167
+     },
+     "total_bps": 265.0001,
+     "trades": 392,
+     "verdict": "inside_the_noise",
+     "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+     "win_rate": 0.4745
+    },
+    "volatility_expansion": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -1.039099,
+      "mean_p95_bps": 2.777964,
+      "mean_total_bps": 81.7044,
+      "median_total_bps": 79.6765,
+      "observed_mean_bps": 0.780588,
+      "observed_total_bps": 76.4977,
+      "p05_total_bps": -101.8317,
+      "p95_total_bps": 272.2405,
+      "share_below_observed": 0.4863,
+      "share_positive": 0.7573
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -0.630265,
+      "mean_p95_bps": 2.246815,
+      "mean_total_bps": 76.2206,
+      "median_total_bps": 74.4371,
+      "observed_mean_bps": 0.780588,
+      "observed_total_bps": 76.4977,
+      "p05_total_bps": -61.766,
+      "p95_total_bps": 220.1879,
+      "share_below_observed": 0.5087,
+      "share_positive": 0.8057
+     },
+     "mean_bps": 0.780588,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 62.1923,
+      "observed_max_drawdown_bps": 88.2426,
+      "p05_max_drawdown_bps": 40.6972,
+      "p95_max_drawdown_bps": 98.7423,
+      "worse_than_observed_share": 0.1113
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": 0.004995,
+      "null_sd_bps": 0.870327,
+      "observed_mean_bps": 0.780588,
+      "p_value_two_sided": 0.375167
+     },
+     "total_bps": 76.4977,
+     "trades": 98,
+     "verdict": "inside_the_noise",
+     "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+     "win_rate": 0.5102
+    }
+   },
+   "repaint": {
+    "checked": 42,
+    "examples": {},
+    "horizon": 200,
+    "repainted_indicators": {}
+   },
+   "report_field_drift": {
+    "checked": 47,
+    "worst_absolute_drift": {
+     "atr": 0.0,
+     "atr_pct": 0.0,
+     "ema_20": 0.0,
+     "ema_50": 0.0,
+     "rsi_14": 0.0
+    }
+   },
+   "timeframe": "1h",
+   "trade_counts": {
+    "bollinger_rsi_mean_reversion": 9,
+    "consensus": 204,
+    "donchian_atr_breakout": 77,
+    "ema_directional_efficiency_trend": 223,
+    "liquidity_sweep_reversal": 3,
+    "macd_roc_momentum": 392,
+    "volatility_expansion": 98
+   },
+   "window_length_invariance": {
+    "checked": 47,
+    "mismatch_count": 0,
+    "mismatches": [],
+    "windows": [
+     512,
+     1000,
+     2000
+    ]
+   }
+  },
+  "GBPUSD": {
+   "bars_available": 17204,
+   "bars_used": 2000,
+   "cost_table": {
+    "0.0": {
+     "bollinger_rsi_mean_reversion": {
+      "mean_bps": -11.3688,
+      "trades": 4
+     },
+     "consensus": {
+      "mean_bps": 0.0621,
+      "trades": 206
+     },
+     "donchian_atr_breakout": {
+      "mean_bps": 1.5532,
+      "trades": 72
+     },
+     "ema_directional_efficiency_trend": {
+      "mean_bps": 0.059,
+      "trades": 228
+     },
+     "liquidity_sweep_reversal": {
+      "mean_bps": -4.4305,
+      "trades": 1
+     },
+     "macd_roc_momentum": {
+      "mean_bps": 0.3687,
+      "trades": 421
+     },
+     "volatility_expansion": {
+      "mean_bps": 0.0355,
+      "trades": 103
+     }
+    },
+    "10.0": {
+     "bollinger_rsi_mean_reversion": {
+      "mean_bps": -21.3688,
+      "trades": 4
+     },
+     "consensus": {
+      "mean_bps": -9.9379,
+      "trades": 206
+     },
+     "donchian_atr_breakout": {
+      "mean_bps": -8.4468,
+      "trades": 72
+     },
+     "ema_directional_efficiency_trend": {
+      "mean_bps": -9.941,
+      "trades": 228
+     },
+     "liquidity_sweep_reversal": {
+      "mean_bps": -14.4305,
+      "trades": 1
+     },
+     "macd_roc_momentum": {
+      "mean_bps": -9.6313,
+      "trades": 421
+     },
+     "volatility_expansion": {
+      "mean_bps": -9.9645,
+      "trades": 103
+     }
+    }
+   },
+   "first_bar": 1787608800,
+   "last_bar": 1797631200,
+   "leak_value": {
+    "bars": 800,
+    "decisions_compared": 274,
+    "direction_flips": 142,
+    "hindsight_gain_bps": 5.216,
+    "honest_mean_bps": -9.9379,
+    "honest_trades": 206,
+    "peeking_mean_bps": -4.7219,
+    "peeking_trades": 206
+   },
+   "market": "forex",
+   "monte_carlo": {
+    "consensus": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -10.753432,
+      "mean_p95_bps": -9.119671,
+      "mean_total_bps": -2045.794,
+      "median_total_bps": -2045.1869,
+      "observed_mean_bps": -9.937858,
+      "observed_total_bps": -2047.1988,
+      "p05_total_bps": -2215.2069,
+      "p95_total_bps": -1878.6523,
+      "share_below_observed": 0.4943,
+      "share_positive": 0.0
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -10.778021,
+      "mean_p95_bps": -9.067028,
+      "mean_total_bps": -2047.2036,
+      "median_total_bps": -2048.524,
+      "observed_mean_bps": -9.937858,
+      "observed_total_bps": -2047.1988,
+      "p05_total_bps": -2220.2723,
+      "p95_total_bps": -1867.8077,
+      "share_below_observed": 0.5047,
+      "share_positive": 0.0
+     },
+     "mean_bps": -9.937858,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 2047.1988,
+      "observed_max_drawdown_bps": 2047.1988,
+      "p05_max_drawdown_bps": 2047.1988,
+      "p95_max_drawdown_bps": 2057.1058,
+      "worse_than_observed_share": 0.761
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": -0.007485,
+      "null_sd_bps": 0.866535,
+      "observed_mean_bps": -9.937858,
+      "p_value_two_sided": 0.0
+     },
+     "total_bps": -2047.1988,
+     "trades": 206,
+     "verdict": "reliably_negative",
+     "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+     "win_rate": 0.0971
+    },
+    "donchian_atr_breakout": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -9.712898,
+      "mean_p95_bps": -7.172175,
+      "mean_total_bps": -606.869,
+      "median_total_bps": -607.3497,
+      "observed_mean_bps": -8.446835,
+      "observed_total_bps": -608.1721,
+      "p05_total_bps": -699.3287,
+      "p95_total_bps": -516.3966,
+      "share_below_observed": 0.4933,
+      "share_positive": 0.0
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -9.718246,
+      "mean_p95_bps": -7.147464,
+      "mean_total_bps": -607.4694,
+      "median_total_bps": -607.4881,
+      "observed_mean_bps": -8.446835,
+      "observed_total_bps": -608.1721,
+      "p05_total_bps": -699.7137,
+      "p95_total_bps": -514.6174,
+      "share_below_observed": 0.4957,
+      "share_positive": 0.0
+     },
+     "mean_bps": -8.446835,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 608.1721,
+      "observed_max_drawdown_bps": 608.1721,
+      "p05_max_drawdown_bps": 608.1721,
+      "p95_max_drawdown_bps": 617.4263,
+      "worse_than_observed_share": 0.4973
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": 0.004821,
+      "null_sd_bps": 1.28996,
+      "observed_mean_bps": -8.446835,
+      "p_value_two_sided": 0.0
+     },
+     "total_bps": -608.1721,
+     "trades": 72,
+     "verdict": "reliably_negative",
+     "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+     "win_rate": 0.0972
+    },
+    "ema_directional_efficiency_trend": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -10.399884,
+      "mean_p95_bps": -9.461555,
+      "mean_total_bps": -2265.6508,
+      "median_total_bps": -2265.506,
+      "observed_mean_bps": -9.941005,
+      "observed_total_bps": -2266.5492,
+      "p05_total_bps": -2371.1735,
+      "p95_total_bps": -2157.2346,
+      "share_below_observed": 0.4923,
+      "share_positive": 0.0
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -10.658013,
+      "mean_p95_bps": -9.168282,
+      "mean_total_bps": -2263.4138,
+      "median_total_bps": -2266.1155,
+      "observed_mean_bps": -9.941005,
+      "observed_total_bps": -2266.5492,
+      "p05_total_bps": -2430.0269,
+      "p95_total_bps": -2090.3682,
+      "share_below_observed": 0.4977,
+      "share_positive": 0.0
+     },
+     "mean_bps": -9.941005,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 2266.5492,
+      "observed_max_drawdown_bps": 2266.5492,
+      "p05_max_drawdown_bps": 2266.5492,
+      "p95_max_drawdown_bps": 2274.1794,
+      "worse_than_observed_share": 0.561
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": -0.003018,
+      "null_sd_bps": 0.794906,
+      "observed_mean_bps": -9.941005,
+      "p_value_two_sided": 0.0
+     },
+     "total_bps": -2266.5492,
+     "trades": 228,
+     "verdict": "reliably_negative",
+     "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+     "win_rate": 0.0789
+    },
+    "macd_roc_momentum": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -10.190935,
+      "mean_p95_bps": -9.107204,
+      "mean_total_bps": -4057.3179,
+      "median_total_bps": -4052.5399,
+      "observed_mean_bps": -9.631294,
+      "observed_total_bps": -4054.775,
+      "p05_total_bps": -4290.3835,
+      "p95_total_bps": -3834.1329,
+      "share_below_observed": 0.4933,
+      "share_positive": 0.0
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -10.203547,
+      "mean_p95_bps": -9.061189,
+      "mean_total_bps": -4056.297,
+      "median_total_bps": -4057.4287,
+      "observed_mean_bps": -9.631294,
+      "observed_total_bps": -4054.775,
+      "p05_total_bps": -4295.6935,
+      "p95_total_bps": -3814.7607,
+      "share_below_observed": 0.508,
+      "share_positive": 0.0
+     },
+     "mean_bps": -9.631294,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 4054.775,
+      "observed_max_drawdown_bps": 4054.775,
+      "p05_max_drawdown_bps": 4054.775,
+      "p95_max_drawdown_bps": 4062.6713,
+      "worse_than_observed_share": 0.7603
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": -0.003541,
+      "null_sd_bps": 0.588456,
+      "observed_mean_bps": -9.631294,
+      "p_value_two_sided": 0.0
+     },
+     "total_bps": -4054.775,
+     "trades": 421,
+     "verdict": "reliably_negative",
+     "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+     "win_rate": 0.0879
+    },
+    "volatility_expansion": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -11.180013,
+      "mean_p95_bps": -8.980224,
+      "mean_total_bps": -1028.9876,
+      "median_total_bps": -1025.5472,
+      "observed_mean_bps": -9.964505,
+      "observed_total_bps": -1026.344,
+      "p05_total_bps": -1151.5413,
+      "p95_total_bps": -924.9631,
+      "share_below_observed": 0.4953,
+      "share_positive": 0.0
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -11.425189,
+      "mean_p95_bps": -8.517146,
+      "mean_total_bps": -1028.8236,
+      "median_total_bps": -1028.13,
+      "observed_mean_bps": -9.964505,
+      "observed_total_bps": -1026.344,
+      "p05_total_bps": -1176.7945,
+      "p95_total_bps": -877.266,
+      "share_below_observed": 0.508,
+      "share_positive": 0.0
+     },
+     "mean_bps": -9.964505,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 1026.344,
+      "observed_max_drawdown_bps": 1026.344,
+      "p05_max_drawdown_bps": 1026.344,
+      "p95_max_drawdown_bps": 1039.6453,
+      "worse_than_observed_share": 0.444
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": -0.001515,
+      "null_sd_bps": 1.334874,
+      "observed_mean_bps": -9.964505,
+      "p_value_two_sided": 0.0
+     },
+     "total_bps": -1026.344,
+     "trades": 103,
+     "verdict": "reliably_negative",
+     "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+     "win_rate": 0.1262
+    }
+   },
+   "monte_carlo_gross": {
+    "consensus": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -0.753432,
+      "mean_p95_bps": 0.880329,
+      "mean_total_bps": 14.206,
+      "median_total_bps": 14.8131,
+      "observed_mean_bps": 0.062142,
+      "observed_total_bps": 12.8012,
+      "p05_total_bps": -155.2069,
+      "p95_total_bps": 181.3477,
+      "share_below_observed": 0.4943,
+      "share_positive": 0.5567
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -0.778021,
+      "mean_p95_bps": 0.932972,
+      "mean_total_bps": 12.7964,
+      "median_total_bps": 11.476,
+      "observed_mean_bps": 0.062142,
+      "observed_total_bps": 12.8012,
+      "p05_total_bps": -160.2723,
+      "p95_total_bps": 192.1923,
+      "share_below_observed": 0.5047,
+      "share_positive": 0.5417
+     },
+     "mean_bps": 0.062142,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 106.3317,
+      "observed_max_drawdown_bps": 89.3385,
+      "p05_max_drawdown_bps": 70.6491,
+      "p95_max_drawdown_bps": 163.0825,
+      "worse_than_observed_share": 0.7487
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": -0.002873,
+      "null_sd_bps": 0.52463,
+      "observed_mean_bps": 0.062142,
+      "p_value_two_sided": 0.909
+     },
+     "total_bps": 12.8012,
+     "trades": 206,
+     "verdict": "inside_the_noise",
+     "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+     "win_rate": 0.4854
+    },
+    "donchian_atr_breakout": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": 0.287102,
+      "mean_p95_bps": 2.827825,
+      "mean_total_bps": 113.131,
+      "median_total_bps": 112.6503,
+      "observed_mean_bps": 1.553165,
+      "observed_total_bps": 111.8279,
+      "p05_total_bps": 20.6713,
+      "p95_total_bps": 203.6034,
+      "share_below_observed": 0.4933,
+      "share_positive": 0.9793
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": 0.281754,
+      "mean_p95_bps": 2.852536,
+      "mean_total_bps": 112.5306,
+      "median_total_bps": 112.5119,
+      "observed_mean_bps": 1.553165,
+      "observed_total_bps": 111.8279,
+      "p05_total_bps": 20.2863,
+      "p95_total_bps": 205.3826,
+      "share_below_observed": 0.4957,
+      "share_positive": 0.9773
+     },
+     "mean_bps": 1.553165,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 30.3322,
+      "observed_max_drawdown_bps": 36.8944,
+      "p05_max_drawdown_bps": 20.3246,
+      "p95_max_drawdown_bps": 49.7634,
+      "worse_than_observed_share": 0.2593
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": -0.009901,
+      "null_sd_bps": 0.826168,
+      "observed_mean_bps": 1.553165,
+      "p_value_two_sided": 0.058667
+     },
+     "total_bps": 111.8279,
+     "trades": 72,
+     "verdict": "inside_the_noise",
+     "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+     "win_rate": 0.5833
+    },
+    "ema_directional_efficiency_trend": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -0.399884,
+      "mean_p95_bps": 0.538445,
+      "mean_total_bps": 14.3492,
+      "median_total_bps": 14.494,
+      "observed_mean_bps": 0.058995,
+      "observed_total_bps": 13.4508,
+      "p05_total_bps": -91.1735,
+      "p95_total_bps": 122.7654,
+      "share_below_observed": 0.4923,
+      "share_positive": 0.597
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -0.658013,
+      "mean_p95_bps": 0.831718,
+      "mean_total_bps": 16.5862,
+      "median_total_bps": 13.8845,
+      "observed_mean_bps": 0.058995,
+      "observed_total_bps": 13.4508,
+      "p05_total_bps": -150.0269,
+      "p95_total_bps": 189.6318,
+      "share_below_observed": 0.4977,
+      "share_positive": 0.554
+     },
+     "mean_bps": 0.058995,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 101.1446,
+      "observed_max_drawdown_bps": 67.8094,
+      "p05_max_drawdown_bps": 66.5122,
+      "p95_max_drawdown_bps": 155.7948,
+      "worse_than_observed_share": 0.9447
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": 0.002553,
+      "null_sd_bps": 0.45636,
+      "observed_mean_bps": 0.058995,
+      "p_value_two_sided": 0.8955
+     },
+     "total_bps": 13.4508,
+     "trades": 228,
+     "verdict": "inside_the_noise",
+     "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+     "win_rate": 0.4649
+    },
+    "macd_roc_momentum": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -0.190935,
+      "mean_p95_bps": 0.892796,
+      "mean_total_bps": 152.6821,
+      "median_total_bps": 157.4601,
+      "observed_mean_bps": 0.368706,
+      "observed_total_bps": 155.225,
+      "p05_total_bps": -80.3835,
+      "p95_total_bps": 375.8671,
+      "share_below_observed": 0.4933,
+      "share_positive": 0.8597
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -0.203547,
+      "mean_p95_bps": 0.938811,
+      "mean_total_bps": 153.703,
+      "median_total_bps": 152.5713,
+      "observed_mean_bps": 0.368706,
+      "observed_total_bps": 155.225,
+      "p05_total_bps": -85.6935,
+      "p95_total_bps": 395.2393,
+      "share_below_observed": 0.508,
+      "share_positive": 0.845
+     },
+     "mean_bps": 0.368706,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 109.8894,
+      "observed_max_drawdown_bps": 162.3365,
+      "p05_max_drawdown_bps": 74.56,
+      "p95_max_drawdown_bps": 175.8196,
+      "worse_than_observed_share": 0.0833
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": 0.000299,
+      "null_sd_bps": 0.354278,
+      "observed_mean_bps": 0.368706,
+      "p_value_two_sided": 0.302333
+     },
+     "total_bps": 155.225,
+     "trades": 421,
+     "verdict": "inside_the_noise",
+     "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+     "win_rate": 0.4964
+    },
+    "volatility_expansion": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -1.180013,
+      "mean_p95_bps": 1.019776,
+      "mean_total_bps": 1.0124,
+      "median_total_bps": 4.4528,
+      "observed_mean_bps": 0.035495,
+      "observed_total_bps": 3.656,
+      "p05_total_bps": -121.5413,
+      "p95_total_bps": 105.0369,
+      "share_below_observed": 0.4953,
+      "share_positive": 0.5237
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -1.425189,
+      "mean_p95_bps": 1.482854,
+      "mean_total_bps": 1.1764,
+      "median_total_bps": 1.87,
+      "observed_mean_bps": 0.035495,
+      "observed_total_bps": 3.656,
+      "p05_total_bps": -146.7945,
+      "p95_total_bps": 152.734,
+      "share_below_observed": 0.508,
+      "share_positive": 0.507
+     },
+     "mean_bps": 0.035495,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 92.2982,
+      "observed_max_drawdown_bps": 95.8587,
+      "p05_max_drawdown_bps": 60.6881,
+      "p95_max_drawdown_bps": 141.317,
+      "worse_than_observed_share": 0.446
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": 0.00554,
+      "null_sd_bps": 0.900048,
+      "observed_mean_bps": 0.035495,
+      "p_value_two_sided": 0.964833
+     },
+     "total_bps": 3.656,
+     "trades": 103,
+     "verdict": "inside_the_noise",
+     "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+     "win_rate": 0.5049
+    }
+   },
+   "repaint": {
+    "checked": 42,
+    "examples": {},
+    "horizon": 200,
+    "repainted_indicators": {}
+   },
+   "report_field_drift": {
+    "checked": 47,
+    "worst_absolute_drift": {
+     "atr": 0.0,
+     "atr_pct": 0.0,
+     "ema_20": 0.0,
+     "ema_50": 0.0,
+     "rsi_14": 0.0
+    }
+   },
+   "timeframe": "1h",
+   "trade_counts": {
+    "bollinger_rsi_mean_reversion": 4,
+    "consensus": 206,
+    "donchian_atr_breakout": 72,
+    "ema_directional_efficiency_trend": 228,
+    "liquidity_sweep_reversal": 1,
+    "macd_roc_momentum": 421,
+    "volatility_expansion": 103
+   },
+   "window_length_invariance": {
+    "checked": 47,
+    "mismatch_count": 0,
+    "mismatches": [],
+    "windows": [
+     512,
+     1000,
+     2000
+    ]
+   }
+  },
+  "USDJPY": {
+   "bars_available": 17105,
+   "bars_used": 2000,
+   "cost_table": {
+    "0.0": {
+     "bollinger_rsi_mean_reversion": {
+      "mean_bps": 4.1213,
+      "trades": 7
+     },
+     "consensus": {
+      "mean_bps": -0.1226,
+      "trades": 123
+     },
+     "donchian_atr_breakout": {
+      "mean_bps": 0.652,
+      "trades": 45
+     },
+     "ema_directional_efficiency_trend": {
+      "mean_bps": 0.0729,
+      "trades": 123
+     },
+     "liquidity_sweep_reversal": {
+      "mean_bps": -3.8474,
+      "trades": 9
+     },
+     "macd_roc_momentum": {
+      "mean_bps": 0.1802,
+      "trades": 270
+     },
+     "volatility_expansion": {
+      "mean_bps": -0.0417,
+      "trades": 57
+     }
+    },
+    "10.0": {
+     "bollinger_rsi_mean_reversion": {
+      "mean_bps": -5.8787,
+      "trades": 7
+     },
+     "consensus": {
+      "mean_bps": -10.1226,
+      "trades": 123
+     },
+     "donchian_atr_breakout": {
+      "mean_bps": -9.348,
+      "trades": 45
+     },
+     "ema_directional_efficiency_trend": {
+      "mean_bps": -9.9271,
+      "trades": 123
+     },
+     "liquidity_sweep_reversal": {
+      "mean_bps": -13.8474,
+      "trades": 9
+     },
+     "macd_roc_momentum": {
+      "mean_bps": -9.8198,
+      "trades": 270
+     },
+     "volatility_expansion": {
+      "mean_bps": -10.0417,
+      "trades": 57
+     }
+    }
+   },
+   "first_bar": 1787562000,
+   "last_bar": 1797627600,
+   "leak_value": {
+    "bars": 800,
+    "decisions_compared": 170,
+    "direction_flips": 95,
+    "hindsight_gain_bps": 5.3577,
+    "honest_mean_bps": -10.1226,
+    "honest_trades": 123,
+    "peeking_mean_bps": -4.7649,
+    "peeking_trades": 123
+   },
+   "market": "forex",
+   "monte_carlo": {
+    "consensus": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -11.083178,
+      "mean_p95_bps": -9.180112,
+      "mean_total_bps": -1244.7034,
+      "median_total_bps": -1245.39,
+      "observed_mean_bps": -10.122647,
+      "observed_total_bps": -1245.0856,
+      "p05_total_bps": -1363.2309,
+      "p95_total_bps": -1129.1538,
+      "share_below_observed": 0.5023,
+      "share_positive": 0.0
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -11.154858,
+      "mean_p95_bps": -9.074494,
+      "mean_total_bps": -1246.8646,
+      "median_total_bps": -1246.6196,
+      "observed_mean_bps": -10.122647,
+      "observed_total_bps": -1245.0856,
+      "p05_total_bps": -1372.0476,
+      "p95_total_bps": -1116.1627,
+      "share_below_observed": 0.51,
+      "share_positive": 0.0
+     },
+     "mean_bps": -10.122647,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 1245.0856,
+      "observed_max_drawdown_bps": 1245.0856,
+      "p05_max_drawdown_bps": 1245.0856,
+      "p95_max_drawdown_bps": 1249.6576,
+      "worse_than_observed_share": 0.267
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": -0.00829,
+      "null_sd_bps": 1.120005,
+      "observed_mean_bps": -10.122647,
+      "p_value_two_sided": 0.0
+     },
+     "total_bps": -1245.0856,
+     "trades": 123,
+     "verdict": "reliably_negative",
+     "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+     "win_rate": 0.065
+    },
+    "donchian_atr_breakout": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -10.721441,
+      "mean_p95_bps": -7.91518,
+      "mean_total_bps": -420.9076,
+      "median_total_bps": -421.8465,
+      "observed_mean_bps": -9.347955,
+      "observed_total_bps": -420.658,
+      "p05_total_bps": -482.4649,
+      "p95_total_bps": -356.1831,
+      "share_below_observed": 0.5153,
+      "share_positive": 0.0
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -11.41708,
+      "mean_p95_bps": -7.272371,
+      "mean_total_bps": -420.648,
+      "median_total_bps": -421.2157,
+      "observed_mean_bps": -9.347955,
+      "observed_total_bps": -420.658,
+      "p05_total_bps": -513.7686,
+      "p95_total_bps": -327.2567,
+      "share_below_observed": 0.5043,
+      "share_positive": 0.0
+     },
+     "mean_bps": -9.347955,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 420.658,
+      "observed_max_drawdown_bps": 420.658,
+      "p05_max_drawdown_bps": 420.658,
+      "p95_max_drawdown_bps": 433.0828,
+      "worse_than_observed_share": 0.3613
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": 0.048361,
+      "null_sd_bps": 1.905809,
+      "observed_mean_bps": -9.347955,
+      "p_value_two_sided": 0.0
+     },
+     "total_bps": -420.658,
+     "trades": 45,
+     "verdict": "reliably_negative",
+     "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+     "win_rate": 0.1111
+    },
+    "ema_directional_efficiency_trend": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -10.816953,
+      "mean_p95_bps": -8.968818,
+      "mean_total_bps": -1220.35,
+      "median_total_bps": -1222.4197,
+      "observed_mean_bps": -9.927114,
+      "observed_total_bps": -1221.0351,
+      "p05_total_bps": -1330.4852,
+      "p95_total_bps": -1103.1647,
+      "share_below_observed": 0.508,
+      "share_positive": 0.0
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -10.961137,
+      "mean_p95_bps": -8.895591,
+      "mean_total_bps": -1219.3395,
+      "median_total_bps": -1219.9673,
+      "observed_mean_bps": -9.927114,
+      "observed_total_bps": -1221.0351,
+      "p05_total_bps": -1348.2198,
+      "p95_total_bps": -1094.1577,
+      "share_below_observed": 0.493,
+      "share_positive": 0.0
+     },
+     "mean_bps": -9.927114,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 1221.0351,
+      "observed_max_drawdown_bps": 1221.0351,
+      "p05_max_drawdown_bps": 1221.0351,
+      "p95_max_drawdown_bps": 1225.6071,
+      "worse_than_observed_share": 0.155
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": 0.004917,
+      "null_sd_bps": 1.087491,
+      "observed_mean_bps": -9.927114,
+      "p_value_two_sided": 0.0
+     },
+     "total_bps": -1221.0351,
+     "trades": 123,
+     "verdict": "reliably_negative",
+     "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+     "win_rate": 0.065
+    },
+    "macd_roc_momentum": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -10.405179,
+      "mean_p95_bps": -9.215499,
+      "mean_total_bps": -2648.15,
+      "median_total_bps": -2647.8518,
+      "observed_mean_bps": -9.819796,
+      "observed_total_bps": -2651.3449,
+      "p05_total_bps": -2809.3984,
+      "p95_total_bps": -2488.1847,
+      "share_below_observed": 0.4873,
+      "share_positive": 0.0
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -10.500216,
+      "mean_p95_bps": -9.162272,
+      "mean_total_bps": -2651.7953,
+      "median_total_bps": -2650.1212,
+      "observed_mean_bps": -9.819796,
+      "observed_total_bps": -2651.3449,
+      "p05_total_bps": -2835.0582,
+      "p95_total_bps": -2473.8134,
+      "share_below_observed": 0.495,
+      "share_positive": 0.0
+     },
+     "mean_bps": -9.819796,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 2651.3449,
+      "observed_max_drawdown_bps": 2651.3449,
+      "p05_max_drawdown_bps": 2651.3449,
+      "p95_max_drawdown_bps": 2655.9169,
+      "worse_than_observed_share": 0.5253
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": -0.009721,
+      "null_sd_bps": 0.72268,
+      "observed_mean_bps": -9.819796,
+      "p_value_two_sided": 0.0
+     },
+     "total_bps": -2651.3449,
+     "trades": 270,
+     "verdict": "reliably_negative",
+     "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+     "win_rate": 0.063
+    },
+    "volatility_expansion": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -11.330967,
+      "mean_p95_bps": -8.693689,
+      "mean_total_bps": -574.1053,
+      "median_total_bps": -575.3457,
+      "observed_mean_bps": -10.041686,
+      "observed_total_bps": -572.3761,
+      "p05_total_bps": -645.8651,
+      "p95_total_bps": -495.5403,
+      "share_below_observed": 0.5277,
+      "share_positive": 0.0
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -11.804145,
+      "mean_p95_bps": -8.286093,
+      "mean_total_bps": -572.0395,
+      "median_total_bps": -570.3914,
+      "observed_mean_bps": -10.041686,
+      "observed_total_bps": -572.3761,
+      "p05_total_bps": -672.8363,
+      "p95_total_bps": -472.3073,
+      "share_below_observed": 0.491,
+      "share_positive": 0.0
+     },
+     "mean_bps": -10.041686,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 572.3761,
+      "observed_max_drawdown_bps": 572.3761,
+      "p05_max_drawdown_bps": 572.3761,
+      "p95_max_drawdown_bps": 575.9878,
+      "worse_than_observed_share": 0.2087
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": 0.046255,
+      "null_sd_bps": 1.683668,
+      "observed_mean_bps": -10.041686,
+      "p_value_two_sided": 0.0
+     },
+     "total_bps": -572.3761,
+     "trades": 57,
+     "verdict": "reliably_negative",
+     "verdict_plain": "the result is negative and not explainable by which trades happened to appear: resampling keeps it negative",
+     "win_rate": 0.1053
+    }
+   },
+   "monte_carlo_gross": {
+    "consensus": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -1.083178,
+      "mean_p95_bps": 0.819888,
+      "mean_total_bps": -14.7034,
+      "median_total_bps": -15.39,
+      "observed_mean_bps": -0.122647,
+      "observed_total_bps": -15.0856,
+      "p05_total_bps": -133.2309,
+      "p95_total_bps": 100.8462,
+      "share_below_observed": 0.5023,
+      "share_positive": 0.4223
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -1.154858,
+      "mean_p95_bps": 0.925506,
+      "mean_total_bps": -16.8646,
+      "median_total_bps": -16.6196,
+      "observed_mean_bps": -0.122647,
+      "observed_total_bps": -15.0856,
+      "p05_total_bps": -142.0476,
+      "p95_total_bps": 113.8373,
+      "share_below_observed": 0.51,
+      "share_positive": 0.4197
+     },
+     "mean_bps": -0.122647,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 85.4893,
+      "observed_max_drawdown_bps": 84.3453,
+      "p05_max_drawdown_bps": 57.3171,
+      "p95_max_drawdown_bps": 127.0172,
+      "worse_than_observed_share": 0.516
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": 0.003363,
+      "null_sd_bps": 0.644824,
+      "observed_mean_bps": -0.122647,
+      "p_value_two_sided": 0.847833
+     },
+     "total_bps": -15.0856,
+     "trades": 123,
+     "verdict": "inside_the_noise",
+     "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+     "win_rate": 0.4553
+    },
+    "donchian_atr_breakout": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -0.721441,
+      "mean_p95_bps": 2.08482,
+      "mean_total_bps": 29.0924,
+      "median_total_bps": 28.1535,
+      "observed_mean_bps": 0.652045,
+      "observed_total_bps": 29.342,
+      "p05_total_bps": -32.4649,
+      "p95_total_bps": 93.8169,
+      "share_below_observed": 0.517,
+      "share_positive": 0.7703
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -1.41708,
+      "mean_p95_bps": 2.727629,
+      "mean_total_bps": 29.352,
+      "median_total_bps": 28.7843,
+      "observed_mean_bps": 0.652045,
+      "observed_total_bps": 29.342,
+      "p05_total_bps": -63.7686,
+      "p95_total_bps": 122.7433,
+      "share_below_observed": 0.5043,
+      "share_positive": 0.6957
+     },
+     "mean_bps": 0.652045,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 45.5539,
+      "observed_max_drawdown_bps": 56.4769,
+      "p05_max_drawdown_bps": 29.3908,
+      "p95_max_drawdown_bps": 71.811,
+      "worse_than_observed_share": 0.2253
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": 0.007843,
+      "null_sd_bps": 1.283014,
+      "observed_mean_bps": 0.652045,
+      "p_value_two_sided": 0.622833
+     },
+     "total_bps": 29.342,
+     "trades": 45,
+     "verdict": "inside_the_noise",
+     "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+     "win_rate": 0.5333
+    },
+    "ema_directional_efficiency_trend": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -0.816953,
+      "mean_p95_bps": 1.031182,
+      "mean_total_bps": 9.65,
+      "median_total_bps": 7.5803,
+      "observed_mean_bps": 0.072886,
+      "observed_total_bps": 8.9649,
+      "p05_total_bps": -100.4852,
+      "p95_total_bps": 126.8353,
+      "share_below_observed": 0.508,
+      "share_positive": 0.5397
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -0.961137,
+      "mean_p95_bps": 1.104409,
+      "mean_total_bps": 10.6605,
+      "median_total_bps": 10.0327,
+      "observed_mean_bps": 0.072886,
+      "observed_total_bps": 8.9649,
+      "p05_total_bps": -118.2198,
+      "p95_total_bps": 135.8423,
+      "share_below_observed": 0.493,
+      "share_positive": 0.5553
+     },
+     "mean_bps": 0.072886,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 73.8533,
+      "observed_max_drawdown_bps": 67.9758,
+      "p05_max_drawdown_bps": 48.715,
+      "p95_max_drawdown_bps": 110.6495,
+      "worse_than_observed_share": 0.617
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": 0.01657,
+      "null_sd_bps": 0.620753,
+      "observed_mean_bps": 0.072886,
+      "p_value_two_sided": 0.907
+     },
+     "total_bps": 8.9649,
+     "trades": 123,
+     "verdict": "inside_the_noise",
+     "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+     "win_rate": 0.439
+    },
+    "macd_roc_momentum": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -0.405179,
+      "mean_p95_bps": 0.784501,
+      "mean_total_bps": 51.85,
+      "median_total_bps": 52.1482,
+      "observed_mean_bps": 0.180204,
+      "observed_total_bps": 48.6551,
+      "p05_total_bps": -109.3984,
+      "p95_total_bps": 211.8153,
+      "share_below_observed": 0.4873,
+      "share_positive": 0.697
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -0.500216,
+      "mean_p95_bps": 0.837728,
+      "mean_total_bps": 48.2047,
+      "median_total_bps": 49.8788,
+      "observed_mean_bps": 0.180204,
+      "observed_total_bps": 48.6551,
+      "p05_total_bps": -135.0582,
+      "p95_total_bps": 226.1866,
+      "share_below_observed": 0.495,
+      "share_positive": 0.6683
+     },
+     "mean_bps": 0.180204,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 98.9639,
+      "observed_max_drawdown_bps": 87.5582,
+      "p05_max_drawdown_bps": 65.654,
+      "p95_max_drawdown_bps": 153.8891,
+      "worse_than_observed_share": 0.669
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": -0.005276,
+      "null_sd_bps": 0.413701,
+      "observed_mean_bps": 0.180204,
+      "p_value_two_sided": 0.662833
+     },
+     "total_bps": 48.6551,
+     "trades": 270,
+     "verdict": "inside_the_noise",
+     "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+     "win_rate": 0.4667
+    },
+    "volatility_expansion": {
+     "block_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -1.330967,
+      "mean_p95_bps": 1.306311,
+      "mean_total_bps": -4.1053,
+      "median_total_bps": -5.3457,
+      "observed_mean_bps": -0.041686,
+      "observed_total_bps": -2.3761,
+      "p05_total_bps": -75.8651,
+      "p95_total_bps": 74.4597,
+      "share_below_observed": 0.528,
+      "share_positive": 0.4497
+     },
+     "iid_bootstrap": {
+      "draws": 3000,
+      "mean_p05_bps": -1.804145,
+      "mean_p95_bps": 1.713907,
+      "mean_total_bps": -2.0395,
+      "median_total_bps": -0.3914,
+      "observed_mean_bps": -0.041686,
+      "observed_total_bps": -2.3761,
+      "p05_total_bps": -102.8363,
+      "p95_total_bps": 97.6927,
+      "share_below_observed": 0.491,
+      "share_positive": 0.4953
+     },
+     "mean_bps": -0.041686,
+     "order_permutation": {
+      "draws": 3000,
+      "median_max_drawdown_bps": 58.5579,
+      "observed_max_drawdown_bps": 64.3371,
+      "p05_max_drawdown_bps": 37.9373,
+      "p95_max_drawdown_bps": 88.2326,
+      "worse_than_observed_share": 0.3647
+     },
+     "sign_flip": {
+      "draws": 6000,
+      "null_mean_bps": 0.012103,
+      "null_sd_bps": 1.034882,
+      "observed_mean_bps": -0.041686,
+      "p_value_two_sided": 0.967833
+     },
+     "total_bps": -2.3761,
+     "trades": 57,
+     "verdict": "inside_the_noise",
+     "verdict_plain": "the result cannot be told apart from zero: the same trades resampled give both signs often enough",
+     "win_rate": 0.5789
+    }
+   },
+   "repaint": {
+    "checked": 42,
+    "examples": {},
+    "horizon": 200,
+    "repainted_indicators": {}
+   },
+   "report_field_drift": {
+    "checked": 47,
+    "worst_absolute_drift": {
+     "atr": 0.0,
+     "atr_pct": 0.0,
+     "ema_20": 0.0,
+     "ema_50": 2.3e-09,
+     "rsi_14": 0.0
+    }
+   },
+   "timeframe": "1h",
+   "trade_counts": {
+    "bollinger_rsi_mean_reversion": 7,
+    "consensus": 123,
+    "donchian_atr_breakout": 45,
+    "ema_directional_efficiency_trend": 123,
+    "liquidity_sweep_reversal": 9,
+    "macd_roc_momentum": 270,
+    "volatility_expansion": 57
+   },
+   "window_length_invariance": {
+    "checked": 47,
+    "mismatch_count": 0,
+    "mismatches": [],
+    "windows": [
+     512,
+     1000,
+     2000
+    ]
+   }
+  }
+ },
+ "timing": "decision from rows[:i]; entry at bar i open; exit at bar i close"
+}
