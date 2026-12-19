@@ -2041,6 +2041,9 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
         reservation = reserve_request(journal_key,
             {"account_mode": account_mode or "legacy", "instrument": req.instrument, "side": req.side, "volume": req.volume,
              "stop_loss_price": req.stop_loss_price, "take_profit_price": req.take_profit_price}, max_daily)
+        _execution_event("reserved", account_mode or "",
+                         {"candidate_id": req.idempotency_key, "instrument": req.instrument},
+                         reason="journal_reservation", extra={"journal_key": journal_key})
         try:
             tick = client.read_tick(req.instrument)
             point_digits = conditions.get("point_digits")
@@ -3447,6 +3450,7 @@ def _auto_live_execute_candidate(candidate: dict) -> dict:
     mode = candidate.get("account_mode")
     if mode not in {"demo", "real"}:
         raise ValueError("automatic_candidate_account_mode_invalid")
+    _execution_event("submit_started", str(mode), candidate)
     blocked = _auto_live_flags(mode)
     if blocked:
         raise ValueError("automatic_execution_gate:" + blocked)
@@ -3465,6 +3469,23 @@ def _auto_live_execute_candidate(candidate: dict) -> dict:
     if int(latest.timestamp) != int(candidate["candle_timestamp"]):
         raise ValueError("automatic_execution_signal_candle_superseded")
     prepared = _auto_live_prepare_order(client, candidate, candles, auto_live.get_state(mode))
+    # Second cost stage: the screen may have used an earlier observation, but nothing is sent
+    # on a stale one. A fresh quote is required here, and an unreadable quote refuses the
+    # order instead of sending it blind.
+    if not _exercise_mode_active(client, mode):
+        import trade_cost
+        try:
+            tick = client.read_tick(candidate["instrument"])
+            bid, ask = float(tick["bid"]), float(tick["ask"])
+            if bid <= 0 or ask < bid:
+                raise ValueError("invalid_quote")
+            fresh_spread_pct = (ask - bid) / bid * 100.0
+        except Exception as exc:
+            raise ValueError("cost_gate_fresh_quote_unavailable:" + type(exc).__name__) from None
+        fresh_cost_per_r = trade_cost.cost_per_r(fresh_spread_pct, prepared["entry"], prepared["stop_loss"])
+        if fresh_cost_per_r is None or fresh_cost_per_r > trade_cost.MAX_COST_PER_R:
+            raise ValueError("cost_gate_fresh_cost_per_r_above_ceiling")
+        candidate["fresh_cost_per_r"] = fresh_cost_per_r
     order = ExnessLiveOrderRequest(
         instrument=candidate["instrument"],
         side=str(candidate["direction"]).lower(),
@@ -3882,6 +3903,40 @@ def _exercise_mode_active(client, account_mode: str) -> bool:
     except Exception as exc:
         logging.warning("Exercise mode check failed; staying off: %s", type(exc).__name__)
         return False
+
+
+def _execution_event(stage: str, account_mode: str, candidate: dict, *,
+                     reason: str = "", error: BaseException | None = None,
+                     extra: dict | None = None) -> None:
+    """One durable record per execution stage.
+
+    A candidate that passes every gate and then fails on its way to the broker used to leave
+    no trace: the reason lived in `last_reason`, which the next thirty-second cycle
+    overwrites. Two candidates did exactly that on 17 December and nobody can say why. Each
+    stage now writes its own event, so the handoff is reconstructable after the fact.
+    """
+    try:
+        import ai_supervisor
+        payload: dict[str, Any] = {
+            "stage": stage,
+            "reason": str(reason)[:200],
+            "candidate_id": str((candidate or {}).get("candidate_id", ""))[:80],
+            "instrument": str((candidate or {}).get("instrument", ""))[:20],
+            "timeframe": str((candidate or {}).get("timeframe", ""))[:8],
+            "account_mode": str(account_mode or ""),
+            "exception_type": type(error).__name__ if error is not None else "",
+            "exception_message": str(error)[:200] if error is not None else "",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+        for key, value in (extra or {}).items():
+            if isinstance(value, (str, int, float, bool)):
+                payload[str(key)] = value
+        ai_supervisor.record_event(
+            event_id=f"execution:{stage}:{payload['candidate_id']}:{int(time.time() * 1000)}",
+            account_mode=account_mode if account_mode in {"demo", "real"} else "system",
+            event_type="execution_status", payload=payload)
+    except Exception as exc:
+        logging.warning("Execution stage event failed (%s): %s", stage, type(exc).__name__)
 
 
 def _may_execute_without_human(account_mode: str, state: dict) -> bool:
@@ -4530,6 +4585,24 @@ def _auto_live_cycle_for_active_account() -> dict:
                         "EXERCISE MODE (demo only, no edge claim): cost gate bypassed for %s %s "
                         "(%s); the trade is not expected to be profitable",
                         instrument, timeframe, candidate["ineligible_reason"])
+                if eligible is None and not exercise:
+                    # An unobserved spread is not a cheap one. The screen refuses rather than
+                    # passing an unknown cost down the path, and the submission stage asks the
+                    # broker for a fresh quote before it sends anything, so a rate-limited read
+                    # makes the trade wait instead of making the gate meaningless.
+                    candidate["ineligible_reason"] = "cost_unavailable"
+                    try:
+                        import candidate_shadow
+                        candidate_shadow.record(
+                            candidate, created_at=int(time.time()),
+                            market_regime=str(strategy_report.get("market_regime", "")),
+                            cost=cost, conviction_score=None)
+                    except Exception as exc:
+                        logging.warning("Unmeasured candidate record failed: %s", type(exc).__name__)
+                    auto_live.set_state(
+                        candidates_without_cost_refused=int(st.get("candidates_without_cost_refused", "0")) + 1)
+                    return done("WAIT", "candidate_ineligible:cost_unavailable",
+                                candle_ts, advance=bool(scan_context), worked=True)
                 # One provider opinion, and only as a veto: it can refuse this candidate
                 # and cannot create one, redirect it or resize it. A provider that errors
                 # or times out fails open with its state on the record.
@@ -4564,7 +4637,7 @@ def _auto_live_cycle_for_active_account() -> dict:
                 # or a symbol that just closed blocks a new entry. Exits are never checked
                 # here - the position supervisor owns those and cannot be blocked by this.
                 try:
-                    import candidate_shadow as _shadow
+                    import account_closes
                     import loss_lockouts
                     _equity = {"day_open": None, "current": None}
                     try:
@@ -4575,9 +4648,17 @@ def _auto_live_cycle_for_active_account() -> dict:
                                                or _acct.get("balance"))
                     except Exception:
                         pass
+                    _account_book = account_closes.account_closes(mode, limit=50)
+                    # The brake reads the account's own closed deals, never the paper ledger:
+                    # a run of simulated stop-outs used to lock an account that had lost
+                    # nothing, and a run of simulated wins would have unlocked one that had.
+                    if _account_book.get("basis") == "no_account_closes":
+                        auto_live.set_state(
+                            loss_brake_basis="no_account_closes",
+                            loss_brake_checked_at=datetime.now(timezone.utc).isoformat())
                     _lock = loss_lockouts.check(
                         symbol=instrument, timeframe=timeframe, now=time.time(),
-                        closes=_shadow.recent_closes(limit=50), equity=_equity,
+                        closes=_account_book.get("closes") or [], equity=_equity,
                         interval_seconds=int(TIMEFRAME_SECONDS.get(timeframe, 300)))
                 except Exception as exc:
                     # The brake fails open on a read error, which is invisible by design, so
@@ -4678,9 +4759,13 @@ def _auto_live_cycle_for_active_account() -> dict:
                 # A shadow record is evidence, never a gate: it can never stop a cycle.
                 logging.warning("Candidate shadow record failed: %s", type(exc).__name__)
             if not research_only and _may_execute_without_human(mode, st):
+                _execution_event("approved", mode, candidate,
+                                 reason="all_gates_passed")
                 try:
                     broker_result = _auto_live_execute_candidate(candidate)
                 except Exception as exc:
+                    _execution_event("rejected", mode, candidate, error=exc,
+                                     reason="automatic_execution_failed")
                     auto_live.set_state(
                         last_decision="EXECUTION_BLOCKED",
                         last_reason=("automatic_execution:" + type(exc).__name__ + ":" + str(exc))[:200],
@@ -4696,6 +4781,9 @@ def _auto_live_cycle_for_active_account() -> dict:
                         "orders_sent": False,
                     }
                 current = auto_live.get_state()
+                _execution_event("accepted", mode, candidate,
+                                 reason="broker_acknowledged_request",
+                                 extra={"operation_id": str((broker_result or {}).get("operation_id", ""))})
                 auto_live.set_state(
                     orders_sent=int(current.get("orders_sent", "0")) + 1,
                     failures=0, last_decision="ORDER_ACCEPTED",
