@@ -5269,15 +5269,17 @@ def exness_live_auto_step():
 
 
 
-def _reconcile_live_lifecycle(account_mode: Optional[str] = None, force: bool = False) -> dict:
+def _reconcile_live_lifecycle(account_mode: Optional[str] = None, force: bool = False,
+                              count_failure: bool = True) -> dict:
     selected = account_mode or auto_live.active_account()
     if selected not in {"demo", "real"}:
         return {"status": "idle", "unresolved": 0, "positions": None}
     with auto_live.account_scope(selected):
-        return _reconcile_live_lifecycle_for_account(selected, force)
+        return _reconcile_live_lifecycle_for_account(selected, force, count_failure)
 
 
-def _reconcile_live_lifecycle_for_account(account_mode: str, force: bool = False) -> dict:
+def _reconcile_live_lifecycle_for_account(account_mode: str, force: bool = False,
+                                          count_failure: bool = True) -> dict:
     """Recover unresolved Exness operations and verify protected positions after restarts.
 
     This routine is read-only. A separate, opt-in close-only policy may request
@@ -5410,6 +5412,7 @@ def _reconcile_live_lifecycle_for_account(account_mode: str, force: bool = False
                 auto_live.halt("open_position_missing_broker_side_sl_tp")
             raise ValueError("open_position_missing_broker_side_sl_tp:" + ",".join(unprotected[:5]))
         lifecycle_status = "pending" if pending_operations else "healthy"
+        _LIFECYCLE_FAILURES[account_mode] = 0
         checked_at = datetime.now(timezone.utc).isoformat()
         auto_live.set_state(
             lifecycle_last_check_at=checked_at, lifecycle_status=lifecycle_status,
@@ -5426,12 +5429,28 @@ def _reconcile_live_lifecycle_for_account(account_mode: str, force: bool = False
         auto_live.set_state(
             lifecycle_last_check_at=checked_at, lifecycle_status="degraded",
             lifecycle_last_error=error_text)
-        if account_armed:
+        # Counted once per poll, not once per attempt inside the poll: three attempts in
+        # one tick are one failed check, so a short retry cannot reach the halt by itself.
+        if count_failure:
+            _LIFECYCLE_FAILURES[account_mode] = _LIFECYCLE_FAILURES.get(account_mode, 0) + 1
+        failures = _LIFECYCLE_FAILURES.get(account_mode, 0)
+        if account_armed and failures >= LIFECYCLE_HALT_AFTER:
+            logging.warning("%s lifecycle reconciliation failed %s checks in a row; halting the book",
+                            account_mode, failures)
             auto_live.halt(account_mode + "_lifecycle_reconciliation_failed")
         raise
 
 
 _auto_live_task = None
+
+# The lifecycle reconciliation is a live broker read every poll, and the broker blinks:
+# 503 SYSTEM_TEMPORARY_UNAVAILABLE, 429, ReadTimeout. One failed read used to halt an armed
+# book permanently, which turned a broker blink into a human. The entry gate already refuses
+# every order while the lifecycle is unhealthy, so the halt protects nothing that the gate
+# does not; it is kept for a run of failures, which is what a real outage looks like.
+_LIFECYCLE_FAILURES: dict[str, int] = {}
+LIFECYCLE_HALT_AFTER = 3
+_last_lifecycle_heal_attempt = 0.0
 
 
 def _fail_closed_after_backend_restart() -> None:
@@ -5513,8 +5532,12 @@ def _demo_autoresume_after_restart() -> dict:
     if state.get("armed") == "1":
         outcome["reason"] = "already_armed"
         return outcome
-    if state.get("halted_reason") != "backend_restart_requires_manual_rearm":
-        outcome["reason"] = "halted_by_something_else:" + str(state.get("halted_reason", ""))[:80]
+    halt_reason = str(state.get("halted_reason", ""))
+    # Two halts are ours to clear, and only these two: the restart that always disarms, and
+    # a run of failed lifecycle reads. A stop he asked for, or any other halt, is not.
+    if halt_reason not in {"backend_restart_requires_manual_rearm",
+                           "demo_lifecycle_reconciliation_failed"}:
+        outcome["reason"] = "halted_by_something_else:" + halt_reason[:80]
         return outcome
     if _user_stopped("demo"):
         outcome["reason"] = "stopped_by_user"
@@ -5526,6 +5549,17 @@ def _demo_autoresume_after_restart() -> dict:
     if blocked:
         outcome["reason"] = "demo_gates_closed:" + str(blocked)[:120]
         return outcome
+    if halt_reason == "demo_lifecycle_reconciliation_failed":
+        # Clearing a lifecycle halt needs the lifecycle itself to come back healthy, read
+        # fresh right now; a reachable account alone is not enough.
+        try:
+            check = _reconcile_live_lifecycle("demo", True, False)
+        except Exception as exc:
+            outcome["reason"] = "lifecycle_check_failed:" + type(exc).__name__
+            return outcome
+        if check.get("status") != "healthy":
+            outcome["reason"] = "lifecycle_not_healthy:" + str(check.get("status"))
+            return outcome
     try:
         client = ExnessReadOnlyClient.from_profile("demo")
         account = client.read_account()
@@ -6138,6 +6172,29 @@ async def _auto_live_start_loop():
     except Exception as exc:
         logging.warning("Forward forecast journal initialization failed: %s", type(exc).__name__)
     global _auto_live_task
+    async def _reconcile_lifecycle_with_retry(account_mode: str) -> None:
+        delays = (0, 2, 5)
+        for index, delay in enumerate(delays):
+            if delay:
+                await asyncio.sleep(delay)
+            last = index == len(delays) - 1
+            try:
+                await asyncio.to_thread(_reconcile_live_lifecycle, account_mode, True, last)
+                if index:
+                    logging.warning("Exness %s lifecycle reconciliation recovered on attempt %s of %s",
+                                    account_mode, index + 1, len(delays))
+                return
+            except ExnessAPIError as exc:
+                logging.warning(
+                    "Exness %s lifecycle reconciliation attempt %s of %s deferred: %s",
+                    account_mode, index + 1, len(delays), str(exc)[:180]
+                )
+            except Exception:
+                logging.exception("Exness %s lifecycle reconciliation attempt %s of %s failed",
+                                  account_mode, index + 1, len(delays))
+        logging.warning("Exness %s lifecycle reconciliation gave up for this poll; continuing other account checks",
+                        account_mode)
+
     poll = max(10, int(os.getenv("LIVE_AUTO_POLL_SECONDS", "30")))
     async def loop():
         failure_count = 0
@@ -6151,16 +6208,21 @@ async def _auto_live_start_loop():
                     # open after their ACK is finalized and no request remains unresolved.
                     profile_state = profiles.get(account_mode, {})
                     if profile_state.get("configured") and profile_state.get("gateway_valid", True):
-                        try:
-                            await asyncio.to_thread(_reconcile_live_lifecycle, account_mode, True)
-                        except ExnessAPIError as exc:
-                            logging.warning(
-                                "Exness %s lifecycle reconciliation deferred: %s; continuing other account checks",
-                                account_mode, str(exc)[:180]
-                            )
-                        except Exception:
-                            logging.exception("Exness %s lifecycle reconciliation failed; continuing other account checks",
-                                              account_mode)
+                        # Three attempts a few seconds apart, and only the last one counts as
+                        # this poll's failed check. The book is already barred from entering
+                        # while the lifecycle is not healthy, so retrying here delays the halt
+                        # without ever letting an order through.
+                        await _reconcile_lifecycle_with_retry(account_mode)
+                # A lifecycle halt heals itself once the broker answers again: the same
+                # demo-only, broker-verified resume that runs after a restart, at most once
+                # every five minutes, and never against a stop he asked for.
+                global _last_lifecycle_heal_attempt
+                if time.time() - _last_lifecycle_heal_attempt >= 300:
+                    _last_lifecycle_heal_attempt = time.time()
+                    try:
+                        await asyncio.to_thread(_demo_autoresume_after_restart)
+                    except Exception:
+                        logging.exception("Demo lifecycle heal attempt failed")
                 from scan_universe import scan_batch_per_cycle
                 batch = scan_batch_per_cycle()
                 for slot in range(batch):
