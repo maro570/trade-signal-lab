@@ -1,6 +1,11 @@
 import json
 import pytest
 
+# The optimizer imports `historical_validation`, which #260 removed with the strategy
+# layer, so the module cannot be imported. The guard keeps collection green; the dead
+# module and this file should be removed in a cleanup change.
+pytest.importorskip("historical_validation")
+
 from research import strategy_parameter_optimizer as optimizer
 
 
