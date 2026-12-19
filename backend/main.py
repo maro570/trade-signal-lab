@@ -3856,6 +3856,34 @@ def _demo_auto_approval(account_mode: str) -> bool:
     return os.getenv("LIVE_AUTO_DEMO_AUTO_APPROVE", "true").strip().lower() == "true"
 
 
+def _exercise_env_requested() -> bool:
+    """Whether the deployment switched exercise mode on, without asking the broker."""
+    try:
+        import exercise_mode
+        return exercise_mode.requested()
+    except Exception:
+        return False
+
+
+def _exercise_mode_active(client, account_mode: str) -> bool:
+    """Whether this cycle runs the demo exercise mode (see exercise_mode).
+
+    Off unless the deployment asks for it, the book is the demo book, and the broker
+    itself says the profile is a trial account. Any doubt - a failed broker read, an
+    import error - leaves it off, and it never applies to the real book.
+    """
+    if str(account_mode or "").strip().lower() != "demo":
+        return False
+    try:
+        import exercise_mode
+        if not exercise_mode.requested():
+            return False
+        return exercise_mode.active(account_mode, exercise_mode.verified(client, account_mode))
+    except Exception as exc:
+        logging.warning("Exercise mode check failed; staying off: %s", type(exc).__name__)
+        return False
+
+
 def _may_execute_without_human(account_mode: str, state: dict) -> bool:
     """Whether this account may place a candidate with nobody approving it.
 
@@ -4018,6 +4046,7 @@ def _auto_live_cycle_for_active_account() -> dict:
             return done("WAIT", f"engine_memory_headroom_low:{available_headroom}MB_below_{minimum_headroom}MB")
 
         client = ExnessReadOnlyClient.from_profile(mode)
+        exercise = _exercise_mode_active(client, mode)
         _verify_daily_loss_when_due(client, mode)
         # Watch what is already open before looking for anything new. A failing pass is
         # reported and the cycle carries on: an exit failure raises inside the pass, and that
@@ -4035,7 +4064,7 @@ def _auto_live_cycle_for_active_account() -> dict:
             except Exception as exc:
                 logging.warning("Session filter unavailable: %s", type(exc).__name__)
                 closed = {"open": True, "session": "unknown", "reason": ""}
-            if not closed.get("open", True):
+            if not closed.get("open", True) and not exercise:
                 # A closed market is idle time, not a dead cycle: replay history instead of
                 # polling a shut session, bounded by idle_replay's clock and memory floors.
                 try:
@@ -4044,6 +4073,14 @@ def _auto_live_cycle_for_active_account() -> dict:
                 except Exception as exc:
                     logging.warning("Idle replay pass failed: %s", type(exc).__name__)
                 return done("WAIT", "market_closed:" + str(closed.get("reason", ""))[:80])
+            if not closed.get("open", True) and exercise:
+                # The weekday calendar shuts every market at the weekend, including the
+                # crypto pairs that keep trading. In exercise mode the broker's own
+                # per-instrument calendar decides instead, at slot selection.
+                logging.warning(
+                    "EXERCISE MODE (demo only, no edge claim): %s would stop the sweep; "
+                    "scanning the instruments the broker's own calendar has open instead",
+                    closed.get("reason", "market_closed"))
             universe = _auto_scan_universe(client, mode)
             if not universe:
                 # Everything the account offers was filtered out. That is a state to report
@@ -4473,6 +4510,7 @@ def _auto_live_cycle_for_active_account() -> dict:
                 # NULL so it can never be mistaken for a candidate that cleared the rule.
                 eligible = None if cost_per_r is None else cost_per_r <= trade_cost.MAX_COST_PER_R
                 candidate["eligible"] = eligible
+                candidate["exercise_mode"] = bool(exercise)
                 candidate["ineligible_reason"] = (
                     "" if eligible in (None, True)
                     else "cost_per_r_%.2fR_above_%.2fR" % (cost_per_r, trade_cost.MAX_COST_PER_R))
@@ -4485,8 +4523,13 @@ def _auto_live_cycle_for_active_account() -> dict:
                             cost=cost, conviction_score=None)
                     except Exception as exc:
                         logging.warning("Ineligible candidate record failed: %s", type(exc).__name__)
-                    return done("WAIT", "candidate_ineligible:" + candidate["ineligible_reason"],
-                                candle_ts, advance=bool(scan_context), worked=True)
+                    if not exercise:
+                        return done("WAIT", "candidate_ineligible:" + candidate["ineligible_reason"],
+                                    candle_ts, advance=bool(scan_context), worked=True)
+                    logging.warning(
+                        "EXERCISE MODE (demo only, no edge claim): cost gate bypassed for %s %s "
+                        "(%s); the trade is not expected to be profitable",
+                        instrument, timeframe, candidate["ineligible_reason"])
                 # One provider opinion, and only as a veto: it can refuse this candidate
                 # and cannot create one, redirect it or resize it. A provider that errors
                 # or times out fails open with its state on the record.
@@ -4559,8 +4602,13 @@ def _auto_live_cycle_for_active_account() -> dict:
                         auto_live.set_state(scan_blocked_by_lockout=int(st.get("scan_blocked_by_lockout", "0")) + 1)
                     except Exception as exc:
                         logging.warning("Lockout block record failed: %s", type(exc).__name__)
-                    return done("WAIT", "entry_blocked_by_" + str(_lock.get("rule", "lockout")),
-                                advance=bool(scan_context))
+                    if not exercise:
+                        return done("WAIT", "entry_blocked_by_" + str(_lock.get("rule", "lockout")),
+                                    advance=bool(scan_context))
+                    logging.warning(
+                        "EXERCISE MODE (demo only, no edge claim): loss brake bypassed (%s: %s); "
+                        "it counts paper stop-outs, not the account's own losses",
+                        _lock.get("rule", "lockout"), str(_lock.get("detail", ""))[:120])
                 if not conviction.passes(conviction_score, float(st.get("conviction_threshold", "0") or 0)):
                     auto_live.set_state(
                         scan_below_conviction=int(st.get("scan_below_conviction", "0")) + 1)
@@ -4909,6 +4957,9 @@ def exness_live_auto_status(account_mode: str | None = None):
             "shadow": _shadow_summary_payload(),
             "demo_auto_allowed": _auto_live_flags("demo") is None,
             "real_auto_allowed": _auto_live_flags("real") is None,
+            # Exercise mode is visible in the status the app and the reports read, so an
+            # exercise run can never be mistaken for the normal behaviour of the book.
+            "exercise_mode": (st.get("account_mode") == "demo" and _exercise_env_requested()),
             "note": "Positions are protected by exchange-side SL/TP. Stopping auto-trading does not close open positions."}
 
 
