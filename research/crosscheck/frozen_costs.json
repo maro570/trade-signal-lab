@@ -1,0 +1,6 @@
+{
+  "note": "Round-trip cost in basis points, applied identically by both engines. These are assumptions about Exness pricing at the 1h frame, not measurements; the project's own convention is round_trip_cost_bps = spread_pct * 100.",
+  "instruments": {"EURUSD": 1.2, "GBPUSD": 1.6, "USDJPY": 1.4, "XAUUSD": 3.0, "BTCUSD": 10.0, "ETHUSD": 12.0},
+  "sensitivity_levels": [0.0, 5.0],
+  "sensitivity_note": "0 bps isolates rule and timing agreement from cost agreement; 5 bps is a deliberately pessimistic flat level applied to every instrument."
+}

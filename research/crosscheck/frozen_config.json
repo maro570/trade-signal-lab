@@ -1,0 +1,12 @@
+{
+  "note": "Frozen strategy configuration used by BOTH engines. Numbers only; identical bytes are fed to backend/strategy_engine.py and to the vectorised re-implementation.",
+  "global": {"minimum_agreement": 0.67, "minimum_weighted_score": 3.0},
+  "strategies": {
+    "ema_directional_efficiency_trend": {"enabled": true, "weight": 1.0, "markets": ["forex", "metals", "crypto"], "regimes": ["trend", "range", "transition", "high_volatility"], "timeframes": ["1h"], "minimum_strength": 1},
+    "donchian_atr_breakout": {"enabled": true, "weight": 1.0, "markets": ["forex", "metals", "crypto"], "regimes": ["trend", "range", "transition", "high_volatility"], "timeframes": ["1h"], "minimum_strength": 1},
+    "bollinger_rsi_mean_reversion": {"enabled": true, "weight": 1.0, "markets": ["forex", "metals", "crypto"], "regimes": ["trend", "range", "transition", "high_volatility"], "timeframes": ["1h"], "minimum_strength": 1},
+    "macd_roc_momentum": {"enabled": true, "weight": 1.0, "markets": ["forex", "metals", "crypto"], "regimes": ["trend", "range", "transition", "high_volatility"], "timeframes": ["1h"], "minimum_strength": 1},
+    "volatility_expansion": {"enabled": true, "weight": 1.0, "markets": ["forex", "metals", "crypto"], "regimes": ["trend", "range", "transition", "high_volatility"], "timeframes": ["1h"], "minimum_strength": 1},
+    "liquidity_sweep_reversal": {"enabled": true, "weight": 1.0, "markets": ["forex", "metals", "crypto"], "regimes": ["trend", "range", "transition", "high_volatility"], "timeframes": ["1h"], "minimum_strength": 1}
+  }
+}

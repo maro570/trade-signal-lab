@@ -1,0 +1,84 @@
+{
+  "source": "Yahoo Finance chart API, interval=1h, range=730d",
+  "bars_per_instrument": 2000,
+  "files": {
+    "EURUSD": {
+      "path": "data/EURUSD_1h.csv",
+      "sha256": "612590d30cf00e22ad83c1a5332ded6e0b4f7117c0794d263b39e03d0289f4b1",
+      "rows": 2000,
+      "first_timestamp": 1787605200,
+      "last_timestamp": 1797631200,
+      "fetched_rows": 17201,
+      "dropped": {
+        "not_hour_aligned": 0,
+        "ohlc_geometry": 0,
+        "duplicate_or_out_of_order": 0
+      }
+    },
+    "GBPUSD": {
+      "path": "data/GBPUSD_1h.csv",
+      "sha256": "65fe6694d3a70a27a9323e93ae3f67c9d3d1fdfb68d9a1a3687bff159ed98df3",
+      "rows": 2000,
+      "first_timestamp": 1787608800,
+      "last_timestamp": 1797631200,
+      "fetched_rows": 17204,
+      "dropped": {
+        "not_hour_aligned": 0,
+        "ohlc_geometry": 0,
+        "duplicate_or_out_of_order": 0
+      }
+    },
+    "USDJPY": {
+      "path": "data/USDJPY_1h.csv",
+      "sha256": "49f9e73c9b6cc1c91a4f99de2fc3355a32f96cedb89da2bb4a5b23d2c518f72d",
+      "rows": 2000,
+      "first_timestamp": 1787562000,
+      "last_timestamp": 1797627600,
+      "fetched_rows": 17105,
+      "dropped": {
+        "not_hour_aligned": 0,
+        "ohlc_geometry": 0,
+        "duplicate_or_out_of_order": 0
+      }
+    },
+    "XAUUSD": {
+      "path": "data/XAUUSD_1h.csv",
+      "sha256": "dfde75aae1e59bdbe6cbbf58a78d107c1364fc27d083f300b3f4e452630b0e93",
+      "rows": 2000,
+      "first_timestamp": 1786946400,
+      "last_timestamp": 1797627600,
+      "fetched_rows": 13706,
+      "dropped": {
+        "not_hour_aligned": 25,
+        "ohlc_geometry": 0,
+        "duplicate_or_out_of_order": 0
+      }
+    },
+    "BTCUSD": {
+      "path": "data/BTCUSD_1h.csv",
+      "sha256": "7d455b3a9c6ecb07d1f2fa353208c5fbcf67cb28bdbbbab61cf6c0c88f493c54",
+      "rows": 2000,
+      "first_timestamp": 1790445600,
+      "last_timestamp": 1797642000,
+      "fetched_rows": 17466,
+      "dropped": {
+        "not_hour_aligned": 1,
+        "ohlc_geometry": 0,
+        "duplicate_or_out_of_order": 0
+      }
+    },
+    "ETHUSD": {
+      "path": "data/ETHUSD_1h.csv",
+      "sha256": "8e5ea78bf5359decc5d73d4eca8c9393bbc3343400c0f7f9b6ccce7045adf761",
+      "rows": 2000,
+      "first_timestamp": 1790445600,
+      "last_timestamp": 1797642000,
+      "fetched_rows": 17463,
+      "dropped": {
+        "not_hour_aligned": 1,
+        "ohlc_geometry": 0,
+        "duplicate_or_out_of_order": 0
+      }
+    }
+  }
+}

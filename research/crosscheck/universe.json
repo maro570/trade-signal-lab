@@ -1,0 +1,12 @@
+{
+  "timeframe": "1h",
+  "split_ratio": 0.6,
+  "instruments": [
+    {"symbol": "EURUSD", "market": "forex", "source": "Yahoo Finance chart API, EURUSD=X, interval=1h, range=730d"},
+    {"symbol": "GBPUSD", "market": "forex", "source": "Yahoo Finance chart API, GBPUSD=X, interval=1h, range=730d"},
+    {"symbol": "USDJPY", "market": "forex", "source": "Yahoo Finance chart API, USDJPY=X, interval=1h, range=730d"},
+    {"symbol": "XAUUSD", "market": "metals", "source": "Yahoo Finance chart API, GC=F, interval=1h, range=730d"},
+    {"symbol": "BTCUSD", "market": "crypto", "source": "Yahoo Finance chart API, BTC-USD, interval=1h, range=730d"},
+    {"symbol": "ETHUSD", "market": "crypto", "source": "Yahoo Finance chart API, ETH-USD, interval=1h, range=730d"}
+  ]
+}
