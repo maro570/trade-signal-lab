@@ -3783,6 +3783,22 @@ def _scan_slot_can_continue(outcome: Any) -> bool:
 
 _INSTRUMENT_OPEN_CACHE: dict[str, tuple[float, bool]] = {}
 
+# Pairs that trade through the weekend. Everything else follows the session clock when the
+# broker's own calendar cannot be read.
+_ALWAYS_OPEN_PAIRS = {"BTCUSD", "ETHUSD", "BCHUSD", "LTCUSD", "XRPUSD", "SOLUSD",
+                      "ADAUSD", "DOGEUSD", "BNBUSD", "AVAXUSD"}
+
+
+def _instrument_open_by_session_clock(instrument: str) -> bool:
+    """Whether the session clock says this instrument's market is open right now."""
+    if str(instrument or "").strip().upper() in _ALWAYS_OPEN_PAIRS:
+        return True
+    try:
+        import session_filter
+        return bool(session_filter.session_state(datetime.now(timezone.utc)).get("open", True))
+    except Exception:
+        return True
+
 
 def _instrument_is_open(client, instrument: str, *, ttl_seconds: float = 300.0) -> bool:
     """Whether the broker's own calendar has this instrument trading right now.
@@ -3801,7 +3817,14 @@ def _instrument_is_open(client, instrument: str, *, ttl_seconds: float = 300.0) 
     try:
         import market_calendar
         sessions = market_calendar.sessions_for(client, name)
-        is_open = True if sessions is None else market_calendar.is_open(sessions, time.time())
+        if sessions is None:
+            # No calendar for this instrument. It used to count as open, and on a weekend
+            # that sent the sweep into shut FX slots that could only answer "stale candle":
+            # 55 such cycles against 10 real evaluations in one afternoon. Fall back to the
+            # session clock for everything that is not a pair that trades around the clock.
+            is_open = _instrument_open_by_session_clock(name)
+        else:
+            is_open = market_calendar.is_open(sessions, time.time())
     except Exception:
         is_open = True
     _INSTRUMENT_OPEN_CACHE[name] = (now, is_open)
