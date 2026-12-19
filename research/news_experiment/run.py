@@ -182,7 +182,12 @@ def build_arm_a(config: dict) -> tuple[list[dict], dict]:
     trades, meta = [], {}
     for symbol, spec in config["symbols"].items():
         bars = load_bars(config, symbol)
-        found = rules.generate_signals(bars, symbol, config["timeframe"], config["rules"]["window_bars"])
+        cached = os.path.join(CACHE, f"signals_{symbol}.json")
+        if os.path.exists(cached):
+            with open(cached, encoding="utf-8") as handle:
+                found = [rules.Signal(**row) for row in json.load(handle)]
+        else:
+            found = rules.generate_signals(bars, symbol, config["timeframe"], config["rules"]["window_bars"])
         symbol_trades = rules.build_trades(bars, found, spec["spread_price"], config["rules"]["max_hold_bars"])
         trades.extend(rules.to_dict(trade) for trade in symbol_trades)
         meta[symbol] = {"bars": len(bars), "signals": len(found), "trades": len(symbol_trades)}
