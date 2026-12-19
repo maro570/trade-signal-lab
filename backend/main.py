@@ -5584,10 +5584,15 @@ async def _demo_autoresume_with_retry(attempts: int = 15, delay: float = 60.0) -
             outcome = {"resumed": False, "reason": "exception"}
         reason = str(outcome.get("reason", ""))
         if outcome.get("resumed"):
+            logging.warning("Demo auto-resume armed on attempt %s of %s", attempt + 1, attempts)
             return
         if reason.split(":", 1)[0] in terminal or reason in terminal:
-            logging.warning("Demo auto-resume stopped: %s", reason)
+            logging.warning("Demo auto-resume stopped on attempt %s: %s", attempt + 1, reason)
             return
+        # Every failed attempt is logged with its number, so a restart that needed nine
+        # tries reads differently from one that armed immediately.
+        logging.warning("Demo auto-resume attempt %s of %s not armed: %s",
+                        attempt + 1, attempts, reason)
         if attempt + 1 < attempts:
             await asyncio.sleep(delay)
     logging.warning("Demo auto-resume gave up after %s attempts", attempts)
