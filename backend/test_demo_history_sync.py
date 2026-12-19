@@ -193,12 +193,12 @@ def test_demo_history_review_calls_all_four_eligible_agents_without_side_effects
                                                         "account_lifetime_complete": False},
                                             "order_history_api_window_complete": True,
                                             "raw_deals_and_identifiers_sent_to_ai": False})
-    monkeypatch.setattr(main.ai_supervisor, "strategy_family_metrics",
-                        lambda: {"account_mode": "demo", "results": []})
-    monkeypatch.setattr(main.strategy_config_store, "get_config",
-                        lambda: {"revision": 1, "strategies": {"s1": {"weight": 1.0, "enabled": True}}})
-    monkeypatch.setattr(main.engine_config_store, "get_config",
-                        lambda: {"revision": 2, "engines": {"e1": {"weight": 1.0, "enabled": True}}})
+    import engine_runtime
+    monkeypatch.setattr(engine_runtime, "availability",
+                        lambda: {"engine_id": "chronos_3_mini", "available": True, "missing": []})
+    monkeypatch.setattr(engine_runtime, "memory_record_status",
+                        lambda: {"written": 0, "healthy": True})
+    monkeypatch.setattr(engine_runtime, "memory_headroom_mb", lambda: 900)
     monkeypatch.setattr(main, "ai_provider_status",
                         lambda: {name: {"configured": True} for name in ("gemini", "groq", "cloudflare", "zai")})
     monkeypatch.setattr(main.ai_provider_router, "available_providers",

@@ -186,16 +186,19 @@ fun AnalysisWorkbench(
                                 indicatorNotice = "تعذر تحميل المؤشرات الإضافية؛ سيستمر تحليل المحركات دون اختلاق قيم."
                             }
                             stageIndex = 3
-                            stage = "المؤشرات حُسمت. جارٍ تشغيل المحركات الثمانية والاستراتيجيات الستة..."
+                            stage = "المؤشرات حُسمت. جارٍ تشغيل المحرك على نفس الشموع..."
+                            // One engine decides now. The eight-engine consensus and the six
+                            // strategy families were removed on 2026-12-20, so this calls the
+                            // analysis endpoint that survived instead of a route that is gone.
                             val analysisResult = withContext(Dispatchers.IO) {
                                 runCatching {
                                     TradeApiClient.setApiToken(backendApiToken)
-                                    TradeApiClient.runEightEngineStrategyConsensus(
+                                    TradeApiClient.analyze(
                                         baseUrl = baseUrl,
-                                        adminToken = adminToken,
                                         symbol = instrument.trim(),
                                         timeframe = timeframe,
-                                        candles = candles
+                                        mode = accountMode,
+                                        candlesJson = candles
                                     )
                                 }
                             }
@@ -209,8 +212,7 @@ fun AnalysisWorkbench(
                                 return@launch
                             }
                             val report = analysisResult.getOrThrow()
-                            // The current consensus endpoint runs the engine and strategy ensembles
-                            // together; record their completed stages only after it returns.
+                            // Record the completed stages only after the analysis returns.
                             if (workflowRunId.isNotBlank()) {
                                 withContext(Dispatchers.IO) {
                                     repeat(4) {

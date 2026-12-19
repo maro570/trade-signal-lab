@@ -1,3 +1,0 @@
-# Optional IBM Granite TinyTimeMixer adapter. Installs a separate ML stack;
-# do not add this file to the base backend requirements on small free hosts.
-granite-tsfm>=0.3.12,<0.4

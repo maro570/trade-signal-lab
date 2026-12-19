@@ -145,7 +145,7 @@ def test_demo_research_start_is_read_only_and_accepts_4h_without_live_gates(tmp_
     monkeypatch.setenv("APP_CONFIG_TOKEN", "r" * 40)
     monkeypatch.delenv("LIVE_TRADING_DEMO_ENABLED", raising=False)
     monkeypatch.delenv("LIVE_AUTO_DEMO_ENABLED", raising=False)
-    monkeypatch.delenv("LIVE_AUTO_ENGINE_ENSEMBLE_READY", raising=False)
+    monkeypatch.delenv("LIVE_AUTO_ENGINE_READY", raising=False)
     monkeypatch.setattr(main, "exness_profile_status",
                         lambda: {"demo": {"configured": True}, "real": {"configured": False}})
     response = TestClient(main.app).post(
@@ -175,7 +175,7 @@ def test_demo_research_start_is_read_only_and_accepts_4h_without_live_gates(tmp_
     assert al.get_state()["orders_sent"] == "0"
 
 
-def test_auto_live_start_demo_falls_back_to_read_only_when_ensemble_is_not_approved(tmp_path, monkeypatch):
+def test_auto_live_start_demo_falls_back_to_read_only_when_the_engine_is_not_ready(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     import main
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "start.db"))
@@ -198,13 +198,13 @@ def test_auto_live_start_demo_falls_back_to_read_only_when_ensemble_is_not_appro
     assert al.get_state()["orders_sent"] == "0"
 
 
-def test_auto_live_start_demo_falls_back_to_research_when_ensemble_is_not_ready(tmp_path, monkeypatch):
+def test_auto_live_start_demo_falls_back_to_research_when_the_engine_flag_is_off(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     import main
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "demo-start.db"))
     monkeypatch.setenv("APP_CONFIG_TOKEN", "d" * 40)
     monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
-    monkeypatch.setenv("LIVE_AUTO_ENGINE_ENSEMBLE_READY", "false")
+    monkeypatch.setenv("LIVE_AUTO_ENGINE_READY", "false")
     monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": True}, "real": {"configured": False}})
     response = TestClient(main.app).post("/exness/live/auto/start",
         headers={"X-Live-Trade-Confirm": "d" * 40},
@@ -213,48 +213,48 @@ def test_auto_live_start_demo_falls_back_to_research_when_ensemble_is_not_ready(
     assert response.json()["research_only"] is True
     assert response.json()["armed"] is True
     assert al.get_state()["orders_sent"] == "0"
-def test_auto_live_real_start_is_blocked_until_ensemble_is_approved(tmp_path, monkeypatch):
+def test_auto_live_real_start_is_blocked_until_the_engine_is_ready(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     import main
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "real-start.db"))
     monkeypatch.setenv("APP_CONFIG_TOKEN", "z" * 40)
     monkeypatch.setenv("LIVE_TRADING_REAL_ENABLED", "true")
     monkeypatch.setenv("LIVE_AUTO_REAL_ENABLED", "true")
-    monkeypatch.setenv("LIVE_AUTO_ENGINE_ENSEMBLE_READY", "false")
+    monkeypatch.setenv("LIVE_AUTO_ENGINE_READY", "false")
     monkeypatch.setattr(main, "exness_profile_status", lambda: {"demo": {"configured": False}, "real": {"configured": True}})
     response = TestClient(main.app).post("/exness/live/auto/start", json={"account_mode": "real", "confirm": True},
                            headers={"X-Live-Trade-Confirm": "z" * 40})
     assert response.status_code == 423
-    assert "Eight-engine" in response.json()["detail"]
+    assert "Single engine" in response.json()["detail"]
     assert al.get_state()["armed"] == "0"
-def test_auto_live_cycle_is_blocked_until_ensemble_is_approved(tmp_path, monkeypatch):
+def test_auto_live_cycle_is_blocked_until_the_demo_flag_is_on(tmp_path, monkeypatch):
     import main
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "demo-cycle.db"))
-    monkeypatch.setenv("LIVE_AUTO_ENGINE_ENSEMBLE_READY", "false")
+    monkeypatch.setenv("LIVE_AUTO_ENGINE_READY", "false")
     al.set_state(armed="1", account_mode="demo")
     result = main._auto_live_cycle()
     assert result["decision"] == "HALTED"
     assert "LIVE_TRADING_DEMO_ENABLED" in result["reason"]
 
-def test_environment_flag_cannot_fake_eight_engine_readiness(monkeypatch):
+def test_the_engine_flag_alone_does_not_authorise_trading(monkeypatch):
     import main
-    monkeypatch.setenv("LIVE_AUTO_ENGINE_ENSEMBLE_READY", "true")
+    monkeypatch.setenv("LIVE_AUTO_ENGINE_READY", "true")
     monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
     reason = main._auto_live_flags("demo")
     assert reason is not None
-    assert "Eight-engine" in reason
+    assert "Single engine" in reason
 
 
 def test_auto_live_cycle_never_falls_back_to_traditional_analyzer(tmp_path, monkeypatch):
     import main
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "no-fallback.db"))
-    monkeypatch.setenv("LIVE_AUTO_ENGINE_ENSEMBLE_READY", "true")
+    monkeypatch.setenv("LIVE_AUTO_ENGINE_READY", "true")
     monkeypatch.setenv("LIVE_TRADING_DEMO_ENABLED", "true")
     monkeypatch.setattr(main, "analyze", lambda *a, **k: (_ for _ in ()).throw(AssertionError("traditional analyzer called")))
     al.set_state(armed="1", account_mode="demo")
     result = main._auto_live_cycle()
     assert result["decision"] == "HALTED"
-    assert "Eight-engine" in result["reason"]
+    assert "Single engine" in result["reason"]
 def test_approval_mode_cannot_disable_confirmation_before_live_lifecycle_is_ready(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     import main
@@ -276,23 +276,31 @@ def test_approval_mode_cannot_disable_confirmation_before_live_lifecycle_is_read
 
 
 def _patch_auto_pipeline(monkeypatch, tmp_path, *, strategy_direction="BUY"):
+    """Stub one complete chronos_3_mini pass plus a fusion verdict, and nothing else.
+
+    The eight-engine batch and the six strategy families are gone, so the pipeline under
+    test is: candles -> one engine -> fusion -> cost gate -> veto -> queue/execute.
+    """
     import candle_cache
     candle_cache.reset_shared()
     import time
     from types import SimpleNamespace
     import main
-    import eight_engine_runtime
-    import strategy_engine
+    import engine_runtime
     import decision_fusion
 
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "pipeline.db"))
     monkeypatch.setattr(main, "_auto_live_flags", lambda mode: None)
-    # An unavailable veto now abstains, and these tests are about the pipeline, not the veto:
+    # An unavailable veto abstains, and these tests are about the pipeline, not the veto:
     # give them a provider that answers approve so the submission path is what is measured.
     import trade_veto
     monkeypatch.setattr(trade_veto, "evaluate_candidate", lambda *a, **k: {
         "verdict": "approve", "reason": "", "provider": "test", "status": "ok", "attempts": []})
-    monkeypatch.setattr(eight_engine_runtime, "memory_headroom_mb", lambda: 2048)
+    # The calibration gate blocks every cell until the engine has 1314 effective
+    # observations, which no fixture has. These tests measure the pipeline behind it, so
+    # the gate is opened here and tested on its own in test_calibration_gate.py.
+    monkeypatch.setattr(main, "_calibration_gate_block", lambda *a, **k: None)
+    monkeypatch.setattr(engine_runtime, "memory_headroom_mb", lambda: 2048)
     monkeypatch.setattr(main, "ExnessReadOnlyClient", type("FakeClient", (), {
         "from_profile": classmethod(lambda cls, mode: cls())
     }))
@@ -301,104 +309,53 @@ def _patch_auto_pipeline(monkeypatch, tmp_path, *, strategy_direction="BUY"):
                                open=1.1, high=1.101, low=1.099, close=1.1)
                for i in range(512)]
     monkeypatch.setattr(main, "_auto_live_candles", lambda *a, **k: candles)
-    engine_ids = (
-        "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
-        "toto_2_22m", "toto_2_4m", "tirex", "flowstate_r1",
-    )
-    engine_report = {"complete": True, "engines_expected": 8,
-                     "engines_succeeded": 8, "minimum_active_engines": 8,
-                     "active_engine_ids": list(engine_ids),
-                     "engines": [{"engine_id": item} for item in engine_ids],
+    engine_report = {"engine_id": "chronos_3_mini", "engine_count": 1,
+                     "engines_expected": 1, "engines_succeeded": 1,
+                     "active_engine_ids": ["chronos_3_mini"],
+                     "complete": True,
+                     "engines": [{"engine_id": "chronos_3_mini", "return_pct": 0.1,
+                                  "forecast_close": [1.101, 1.102, 1.103]}],
                      "failures": [], "research_direction": "BUY",
-                     "median_return_pct": 0.1}
+                     "median_return_pct": 0.1, "live_eligible": False,
+                     "execution": "research_only_no_orders_sent"}
     calls = {"engine": 0}
     def run_engine(*args, **kwargs):
         calls["engine"] += 1
-        calls["engine_config"] = kwargs.get("engine_config")
-        calls["account_mode"] = kwargs.get("engine_config", {}).get("account_mode")
+        calls["instrument"] = args[2] if len(args) > 2 else kwargs.get("instrument")
+        calls["timeframe"] = args[1] if len(args) > 1 else kwargs.get("timeframe")
         return engine_report
-    monkeypatch.setattr(eight_engine_runtime, "run_eight_engine_ensemble", run_engine)
-    strategy_report = {"direction": strategy_direction, "market_regime": "trend",
-                       "atr": 0.001, "votes": {"BUY": 4, "SELL": 0},
-                       "strategy_signals": [], "agreement_ratio": 1.0, "score": 4}
-    monkeypatch.setattr(strategy_engine, "evaluate_strategies", lambda *a, **k: strategy_report)
+    monkeypatch.setattr(engine_runtime, "run_engine_pass", run_engine)
     consensus = {"direction": strategy_direction, "live_eligible": False,
-                 "strategy_agreement_ratio": 1.0, "strategy_score": 4,
-                 "blockers": [] if strategy_direction == "BUY" else ["strategy_direction_not_actionable"]}
+                 "engine_count": 1, "engine_id": "chronos_3_mini",
+                 "market_regime": "trend",
+                 "blockers": [] if strategy_direction == "BUY" else ["engine_direction_not_actionable"]}
     monkeypatch.setattr(decision_fusion, "fuse_research_decisions",
                         lambda *a, **k: consensus)
     return main, calls
 
 
-def test_auto_cycle_runs_the_ensemble_when_a_strategy_took_a_side(tmp_path, monkeypatch):
+def test_auto_cycle_runs_the_engine_when_the_policy_gives_a_side(tmp_path, monkeypatch):
     main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
     al.select_account("real")
     al.set_state(armed="1", instrument="EURUSD", timeframe="5m")
     result = main._auto_live_cycle()
     assert calls["engine"] == 1
-    assert result["decision"] == "WAIT"
+    assert result["decision"] in {"WAIT", "SKIPPED"}
+    assert al.get_state()["orders_sent"] == "0"
 
 
-def test_a_slot_with_no_strategy_direction_is_evaluated_without_the_ensemble(tmp_path, monkeypatch):
-    """A WAIT direction blocks fusion, so the ensemble cannot produce a candidate here.
-
-    The slot is still an evaluation: it advances the candle cursor and increments the
-    no-signal counter, so "nothing was there" stays distinguishable from "we stopped
-    looking".
-    """
-    main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="WAIT")
-    # One WAIT slot in twenty is deliberately re-run through the ensemble so the
-    # calibration journal keeps filling. Which slot falls in that share is decided by a
-    # hash of the slot and the candle timestamp, and these fixtures stamp their candles
-    # from the wall clock, so without pinning the sampler this test fails about one run
-    # in twenty for a reason that has nothing to do with the pre-filter.
-    import scan_scheduler
-    monkeypatch.setattr(scan_scheduler, "wait_sample_decision",
-                        lambda *a, **k: {"sample": False, "rate": 0.0, "fraction": None})
-    al.select_account("real")
-    al.set_state(armed="1", instrument="EURUSD", timeframe="5m")
-    result = main._auto_live_cycle()
-    assert calls["engine"] == 0
-    assert result["decision"] == "WAIT"
-    assert "evaluated_no_strategy_signal" in str(result.get("reason", ""))
-
-
-def test_a_sampled_wait_slot_runs_the_ensemble_for_the_journal_only(tmp_path, monkeypatch):
-    """The twentieth-of-the-cost pass records a forecast and never becomes a candidate."""
-    main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="WAIT")
-    import scan_scheduler
-    monkeypatch.setattr(scan_scheduler, "wait_sample_decision",
-                        lambda *a, **k: {"sample": True, "rate": 0.05, "fraction": 0.01})
-    al.select_account("real")
-    al.set_state(armed="1", instrument="EURUSD", timeframe="5m")
-    result = main._auto_live_cycle()
-    assert calls["engine"] == 1
-    assert result["decision"] == "WAIT"
-    assert not result.get("candidate")
-    assert al.get_state().get("pending_candidate") in (None, "")
-    assert int(al.get_state().get("scan_wait_forecast_sampled", "0")) == 1
-
-
-def test_auto_cycle_passes_selected_account_engine_weights_to_ensemble(tmp_path, monkeypatch):
+def test_auto_cycle_runs_the_engine_once_per_slot(tmp_path, monkeypatch):
+    """One engine, one pass, on the slot the scheduler picked."""
     main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
-    engine_ids = (
-        "chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
-        "toto_2_22m", "toto_2_4m", "tirex", "flowstate_r1",
-    )
-    config = {"revision": 17, "account_mode": "real",
-        "global": {"minimum_active_engines": 8, "maximum_dispersion_pct": 2.0},
-        "engines": {key: {"enabled": True, "weight": 1.25, "timeframes": ["5m"]}
-                    for key in engine_ids}}
-    monkeypatch.setattr(main.engine_config_store, "get_config", lambda: config)
     al.select_account("real")
     al.set_state(armed="1", instrument="EURUSD", timeframe="5m")
     result = main._auto_live_cycle()
     assert calls["engine"] == 1
-    assert calls.get("engine_config") is config
-    assert calls["account_mode"] == "real"
-    assert result["decision"] == "WAIT"
-
-
+    assert calls["instrument"] == "EURUSD"
+    # The cycle ends as WAIT, or as SKIPPED when the session filter judges this hour's
+    # market dead. Both mean the engine ran and no order was sent.
+    assert result["decision"] in {"WAIT", "SKIPPED"}
+    assert al.get_state()["orders_sent"] == "0"
 def test_auto_cycle_preserves_real_account_mode_in_pending_candidate(tmp_path, monkeypatch):
     main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
     monkeypatch.setattr(main, "_auto_live_prepare_order", lambda *a, **k: {
@@ -649,24 +606,22 @@ def test_auto_live_waits_without_requerying_exness_during_rate_limit_cooldown(tm
     assert result["orders_sent"] is False
 
 
-def test_incomplete_eight_engine_batch_does_not_advance_candle_cursor(tmp_path, monkeypatch):
-    import eight_engine_runtime
+def test_a_failed_engine_run_does_not_advance_candle_cursor(tmp_path, monkeypatch):
+    """The engine is the only input; a failed run keeps the slot rather than walking past it."""
+    import engine_runtime
     main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
-    monkeypatch.setattr(eight_engine_runtime, "run_eight_engine_ensemble", lambda *a, **k: {
-        "complete": False, "engines_expected": 8, "engines_succeeded": 7,
-        "engines": [{}] * 7,
-        "failures": [{"engine_id": "chronos_2", "error": "memory_budget_blocked"}],
-        "research_direction": "WAIT",
-    })
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("chronos_3_mini: local_checkpoint_missing")
+
+    monkeypatch.setattr(engine_runtime, "run_engine_pass", fail)
     al.set_state(armed="1", account_mode="demo", instrument="EURUSD", timeframe="5m",
                  last_candle_ts="0", scan_all="0")
     result = main._auto_live_cycle()
     assert result["decision"] == "WAIT"
-    assert "eight_engine_ensemble_incomplete" in result["reason"]
+    assert "engine_pass_failed" in result["reason"]
     assert al.get_state()["last_candle_ts"] == "0"
     assert al.get_state()["orders_sent"] == "0"
-
-
 def test_auto_live_candles_excludes_forming_bar_and_requires_fresh_closed_history(monkeypatch):
     import main, time
     from datetime import datetime, timezone
@@ -742,36 +697,27 @@ def test_rearming_clears_stale_pending_candidate_but_preserves_learning_progress
     assert resume["orders_sent"] == "4"
 
 
-def test_incomplete_eight_engine_batch_is_not_written_to_calibration_journal(tmp_path, monkeypatch):
+def test_a_failed_engine_run_is_not_written_to_calibration_journal(tmp_path, monkeypatch):
+    """A run that produced no forecast records nothing for the gate to score."""
     import main
-    import eight_engine_runtime
+    import engine_runtime
     import forecast_monitor
 
     _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
-    incomplete = {
-        "complete": False,
-        "engines_expected": 8,
-        "engines_succeeded": 7,
-        "minimum_active_engines": 8,
-        "active_engine_ids": ["chronos_2"],
-        "engines": [{"engine_id": "chronos_2"}],
-        "failures": [{"engine_id": "tirex", "error": "memory_guard"}],
-        "research_direction": "BUY",
-    }
-    monkeypatch.setattr(eight_engine_runtime, "run_eight_engine_ensemble",
-                        lambda *args, **kwargs: incomplete)
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("chronos_3_mini: inference_timeout")
+
+    monkeypatch.setattr(engine_runtime, "run_engine_pass", fail)
     journal_calls = []
-    monkeypatch.setattr(forecast_monitor, "record_engine_ensemble_forecasts",
+    monkeypatch.setattr(forecast_monitor, "record_single_engine_forecasts",
                         lambda **kwargs: journal_calls.append(kwargs) or {"recorded": 1})
     al.select_account("demo")
     al.set_state(armed="1", instrument="EURUSD", timeframe="5m")
-
     result = main._auto_live_cycle()
-
     assert result["decision"] == "WAIT"
-    assert "eight_engine_ensemble_incomplete" in result["reason"]
+    assert "engine_pass_failed" in result["reason"]
     assert journal_calls == []
-
 def test_configured_live_volume_cap_rejects_malformed_or_nonpositive_values(monkeypatch):
     import main
     import pytest
@@ -911,7 +857,7 @@ def _patch_scan_slot_cycle(monkeypatch, tmp_path):
     # the frame set itself is covered in test_scan_timeframes.py.
     monkeypatch.setenv("LIVE_AUTO_SCAN_TIMEFRAMES", "1m,5m,15m,1h")
     import main
-    import eight_engine_runtime
+    import engine_runtime
 
     monkeypatch.setenv("TSL_AUTO_LIVE_DB_PATH", str(tmp_path / "scan-slot.db"))
     monkeypatch.setattr(main, "_auto_live_flags", lambda mode: None)
@@ -919,7 +865,7 @@ def _patch_scan_slot_cycle(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "ExnessReadOnlyClient", type("FakeClient", (), {
         "from_profile": classmethod(lambda cls, mode: cls())}))
     monkeypatch.setattr(main, "_auto_scan_universe", lambda client, mode: ["EURUSD"])
-    monkeypatch.setattr(eight_engine_runtime, "memory_headroom_mb", lambda: 2048)
+    monkeypatch.setattr(engine_runtime, "memory_headroom_mb", lambda: 2048)
     fetches = []
     monkeypatch.setattr(main, "_auto_live_candles", lambda *a, **k: fetches.append((a, k)) or [])
     return main, fetches

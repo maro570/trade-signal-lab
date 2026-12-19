@@ -130,40 +130,6 @@ def test_account_switch_waits_for_inflight_cycle(monkeypatch, tmp_path):
     assert not cycle_thread.is_alive()
     assert not switch_thread.is_alive()
     assert auto_live.active_account() == "real"
-
-
-def test_engine_and_strategy_configs_are_separate_by_account(monkeypatch, tmp_path):
-    import engine_config_store
-    import strategy_config_store
-
-    monkeypatch.setenv("TSL_ENGINE_CONFIG_DB_PATH", str(tmp_path / "engines.sqlite3"))
-    monkeypatch.setenv("TSL_STRATEGY_CONFIG_DB_PATH", str(tmp_path / "strategies.sqlite3"))
-
-    with engine_config_store.account_scope("demo"), strategy_config_store.account_scope("demo"):
-        demo_engine = engine_config_store.get_config()
-        demo_strategy = strategy_config_store.get_config()
-        changed_engine = {"global": demo_engine["global"], "engines": {
-            key: dict(value) for key, value in demo_engine["engines"].items()}}
-        changed_engine["engines"]["kronos_mini"]["weight"] = 1.25
-        engine_config_store.save_config(changed_engine, demo_engine["revision"], "demo_test")
-        changed_strategy = {"global": demo_strategy["global"], "strategies": {
-            key: dict(value) for key, value in demo_strategy["strategies"].items()}}
-        changed_strategy["strategies"]["macd_roc_momentum"]["weight"] = 1.2
-        strategy_config_store.save_config(changed_strategy, demo_strategy["revision"], "demo_test")
-
-    with engine_config_store.account_scope("real"), strategy_config_store.account_scope("real"):
-        real_engine = engine_config_store.get_config()
-        real_strategy = strategy_config_store.get_config()
-        assert real_engine["engines"]["kronos_mini"]["weight"] == 1.0
-        assert real_strategy["strategies"]["macd_roc_momentum"]["weight"] == 1.0
-        assert real_engine["revision"] == 0
-        assert real_strategy["revision"] == 0
-
-    with engine_config_store.account_scope("demo"), strategy_config_store.account_scope("demo"):
-        assert engine_config_store.get_config()["engines"]["kronos_mini"]["weight"] == 1.25
-        assert strategy_config_store.get_config()["strategies"]["macd_roc_momentum"]["weight"] == 1.2
-
-
 def test_forward_forecast_evidence_is_account_attributed(monkeypatch, tmp_path):
     import forecast_monitor
 
@@ -181,109 +147,6 @@ def test_forward_forecast_evidence_is_account_attributed(monkeypatch, tmp_path):
     assert real["metrics"]["samples"] == 1
     assert demo["records"][0]["account_mode"] == "demo"
     assert real["records"][0]["account_mode"] == "real"
-
-
-def test_real_forward_engine_learning_never_consumes_demo_or_unknown_rows():
-    from engine_weight_learning import suggest_engine_weights
-    import engine_config_store
-
-    config = engine_config_store._defaults()
-    real_records = []
-    for index in range(30):
-        origin = 1.1
-        actual = 1.101 + index * 0.000001
-        real_records.append({"account_mode": "real", "symbol": "EURUSD", "timeframe": "5m",
-            "horizon_candles": 1, "model": "kronos_mini", "origin_close": origin,
-            "forecast_close": actual, "actual_close": actual})
-        real_records.append({"account_mode": "real", "symbol": "EURUSD", "timeframe": "5m",
-            "horizon_candles": 1, "model": "granite_ttm_r2", "origin_close": origin,
-            "forecast_close": actual + 0.01, "actual_close": actual})
-    real_only_proposed, real_only_suggestions = suggest_engine_weights(real_records, config, 30, "real")
-    assert any(item["action"].startswith("suggest_") for item in real_only_suggestions)
-    assert real_only_proposed["engines"]["kronos_mini"]["weight"] > 1.0
-
-    contaminants = []
-    for mode in ("demo", "unknown"):
-        for index in range(30):
-            actual = 1.101 + index * 0.000001
-            for model, forecast in (
-                ("kronos_mini", actual - 0.01),
-                ("granite_ttm_r2", actual + 0.000001),
-            ):
-                contaminants.append({
-                    "account_mode": mode, "symbol": "EURUSD", "timeframe": "5m",
-                    "horizon_candles": 1, "model": model, "origin_close": 1.1,
-                    "forecast_close": forecast, "actual_close": actual,
-                })
-
-    proposed, real_suggestions = suggest_engine_weights(
-        real_records + contaminants, config, 30, "real")
-    assert proposed == real_only_proposed
-    assert real_suggestions == real_only_suggestions
-
-    demo_proposed, demo_suggestions = suggest_engine_weights(
-        real_records + contaminants, config, 30, "demo")
-    assert len(demo_suggestions) == len(config["engines"])
-    assert any(item["action"].startswith("suggest_") for item in demo_suggestions)
-    assert demo_proposed != config
-    # Demo evidence can inform Demo proposals but cannot alter the Real proposal above.
-
-
-def test_learning_proposals_are_listed_separately_by_account(monkeypatch, tmp_path):
-    import learning_approval_store
-
-    monkeypatch.setenv("TSL_AI_LEARNING_DB_PATH", str(tmp_path / "learning.sqlite3"))
-    common = {
-        "strategy_revision": 0, "engine_revision": 0,
-        "strategy_config": {"global": {}, "strategies": {}},
-        "engine_config": {"global": {}, "engines": {}},
-    }
-    demo = learning_approval_store.create_proposal(**common,
-        evidence={"account_mode": "demo", "real_data_used": False}, account_mode="demo")
-    real = learning_approval_store.create_proposal(**common,
-        evidence={"account_mode": "real", "real_data_used": True}, account_mode="real")
-    assert [item["proposal_id"] for item in learning_approval_store.list_proposals(account_mode="demo")] == [demo["proposal_id"]]
-    assert [item["proposal_id"] for item in learning_approval_store.list_proposals(account_mode="real")] == [real["proposal_id"]]
-
-
-def test_strategy_forward_outcomes_are_account_isolated_and_not_trade_pnl(monkeypatch, tmp_path):
-    import time
-    import strategy_forward_monitor
-
-    monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
-    origin_ts = int(time.time()) - 5000
-    target_ts = origin_ts + 5 * 60 * 3
-    signals = {"strategy_signals": [
-        {"strategy": "ema_directional_efficiency_trend", "direction": "BUY",
-         "strength": 2, "enabled": True, "applicable": True}
-    ]}
-    origin = [{"timestamp": origin_ts, "open": 1.1, "high": 1.101,
-               "low": 1.099, "close": 1.1}]
-    for mode in ("demo", "real"):
-        result = strategy_forward_monitor.record_and_resolve(
-            account_mode=mode, symbol="EURUSD", timeframe="5m",
-            candles=origin, strategy_report=signals)
-        assert result["recorded"] == 1
-        duplicate = strategy_forward_monitor.record_and_resolve(
-            account_mode=mode, symbol="EURUSD", timeframe="5m",
-            candles=origin, strategy_report=signals)
-        assert duplicate["recorded"] == 0
-
-    later = origin + [{"timestamp": target_ts, "open": 1.1, "high": 1.103,
-                       "low": 1.1, "close": 1.102}]
-    for mode in ("demo", "real"):
-        strategy_forward_monitor.record_and_resolve(
-            account_mode=mode, symbol="EURUSD", timeframe="5m",
-            candles=later, strategy_report={"strategy_signals": []})
-    demo = strategy_forward_monitor.performance_report(account_mode="demo")
-    real = strategy_forward_monitor.performance_report(account_mode="real")
-    assert demo["resolved_samples"] == 1
-    assert real["resolved_samples"] == 1
-    assert demo["results"][0]["directional_accuracy_pct"] == 100.0
-    assert real["results"][0]["directional_accuracy_pct"] == 100.0
-    assert demo["basis"] == "forward_directional_accuracy_not_trade_pnl"
-
-
 def test_rearming_resumes_saved_scan_and_risk_progress(monkeypatch, tmp_path):
     import auto_live
     import main
@@ -314,45 +177,6 @@ def test_rearming_resumes_saved_scan_and_risk_progress(monkeypatch, tmp_path):
     assert changed_scope["last_candle_ts"] == "0"
     assert changed_scope["day"] == "2026-12-12"
     assert changed_scope["orders_sent"] == "2"
-
-
-
-def test_flat_forward_outcomes_do_not_inflate_directional_accuracy_or_sample_gate(monkeypatch, tmp_path):
-    import time
-    import strategy_forward_monitor
-
-    monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
-    origin_ts = int(time.time()) - 5000
-    origin = [{"timestamp": origin_ts, "open": 1.1, "high": 1.101,
-               "low": 1.099, "close": 1.1}]
-    signals = {"strategy_signals": [
-        {"strategy": "ema_directional_efficiency_trend", "direction": "BUY",
-         "enabled": True, "applicable": True},
-        {"strategy": "donchian_atr_breakout", "direction": "SELL",
-         "enabled": True, "applicable": True},
-    ]}
-    strategy_forward_monitor.record_and_resolve(
-        account_mode="real", symbol="EURUSD", timeframe="5m",
-        candles=origin, strategy_report=signals)
-    target_ts = origin_ts + 5 * 60 * 3
-    flat_target = [{"timestamp": target_ts, "open": 1.1, "high": 1.101,
-                    "low": 1.099, "close": 1.1}]
-    strategy_forward_monitor.record_and_resolve(
-        account_mode="real", symbol="EURUSD", timeframe="5m",
-        candles=flat_target, strategy_report={"strategy_signals": []})
-
-    report = strategy_forward_monitor.performance_report(account_mode="real", minimum_samples=1)
-    assert report["resolved_samples"] == 0
-    assert report["non_directional_samples"] == 2
-    assert report["pending_samples"] == 0
-    assert len(report["results"]) == len(strategy_forward_monitor.STRATEGIES)
-    assert {row["strategy_key"] for row in report["results"]} >= {
-        "ema_directional_efficiency_trend", "donchian_atr_breakout"
-    }
-    assert all(row["directional_accuracy_pct"] is None for row in report["results"])
-    assert all(not row["eligible_for_adjustment"] for row in report["results"])
-
-
 def test_api_account_switch_disarms_both_sessions_and_preserves_saved_progress(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
     import auto_live
@@ -502,60 +326,6 @@ def test_explicit_start_rearms_only_requested_account_inside_switch_lock(monkeyp
     assert auto_live.get_state("real")["armed"] == "1"
     assert auto_live.get_state("demo")["instrument"] == "EURUSD"
     assert auto_live.get_state("real")["instrument"] == "XAUUSD"
-
-
-
-def test_central_research_does_not_calibrate_partial_engine_ensemble(monkeypatch, tmp_path):
-    import central_ai_controller
-    import decision_fusion
-    import eight_engine_runtime
-    import engine_config_store
-    import exness_universe
-    import forecast_monitor
-    import strategy_config_store
-    import strategy_engine
-    import strategy_forward_monitor
-
-    monkeypatch.setenv("TSL_ENGINE_CONFIG_DB_PATH", str(tmp_path / "engines.sqlite3"))
-    monkeypatch.setenv("TSL_STRATEGY_CONFIG_DB_PATH", str(tmp_path / "strategies.sqlite3"))
-    incomplete = {
-        "complete": False,
-        "engines_expected": 7,
-        "engines_succeeded": 7,
-        "engines": [{"engine_id": "kronos_mini"}],
-        "failures": [{"engine_id": "tirex", "error": "memory_guard"}],
-        "research_direction": "WAIT",
-    }
-    monkeypatch.setattr(eight_engine_runtime, "run_eight_engine_ensemble",
-                        lambda *args, **kwargs: incomplete)
-    monkeypatch.setattr(strategy_engine, "evaluate_strategies",
-                        lambda *args, **kwargs: {"direction": "WAIT", "strategy_signals": []})
-    monkeypatch.setattr(decision_fusion, "fuse_research_decisions",
-                        lambda *args, **kwargs: {"direction": "BUY", "live_eligible": True, "blockers": []})
-    monkeypatch.setattr(exness_universe, "infer_category",
-                        lambda symbol: ("forex_candidate", "test"))
-    monkeypatch.setattr(strategy_forward_monitor, "record_and_resolve",
-                        lambda **kwargs: {"recorded": 0, "resolved": 0})
-    forecast_calls = []
-    monkeypatch.setattr(forecast_monitor, "record_engine_ensemble_forecasts",
-                        lambda **kwargs: forecast_calls.append(kwargs) or {"recorded": 1})
-
-    candles = [{"open": 1.1, "high": 1.11, "low": 1.09, "close": 1.1}
-               for _ in range(512)]
-    result = central_ai_controller.run_research_analysis(
-        symbol="EURUSD", timeframe="5m", candles=candles, account_mode="demo"
-    )
-
-    assert result["forward_calibration_journal"]["recorded"] == 0
-    assert result["forward_calibration_journal"]["reason"] == "incomplete_eight_engine_ensemble"
-    assert result["forward_calibration_journal"]["engines_succeeded"] == 7
-    assert result["consensus"]["direction"] == "WAIT"
-    assert result["consensus"]["live_eligible"] is False
-    assert "eight_engine_ensemble_incomplete" in result["consensus"]["blockers"]
-    assert forecast_calls == []
-
-
-
 def test_partial_legacy_migration_is_completed_without_overwriting_namespaced_values(monkeypatch, tmp_path):
     import sqlite3
     from contextlib import closing

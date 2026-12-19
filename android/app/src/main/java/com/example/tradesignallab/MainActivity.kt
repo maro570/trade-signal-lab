@@ -750,27 +750,6 @@ private fun TradeDashboard() {
     var statsLoadText by remember { mutableStateOf("لم يتم تحميل تقارير الأداء بعد.") }
     var statsLoading by remember { mutableStateOf(false) }
     var statsRefreshTrigger by remember { mutableIntStateOf(0) }
-    LaunchedEffect(activeScreen, baseUrl, adminToken, manualRefreshTrigger) {
-        if (activeScreen in setOf("notifications", "stats") && true) {
-            while (true) {
-                val pending = withContext(Dispatchers.IO) {
-                    runCatching {
-                        TradeApiClient.pendingLearningProposals(baseUrl, adminToken, liveAccountMode)
-                    }
-                }
-                pending.onSuccess {
-                    learningProposalItems = it.optJSONArray("items") ?: JSONArray()
-                    learningProposalStatus = if (learningProposalItems.length() > 0)
-                        "توجد ${learningProposalItems.length()} موافقة تعلم بانتظار قرارك."
-                    else "لا توجد موافقات تعلم معلقة حالياً."
-                }.onFailure {
-                    learningProposalStatus = "تعذر تحديث الموافقات: ${it.message ?: "خطأ اتصال"}"
-                }
-                delay(RequestPacing.FOREGROUND_STATUS_POLL_MS)
-            }
-        }
-    }
-
     LaunchedEffect(liveAccountMode, liveArmed, serverConnected) {
         prefs.edit()
             .putString("live_account_mode", liveAccountMode)
@@ -903,82 +882,21 @@ private fun TradeDashboard() {
                 runCatching {
                     TradeApiClient.setApiToken(backendApiToken)
                     val forecast = TradeApiClient.forecastPerformance(baseUrl, liveAccountMode)
-                    val runtime = TradeApiClient.modelRuntimeStatus(baseUrl)
                     val providers = TradeApiClient.aiProviderStatus(baseUrl)
-                    var strategies: JSONArray? = null
                     var events: JSONArray? = null
-                    var controls: JSONObject? = null
-                    var controlHistory = JSONArray()
-                    var engines: JSONObject? = null
-                    var engineHistory = JSONArray()
-                    var optimization: JSONObject? = null
-                    var realHistory: JSONObject? = null
-                    var researchBundle: JSONObject? = null
-                    var centralController: JSONObject? = null
-                    if (true) {
-                        runCatching { TradeApiClient.aiSupervisorStrategyFamilyPerformance(baseUrl, adminToken) }
-                            .onSuccess { strategies = it.optJSONArray("results") ?: JSONArray() }
-                        runCatching { TradeApiClient.aiSupervisorEvents(baseUrl, adminToken, "system", 100) }
-                            .onSuccess { events = it.optJSONArray("items") ?: JSONArray() }
-                        runCatching { TradeApiClient.getStrategyConfig(baseUrl, adminToken, liveAccountMode) }
-                            .onSuccess { controls = it }
-                        runCatching { TradeApiClient.getStrategyConfigHistory(baseUrl, adminToken, liveAccountMode) }
-                            .onSuccess { controlHistory = it.optJSONArray("items") ?: JSONArray() }
-                        runCatching { TradeApiClient.getEngineConfig(baseUrl, adminToken, liveAccountMode) }
-                            .onSuccess { engines = it }
-                        runCatching { TradeApiClient.getEngineConfigHistory(baseUrl, adminToken, liveAccountMode) }
-                            .onSuccess { engineHistory = it.optJSONArray("items") ?: JSONArray() }
-                        runCatching { TradeApiClient.getDemoOptimizationProposals(baseUrl, adminToken, liveAccountMode) }
-                            .onSuccess { optimization = it }
-                        runCatching { TradeApiClient.centralAiControllerStatus(baseUrl, adminToken, liveAccountMode) }
-                            .onSuccess { centralController = it }
-                        runCatching { TradeApiClient.pendingLearningProposals(baseUrl, adminToken, liveAccountMode) }
-                            .onSuccess { learningProposalItems = it.optJSONArray("items") ?: JSONArray() }
-                            .onFailure { learningProposalStatus = "تعذر تحميل مقترحات الحساب: ${it.message}" }
-                        runCatching { TradeApiClient.realHistoryStatus(baseUrl, adminToken) }
-                            .onSuccess { realHistory = it }
-                            .onFailure { realHistoryStatusText = "تعذر تحميل سجل الحساب الحقيقي: ${it.message}" }
-                        runCatching { TradeApiClient.latestResearchEvidence(baseUrl, adminToken, liveAccountMode) }
-                            .onSuccess { researchBundle = it }
-                    }
-                    arrayOf(forecast, runtime, providers, strategies, events, controls, controlHistory, engines, engineHistory, optimization, realHistory, researchBundle, centralController)
+                    runCatching { TradeApiClient.aiSupervisorEvents(baseUrl, adminToken, "system", 100) }
+                        .onSuccess { events = it.optJSONArray("items") ?: JSONArray() }
+                    Triple(forecast, providers, events)
                 }
             }
             result.onSuccess { values ->
-                statsForecast = values[0] as JSONObject
-                statsRuntime = values[1] as JSONObject
-                statsProviders = values[2] as JSONObject
-                statsStrategies = values[3] as? JSONArray
-                statsAiEvents = values[4] as? JSONArray
-                strategyConfig = values[5] as? JSONObject
-                strategyConfigHistory = values[6] as? JSONArray ?: JSONArray()
-                strategyConfigStatus = if (strategyConfig != null) "تم تحميل الإعدادات المحفوظة • الإصدار ${strategyConfig?.optInt("revision", 0)}" else "تعذر تحميل إعدادات الاستراتيجيات؛ الخادم رفض الطلب أو مش متاح."
-                engineConfig = values[7] as? JSONObject
-                engineConfigHistory = values[8] as? JSONArray ?: JSONArray()
-                engineConfigStatus = if (engineConfig != null) "تم تحميل إعدادات المحركات • الإصدار ${engineConfig?.optInt("revision", 0)}" else "تعذر تحميل إعدادات المحركات؛ الخادم رفض الطلب أو مش متاح."
-                demoOptimization = values[9] as? JSONObject
-                realHistorySnapshot = values[10] as? JSONObject
-                researchEvidence = values[11] as? JSONObject
-                centralControllerStatus = values[12] as? JSONObject
-                realHistorySnapshot?.let { snapshot ->
-                    realHistoryStatusText = when (snapshot.optString("status")) {
-                        "skipped_no_real_profile" -> "الحساب الحقيقي غير مربوط بعد."
-                        "blocked_gateway_update_required" -> "عنوان بوابة Exness غير محفوظ أو غير صالح لهذا الحساب. أضِفه من إعدادات الخادم."
-                        "disabled" -> "مزامنة سجل الحساب الحقيقي معطلة من إعدادات الخادم."
-                        else -> "تم تحميل حالة سجل الحساب الحقيقي المنفصل؛ المزامنة للقراءة فقط."
-                    }
-                }
-                demoOptimizationStatus = if (demoOptimization != null) "مقترحات تحسين منفصلة للحساب المحدد • لا تغييرات تلقائية" else "لا توجد بيانات كافية أو تعذر تحميل الاقتراحات."
-                statsLoadText = if (adminToken.isBlank()) {
-                    "تم تحميل أداء المحركات ومزودي AI. نتائج الاستراتيجيات وسجل مراجعات AI بتظهر لو الخادم سمح بالمسار."
-                } else {
-                    "تم تحديث تقارير الأداء • ${java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())}"
-                }
+                statsForecast = values.first
+                statsProviders = values.second
+                statsAiEvents = values.third
+                statsLoadText = "تم تحديث تقارير الأداء · " + java.text.SimpleDateFormat(
+                    "HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
             }.onFailure { error ->
                 statsLoadText = "تعذر تحميل بعض تقارير الأداء: ${error.message ?: "خطأ اتصال"}"
-                strategyConfigStatus = if (strategyConfig != null) "تعذر التحديث؛ المعروض آخر إعدادات تم تحميلها ضمن نفس اتصال الخادم والحساب." else "تعذر تحميل إعدادات الحساب المحدد؛ لا توجد إعدادات معروضة."
-                engineConfigStatus = "تعذر تحديث إعدادات المحركات؛ أعد المحاولة عند عودة الاتصال."
-                demoOptimizationStatus = "تعذر تحديث مقترحات الحساب؛ أعد المحاولة عند عودة الاتصال."
             }
             statsLoading = false
         }
@@ -995,24 +913,9 @@ private fun TradeDashboard() {
             if (activeScreen == "ai" && true) localAiStatusLoading = true
             val dashboardData = withContext(Dispatchers.IO) {
                 TradeApiClient.setApiToken(backendApiToken)
-                Triple(
-                    runCatching { TradeApiClient.modelRuntimeStatus(baseUrl) }.getOrNull(),
-                    runCatching { TradeApiClient.aiProviderStatus(baseUrl) }.getOrNull(),
-                    if (true) runCatching {
-                        TradeApiClient.getStrategyConfig(baseUrl, adminToken, liveAccountMode)
-                    }.getOrNull() else null
-                )
+                runCatching { TradeApiClient.aiProviderStatus(baseUrl) }.getOrNull()
             }
-            dashboardData.first?.let { statsRuntime = it }
-            dashboardData.second?.let { statsProviders = it }
-            if (true) {
-                dashboardData.third?.let {
-                    strategyConfig = it
-                    strategyConfigStatus = "تم تحميل إعدادات الحساب المحدد • الإصدار ${it.optInt("revision", 0)}"
-                } ?: run {
-                    strategyConfigStatus = "تعذر تحميل إعدادات الحساب المحدد؛ لم يتم عرض إعدادات الحساب السابق."
-                }
-            }
+            dashboardData?.let { statsProviders = it }
             if (activeScreen == "ai" && true) {
                 try {
                     localAiRuntimeStatus = withContext(Dispatchers.IO) {
@@ -1620,8 +1523,8 @@ private fun TradeDashboard() {
                     analysisNote = analysisHistoryStatus,
                     closedItems = brokerDealItems,
                     performanceNote = statsLoadText,
-                    strategyFamilies = familyRows(strategyConfig),
-                    engines = engineRows(engineConfig),
+                    strategyFamilies = emptyList(),
+                    engines = emptyList(),
                     readiness = null,
                     readinessNote = "مفيش درجة جاهزية من الخادم لسه · الخادم بيبعت الدرجة لما فحوص الجاهزية تخلص",
                     onSelectMode = { selectAccountMode(it) },

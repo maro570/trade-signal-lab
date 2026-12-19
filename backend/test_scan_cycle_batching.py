@@ -104,7 +104,7 @@ def test_a_cycle_that_found_no_new_candle_does_not_overwrite_the_measurement():
     assert "worked: bool = False" in source
     assert "if worked:" in source
     assert "advance=bool(scan_context), worked=True" in source
-    assert "eight_engine_ensemble_incomplete:" in source and "worked=True" in source
+    assert "engine_pass_failed:" in source and "worked=True" in source
     assert "no_new_closed_candle_for_scanned_market" in source
 
 

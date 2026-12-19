@@ -30,14 +30,6 @@ def test_indicator_snapshot_calculates_catalog_values():
     assert values["Donchian_upper"] is not None
     assert values["Moon_Phase"] is None
     assert values["Volume_latest"] is None
-
-
-def test_research_methods_are_transparent():
-    from main import research_methods
-    r = research_methods()
-    assert r["execution"] == "analysis_only"
-    assert "guaranteed-profit strategy" in r["not_implemented_or_not_claimed"]
-
 def test_candle_rejects_non_finite_prices_and_invalid_geometry():
     import pytest
     from pydantic import ValidationError
@@ -441,18 +433,6 @@ def test_automatic_ai_gate_blocks_neutral_opposing_or_high_risk_reviews():
     assert _ai_review_blocks_direction("PUT", {"bias": "bearish", "risk_level": "high", "red_flags": []})
     assert _ai_review_blocks_direction("CALL", {"bias": "bullish", "risk_level": "low", "red_flags": ["volatility"]})
     assert not _ai_review_blocks_direction("SELL", {"bias": "bearish", "risk_level": "medium", "red_flags": []})
-
-
-def test_engine_info_reports_current_release_and_modes():
-    from main import engine_info
-    info = engine_info()
-    assert info["version"] == API_VERSION
-    assert info["timeframes"] == ["1m", "5m", "15m", "1h"]
-    assert info["modes"] == ["forex"]
-
-
-
-
 def test_deployment_status_is_safe_and_reports_free_tier_limits():
     response = TestClient(main.app).get("/deployment/status")
     assert response.status_code == 200
@@ -466,20 +446,6 @@ def test_deployment_status_is_safe_and_reports_free_tier_limits():
     serialized = response.text.lower()
     assert "api_key" not in serialized
     assert "secret" not in serialized
-
-
-def test_api_security_authentication_is_enforced_when_enabled(monkeypatch):
-    from fastapi.testclient import TestClient
-    from main import app
-    monkeypatch.setenv("TSL_REQUIRE_AUTH", "true")
-    monkeypatch.setenv("TSL_API_TOKEN", "a" * 40)
-    client = TestClient(app)
-    assert client.get("/health").status_code == 200  # health probe is intentionally public
-    assert client.get("/engine/info").status_code == 401
-    assert client.get("/engine/info", headers={"Authorization": "Bearer " + "a" * 40}).status_code == 200
-    assert client.get("/engine/info", headers={"X-API-Key": "wrong"}).status_code == 401
-
-
 def test_api_security_fails_closed_if_token_missing(monkeypatch):
     from fastapi.testclient import TestClient
     from main import app
@@ -600,121 +566,6 @@ def test_vision_dependencies_are_installed_in_container_image():
     from pathlib import Path
     dockerfile = Path(__file__).with_name("Dockerfile").read_text(encoding="utf-8")
     assert "requirements-vision.txt" in dockerfile
-
-
-def test_chronos2_adapter_formats_quantile_forecast_without_downloading(monkeypatch):
-    import sys, types
-    import torch
-    import chronos2_research
-    class FakePipeline:
-        def predict_quantiles(self, inputs, prediction_length, quantile_levels):
-            assert len(inputs) == 1
-            assert inputs[0].numel() == 70
-            assert prediction_length == 2
-            assert quantile_levels == [0.1, 0.5, 0.9]
-            # Chronos-2 returns one (variates, horizon, quantiles) tensor per input.
-            quantiles = [torch.tensor([[[100.0, 101.0, 102.0],
-                                        [100.5, 102.0, 103.5]]])]
-            means = [torch.tensor([[101.0, 102.0]])]
-            return quantiles, means
-    fake_module = types.SimpleNamespace(Chronos2Pipeline=types.SimpleNamespace(
-        from_pretrained=lambda *args, **kwargs: FakePipeline()))
-    monkeypatch.setitem(sys.modules, "chronos", fake_module)
-    monkeypatch.setattr(chronos2_research, "_PIPELINE", None)
-    candles=[]; price=100.0
-    for i in range(70):
-        candles.append(Candle(timestamp=1710000000+i*60, open=price, high=price+1,
-                              low=price-1, close=price))
-    result=chronos2_research.run_chronos2_forecast(candles, "1m", 2)
-    assert result["model"] == "amazon/chronos-2"
-    assert result["forecast"][1]["median"] == 102.0
-    assert result["forecast_bias"] == "up"
-    assert result["execution"] == "research_only_no_broker_orders"
-
-
-def test_chronos2_adapter_rejects_short_history():
-    import pytest
-    from chronos2_research import run_chronos2_forecast
-    with pytest.raises(ValueError, match="at least 64"):
-        run_chronos2_forecast([], "1m", 2)
-
-
-def test_ttm_adapter_uses_lazy_pretrained_model_and_inverse_scales(monkeypatch):
-    import sys, types
-    import torch
-    import ttm_research
-
-    class FakeModel:
-        config = object()
-        def to(self, device):
-            return self
-        def eval(self):
-            return self
-        def __call__(self, past_values, past_observed_mask, return_dict=True):
-            assert tuple(past_values.shape) == (1, 512, 1)
-            assert bool(past_observed_mask.all())
-            return types.SimpleNamespace(prediction_outputs=torch.zeros((1, 96, 1)))
-
-    fake_root = types.ModuleType("tsfm_public")
-    fake_toolkit = types.ModuleType("tsfm_public.toolkit")
-    fake_get_model = types.ModuleType("tsfm_public.toolkit.get_model")
-    fake_get_model.get_model = lambda **kwargs: FakeModel()
-    fake_root.__path__ = []
-    fake_toolkit.__path__ = []
-    monkeypatch.setitem(sys.modules, "tsfm_public", fake_root)
-    monkeypatch.setitem(sys.modules, "tsfm_public.toolkit", fake_toolkit)
-    monkeypatch.setitem(sys.modules, "tsfm_public.toolkit.get_model", fake_get_model)
-    monkeypatch.setattr(ttm_research, "_MODEL", None)
-    candles=[]; price=100.0
-    for i in range(512):
-        previous=price
-        price += 0.05 + (i % 3) * 0.01
-        candles.append(Candle(timestamp=1710000000+i*60, open=previous,
-            high=max(previous,price)+0.02, low=min(previous,price)-0.02, close=price))
-    result=ttm_research.run_ttm_forecast(candles, "1m", 3)
-    assert result["model"] == "ibm-granite/granite-timeseries-ttm-r2"
-    assert len(result["forecast"]) == 3
-    assert abs(result["forecast"][0]["forecast_close"] - sum(c.close for c in candles)/512) < 1e-6
-    assert result["execution"] == "research_only_no_broker_orders"
-
-
-def test_ttm_adapter_rejects_short_or_constant_history():
-    import pytest
-    from ttm_research import run_ttm_forecast
-    with pytest.raises(ValueError, match="at least 512"):
-        run_ttm_forecast([], "1m", 3)
-    flat=[Candle(open=10,high=10,low=10,close=10) for _ in range(512)]
-    with pytest.raises(ValueError, match="non-constant"):
-        run_ttm_forecast(flat, "1m", 3)
-
-
-def test_ttm_api_returns_503_when_optional_dependency_missing(monkeypatch):
-    import sys
-    from fastapi.testclient import TestClient
-    import main
-    monkeypatch.delitem(sys.modules, "tsfm_public", raising=False)
-    candles=[]; price=100.0
-    for i in range(512):
-        previous=price; price += 0.01
-        candles.append({"timestamp":1710000000+i*60,"open":previous,
-            "high":price+0.01,"low":previous-0.01,"close":price})
-    response=TestClient(main.app).post("/research/ttm-forecast", json={
-        "symbol":"TEST","timeframe":"1m","mode":"forex","candles":candles})
-    assert response.status_code == 503
-    assert "requirements-ml-ttm.txt" in response.json()["detail"]
-
-
-def test_model_registry_distinguishes_patchtst_and_timesfm_checkpoint_licenses():
-    from model_registry import model_registry
-    report = model_registry()
-    items = {item["id"]: item for item in report["components"]}
-    assert items["granite_patchtst_fm_r2"]["status"] == "research_catalog_only"
-    assert "OpenMDW-1.0" in items["granite_patchtst_fm_r2"]["license"]
-    assert items["timesfm"]["status"] == "adapter_integrated_weights_unverified"
-    assert "2.5" in items["timesfm"]["license"] and "3.0" in items["timesfm"]["license"]
-
-
-
 def test_groq_and_cloudflare_review_adapters_use_server_credentials_and_collect_usage(monkeypatch):
     import asyncio
     import ai_advisors
@@ -843,21 +694,3 @@ def test_ai_review_uses_one_provider_when_primary_agrees_and_risk_is_low(monkeyp
     assert len(result["ai_reviews"]) == 1
     assert result["ai_provider_routing"]["escalation_reason"] is None
     assert result["ai_consensus"]["advisory_stop"] is False
-
-
-def test_strategy_and_engine_config_edits_require_admin_and_valid_payload(monkeypatch):
-    from fastapi.testclient import TestClient
-    from main import app
-
-    monkeypatch.setenv("APP_CONFIG_TOKEN", "approval-gate-token-" + "x" * 32)
-    headers = {"X-Admin-Token": "approval-gate-token-" + "x" * 32}
-    client = TestClient(app)
-
-    assert client.put("/research/strategy-config", json={}).status_code == 403
-    assert client.put("/research/engine-config", json={}).status_code == 403
-    strategy = client.put("/research/strategy-config", headers=headers, json={})
-    engines = client.put("/research/engine-config", headers=headers, json={})
-    assert strategy.status_code == 422
-    assert engines.status_code == 422
-    assert "strategy_config_requires_global_strategies" in strategy.text
-    assert "engine_config_requires_global_engines" in engines.text

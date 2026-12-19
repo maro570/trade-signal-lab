@@ -19,7 +19,7 @@ from timeframe_catalog import TIMEFRAME_SECONDS, TIMEFRAMES
 
 SCHEMA_VERSION = 1
 
-# Minimum closed-candle window the eight-engine ensemble requires.
+# Minimum closed-candle window the engine requires.
 MINIMUM_ENGINE_CANDLES = 512
 
 # Where each value the app needs comes from. The app renders this block in the
@@ -58,10 +58,6 @@ DELEGATION_EXCLUDED_ROUTES = (
     "POST /ai/configure",
     "POST /ai/supervisor/workflows/{run_id}/approval",
     "POST /ai/supervisor/optimization/decision",
-    "PUT /research/engine-config",
-    "POST /research/engine-config/rollback",
-    "PUT /research/strategy-config",
-    "POST /research/strategy-config/rollback",
 )
 
 
@@ -124,7 +120,6 @@ def build_app_config(
     *,
     profiles: Mapping[str, Any] | None = None,
     engines: Iterable[str] | None = None,
-    strategies: Iterable[str] | None = None,
     providers: Iterable[str] | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
@@ -145,7 +140,6 @@ def build_app_config(
         },
         "research": {
             "engines": [str(name) for name in (engines or [])],
-            "strategies": [str(name) for name in (strategies or [])],
         },
         "accounts": _account_block(profiles),
         "ai": {"providers": _provider_block(providers)},

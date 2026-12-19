@@ -53,14 +53,14 @@ def _client():
 def test_admin_route_rejects_a_missing_token_when_delegation_is_off(monkeypatch):
     monkeypatch.setenv("TSL_ADMIN_TOKEN", ADMIN)
     monkeypatch.delenv("TSL_APP_DELEGATED_ADMIN", raising=False)
-    response = _client().get("/research/engine-config")
+    response = _client().get("/ai/supervisor/events")
     assert response.status_code in {401, 403}
 
 
 def test_admin_route_accepts_app_key_when_delegation_is_on(monkeypatch):
     monkeypatch.setenv("TSL_ADMIN_TOKEN", ADMIN)
     monkeypatch.setenv("TSL_APP_DELEGATED_ADMIN", "true")
-    response = _client().get("/research/engine-config")
+    response = _client().get("/ai/supervisor/events")
     assert response.status_code == 200
 
 
@@ -69,11 +69,6 @@ EXCLUDED_ROUTES = (
     ("post", "/exness/accounts/demo/configure", {}),
     ("post", "/ai/configure", {}),
     ("post", "/ai/supervisor/workflows/run-1/approval", {}),
-    ("post", "/ai/supervisor/optimization/decision", {"proposal_id": "p" * 32, "confirm": True}),
-    ("put", "/research/engine-config", {}),
-    ("post", "/research/engine-config/rollback", {}),
-    ("put", "/research/strategy-config", {}),
-    ("post", "/research/strategy-config/rollback", {}),
 )
 
 
@@ -100,7 +95,3 @@ def test_capabilities_name_the_excluded_routes(monkeypatch):
     excludes = capabilities["server_admin_delegation_excludes"]
     assert "POST /exness/api/configure" in excludes
     assert "POST /ai/configure" in excludes
-    assert "PUT /research/engine-config" in excludes
-    assert "PUT /research/strategy-config" in excludes
-    assert "POST /research/engine-config/rollback" in excludes
-    assert "POST /research/strategy-config/rollback" in excludes
