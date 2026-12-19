@@ -5035,6 +5035,7 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
                                        req.scan_all_assets, scan_total=scan_total)
     with auto_live.active_account_cycle():
         _select_auto_live_account_for_start(req.account_mode)
+        _clear_user_stopped(req.account_mode)
         auto_live.set_state(armed="1", research_only="0", account_mode=req.account_mode,
                             instrument=req.instrument.upper(), timeframe=req.timeframe,
                             min_score=req.min_score, position_value=req.position_value,
@@ -5255,8 +5256,9 @@ def _exness_live_auto_reject_locked(req: AutoLiveCandidateDecision):
 @app.post("/exness/live/auto/stop")
 def exness_live_auto_stop():
     """Kill switch for the selected account; serialized against account switching."""
-    with auto_live.active_account_cycle():
+    with auto_live.active_account_cycle() as mode:
         auto_live.halt("stopped_by_user")
+        _mark_user_stopped(mode)
     return exness_live_auto_status()
 
 
@@ -5438,6 +5440,125 @@ def _fail_closed_after_backend_restart() -> None:
         with auto_live.account_scope(mode):
             auto_live.halt("backend_restart_requires_manual_rearm")
             auto_live.set_state(pending_candidate="", pending_expires_at="0", pending_candidate_id="")
+
+
+def _user_stop_marker_path(mode: str) -> str:
+    """Where a deliberate stop is remembered across restarts.
+
+    The restart handler rewrites halted_reason for every account, so the reason alone
+    cannot tell "the host slept and restarted" from "he pressed stop and then it
+    restarted". This file is the difference, and only an explicit start clears it.
+    """
+    data_dir = os.getenv("TSL_DATA_DIR", "/app/data").strip() or "/app/data"
+    safe = "demo" if mode == "demo" else "real"
+    return os.path.join(data_dir, f"auto_live_{safe}_stopped_by_user")
+
+
+def _mark_user_stopped(mode: str) -> None:
+    if mode not in {"demo", "real"}:
+        return
+    try:
+        path = _user_stop_marker_path(mode)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(datetime.now(timezone.utc).isoformat())
+    except OSError:
+        logging.warning("Could not record the user stop marker for %s", mode)
+
+
+def _clear_user_stopped(mode: str) -> None:
+    if mode not in {"demo", "real"}:
+        return
+    try:
+        os.remove(_user_stop_marker_path(mode))
+    except FileNotFoundError:
+        pass
+    except OSError:
+        logging.warning("Could not clear the user stop marker for %s", mode)
+
+
+def _user_stopped(mode: str) -> bool:
+    return os.path.exists(_user_stop_marker_path(mode))
+
+
+def _demo_autoresume_after_restart() -> dict:
+    """Re-arm the demo book after a restart, and only ever the demo book.
+
+    There is no account parameter here on purpose: this function cannot be asked to
+    arm real, because it never reads a mode from a request, a setting or a caller.
+    It re-arms the demo namespace or it returns without doing anything.
+
+    Four independent conditions must hold, and the last two are facts rather than
+    configuration:
+      1. the stored state says the last session was the demo book;
+      2. the restart handler is the reason it is disarmed, and he did not stop it;
+      3. every demo execution gate is open (the same gates the start route checks);
+      4. the broker itself says the demo profile is a trial account (is_demo true).
+
+    Condition 4 is what makes a real account unreachable from here: a real profile
+    returns is_demo false, so the only way this could arm a real account is if the
+    broker called a funded account a demo one.
+    """
+    outcome = {"resumed": False, "reason": ""}
+    if os.getenv("LIVE_AUTO_DEMO_AUTORESUME", "true").strip().lower() != "true":
+        outcome["reason"] = "autoresume_disabled"
+        return outcome
+    if auto_live.active_account() != "demo":
+        outcome["reason"] = "active_account_not_demo"
+        return outcome
+    state = auto_live.get_state("demo")
+    if state.get("account_mode") != "demo":
+        outcome["reason"] = "stored_mode_not_demo"
+        return outcome
+    if state.get("armed") == "1":
+        outcome["reason"] = "already_armed"
+        return outcome
+    if state.get("halted_reason") != "backend_restart_requires_manual_rearm":
+        outcome["reason"] = "halted_by_something_else:" + str(state.get("halted_reason", ""))[:80]
+        return outcome
+    if _user_stopped("demo"):
+        outcome["reason"] = "stopped_by_user"
+        return outcome
+    if not exness_profile_status().get("demo", {}).get("configured", False):
+        outcome["reason"] = "demo_profile_not_configured"
+        return outcome
+    blocked = _auto_live_flags("demo")
+    if blocked:
+        outcome["reason"] = "demo_gates_closed:" + str(blocked)[:120]
+        return outcome
+    try:
+        client = ExnessReadOnlyClient.from_profile("demo")
+        account = client.read_account()
+    except Exception as exc:
+        outcome["reason"] = "broker_read_failed:" + type(exc).__name__
+        return outcome
+    if not isinstance(account, dict) or account.get("is_demo") is not True:
+        outcome["reason"] = "broker_says_not_demo"
+        return outcome
+    instrument = str(state.get("instrument", "EURUSD") or "EURUSD").upper()
+    timeframe = str(state.get("timeframe", "5m") or "5m")
+    scan_all = state.get("scan_all", "0") == "1"
+    try:
+        scan_total = int(state.get("scan_total", "0") or 0)
+    except (TypeError, ValueError):
+        scan_total = 0
+    resume = _auto_live_resume_fields("demo", instrument, timeframe, scan_all,
+                                      scan_total=scan_total or None)
+    with auto_live.active_account_cycle():
+        _select_auto_live_account_for_start("demo")
+        auto_live.set_state(armed="1", research_only="0", account_mode="demo",
+                            instrument=instrument, timeframe=timeframe,
+                            min_score=int(state.get("min_score", "90") or 90),
+                            position_value=str(state.get("position_value", "5000.00")),
+                            ai_provider=str(state.get("ai_provider", "")),
+                            failures=0, halted_reason="",
+                            scan_all="1" if scan_all else "0",
+                            require_trade_approval=state.get("require_trade_approval", "1"),
+                            **resume)
+    outcome["resumed"] = True
+    outcome["reason"] = "armed_demo_after_restart"
+    logging.warning("Demo auto-resume armed the demo book after a restart (broker is_demo verified)")
+    return outcome
 
 
 
@@ -5966,8 +6087,14 @@ async def _ai_supervisor_stop_loop():
 
 @app.on_event("startup")
 async def _auto_live_start_loop():
-    # Persisted armed state must never silently resume broker execution.
+    # Persisted armed state must never silently resume broker execution, except for the
+    # demo book, which re-arms itself after a host restart once the broker confirms it is
+    # a trial account. See _demo_autoresume_after_restart: it has no way to name real.
     _fail_closed_after_backend_restart()
+    try:
+        await asyncio.to_thread(_demo_autoresume_after_restart)
+    except Exception:
+        logging.exception("Demo auto-resume failed; the book stays disarmed")
     # Apply additive forecast-journal migrations before any read-only learning
     # status tool can inspect the store. Failure remains fail-closed for learning.
     try:
