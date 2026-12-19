@@ -12,6 +12,7 @@ high, and float32 volume. Prices are stored as integers scaled by 10**digits.
 from __future__ import annotations
 
 import datetime as dt
+import json
 import lzma
 import os
 import struct
@@ -156,4 +157,89 @@ def aggregate(path: str, timeframe_minutes: int = 60) -> list[dict]:
                 bar["volume"] += float(volume)
     if bar is not None:
         bars.append(bar)
+    return bars
+
+
+# --- hourly candles ---------------------------------------------------------------
+# The per-day minute files above are the fallback. Dukascopy also serves 30,000 hourly
+# candles in one JSON response, which is the same bid data at the resolution this
+# experiment trades, without the request burst that gets the minute endpoint throttled.
+
+HOURLY_ENDPOINT = ("https://freeserv.dukascopy.com/2.0/index.php?path=chart%2Fjson3"
+                   "&instrument={instrument}&offer_side=B&interval=1HOUR&splits=false"
+                   "&stocks=false&time_direction=P&timestamp={timestamp}&jsonp=_callbacks____")
+
+
+def _hourly_url(symbol: str, moment_ms: int) -> str:
+    instrument = f"{symbol[:3]}%2F{symbol[3:]}"
+    return HOURLY_ENDPOINT.format(instrument=instrument, timestamp=moment_ms)
+
+
+def _parse_hourly(text: str) -> list[list[float]]:
+    body = text[text.index("(") + 1:text.rindex(")")]
+    rows = json.loads(body)
+    if not isinstance(rows, list):
+        return []
+    return rows
+
+
+def fetch_hourly(symbol: str, start: dt.date, end: dt.date, cache_dir: str) -> str:
+    """One request per symbol: hourly bid candles for the whole range, cached as CSV."""
+    os.makedirs(cache_dir, exist_ok=True)
+    path = os.path.join(cache_dir, f"{symbol}_1h.csv")
+    if os.path.exists(path) and os.path.getsize(path) > 0:
+        return path
+    moment = int(dt.datetime(end.year, end.month, end.day, tzinfo=dt.timezone.utc).timestamp() * 1000)
+    url = _hourly_url(symbol, moment)
+    for attempt in range(5):
+        try:
+            request = urllib.request.Request(url, headers={**HEADERS, "Referer": "https://www.dukascopy.com/"})
+            with urllib.request.urlopen(request, timeout=60) as response:
+                text = response.read().decode("utf-8", "replace")
+            break
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if attempt == 4:
+                raise
+            time.sleep(3.0 * (attempt + 1))
+    rows = _parse_hourly(text)
+    first = dt.datetime(start.year, start.month, start.day, tzinfo=dt.timezone.utc).timestamp() * 1000
+    # one response holds 30,000 bars; page further back when the range needs it
+    for _ in range(3):
+        oldest = min(row[0] for row in rows) if rows else None
+        if oldest is None or oldest <= first:
+            break
+        url = _hourly_url(symbol, int(oldest) - 1)
+        try:
+            request = urllib.request.Request(url, headers={**HEADERS, "Referer": "https://www.dukascopy.com/"})
+            with urllib.request.urlopen(request, timeout=60) as response:
+                rows.extend(_parse_hourly(response.read().decode("utf-8", "replace")))
+        except (urllib.error.URLError, TimeoutError, ConnectionError, ValueError):
+            break
+    last = moment
+    kept = [row for row in rows if first <= row[0] <= last]
+    kept.sort(key=lambda row: row[0])
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        handle.write("timestamp,open,high,low,close,volume\n")
+        for stamp, o, h, low, c, volume in kept:
+            moment_dt = dt.datetime.fromtimestamp(stamp / 1000, tz=dt.timezone.utc)
+            handle.write(f"{moment_dt:%Y-%m-%dT%H:%M:%S},{o:.6f},{h:.6f},{low:.6f},{c:.6f},{volume:.4f}\n")
+    os.replace(tmp, path)
+    return path
+
+
+def load_hourly(path: str) -> list[dict]:
+    """Read a cached hourly CSV into the bar shape the rule engine and simulator use."""
+    bars: list[dict] = []
+    with open(path, encoding="utf-8") as handle:
+        next(handle)
+        for line in handle:
+            stamp_text, o, h, low, c, volume = line.rstrip("\n").split(",")
+            stamp = dt.datetime.strptime(stamp_text, "%Y-%m-%dT%H:%M:%S").replace(tzinfo=dt.timezone.utc)
+            bars.append({
+                "timestamp": int(stamp.timestamp()),
+                "start": stamp.isoformat(),
+                "open": float(o), "high": float(h), "low": float(low),
+                "close": float(c), "volume": float(volume),
+            })
     return bars

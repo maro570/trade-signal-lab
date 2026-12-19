@@ -117,12 +117,16 @@ def stage_fetch(config: dict) -> dict:
     end = dt.date.fromisoformat(config["period"]["end"])
     out = {"symbols": {}, "calendar": None}
     for symbol in config["symbols"]:
-        out["symbols"][symbol] = prices.fetch_symbol(symbol, start, end, CACHE)
+        out["symbols"][symbol] = prices.fetch_hourly(symbol, start, end, CACHE)
     out["calendar"] = calendar_source.fetch(start, end, CACHE)
     return out
 
 
 def load_bars(config: dict, symbol: str) -> list[dict]:
+    """Hourly bars from the cached Dukascopy response; minute files are the fallback."""
+    hourly = os.path.join(CACHE, f"{symbol}_1h.csv")
+    if os.path.exists(hourly):
+        return prices.load_hourly(hourly)
     start = dt.date.fromisoformat(config["period"]["start"])
     end = dt.date.fromisoformat(config["period"]["end"])
     paths = [os.path.join(CACHE, f"{symbol}_{year}_min1.csv")
