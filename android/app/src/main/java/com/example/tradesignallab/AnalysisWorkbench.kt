@@ -346,6 +346,14 @@ private fun AnalysisProgressRail(stageIndex: Int, busy: Boolean, failed: Boolean
         }
     }
 }
+private fun gateLabel(name: String): String = when (name) {
+    "daily_trend" -> "الاتجاه اليومي"
+    "volatility_tail" -> "تطرف التقلب"
+    "spread" -> "السبريد"
+    "rollover" -> "ساعة الرولوفر"
+    else -> name
+}
+
 @Composable
 private fun ConsensusResultCard(report: JSONObject) {
     val consensus = report.optJSONObject("consensus") ?: JSONObject()
@@ -399,6 +407,33 @@ private fun ConsensusResultCard(report: JSONObject) {
             if (engines.has("median_return_pct") && !engines.isNull("median_return_pct")) {
                 Text("وسيط تغير توقع النماذج: ${"%.4f".format(engines.optDouble("median_return_pct"))}% • ليس ربحًا متوقعًا.",
                     style = MaterialTheme.typography.labelSmall, color = Color(0xFF9BB2C1))
+            }
+            // The horizon the trade would be held on, in days, and the gates that can only
+            // remove it. Both come from the analysis response; neither changes the direction
+            // shown above, and a gate with too little history says so instead of blocking.
+            val horizon = report.optJSONObject("holding_horizon")
+            if (horizon != null && horizon.optInt("days", 0) > 0) {
+                Text("أفق الاحتفاظ: ${horizon.optInt("days")} يوم • ${horizon.optInt("bars")} شمعة على ${horizon.optString("timeframe")} • تُغلق عند نهاية الأفق",
+                    style = MaterialTheme.typography.labelSmall, color = Color(0xFF9BB2C1))
+            }
+            val gates = report.optJSONObject("entry_gates")
+            if (gates != null) {
+                val blockedGates = gates.optJSONArray("blocked")
+                val unmeasuredGates = gates.optJSONArray("unmeasured")
+                val blockedNames = ArrayList<String>()
+                if (blockedGates != null) {
+                    for (index in 0 until blockedGates.length()) {
+                        blockedNames.add(gateLabel(blockedGates.optString(index)))
+                    }
+                }
+                val unmeasuredCount = unmeasuredGates?.length() ?: 0
+                val gatesLine = when {
+                    blockedNames.isNotEmpty() -> "بوابات الدخول تمنع الآن: ${blockedNames.joinToString("، ")}"
+                    unmeasuredCount > 0 -> "بوابات الدخول لا تمنع الدخول، و$unmeasuredCount منها بلا تاريخ كافٍ"
+                    else -> "بوابات الدخول: مسموح"
+                }
+                Text(gatesLine, style = MaterialTheme.typography.labelSmall,
+                    color = if (blockedNames.isNotEmpty()) Color(0xFFFFC36B) else Color(0xFF9BB2C1))
             }
             if (blockers.length() > 0) {
                 Text("أسباب الانتظار", fontWeight = FontWeight.SemiBold, color = Color(0xFFFFC36B))

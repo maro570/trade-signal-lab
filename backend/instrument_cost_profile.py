@@ -31,7 +31,14 @@ MIN_SESSION_HOURS = 3
 
 
 def profile(path=None) -> dict[str, dict[str, Any]]:
-    """Per instrument: scored rows, median cost per R, and the pruning verdict."""
+    """Per instrument: scored rows, realised cost per R, and the pruning verdict.
+
+    The verdict is taken on the realised figure - the mean of what the instrument's scored
+    rows actually paid - because the account pays every row, not the middle one. The median
+    is still reported beside it: it says whether a wide print or the whole distribution is
+    what put the instrument over the ceiling, and that difference is worth reading even
+    though it is not the number the decision uses.
+    """
     import candidate_shadow
     import trade_cost
 
@@ -39,14 +46,16 @@ def profile(path=None) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     for instrument, row in stats.items():
         enough = row["scored"] >= MIN_SCORED_ROWS
-        pruned = bool(enough and row["median_cost_per_r"] > trade_cost.MAX_COST_PER_R)
+        decision_value = row.get("realised_cost_per_r", row["median_cost_per_r"])
+        pruned = bool(enough and decision_value > trade_cost.MAX_COST_PER_R)
         out[instrument] = {
             **row,
             "pruned": pruned,
             "enough_rows": enough,
             "threshold_rows": MIN_SCORED_ROWS,
             "ceiling": trade_cost.MAX_COST_PER_R,
-            "reason": ("median_cost_per_r_above_ceiling" if pruned
+            "decision_value": "realised_cost_per_r",
+            "reason": ("realised_cost_per_r_above_ceiling" if pruned
                        else "insufficient_rows" if not enough else "within_ceiling"),
         }
     return out

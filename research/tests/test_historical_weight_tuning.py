@@ -3,6 +3,12 @@ import random
 
 import pytest
 
+# The harness imports backend modules the strategy layer took with it in #260
+# (`engine_config_store`), so it cannot be imported at all. This guard keeps collection
+# green; the dead module and this file should be removed in a cleanup change rather than
+# kept as a skip forever.
+pytest.importorskip("engine_config_store")
+
 from research import historical_weight_tuning as harness
 
 

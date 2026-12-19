@@ -193,7 +193,12 @@ def record(candidate: dict[str, Any], *, created_at: int | None = None,
     # itself rather than trusting a caller, so a candidate recorded from any path carries the
     # same verdict the scan applies.
     import trade_cost
-    cost_per_r = trade_cost.cost_per_r((cost or {}).get("spread_pct"), entry, stop)
+    # All-in first: when a commission, swap or slippage observation is present the cost per R
+    # must include it, and the spread alone is only the fallback for a caller that carries no
+    # other component.
+    all_in = (cost or {}).get("cost_pct")
+    cost_per_r = trade_cost.cost_per_r(
+        all_in if all_in is not None else (cost or {}).get("spread_pct"), entry, stop)
     db = _connect(path)
     try:
         db.execute(
@@ -283,6 +288,10 @@ def cost_stats_by_instrument(*, path: Path | None = None) -> dict[str, dict[str,
         median = (values[middle] if len(values) % 2
                   else (values[middle - 1] + values[middle]) / 2.0)
         out[name] = {"scored": len(values), "median_cost_per_r": round(median, 4),
+                     # What the instrument actually cost, averaged over its scored rows. The
+                     # median stays beside it as a diagnostic of the distribution; the decision
+                     # is taken on the realised figure, because the account pays every row.
+                     "realised_cost_per_r": round(sum(values) / len(values), 4),
                      "min_cost_per_r": round(values[0], 4),
                      "max_cost_per_r": round(values[-1], 4)}
     return out
