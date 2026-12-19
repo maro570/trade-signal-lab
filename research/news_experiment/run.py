@@ -140,10 +140,14 @@ def load_bars(config: dict, symbol: str) -> list[dict]:
 def load_events(config: dict) -> tuple[list[dict], dict]:
     start = dt.date.fromisoformat(config["period"]["start"])
     end = dt.date.fromisoformat(config["period"]["end"])
-    path = os.path.join(CACHE, f"calendar_{start:%Y%m%d}_{end:%Y%m%d}.json")
-    if not os.path.exists(path):
-        raise SystemExit("refusing: calendar cache missing; run `fetch` first")
-    raw = calendar_source.load(path)
+    paths = [os.path.join(CACHE, f"calendar_{year}.json")
+             for year in range(start.year, end.year + 1)]
+    missing = [path for path in paths if not os.path.exists(path)]
+    if missing:
+        raise SystemExit(f"refusing: calendar cache missing: {missing[0]}; run `fetch` first")
+    raw: list[dict] = []
+    for path in paths:
+        raw.extend(calendar_source.load(path))
     kept, audit = calendar_source.point_in_time(raw)
     return kept, audit
 

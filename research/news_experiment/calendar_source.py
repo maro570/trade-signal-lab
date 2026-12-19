@@ -64,24 +64,33 @@ def _fetch_window(start: dt.date, end: dt.date, countries: str, retries: int = 3
     return []
 
 
-def fetch(start: dt.date, end: dt.date, cache_dir: str) -> str:
-    """Fetch every country-month in range and cache the normalised rows as JSON."""
+def fetch(start: dt.date, end: dt.date, cache_dir: str) -> list[str]:
+    """Fetch every country-month in range, one cache file per calendar year.
+
+    Per-year files keep a slow fetch resumable: a year already on disk is never requested
+    again, so the whole range can be collected across several runs.
+    """
     os.makedirs(cache_dir, exist_ok=True)
-    path = os.path.join(cache_dir, f"calendar_{start:%Y%m%d}_{end:%Y%m%d}.json")
-    if os.path.exists(path) and os.path.getsize(path) > 0:
-        return path
-    rows: list[dict] = []
-    for first, last in _month_windows(start, end):
-        # the endpoint caps a response at 2000 rows, so one country at a time per month
-        for country in COUNTRIES:
-            for event in _fetch_window(first, last, country):
-                rows.append(_normalise(event))
-    rows.sort(key=lambda row: row["time_utc"])
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as handle:
-        json.dump(rows, handle)
-    os.replace(tmp, path)
-    return path
+    paths = []
+    for year in range(start.year, end.year + 1):
+        first = max(start, dt.date(year, 1, 1))
+        last = min(end, dt.date(year, 12, 31))
+        path = os.path.join(cache_dir, f"calendar_{year}.json")
+        paths.append(path)
+        if os.path.exists(path) and os.path.getsize(path) > 0:
+            continue
+        rows: list[dict] = []
+        for window_first, window_last in _month_windows(first, last):
+            # the endpoint caps a response at 2000 rows, so one country at a time per month
+            for country in COUNTRIES:
+                for event in _fetch_window(window_first, window_last, country):
+                    rows.append(_normalise(event))
+        rows.sort(key=lambda row: row["time_utc"])
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as handle:
+            json.dump(rows, handle)
+        os.replace(tmp, path)
+    return paths
 
 
 def _number(value):
