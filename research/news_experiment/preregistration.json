@@ -1,0 +1,21 @@
+{
+  "experiment": "three_arm_news_experiment",
+  "version": "1.0.0",
+  "written_at_utc": "2026-12-19T01:44:46+00:00",
+  "config_sha256": "abdc8d0d00eb6fb0890dd77216f36f85f6fc76c4a3e26cf493a419e4a03b29fc",
+  "prompts": {
+    "system": "622fc5a7be380ebb91594d36c5c4156e3ef5e68000016b6ced06adec2a9925bb",
+    "user_template": "732b94baa9ba0e4972d840417e1de7d802aa7e1200f7103768b8aba96da85018"
+  },
+  "conditions": {
+    "c_minus_a_min_r": 0.05,
+    "c_minus_b_min_r": 0.02,
+    "interval_must_exclude_zero": true,
+    "confidence": 0.95
+  },
+  "deviation": {
+    "named_source": "fxmacrodata_event_history",
+    "status": "unavailable_without_paid_key",
+    "used_source": "tradingview_economic_calendar"
+  }
+}

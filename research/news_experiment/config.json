@@ -1,0 +1,53 @@
+{
+  "experiment": "three_arm_news_experiment",
+  "version": "1.0.0",
+  "symbols": {
+    "EURUSD": {"spread_price": 0.00012, "digits": 5},
+    "GBPUSD": {"spread_price": 0.00014, "digits": 5},
+    "USDJPY": {"spread_price": 0.014, "digits": 3},
+    "AUDUSD": {"spread_price": 0.00014, "digits": 5}
+  },
+  "timeframe": "1h",
+  "period": {"start": "2021-01-01", "end": "2025-12-31"},
+  "rules": {
+    "window_bars": 200,
+    "stop_atr_multiple": 1.5,
+    "target_ratio": 1.3333333333333333,
+    "max_hold_bars": 72,
+    "max_risk_pct": 0.02,
+    "one_position_per_symbol": true
+  },
+  "events": {
+    "source": "tradingview_economic_calendar",
+    "countries": ["US", "EU", "GB", "JP", "AU"],
+    "importance_min": 1,
+    "blackout_before_min": 30,
+    "blackout_after_min": 30,
+    "model_window_min": 60,
+    "max_events_per_decision": 3,
+    "validity_gate_exact_match_rate_max": 0.20
+  },
+  "model": {
+    "model": "gpt-4o-mini",
+    "temperature": 0,
+    "max_output_tokens": 220,
+    "calls_per_decision": 2,
+    "margin": 10,
+    "min_score": 55,
+    "budget_usd": 9.0,
+    "input_usd_per_mtok": 0.15,
+    "output_usd_per_mtok": 0.60
+  },
+  "stats": {"resamples": 10000, "seed": 20261219, "confidence": 0.95},
+  "conditions": {
+    "c_minus_a_min_r": 0.05,
+    "c_minus_b_min_r": 0.02,
+    "interval_must_exclude_zero": true,
+    "confidence": 0.95
+  },
+  "arms": {
+    "A": "rules alone",
+    "B": "rules + deterministic event blackout",
+    "C": "rules + same events + two-call model judge"
+  }
+}
