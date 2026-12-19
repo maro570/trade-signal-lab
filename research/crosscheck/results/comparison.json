@@ -1,0 +1,907 @@
+{
+  "engines": {
+    "A": "backend/historical_validation.walk_forward_evaluate code path (project)",
+    "B": "vectorbt from_signals on an open/close two-tick series"
+  },
+  "criteria": {
+    "price_rtol": 1e-09,
+    "gross_tol_bps": 1e-08,
+    "net_tol_bps": 1e-08,
+    "mean_margin_bps": 0.01,
+    "ci_margin_bps": 0.05
+  },
+  "per_instrument": [
+    {
+      "symbol": "EURUSD",
+      "market": "forex",
+      "bars": 2000,
+      "out_of_sample_bars": 800,
+      "data_sha256": "612590d30cf00e22",
+      "data_identical": true,
+      "config_identical": true,
+      "signal_comparisons": 800,
+      "signal_mismatches": {
+        "ema_directional_efficiency_trend": 0,
+        "donchian_atr_breakout": 0,
+        "bollinger_rsi_mean_reversion": 0,
+        "macd_roc_momentum": 0,
+        "volatility_expansion": 0,
+        "liquidity_sweep_reversal": 0
+      },
+      "trades_A": 982,
+      "trades_B": 982,
+      "only_A": 0,
+      "only_B": 0,
+      "direction_mismatches": 0,
+      "levels": {
+        "frozen": {
+          "cost_bps": 1.2,
+          "A": {
+            "trades": 982,
+            "win_rate": 0.405295,
+            "expectancy_bps": -0.54542586,
+            "profit_factor": 0.818497,
+            "max_drawdown_bps": 675.319127,
+            "net_bps": -535.608192
+          },
+          "B_vectorbt_fees": {
+            "trades": 982,
+            "win_rate": 0.405295,
+            "expectancy_bps": -0.54538472,
+            "profit_factor": 0.818511,
+            "max_drawdown_bps": 675.2874,
+            "net_bps": -535.567792
+          },
+          "B_fixed_bps": {
+            "trades": 982,
+            "win_rate": 0.405295,
+            "expectancy_bps": -0.54542586,
+            "profit_factor": 0.818497,
+            "max_drawdown_bps": 675.319127,
+            "net_bps": -535.608192
+          },
+          "delta_mean_vbt": -4.114e-05,
+          "delta_mean_fixed": -0.0
+        },
+        "0.0": {
+          "cost_bps": 0.0,
+          "A": {
+            "trades": 982,
+            "win_rate": 0.476578,
+            "expectancy_bps": 0.65457414,
+            "profit_factor": 1.2763,
+            "max_drawdown_bps": 170.57,
+            "net_bps": 642.791808
+          },
+          "B_vectorbt_fees": {
+            "trades": 982,
+            "win_rate": 0.476578,
+            "expectancy_bps": 0.65457414,
+            "profit_factor": 1.2763,
+            "max_drawdown_bps": 170.57,
+            "net_bps": 642.791808
+          },
+          "B_fixed_bps": {
+            "trades": 982,
+            "win_rate": 0.476578,
+            "expectancy_bps": 0.65457414,
+            "profit_factor": 1.2763,
+            "max_drawdown_bps": 170.57,
+            "net_bps": 642.791808
+          },
+          "delta_mean_vbt": -0.0,
+          "delta_mean_fixed": -0.0
+        },
+        "5.0": {
+          "cost_bps": 5.0,
+          "A": {
+            "trades": 982,
+            "win_rate": 0.234216,
+            "expectancy_bps": -4.34542586,
+            "profit_factor": 0.219168,
+            "max_drawdown_bps": 4291.110667,
+            "net_bps": -4267.208192
+          },
+          "B_vectorbt_fees": {
+            "trades": 982,
+            "win_rate": 0.234216,
+            "expectancy_bps": -4.34525444,
+            "profit_factor": 0.219202,
+            "max_drawdown_bps": 4290.96697,
+            "net_bps": -4267.039859
+          },
+          "B_fixed_bps": {
+            "trades": 982,
+            "win_rate": 0.234216,
+            "expectancy_bps": -4.34542586,
+            "profit_factor": 0.219168,
+            "max_drawdown_bps": 4291.110667,
+            "net_bps": -4267.208192
+          },
+          "delta_mean_vbt": -0.00017142,
+          "delta_mean_fixed": -0.0
+        }
+      },
+      "published_function_check": {
+        "walk_forward_validation": "three_window_chronological_walk_forward_holdout",
+        "agrees_with_ledger": true,
+        "disagreements": {}
+      }
+    },
+    {
+      "symbol": "GBPUSD",
+      "market": "forex",
+      "bars": 2000,
+      "out_of_sample_bars": 800,
+      "data_sha256": "65fe6694d3a70a27",
+      "data_identical": true,
+      "config_identical": true,
+      "signal_comparisons": 1600,
+      "signal_mismatches": {
+        "ema_directional_efficiency_trend": 0,
+        "donchian_atr_breakout": 0,
+        "bollinger_rsi_mean_reversion": 0,
+        "macd_roc_momentum": 0,
+        "volatility_expansion": 0,
+        "liquidity_sweep_reversal": 0
+      },
+      "trades_A": 979,
+      "trades_B": 979,
+      "only_A": 0,
+      "only_B": 0,
+      "direction_mismatches": 0,
+      "levels": {
+        "frozen": {
+          "cost_bps": 1.6,
+          "A": {
+            "trades": 979,
+            "win_rate": 0.384065,
+            "expectancy_bps": -1.27880705,
+            "profit_factor": 0.634723,
+            "max_drawdown_bps": 1269.191916,
+            "net_bps": -1251.952104
+          },
+          "B_vectorbt_fees": {
+            "trades": 979,
+            "win_rate": 0.384065,
+            "expectancy_bps": -1.27875287,
+            "profit_factor": 0.634742,
+            "max_drawdown_bps": 1269.137775,
+            "net_bps": -1251.899057
+          },
+          "B_fixed_bps": {
+            "trades": 979,
+            "win_rate": 0.384065,
+            "expectancy_bps": -1.27880705,
+            "profit_factor": 0.634723,
+            "max_drawdown_bps": 1269.191916,
+            "net_bps": -1251.952104
+          },
+          "delta_mean_vbt": -5.419e-05,
+          "delta_mean_fixed": 0.0
+        },
+        "0.0": {
+          "cost_bps": 0.0,
+          "A": {
+            "trades": 979,
+            "win_rate": 0.496425,
+            "expectancy_bps": 0.32119295,
+            "profit_factor": 1.123148,
+            "max_drawdown_bps": 136.69494,
+            "net_bps": 314.447896
+          },
+          "B_vectorbt_fees": {
+            "trades": 979,
+            "win_rate": 0.496425,
+            "expectancy_bps": 0.32119295,
+            "profit_factor": 1.123148,
+            "max_drawdown_bps": 136.69494,
+            "net_bps": 314.447896
+          },
+          "B_fixed_bps": {
+            "trades": 979,
+            "win_rate": 0.496425,
+            "expectancy_bps": 0.32119295,
+            "profit_factor": 1.123148,
+            "max_drawdown_bps": 136.69494,
+            "net_bps": 314.447896
+          },
+          "delta_mean_vbt": 0.0,
+          "delta_mean_fixed": 0.0
+        },
+        "5.0": {
+          "cost_bps": 5.0,
+          "A": {
+            "trades": 979,
+            "win_rate": 0.219612,
+            "expectancy_bps": -4.67880705,
+            "profit_factor": 0.207756,
+            "max_drawdown_bps": 4584.191916,
+            "net_bps": -4580.552104
+          },
+          "B_vectorbt_fees": {
+            "trades": 979,
+            "win_rate": 0.219612,
+            "expectancy_bps": -4.67863772,
+            "profit_factor": 0.207795,
+            "max_drawdown_bps": 4584.022726,
+            "net_bps": -4580.386332
+          },
+          "B_fixed_bps": {
+            "trades": 979,
+            "win_rate": 0.219612,
+            "expectancy_bps": -4.67880705,
+            "profit_factor": 0.207756,
+            "max_drawdown_bps": 4584.191916,
+            "net_bps": -4580.552104
+          },
+          "delta_mean_vbt": -0.00016933,
+          "delta_mean_fixed": 0.0
+        }
+      },
+      "published_function_check": {
+        "walk_forward_validation": "three_window_chronological_walk_forward_holdout",
+        "agrees_with_ledger": true,
+        "disagreements": {}
+      }
+    },
+    {
+      "symbol": "USDJPY",
+      "market": "forex",
+      "bars": 2000,
+      "out_of_sample_bars": 800,
+      "data_sha256": "49f9e73c9b6cc1c9",
+      "data_identical": true,
+      "config_identical": true,
+      "signal_comparisons": 2400,
+      "signal_mismatches": {
+        "ema_directional_efficiency_trend": 0,
+        "donchian_atr_breakout": 0,
+        "bollinger_rsi_mean_reversion": 0,
+        "macd_roc_momentum": 0,
+        "volatility_expansion": 0,
+        "liquidity_sweep_reversal": 0
+      },
+      "trades_A": 806,
+      "trades_B": 806,
+      "only_A": 0,
+      "only_B": 0,
+      "direction_mismatches": 0,
+      "levels": {
+        "frozen": {
+          "cost_bps": 1.4,
+          "A": {
+            "trades": 806,
+            "win_rate": 0.401985,
+            "expectancy_bps": -1.28148073,
+            "profit_factor": 0.614588,
+            "max_drawdown_bps": 1068.548166,
+            "net_bps": -1032.873466
+          },
+          "B_vectorbt_fees": {
+            "trades": 806,
+            "win_rate": 0.401985,
+            "expectancy_bps": -1.28153431,
+            "profit_factor": 0.614572,
+            "max_drawdown_bps": 1068.589126,
+            "net_bps": -1032.916654
+          },
+          "B_fixed_bps": {
+            "trades": 806,
+            "win_rate": 0.401985,
+            "expectancy_bps": -1.28148073,
+            "profit_factor": 0.614588,
+            "max_drawdown_bps": 1068.548166,
+            "net_bps": -1032.873466
+          },
+          "delta_mean_vbt": 5.358e-05,
+          "delta_mean_fixed": 0.0
+        },
+        "0.0": {
+          "cost_bps": 0.0,
+          "A": {
+            "trades": 806,
+            "win_rate": 0.495037,
+            "expectancy_bps": 0.11851927,
+            "profit_factor": 1.046458,
+            "max_drawdown_bps": 134.941562,
+            "net_bps": 95.526534
+          },
+          "B_vectorbt_fees": {
+            "trades": 806,
+            "win_rate": 0.495037,
+            "expectancy_bps": 0.11851927,
+            "profit_factor": 1.046458,
+            "max_drawdown_bps": 134.941562,
+            "net_bps": 95.526534
+          },
+          "B_fixed_bps": {
+            "trades": 806,
+            "win_rate": 0.495037,
+            "expectancy_bps": 0.11851927,
+            "profit_factor": 1.046458,
+            "max_drawdown_bps": 134.941562,
+            "net_bps": 95.526534
+          },
+          "delta_mean_vbt": 0.0,
+          "delta_mean_fixed": 0.0
+        },
+        "5.0": {
+          "cost_bps": 5.0,
+          "A": {
+            "trades": 806,
+            "win_rate": 0.199752,
+            "expectancy_bps": -4.88148073,
+            "profit_factor": 0.16622,
+            "max_drawdown_bps": 3934.473466,
+            "net_bps": -3934.473466
+          },
+          "B_vectorbt_fees": {
+            "trades": 806,
+            "win_rate": 0.199752,
+            "expectancy_bps": -4.88167209,
+            "profit_factor": 0.166198,
+            "max_drawdown_bps": 3934.627708,
+            "net_bps": -3934.627708
+          },
+          "B_fixed_bps": {
+            "trades": 806,
+            "win_rate": 0.199752,
+            "expectancy_bps": -4.88148073,
+            "profit_factor": 0.16622,
+            "max_drawdown_bps": 3934.473466,
+            "net_bps": -3934.473466
+          },
+          "delta_mean_vbt": 0.00019137,
+          "delta_mean_fixed": 0.0
+        }
+      },
+      "published_function_check": {
+        "walk_forward_validation": "three_window_chronological_walk_forward_holdout",
+        "agrees_with_ledger": true,
+        "disagreements": {}
+      }
+    },
+    {
+      "symbol": "XAUUSD",
+      "market": "metals",
+      "bars": 2000,
+      "out_of_sample_bars": 800,
+      "data_sha256": "dfde75aae1e59bdb",
+      "data_identical": true,
+      "config_identical": true,
+      "signal_comparisons": 3200,
+      "signal_mismatches": {
+        "ema_directional_efficiency_trend": 0,
+        "donchian_atr_breakout": 0,
+        "bollinger_rsi_mean_reversion": 0,
+        "macd_roc_momentum": 0,
+        "volatility_expansion": 0,
+        "liquidity_sweep_reversal": 0
+      },
+      "trades_A": 953,
+      "trades_B": 953,
+      "only_A": 0,
+      "only_B": 0,
+      "direction_mismatches": 0,
+      "levels": {
+        "frozen": {
+          "cost_bps": 3.0,
+          "A": {
+            "trades": 953,
+            "win_rate": 0.4617,
+            "expectancy_bps": -2.3480499,
+            "profit_factor": 0.836878,
+            "max_drawdown_bps": 2498.475564,
+            "net_bps": -2237.691554
+          },
+          "B_vectorbt_fees": {
+            "trades": 953,
+            "win_rate": 0.4617,
+            "expectancy_bps": -2.34793819,
+            "profit_factor": 0.836889,
+            "max_drawdown_bps": 2498.288245,
+            "net_bps": -2237.585097
+          },
+          "B_fixed_bps": {
+            "trades": 953,
+            "win_rate": 0.4617,
+            "expectancy_bps": -2.3480499,
+            "profit_factor": 0.836878,
+            "max_drawdown_bps": 2498.475564,
+            "net_bps": -2237.691554
+          },
+          "delta_mean_vbt": -0.00011171,
+          "delta_mean_fixed": 0.0
+        },
+        "0.0": {
+          "cost_bps": 0.0,
+          "A": {
+            "trades": 953,
+            "win_rate": 0.503673,
+            "expectancy_bps": 0.6519501,
+            "profit_factor": 1.050747,
+            "max_drawdown_bps": 1144.046861,
+            "net_bps": 621.308446
+          },
+          "B_vectorbt_fees": {
+            "trades": 953,
+            "win_rate": 0.503673,
+            "expectancy_bps": 0.6519501,
+            "profit_factor": 1.050747,
+            "max_drawdown_bps": 1144.046861,
+            "net_bps": 621.308446
+          },
+          "B_fixed_bps": {
+            "trades": 953,
+            "win_rate": 0.503673,
+            "expectancy_bps": 0.6519501,
+            "profit_factor": 1.050747,
+            "max_drawdown_bps": 1144.046861,
+            "net_bps": 621.308446
+          },
+          "delta_mean_vbt": 0.0,
+          "delta_mean_fixed": 0.0
+        },
+        "5.0": {
+          "cost_bps": 5.0,
+          "A": {
+            "trades": 953,
+            "win_rate": 0.43022,
+            "expectancy_bps": -4.3480499,
+            "profit_factor": 0.71944,
+            "max_drawdown_bps": 4280.030637,
+            "net_bps": -4143.691554
+          },
+          "B_vectorbt_fees": {
+            "trades": 953,
+            "win_rate": 0.43022,
+            "expectancy_bps": -4.34786372,
+            "profit_factor": 0.719459,
+            "max_drawdown_bps": 4279.755994,
+            "net_bps": -4143.514126
+          },
+          "B_fixed_bps": {
+            "trades": 953,
+            "win_rate": 0.43022,
+            "expectancy_bps": -4.3480499,
+            "profit_factor": 0.71944,
+            "max_drawdown_bps": 4280.030637,
+            "net_bps": -4143.691554
+          },
+          "delta_mean_vbt": -0.00018618,
+          "delta_mean_fixed": 0.0
+        }
+      },
+      "published_function_check": {
+        "walk_forward_validation": "three_window_chronological_walk_forward_holdout",
+        "agrees_with_ledger": true,
+        "disagreements": {}
+      }
+    },
+    {
+      "symbol": "BTCUSD",
+      "market": "crypto",
+      "bars": 2000,
+      "out_of_sample_bars": 800,
+      "data_sha256": "7d455b3a9c6ecb07",
+      "data_identical": true,
+      "config_identical": true,
+      "signal_comparisons": 4000,
+      "signal_mismatches": {
+        "ema_directional_efficiency_trend": 0,
+        "donchian_atr_breakout": 0,
+        "bollinger_rsi_mean_reversion": 0,
+        "macd_roc_momentum": 0,
+        "volatility_expansion": 0,
+        "liquidity_sweep_reversal": 0
+      },
+      "trades_A": 827,
+      "trades_B": 827,
+      "only_A": 0,
+      "only_B": 0,
+      "direction_mismatches": 0,
+      "levels": {
+        "frozen": {
+          "cost_bps": 10.0,
+          "A": {
+            "trades": 827,
+            "win_rate": 0.40266,
+            "expectancy_bps": -12.39724056,
+            "profit_factor": 0.641211,
+            "max_drawdown_bps": 10252.517942,
+            "net_bps": -10252.517942
+          },
+          "B_vectorbt_fees": {
+            "trades": 827,
+            "win_rate": 0.40266,
+            "expectancy_bps": -12.3964012,
+            "profit_factor": 0.64127,
+            "max_drawdown_bps": 10251.823791,
+            "net_bps": -10251.823791
+          },
+          "B_fixed_bps": {
+            "trades": 827,
+            "win_rate": 0.40266,
+            "expectancy_bps": -12.39724056,
+            "profit_factor": 0.641211,
+            "max_drawdown_bps": 10252.517942,
+            "net_bps": -10252.517942
+          },
+          "delta_mean_vbt": -0.00083936,
+          "delta_mean_fixed": 0.0
+        },
+        "0.0": {
+          "cost_bps": 0.0,
+          "A": {
+            "trades": 827,
+            "win_rate": 0.486094,
+            "expectancy_bps": -2.39724056,
+            "profit_factor": 0.917329,
+            "max_drawdown_bps": 3277.787365,
+            "net_bps": -1982.517942
+          },
+          "B_vectorbt_fees": {
+            "trades": 827,
+            "win_rate": 0.486094,
+            "expectancy_bps": -2.39724056,
+            "profit_factor": 0.917329,
+            "max_drawdown_bps": 3277.787365,
+            "net_bps": -1982.517942
+          },
+          "B_fixed_bps": {
+            "trades": 827,
+            "win_rate": 0.486094,
+            "expectancy_bps": -2.39724056,
+            "profit_factor": 0.917329,
+            "max_drawdown_bps": 3277.787365,
+            "net_bps": -1982.517942
+          },
+          "delta_mean_vbt": 0.0,
+          "delta_mean_fixed": 0.0
+        },
+        "5.0": {
+          "cost_bps": 5.0,
+          "A": {
+            "trades": 827,
+            "win_rate": 0.4474,
+            "expectancy_bps": -7.39724056,
+            "profit_factor": 0.766344,
+            "max_drawdown_bps": 6117.517942,
+            "net_bps": -6117.517942
+          },
+          "B_vectorbt_fees": {
+            "trades": 827,
+            "win_rate": 0.4474,
+            "expectancy_bps": -7.39682088,
+            "profit_factor": 0.76637,
+            "max_drawdown_bps": 6117.170867,
+            "net_bps": -6117.170867
+          },
+          "B_fixed_bps": {
+            "trades": 827,
+            "win_rate": 0.4474,
+            "expectancy_bps": -7.39724056,
+            "profit_factor": 0.766344,
+            "max_drawdown_bps": 6117.517942,
+            "net_bps": -6117.517942
+          },
+          "delta_mean_vbt": -0.00041968,
+          "delta_mean_fixed": 0.0
+        }
+      },
+      "published_function_check": {
+        "walk_forward_validation": "three_window_chronological_walk_forward_holdout",
+        "agrees_with_ledger": true,
+        "disagreements": {}
+      }
+    },
+    {
+      "symbol": "ETHUSD",
+      "market": "crypto",
+      "bars": 2000,
+      "out_of_sample_bars": 800,
+      "data_sha256": "8e5ea78bf5359dec",
+      "data_identical": true,
+      "config_identical": true,
+      "signal_comparisons": 4800,
+      "signal_mismatches": {
+        "ema_directional_efficiency_trend": 0,
+        "donchian_atr_breakout": 0,
+        "bollinger_rsi_mean_reversion": 0,
+        "macd_roc_momentum": 0,
+        "volatility_expansion": 0,
+        "liquidity_sweep_reversal": 0
+      },
+      "trades_A": 820,
+      "trades_B": 820,
+      "only_A": 0,
+      "only_B": 0,
+      "direction_mismatches": 0,
+      "levels": {
+        "frozen": {
+          "cost_bps": 12.0,
+          "A": {
+            "trades": 820,
+            "win_rate": 0.391463,
+            "expectancy_bps": -15.75365913,
+            "profit_factor": 0.587765,
+            "max_drawdown_bps": 13190.326332,
+            "net_bps": -12918.000484
+          },
+          "B_vectorbt_fees": {
+            "trades": 820,
+            "win_rate": 0.391463,
+            "expectancy_bps": -15.75482852,
+            "profit_factor": 0.587778,
+            "max_drawdown_bps": 13191.738732,
+            "net_bps": -12918.959386
+          },
+          "B_fixed_bps": {
+            "trades": 820,
+            "win_rate": 0.391463,
+            "expectancy_bps": -15.75365913,
+            "profit_factor": 0.587765,
+            "max_drawdown_bps": 13190.326332,
+            "net_bps": -12918.000484
+          },
+          "delta_mean_vbt": 0.00116939,
+          "delta_mean_fixed": -0.0
+        },
+        "0.0": {
+          "cost_bps": 0.0,
+          "A": {
+            "trades": 820,
+            "win_rate": 0.47561,
+            "expectancy_bps": -3.75365913,
+            "profit_factor": 0.880315,
+            "max_drawdown_bps": 4527.817376,
+            "net_bps": -3078.000484
+          },
+          "B_vectorbt_fees": {
+            "trades": 820,
+            "win_rate": 0.47561,
+            "expectancy_bps": -3.75365913,
+            "profit_factor": 0.880315,
+            "max_drawdown_bps": 4527.817376,
+            "net_bps": -3078.000484
+          },
+          "B_fixed_bps": {
+            "trades": 820,
+            "win_rate": 0.47561,
+            "expectancy_bps": -3.75365913,
+            "profit_factor": 0.880315,
+            "max_drawdown_bps": 4527.817376,
+            "net_bps": -3078.000484
+          },
+          "delta_mean_vbt": -0.0,
+          "delta_mean_fixed": -0.0
+        },
+        "5.0": {
+          "cost_bps": 5.0,
+          "A": {
+            "trades": 820,
+            "win_rate": 0.435366,
+            "expectancy_bps": -8.75365913,
+            "profit_factor": 0.743145,
+            "max_drawdown_bps": 7814.787047,
+            "net_bps": -7178.000484
+          },
+          "B_vectorbt_fees": {
+            "trades": 820,
+            "win_rate": 0.435366,
+            "expectancy_bps": -8.75414637,
+            "profit_factor": 0.743144,
+            "max_drawdown_bps": 7815.117557,
+            "net_bps": -7178.400027
+          },
+          "B_fixed_bps": {
+            "trades": 820,
+            "win_rate": 0.435366,
+            "expectancy_bps": -8.75365913,
+            "profit_factor": 0.743145,
+            "max_drawdown_bps": 7814.787047,
+            "net_bps": -7178.000484
+          },
+          "delta_mean_vbt": 0.00048725,
+          "delta_mean_fixed": -0.0
+        }
+      },
+      "published_function_check": {
+        "walk_forward_validation": "three_window_chronological_walk_forward_holdout",
+        "agrees_with_ledger": true,
+        "disagreements": {}
+      }
+    }
+  ],
+  "cost_levels": {},
+  "stages": {
+    "1_inputs": {
+      "data_hashes_identical": true
+    },
+    "2_signals": {
+      "comparisons": 28800,
+      "mismatches": 0
+    },
+    "3_execution": {
+      "trade_key_mismatches": 0,
+      "direction_mismatches": 0,
+      "price_violations": 0,
+      "max_relative_price_difference": 2.0818902618394233e-16
+    },
+    "4_gross": {
+      "violations": 0,
+      "max_abs_difference_bps": 4.440892098500626e-12
+    },
+    "5_cost": {
+      "fixed_cost_rule_violations": 0,
+      "max_abs_difference_bps_fixed_cost": 4.440892098500626e-12,
+      "max_abs_difference_bps_vectorbt_fees": 0.3777670636455923,
+      "vectorbt_fee_minus_fixed_bps_mean": 1.2e-05,
+      "vectorbt_fee_minus_fixed_bps_max_abs": 0.377767
+    }
+  },
+  "pooled": {
+    "frozen": {
+      "A": {
+        "trades": 5367,
+        "win_rate": 0.408422,
+        "expectancy_bps": -5.25966904,
+        "profit_factor": 0.658613,
+        "max_drawdown_bps": 28508.317164,
+        "net_bps": -28228.643743
+      },
+      "B_vectorbt_fees": {
+        "trades": 5367,
+        "win_rate": 0.408422,
+        "expectancy_bps": -5.25968917,
+        "profit_factor": 0.658638,
+        "max_drawdown_bps": 28508.881653,
+        "net_bps": -28228.751777
+      },
+      "B_fixed_bps": {
+        "trades": 5367,
+        "win_rate": 0.408422,
+        "expectancy_bps": -5.25966904,
+        "profit_factor": 0.658613,
+        "max_drawdown_bps": 28508.317164,
+        "net_bps": -28228.643743
+      },
+      "paired_delta_vectorbt": {
+        "mean": 2.013e-05,
+        "sd": 0.027415,
+        "n": 5367,
+        "t_ci": [
+          -0.00071334,
+          0.0007536
+        ],
+        "bootstrap_ci": [
+          -0.00072348,
+          0.00073548
+        ]
+      },
+      "paired_delta_fixed": {
+        "mean": -0.0,
+        "sd": 0.0,
+        "n": 5367,
+        "t_ci": [
+          -0.0,
+          0.0
+        ],
+        "bootstrap_ci": [
+          -0.0,
+          0.0
+        ]
+      }
+    },
+    "0.0": {
+      "A": {
+        "trades": 5367,
+        "win_rate": 0.4891,
+        "expectancy_bps": -0.63097517,
+        "profit_factor": 0.950834,
+        "max_drawdown_bps": 7264.239975,
+        "net_bps": -3386.443743
+      },
+      "B_vectorbt_fees": {
+        "trades": 5367,
+        "win_rate": 0.4891,
+        "expectancy_bps": -0.63097517,
+        "profit_factor": 0.950834,
+        "max_drawdown_bps": 7264.239975,
+        "net_bps": -3386.443743
+      },
+      "B_fixed_bps": {
+        "trades": 5367,
+        "win_rate": 0.4891,
+        "expectancy_bps": -0.63097517,
+        "profit_factor": 0.950834,
+        "max_drawdown_bps": 7264.239975,
+        "net_bps": -3386.443743
+      },
+      "paired_delta_vectorbt": {
+        "mean": -0.0,
+        "sd": 0.0,
+        "n": 5367,
+        "t_ci": [
+          -0.0,
+          0.0
+        ],
+        "bootstrap_ci": [
+          -0.0,
+          0.0
+        ]
+      },
+      "paired_delta_fixed": {
+        "mean": -0.0,
+        "sd": 0.0,
+        "n": 5367,
+        "t_ci": [
+          -0.0,
+          0.0
+        ],
+        "bootstrap_ci": [
+          -0.0,
+          0.0
+        ]
+      }
+    },
+    "5.0": {
+      "A": {
+        "trades": 5367,
+        "win_rate": 0.324762,
+        "expectancy_bps": -5.63097517,
+        "profit_factor": 0.643877,
+        "max_drawdown_bps": 30858.230306,
+        "net_bps": -30221.443743
+      },
+      "B_vectorbt_fees": {
+        "trades": 5367,
+        "win_rate": 0.324762,
+        "expectancy_bps": -5.63091837,
+        "profit_factor": 0.643894,
+        "max_drawdown_bps": 30857.856449,
+        "net_bps": -30221.138918
+      },
+      "B_fixed_bps": {
+        "trades": 5367,
+        "win_rate": 0.324762,
+        "expectancy_bps": -5.63097517,
+        "profit_factor": 0.643877,
+        "max_drawdown_bps": 30858.230306,
+        "net_bps": -30221.443743
+      },
+      "paired_delta_vectorbt": {
+        "mean": -5.68e-05,
+        "sd": 0.012934,
+        "n": 5367,
+        "t_ci": [
+          -0.00040285,
+          0.00028925
+        ],
+        "bootstrap_ci": [
+          -0.00040934,
+          0.00028301
+        ]
+      },
+      "paired_delta_fixed": {
+        "mean": -0.0,
+        "sd": 0.0,
+        "n": 5367,
+        "t_ci": [
+          -0.0,
+          0.0
+        ],
+        "bootstrap_ci": [
+          -0.0,
+          0.0
+        ]
+      }
+    }
+  },
+  "verdict": {
+    "identity_and_accounting": "PASS",
+    "pooled_difference_within_margin": "PASS",
+    "overall": "AGREE"
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "test": "prefix invariance of the vectorbt signal path",
+  "mutations": [
+    "randomise every OHLC value from the decision bar onward",
+    "multiply them by 3",
+    "reverse their order"
+  ],
+  "checks": 2700,
+  "changes": 0,
+  "per_instrument": {
+    "EURUSD": {
+      "bars_sampled": 25,
+      "checks": 450,
+      "changes": 0
+    },
+    "GBPUSD": {
+      "bars_sampled": 25,
+      "checks": 450,
+      "changes": 0
+    },
+    "USDJPY": {
+      "bars_sampled": 25,
+      "checks": 450,
+      "changes": 0
+    },
+    "XAUUSD": {
+      "bars_sampled": 25,
+      "checks": 450,
+      "changes": 0
+    },
+    "BTCUSD": {
+      "bars_sampled": 25,
+      "checks": 450,
+      "changes": 0
+    },
+    "ETHUSD": {
+      "bars_sampled": 25,
+      "checks": 450,
+      "changes": 0
+    }
+  },
+  "engine_a_note": "Engine A is invoked with rows[:i] and cannot see bar i or later by construction; this is a property of the call, not a tested behaviour.",
+  "verdict": "PASS"
+}
