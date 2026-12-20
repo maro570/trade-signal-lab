@@ -1,0 +1,24 @@
+name = "tsl-market-data-collector"
+main = "worker.js"
+compatibility_date = "2026-12-14"
+
+# One cron trigger. Each fire collects one slice of the instrument list; the slice index
+# comes from the clock, so a full pass over the list takes ceil(instruments / 8) fires.
+[triggers]
+crons = ["*/5 * * * *"]
+
+[vars]
+EXN_GATEWAY = "https://api.exness.com"
+SLICE_SIZE = "8"
+BARS_PER_CALL = "20"
+# The instruments the app's own cost probe records today. Editable without a redeploy:
+# change this list and run `wrangler deploy`.
+INSTRUMENTS = "AUDCAD,AUDCHF,AUDJPY,AUDUSD,BCHUSD,BTCUSD,CADCHF,CADJPY,CHFJPY,DKKJPY,ETHUSD,EURCAD,EURCHF,EURJPY,EURUSD,GBPCAD,GBPCHF,GBPJPY,GBPUSD,HKDJPY,HUFJPY,LTCUSD,MXNJPY,NOKJPY,NZDCAD,NZDCHF,NZDJPY,NZDUSD,PLNJPY,SEKJPY,SGDJPY,TRYJPY,USDCAD,USDCHF,USDJPY,XAGJPY,XAGUSD,XAUUSD,XNGUSD,XPDUSD,XPTUSD,XRPUSD,ZARJPY"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "tsl_market_data"
+database_id = "f5899688-b7be-4c01-838f-0605a06f9b84"
+
+# Secrets, set with `wrangler secret put` and never committed:
+#   EXN_API_KEY, EXN_PRIVATE_KEY, EXN_ACCOUNT_ID, COLLECT_TOKEN
