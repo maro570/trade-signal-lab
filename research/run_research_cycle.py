@@ -126,23 +126,13 @@ def run_cycle(args: argparse.Namespace) -> dict[str, Any]:
     }
     _write_json(output_dir / "strategy-proposals.json", strategy_proposals)
 
-    parameter_optimizer = {"status": "not_provided", "optimization_started": False,
+    # The strategy layer was deleted in #260, and the parameter optimizer went with it. The
+    # report key stays so an older bundle still reads, but it can only ever say it was not
+    # provided: there is no strategy family left to optimise.
+    parameter_optimizer = {"status": "not_provided",
+                           "reason": "strategy_layer_removed_in_260",
+                           "optimization_started": False,
                            "production_settings_changed": False, "orders_sent": False}
-    if getattr(args, "strategy_candles", None):
-        if not all((getattr(args, "strategy_symbol", None), getattr(args, "strategy_timeframe", None),
-                    getattr(args, "strategy_market", None), getattr(args, "strategy_cost_bps", None) is not None)):
-            raise ValueError("strategy optimizer requires symbol, timeframe, market and explicit round-trip cost")
-        if __package__:
-            from .strategy_parameter_optimizer import _load_candles, optimize_strategy_parameters
-        else:
-            from strategy_parameter_optimizer import _load_candles, optimize_strategy_parameters
-        saved_strategy_config = None
-        if getattr(args, "strategy_config", None):
-            saved_strategy_config = json.loads(args.strategy_config.read_text(encoding="utf-8"))
-        parameter_optimizer = optimize_strategy_parameters(
-            _load_candles(args.strategy_candles), args.strategy_symbol,
-            args.strategy_timeframe, args.strategy_market, args.strategy_cost_bps,
-            current_config=saved_strategy_config)
     _write_json(output_dir / "strategy-parameter-optimizer.json", parameter_optimizer)
     drift = _run_drift(args.drift_reference, args.drift_current, output_dir)
     statsforecast = {"status": "not_provided"}
@@ -235,12 +225,6 @@ def main() -> int:
     parser.add_argument("--horizon", type=int, default=1)
     parser.add_argument("--windows", type=int, default=5)
     parser.add_argument("--duckdb-input", type=Path)
-    parser.add_argument("--strategy-candles", type=Path)
-    parser.add_argument("--strategy-config", type=Path)
-    parser.add_argument("--strategy-symbol")
-    parser.add_argument("--strategy-timeframe", choices=("1m", "5m", "15m", "1h"))
-    parser.add_argument("--strategy-market", choices=("forex", "metals", "energies", "indices", "crypto"))
-    parser.add_argument("--strategy-cost-bps", type=float)
     parser.add_argument("--mlflow", action="store_true")
     parser.add_argument("--upload", action="store_true")
     args = parser.parse_args()
