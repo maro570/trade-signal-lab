@@ -1,3 +1,5 @@
+*Historical, 2026-12-21: the six strategy families and the two scripts this document describes (`research/strategy_backtest.py`, `research/score_strategies.py`) were deleted in #260. The document is kept for the record of how cells were scored; nothing here runs.*
+
 # Scoring the strategy layer against its own costs
 
 Run 2026-12-20 on the demo account's candles, with the same harness the engine was scored

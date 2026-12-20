@@ -71,7 +71,7 @@ which is `8 x spread_pct / 1.5`. This is arithmetic on measured inputs; there is
 clear and no cell to select.
 
 **Volatility sizing.** The trade set is the pre-registered 1h momentum test's own out-of-sample
-trades (`docs/MOMENTUM_1H_RESULT.md`, `research/momentum_1h_test.py`): the same rule, the same
+trades (`docs/MOMENTUM_1H_RESULT.md`, and the committed trade set `research/momentum_1h_oos_trades.csv`): the same rule, the same
 split date, the same cost per R, the same instruments. Using a measured distribution rather
 than a simulated one means the answer is about our own trades and not about a normal
 distribution's shape. Per trade:

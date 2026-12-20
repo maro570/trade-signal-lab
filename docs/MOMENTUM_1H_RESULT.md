@@ -7,7 +7,7 @@ the four conditions.
 
 Rule, horizon, cost model, instrument list, split and bar were fixed in
 `docs/MOMENTUM_1H_PREREGISTRATION.md` in commit `cfd669a`, pushed before any out-of-sample
-number existed. This file and `research/momentum_1h_test.py` are the commit that follows it.
+number existed. This file and `research/momentum_1h_test.py` are the commit that follows it. *Note, 2026-12-21:* the strategy module that script ran was deleted in #260, so the script was removed rather than left broken. Its out-of-sample trade set is committed as `research/momentum_1h_oos_trades.csv` and is what the later sizing studies read.
 
 ## The numbers
 
