@@ -1,3 +1,12 @@
+## Feed recording / the broker's own spread, written down
+- The cost store (`cost_probe`, `feed_cost.sqlite3`) now records the bar as well as the measurement: open, high, low, close, volume, the bar's own timestamp, bid and ask, the observation time and the account profile. One row per bar per account, enforced by a partial unique index, so repeated polls and restarts cannot duplicate or lose the sequence.
+- `feed_recorder` fills it on a cadence of its own, independent of arming: a bounded pass of the stalest slots, a throttle ending the pass rather than being retried into it, and a backfill that reports the depth the broker actually gave.
+- The scan loop now calls the recorder where it used to call the hourly probe: the same store, the same cost-per-R rule, with the bar the spread was measured against kept beside it.
+- The existing spread-only rows are carried forward by an in-place migration; the measurement columns become nullable so an unreadable quote is stored as missing rather than as a cheap one.
+- `GET /exness/feed/store` reports rows, newest bar, bytes and per-slot depth, so the recording can be read from outside the container.
+- Measured growth is about 216 bytes a row, 408 rows per instrument per day at 5m/15m/1h; `docs/FEED_RECORDING.md` states the arithmetic and the retention.
+- No trading behaviour changes: nothing arms by itself, the risk gates are untouched, Real stays locked, and the engine is not brought back.
+
 ## Android 1.34.35 / a win rate that carries its own sample
 - The performance screen prints the count and what it can support beside the win rate: below fifty closed trades it says there is no verdict yet, from fifty a first reading that can still move, from a hundred a reading that is large enough and still one market.
 - `SampleWording` holds those three states with the same thresholds as the server's `sample_verdict`, so the app and the ledger cannot disagree about what a sample can say.

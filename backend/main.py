@@ -4043,15 +4043,17 @@ def _auto_live_cycle_for_active_account() -> dict:
                 return done("SKIPPED", "invalid_market_candle_payload:"
                             + type(exc).__name__ + ":" + reason_detail)
             raise
-        # What this slot costs, measured from the feed rather than from a candidate that may
-        # never appear: a sample of ticks against the stop the strategy would actually place.
-        # A failed probe is not a reason to skip the slot - it just leaves the slot unmeasured.
-        if os.getenv("LIVE_AUTO_COST_PROBE_ENABLED", "true").strip().lower() == "true":
+        # What this slot costs, recorded from the feed rather than estimated from a published
+        # spread: the newest closed bar, the quote beside it, and which book it came from.
+        # It is the same store the cost-per-R rule reads. A failed read leaves the slot
+        # unrecorded and is not a reason to skip the slot.
+        if os.getenv("LIVE_AUTO_FEED_RECORDER_ENABLED", "true").strip().lower() == "true":
             try:
-                import cost_probe
-                cost_probe.measure_slot(client, instrument, timeframe, candles)
+                import feed_recorder
+                feed_recorder.record_slot(client, instrument, timeframe, candles,
+                                          account_mode=mode)
             except Exception as exc:
-                logging.warning("Slot cost probe failed for %s %s: %s: %s",
+                logging.warning("Feed recorder failed for %s %s: %s: %s",
                                 instrument, timeframe, type(exc).__name__, str(exc)[:120])
         interval = auto_live.INTERVALS[timeframe]
         now_epoch = int(time.time())
@@ -4701,6 +4703,21 @@ def bench_file(name: str):
         raise HTTPException(404, "bench file not present")
     media = "text/csv" if path.endswith(".csv") else "application/json"
     return FileResponse(path, media_type=media, filename=name)
+
+
+@app.get("/exness/feed/store")
+def exness_feed_store(include_slots: bool = False):
+    """What the feed recorder holds: rows, newest bar, and how deep each slot reaches.
+
+    The read side of the recording, so a deployment can be checked from outside: a recorder
+    nobody has seen write a row is not a recorder.
+    """
+    import cost_probe
+    import feed_recorder
+    payload = feed_recorder.status()
+    if include_slots:
+        payload["slots"] = cost_probe.slot_depths()
+    return payload
 
 
 @app.get("/exness/live/auto/status")
@@ -5798,6 +5815,105 @@ async def _ai_supervisor_stop_loop():
         except asyncio.CancelledError:
             pass
         _ai_supervisor_task = None
+
+
+# ---------------------------------------------------------------------------------------
+# Feed recording. The broker's own bars and spreads, written down while the container is
+# awake, whether or not anything is armed: the point of the record is that it accumulates
+# through the weeks when no one is trading. It reads the feed and writes to its own store;
+# it never arms, signals, or places anything.
+_FEED_RECORDER_TASK: Optional[asyncio.Task] = None
+
+
+def _feed_recorder_pass() -> dict:
+    """One bounded recording pass per configured account profile."""
+    import feed_recorder
+    outcomes = []
+    try:
+        profiles = exness_profile_status()
+    except Exception as exc:
+        return {"error": f"profile_status_failed:{type(exc).__name__}", "accounts": []}
+    for account_mode in ("demo", "real"):
+        profile = profiles.get(account_mode, {})
+        if not profile.get("configured") or not profile.get("gateway_valid", True):
+            continue
+        try:
+            client = ExnessReadOnlyClient.from_profile(account_mode)
+            universe = _auto_scan_universe(client, account_mode)
+        except Exception as exc:
+            outcomes.append({"account_mode": account_mode,
+                             "error": f"universe_unavailable:{type(exc).__name__}"})
+            continue
+        if not universe:
+            outcomes.append({"account_mode": account_mode, "slots_considered": 0,
+                             "reason": "empty_universe"})
+            continue
+        try:
+            outcomes.append(feed_recorder.run_pass(
+                client, universe, account_mode=account_mode,
+                fetch_candles=lambda instrument, timeframe, _client=client: _auto_live_candles(
+                    _client, instrument, timeframe, count=feed_recorder.BARS_PER_POLL),
+                is_open=lambda name, _client=client: _instrument_is_open(_client, name)))
+        except Exception as exc:
+            outcomes.append({"account_mode": account_mode,
+                             "error": f"pass_failed:{type(exc).__name__}"})
+    outcome = {"accounts": outcomes}
+    try:
+        feed_recorder.note_pass(outcome)
+    except Exception:
+        pass
+    return outcome
+
+
+@app.on_event("startup")
+async def _feed_recorder_start_loop():
+    """Record the feed on a cadence of its own, so the history does not depend on arming.
+
+    The free host sleeps the container after half an hour without a visitor, so the loop
+    records once at startup and then on its interval: the first pass after a wake is what
+    keeps a day of history from being a day of gaps.
+    """
+    if os.getenv("LIVE_AUTO_FEED_RECORDER_ENABLED", "true").strip().lower() not in {
+            "1", "true", "yes", "on"}:
+        logging.info("Feed recorder disabled by LIVE_AUTO_FEED_RECORDER_ENABLED")
+        return
+    global _FEED_RECORDER_TASK
+
+    async def loop():
+        poll = max(20, int(os.getenv("FEED_RECORDER_POLL_SECONDS", "60") or 60))
+        while True:
+            try:
+                outcome = await asyncio.to_thread(_feed_recorder_pass)
+                for account in outcome.get("accounts", []):
+                    if account.get("error"):
+                        logging.warning("Feed recorder %s: %s", account.get("account_mode"),
+                                        account["error"])
+                        continue
+                    recorded = len(account.get("recorded") or [])
+                    backfilled = sum(int(row.get("bars_written") or 0)
+                                     for row in account.get("backfilled") or [])
+                    if recorded or backfilled or account.get("throttled"):
+                        logging.info(
+                            "Feed recorder %s: recorded %s of %s due slots, backfilled %s bars%s",
+                            account.get("account_mode"), recorded, account.get("slots_due"),
+                            backfilled, ", broker throttled" if account.get("throttled") else "")
+            except Exception:
+                logging.exception("Feed recorder pass failed")
+            await asyncio.sleep(poll)
+
+    _FEED_RECORDER_TASK = asyncio.create_task(loop())
+
+
+@app.on_event("shutdown")
+async def _feed_recorder_stop_loop():
+    global _FEED_RECORDER_TASK
+    if _FEED_RECORDER_TASK is not None:
+        _FEED_RECORDER_TASK.cancel()
+        try:
+            await _FEED_RECORDER_TASK
+        except asyncio.CancelledError:
+            pass
+        _FEED_RECORDER_TASK = None
 
 
 @app.on_event("startup")
