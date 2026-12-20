@@ -3252,8 +3252,16 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
     quote_rate = conversion.get("rate")
     # Unknown account means real, the same conservative reading the cap itself uses.
     configured_cap = _configured_live_volume_cap(str(candidate.get("account_mode") or state.get("account_mode") or "real"))
+    # Volatility-scaled sizing: the notional is scaled by how volatile this instrument is
+    # against its own typical volatility, so a fast instrument does not quietly risk several
+    # times what a calm one risks on the same fixed position value. The multiplier is capped,
+    # and a candidate that has already been approved carries the multiplier it was approved
+    # with instead of being re-measured here, so the lot the user saw is the lot that is sent.
+    import vol_sizing
+    sizing = vol_sizing.volatility_plan(candle_rows, state.get("position_value", ""),
+                                        carried=candidate.get("sizing_multiplier"))
     sized = auto_live.size_position(
-        state.get("position_value", ""), levels["entry"], conditions, currency,
+        sizing["position_value"], levels["entry"], conditions, currency,
         hard_cap=str(configured_cap),
         quote_rate_to_account=str(quote_rate) if quote_rate is not None else None,
     )
@@ -3303,6 +3311,15 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
         # What the approval is actually for: the lot that will be sent, what it is worth,
         # the margin it holds, and whether the target was clamped to fit the instrument.
         "requested_notional": sized["requested_notional"],
+        # How this size was reached, so the approval shows the risk decision and not only the
+        # lot: the multiplier, the instrument's own realised volatility, the target it was
+        # measured against, and whether the cap bound the result.
+        "position_value": sizing["position_value"],
+        "sizing_multiplier": sizing["multiplier"],
+        "sizing_atr_pct": sizing["atr_pct"],
+        "sizing_target_atr_pct": sizing["target_atr_pct"],
+        "sizing_basis": sizing["basis"],
+        "sizing_clamped": sizing["clamped"],
         "volume_clamped": sized["clamped"],
         "volume_min": sized["volume_min"],
         "volume_cap": sized["volume_cap"],
@@ -4221,6 +4238,15 @@ def _auto_live_cycle_for_active_account() -> dict:
                     "take_profit": prepared["take_profit"], "volume": prepared["volume"],
                     "notional": prepared["notional"], "account_currency": prepared["account_currency"],
                     "requested_notional": prepared.get("requested_notional", ""),
+                    # The size and the volatility ratio behind it travel with the candidate,
+                    # so the approval shows the risk decision and the execution reuses the
+                    # multiplier that was approved rather than re-measuring it.
+                    "position_value": prepared.get("position_value", ""),
+                    "sizing_multiplier": prepared.get("sizing_multiplier"),
+                    "sizing_atr_pct": prepared.get("sizing_atr_pct"),
+                    "sizing_target_atr_pct": prepared.get("sizing_target_atr_pct"),
+                    "sizing_basis": prepared.get("sizing_basis", ""),
+                    "sizing_clamped": prepared.get("sizing_clamped", ""),
                     "volume_clamped": prepared.get("volume_clamped", ""),
                     "volume_min": prepared.get("volume_min", ""), "volume_cap": prepared.get("volume_cap", ""),
                     "leverage": prepared.get("leverage", ""), "margin": prepared.get("margin", ""),
@@ -4293,6 +4319,30 @@ def _auto_live_cycle_for_active_account() -> dict:
                 except (ValueError, TypeError) as exc:
                     logging.warning("Holding horizon unavailable for %s %s: %s",
                                     instrument, timeframe, type(exc).__name__)
+                # The stop-distance floor: a stop closer than eight round-trip costs is a
+                # trade that pays an eighth of its risk before the market moves. The cost is
+                # the instrument's measured spread from the app's own store - not the single
+                # tick above - so the floor does not move with one wide or one tight print.
+                # An unmeasured slot abstains here; the current quote is already refused
+                # elsewhere when it cannot be observed.
+                try:
+                    import entry_gates
+                    import cost_probe
+                    store = cost_probe.round_trip_cost_pct(instrument, timeframe)
+                    floor = entry_gates.stop_distance_floor(
+                        entry_gates.stop_distance_pct(candidate.get("entry"),
+                                                      candidate.get("stop_loss")),
+                        store.get("cost_pct"))
+                    floor["cost_source"] = store.get("source")
+                    floor["cost_samples"] = store.get("samples")
+                    floor["cost_session_hours"] = store.get("session_hours")
+                except Exception as exc:
+                    logging.warning("Stop-distance floor unavailable for %s %s: %s: %s",
+                                    instrument, timeframe, type(exc).__name__, str(exc)[:160])
+                    floor = {"gate": "stop_distance_floor", "measured": False,
+                             "allowed": True, "blocked": False,
+                             "reason": "floor_unavailable:" + type(exc).__name__}
+                candidate["stop_floor"] = floor
                 # A spread that could not be observed is not a cheap one, it is an unmeasured
                 # one, so it is left unknown rather than passed or failed: the counter above
                 # and the error log already carry that state, and the ledger keeps eligible
@@ -4303,6 +4353,12 @@ def _auto_live_cycle_for_active_account() -> dict:
                 candidate["ineligible_reason"] = (
                     "" if eligible in (None, True)
                     else "cost_per_r_%.2fR_above_%.2fR" % (cost_per_r, trade_cost.MAX_COST_PER_R))
+                if eligible is True and floor.get("blocked"):
+                    eligible = False
+                    candidate["eligible"] = False
+                    candidate["ineligible_reason"] = (
+                        "stop_floor_%.0fx_cost_stop_%.4f%%_needs_%.4f%%"
+                        % (floor["k"], floor["stop_distance_pct"], floor["required_stop_pct"]))
                 if eligible is False:
                     try:
                         import candidate_shadow
