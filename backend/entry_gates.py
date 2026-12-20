@@ -1,4 +1,4 @@
-"""Four gates that can only remove a trade, never shape one.
+"""Five gates that can only remove a trade, never shape one.
 
 Each of these has one job: say whether an entry that the decision layer already wants is
 worth taking right now. None of them can flip a direction, move a stop, or change a size.
@@ -6,7 +6,7 @@ A gate that could do those things would be a second strategy layer, and the poin
 is the opposite - to subtract trades from a rule that is otherwise unchanged, so whatever
 they do can be attributed to them and not to a reshaped signal.
 
-The four rules, stated exactly as they are implemented:
+The five rules, stated exactly as they are implemented:
 
 1. Daily trend. Daily closes are aggregated from the entry frame by UTC day. The trend is
    up when the last close is above the 50-day simple average and that average has risen
