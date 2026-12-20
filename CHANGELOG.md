@@ -1,3 +1,11 @@
+## Slow daily trend, pre-registered: it fails on what the account can trade
+- `research/slow_trend_daily.py` runs the course review's third item exactly as `docs/SLOW_TREND_DAILY_PREREGISTRATION.md` fixed it: 34 instruments (28 FX, 2 metals, 2 energy, 2 crypto), Yahoo daily over 20 years, weekly rebalance, volatility-scaled gross-1.0 book, measured spread on turnover, out of sample from 2016.
+- Result: time-series momentum at an annualised net Sharpe of **-0.022** (t -0.07), Donchian 55/20 at **-0.38** (t -1.26). All four pass bars fail and the deflated Sharpe is 0.0 for both. In sample the same rules give 0.17 and 0.19, so this is not a rule that decayed; on our universe it never worked.
+- Cost is not the reason: the book paid 1.44% of capital in spreads over eleven years and doubling every spread moves the Sharpe only to -0.06. The earlier 1h momentum failure was a cost failure; this one is not.
+- Per instrument, out of sample: 14 of 34 positive, median -0.086. The two that work are crypto and gold, which is one regime, not a family.
+- `research/yahoo_bars_pull.py` gains the 20-year daily frame and the full 34-instrument list, and `research/tests/test_slow_trend_daily.py` covers the weekly grid, the weekend read, the momentum sign and the Donchian state machine.
+- No trading behaviour changes: nothing arms by itself, Real stays locked, and no entry rule was touched.
+
 ## The stop-distance floor and volatility-scaled sizing / two risk rules, measured
 - A candidate is now refused when its stop sits closer than eight times the instrument's measured round-trip cost (`entry_gates.stop_distance_floor`, K read from `TSL_STOP_FLOOR_K`). The cost is the median spread of that slot in the app's own store, not the moment's tick, so one wide print cannot move it; a slot with no measurement abstains instead of refusing.
 - Measured on 16 instruments and four frames: nothing is refused at 1h or 1d, six of sixteen at 15m and twelve of sixteen at 5m. The sweep walks 5m, 15m and 1h, so most 5m slots and a third of the 15m ones will now be skipped with `stop_floor_...` as the recorded reason. On the median 5m bar only GBPUSD, GBPJPY, USDJPY and XAUUSD still clear it.

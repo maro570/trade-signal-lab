@@ -15,14 +15,17 @@ import urllib.request
 INSTRUMENTS = [
     "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "USDCHF", "NZDUSD",
     "EURJPY", "GBPJPY", "EURCHF", "EURCAD", "AUDJPY", "CADJPY", "CHFJPY", "NZDJPY",
-    "XAUUSD", "XAGUSD",
+    "EURGBP", "EURAUD", "EURNZD", "GBPAUD", "GBPCAD", "GBPCHF", "GBPNZD",
+    "AUDCAD", "AUDCHF", "AUDNZD", "CADCHF", "NZDCAD", "NZDCHF",
+    "XAUUSD", "XAGUSD", "USOIL", "UKOIL", "BTCUSD", "ETHUSD",
 ]
 # Yahoo has no spot metals under the broker's names. The front futures contract is the
 # nearest free series and is labelled as a proxy wherever it is used: a futures price is not
 # a spot price, and its level offset is not a return offset.
 YAHOO_SYMBOL = {name: name + "=X" for name in INSTRUMENTS}
-YAHOO_SYMBOL.update({"XAUUSD": "GC=F", "XAGUSD": "SI=F"})
-FRAMES = {"1d": ("1d", "10y"), "1h": ("1h", "730d"),
+YAHOO_SYMBOL.update({"XAUUSD": "GC=F", "XAGUSD": "SI=F", "USOIL": "CL=F", "UKOIL": "BZ=F",
+                     "BTCUSD": "BTC-USD", "ETHUSD": "ETH-USD"})
+FRAMES = {"1d": ("1d", "10y"), "1d20": ("1d", "20y"), "1h": ("1h", "730d"),
           "15m": ("15m", "60d"), "5m": ("5m", "60d")}
 
 
