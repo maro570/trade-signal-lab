@@ -296,7 +296,9 @@ def feed_status(*, path: Path | None = None) -> dict[str, Any]:
             " SUM(CASE WHEN bar_ts IS NOT NULL THEN 1 ELSE 0 END) AS bars,"
             " SUM(CASE WHEN cost_per_r IS NOT NULL THEN 1 ELSE 0 END) AS measured,"
             " MIN(bar_ts) AS oldest_bar, MAX(bar_ts) AS newest_bar,"
-            " MAX(sampled_at) AS newest_sample FROM feed_cost_samples").fetchone()
+            " MAX(sampled_at) AS newest_sample,"
+            " MAX(CASE WHEN spread_pct IS NOT NULL THEN sampled_at END) AS newest_measurement"
+            " FROM feed_cost_samples").fetchone()
         by_frame = db.execute(
             "SELECT timeframe, COUNT(*) AS rows, COUNT(DISTINCT instrument) AS instruments,"
             " MIN(bar_ts) AS oldest_bar, MAX(bar_ts) AS newest_bar FROM feed_cost_samples"
@@ -322,6 +324,9 @@ def feed_status(*, path: Path | None = None) -> dict[str, Any]:
         "oldest_bar_ts": int(totals["oldest_bar"] or 0),
         "newest_bar_ts": int(totals["newest_bar"] or 0),
         "newest_observed_at": int(totals["newest_sample"] or 0),
+        # The last row that actually carried a quote, which is the recording's real pulse:
+        # a backfill writes rows without one, so the write time alone would flatter it.
+        "newest_measured_at": int(totals["newest_measurement"] or 0),
         "by_frame": {row["timeframe"]: {"rows": int(row["rows"]),
                                          "instruments": int(row["instruments"] or 0),
                                          "oldest_bar_ts": int(row["oldest_bar"] or 0),

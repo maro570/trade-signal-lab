@@ -92,11 +92,12 @@ That scales linearly with the universe:
 | 40 | 16,320 | 3.5 | 107 | 1.28 |
 | 100 | 40,800 | 8.8 | 268 | 3.21 |
 
-The container's data volume is 5 GiB, and about 2.6 GB of it is already used by the other
-journals, so roughly 2.4 GB is available for this store. At 40 instruments the store reaches
-1 GB in about nine months and 2 GB in about eighteen; at 100 instruments it reaches 2 GB in
-about seven months. That is the point at which it matters, and it is why retention exists
-before the first row is written:
+The container's data volume is 5 GiB (`volumes: ["/app/data"]` on the app), and 2.4 GB of it
+was already used by the other journals when this was measured, so about **2.6 GB** is
+available for this store - not the 7.3 GB a bare `df` suggests. At 43 instruments (the size of
+the demo book's available universe) the store reaches 1 GB in about nine months and 2.6 GB in
+about two years; at 100 instruments it reaches 2.6 GB in about nine months. That is the point
+at which it matters, and it is why retention exists before the first row is written:
 
 * `prune(keep_days_for_backfill=90)` drops backfilled history after 90 days. The broker will
   hand it out again on request, so it is the cheapest thing to let go.
@@ -104,6 +105,28 @@ before the first row is written:
   measured spread history this project has, so they are kept by default: the recorder does not
   prune them on its own.
 * The one-off backfill itself is small: 500 bars a slot across 120 slots is about 13 MB.
+
+## What the broker actually gave
+
+Measured on the demo book, 2026-12-20:
+
+| slot | bars held | span | notes |
+| --- | --- | --- | --- |
+| `BTCUSD` 5m | ~1,900 | ~7 days | the account's 5m history, walked back page by page until it ran out |
+| `AUDCAD` 5m | 187 | ~15 hours | a short page: this is all the account serves for this pair |
+
+The depth is per instrument and the broker decides it. The recorder asks for 500 bars a page,
+walks back until a page comes up short, and records the depth it reached; it does not pad the
+history to a target.
+
+The first rows measured live, on the weekend when only crypto quotes:
+
+| slot | spread | stop (1.5 x ATR) | cost per R |
+| --- | --- | --- | --- |
+| `BTCUSD` 5m | 0.0136% | 0.219% | 0.062 |
+| `BTCUSD` 15m | 0.0136% | 0.466% | 0.029 |
+
+Those two numbers are the point of the whole change: before it, both were estimates.
 
 ## Reading it back
 

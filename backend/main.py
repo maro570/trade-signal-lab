@@ -5857,7 +5857,12 @@ def _feed_recorder_pass() -> dict:
         except Exception as exc:
             outcomes.append({"account_mode": account_mode,
                              "error": f"pass_failed:{type(exc).__name__}"})
-    return {"accounts": outcomes}
+    outcome = {"accounts": outcomes}
+    try:
+        feed_recorder.note_pass(outcome)
+    except Exception:
+        pass
+    return outcome
 
 
 @app.on_event("startup")

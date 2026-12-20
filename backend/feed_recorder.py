@@ -317,6 +317,27 @@ def run_pass(client, universe: Iterable[str], *, account_mode: str,
             "throttled": throttled, "observed_at": int(stamp)}
 
 
+# The last pass this process ran, kept so the store's numbers come with the pulse that
+# produced them: the app's logger prints warnings only, so an INFO line is not a record.
+_LAST_PASS: dict[str, Any] = {}
+
+
+def note_pass(outcome: dict[str, Any], *, at: int | None = None) -> None:
+    """Remember the newest pass in this process, for the status route to report."""
+    accounts = outcome.get("accounts") or []
+    _LAST_PASS.clear()
+    _LAST_PASS.update({
+        "at": int(at if at is not None else time.time()),
+        "accounts": [{"account_mode": row.get("account_mode"),
+                      "recorded": len(row.get("recorded") or []),
+                      "due": row.get("slots_due"),
+                      "backfilled": sum(int(item.get("bars_written") or 0)
+                                        for item in row.get("backfilled") or []),
+                      "throttled": bool(row.get("throttled")),
+                      "error": row.get("error", "")} for row in accounts],
+    })
+
+
 def status(*, path=None) -> dict[str, Any]:
     """The store's own numbers, plus what this deployment is configured to record."""
     store = cost_probe.feed_status(path=path)
@@ -330,4 +351,4 @@ def status(*, path=None) -> dict[str, Any]:
         "poll_seconds": int(os.getenv("FEED_RECORDER_POLL_SECONDS", "60") or 60),
         "backfill_bars": BACKFILL_BARS,
         "backfill_pages": BACKFILL_PAGES,
-    }, "store": store}
+    }, "last_pass": dict(_LAST_PASS) or None, "store": store}
