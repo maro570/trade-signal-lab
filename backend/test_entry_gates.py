@@ -95,3 +95,56 @@ def test_evaluate_gathers_the_blocked_reasons_and_never_touches_the_decision():
     allowed = entry_gates.evaluate("BUY", candles, spread_pct=0.001,
                                    recent_spreads=[0.001] * 300)
     assert "daily_trend" not in allowed["blocked"]
+
+
+def test_the_stop_floor_refuses_a_stop_inside_eight_round_trip_costs():
+    # 0.05% of price of stop against a measured 0.0131% spread: less than four spreads away.
+    wide = entry_gates.stop_distance_floor(0.05, 0.0131)
+    assert wide["measured"] is True and wide["blocked"] is True
+    assert wide["allowed"] is False
+    assert wide["required_stop_pct"] == pytest.approx(8 * 0.0131, rel=1e-6)
+    assert wide["reason"] == "stop_distance_below_8x_round_trip_cost"
+    clear = entry_gates.stop_distance_floor(0.46, 0.0131)
+    assert clear["blocked"] is False and clear["multiple_of_cost"] > 8
+
+
+def test_the_stop_floor_abstains_when_either_side_is_unmeasured():
+    for stop, cost in ((None, 0.0131), (0.05, None), (0.0, 0.0131), (0.05, 0.0)):
+        gate = entry_gates.stop_distance_floor(stop, cost)
+        assert gate["measured"] is False
+        assert gate["allowed"] is True and gate["blocked"] is False
+        assert gate["reason"] == "stop_distance_or_cost_unobserved"
+
+
+def test_the_stop_floor_multiple_is_configurable_and_validated(monkeypatch):
+    assert entry_gates.stop_distance_floor(0.06, 0.0131)["blocked"] is True
+    monkeypatch.setenv("TSL_STOP_FLOOR_K", "4")
+    assert entry_gates.stop_distance_floor(0.06, 0.0131)["blocked"] is False
+    monkeypatch.setenv("TSL_STOP_FLOOR_K", "0")
+    with pytest.raises(ValueError):
+        entry_gates.stop_floor_k()
+    monkeypatch.setenv("TSL_STOP_FLOOR_K", "eight")
+    with pytest.raises(ValueError):
+        entry_gates.stop_floor_k()
+
+
+def test_stop_distance_is_measured_from_the_entry_price():
+    assert entry_gates.stop_distance_pct(1.0850, 1.0800) == pytest.approx(0.460829, abs=1e-6)
+    assert entry_gates.stop_distance_pct(1.0, 1.0) is None
+    assert entry_gates.stop_distance_pct(None, 1.0) is None
+
+
+def test_evaluate_carries_the_stop_floor_and_it_can_only_block():
+    candles = _candles(_rising(300), step=24 * 3600)
+    blocked = entry_gates.evaluate("BUY", candles, spread_pct=0.001,
+                                   recent_spreads=[0.001] * 300, stop_pct=0.05,
+                                   round_trip_cost_pct=0.0131)
+    assert "stop_distance_floor" in blocked["blocked"]
+    assert blocked["affects"] == "entry_only"
+    allowed = entry_gates.evaluate("BUY", candles, spread_pct=0.001,
+                                   recent_spreads=[0.001] * 300, stop_pct=0.46,
+                                   round_trip_cost_pct=0.0131)
+    assert "stop_distance_floor" not in allowed["blocked"]
+    unmeasured = entry_gates.evaluate("BUY", candles, spread_pct=0.001,
+                                      recent_spreads=[0.001] * 300)
+    assert unmeasured["gates"]["stop_distance_floor"]["measured"] is False

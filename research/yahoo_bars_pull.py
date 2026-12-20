@@ -22,7 +22,8 @@ INSTRUMENTS = [
 # a spot price, and its level offset is not a return offset.
 YAHOO_SYMBOL = {name: name + "=X" for name in INSTRUMENTS}
 YAHOO_SYMBOL.update({"XAUUSD": "GC=F", "XAGUSD": "SI=F"})
-FRAMES = {"1d": ("1d", "10y"), "1h": ("1h", "730d")}
+FRAMES = {"1d": ("1d", "10y"), "1h": ("1h", "730d"),
+          "15m": ("15m", "60d"), "5m": ("5m", "60d")}
 
 
 def pull(symbol, interval, rng):

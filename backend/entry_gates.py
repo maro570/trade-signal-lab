@@ -28,6 +28,13 @@ The four rules, stated exactly as they are implemented:
    excluded: spreads widen and liquidity thins while positions are rolled. The window is a
    configuration, not a constant, because the same study that motivated it must be able to
    move it.
+5. Stop distance against the round-trip cost. An entry is refused when its stop sits closer
+   than K times the instrument's measured round-trip cost in price terms. K is eight: at
+   eight, the cost is an eighth of the risk, which is half the fifth the eligibility ceiling
+   already allows on the observed quote. The cost comes from the app's own cost store - the
+   measured spread of that instrument and frame - not from the single tick the candidate
+   happened to be built on, so the floor does not move with one wide or one tight print. A
+   stop whose distance is one spread is a trade that pays the whole spread to lose.
 
 Abstaining is not blocking. A gate with too little history reports `measured: false` and
 lets the entry through, because an unmeasured gate that refuses trades is a gate that
@@ -52,6 +59,9 @@ VOLATILITY_TAIL = 0.10
 
 SPREAD_QUANTILE = 0.90
 SPREAD_MIN_SAMPLES = 200
+
+STOP_FLOOR_K = 8.0
+STOP_FLOOR_ENV = "TSL_STOP_FLOOR_K"
 
 
 def _value(candle: Any, key: str) -> float | None:
@@ -204,6 +214,79 @@ def spread_gate(spread_pct: Any, recent_spreads: Iterable[Any] | None,
             "reason": "" if not blocked else "spread_above_own_%.0fth_percentile" % (quantile * 100)}
 
 
+def stop_floor_k() -> float:
+    """How many round-trip costs a stop has to be away from the entry, as configured.
+
+    Eight is the default the study started from. It is read from the environment so the
+    same code can be re-run at another multiple without editing the rule, and a malformed
+    or non-positive value raises instead of quietly falling back to a number nobody chose.
+    """
+    raw = (os.getenv(STOP_FLOOR_ENV) or "").strip()
+    if not raw:
+        return STOP_FLOOR_K
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ValueError("stop_floor_k_malformed:" + raw[:16]) from None
+    if value != value or value <= 0 or value == float("inf"):
+        raise ValueError("stop_floor_k_out_of_range:" + raw[:16])
+    return value
+
+
+def stop_distance_pct(entry: Any, stop_loss: Any) -> float | None:
+    """How far the stop is from the entry, as a percent of the entry price."""
+    try:
+        entry_value, stop_value = float(entry), float(stop_loss)
+    except (TypeError, ValueError):
+        return None
+    if entry_value != entry_value or stop_value != stop_value or entry_value <= 0:
+        return None
+    distance = abs(entry_value - stop_value) / abs(entry_value) * 100.0
+    return round(distance, 6) if distance > 0 else None
+
+
+def stop_distance_floor(stop_pct: Any, round_trip_cost_pct: Any,
+                        k: float | None = None) -> dict[str, Any]:
+    """Refuse a stop that sits closer than K round-trip costs from the entry.
+
+    The rule is stated in price terms because that is what the cost store measures: the
+    spread of the instrument as a percent of its price. A stop at the same distance as the
+    spread hands the whole spread to the broker before the market has done anything, and
+    the ratio of stop to cost is the same number as cost per R inverted - at K = 8 the
+    floor refuses exactly the trades whose cost per R is above 0.125.
+
+    Either side missing is an abstention, not a refusal: an unmeasured cost is not a cheap
+    one, but neither is it evidence that this stop is too close. The current quote is
+    already refused elsewhere when it cannot be observed; this gate only adds the rule the
+    store can answer.
+    """
+    multiple = stop_floor_k() if k is None else float(k)
+    if multiple != multiple or multiple <= 0:
+        raise ValueError("stop_floor_k_out_of_range")
+    try:
+        stop = float(stop_pct)
+        cost = float(round_trip_cost_pct)
+    except (TypeError, ValueError):
+        return {"gate": "stop_distance_floor", "measured": False, "allowed": True,
+                "blocked": False, "reason": "stop_distance_or_cost_unobserved",
+                "k": multiple, "stop_distance_pct": None, "round_trip_cost_pct": None,
+                "required_stop_pct": None, "multiple_of_cost": None}
+    if not (stop > 0) or not (cost > 0):
+        return {"gate": "stop_distance_floor", "measured": False, "allowed": True,
+                "blocked": False, "reason": "stop_distance_or_cost_unobserved",
+                "k": multiple, "stop_distance_pct": None, "round_trip_cost_pct": None,
+                "required_stop_pct": None, "multiple_of_cost": None}
+    required = multiple * cost
+    blocked = stop < required
+    return {"gate": "stop_distance_floor", "measured": True, "allowed": not blocked,
+            "blocked": blocked, "k": multiple,
+            "stop_distance_pct": round(stop, 6),
+            "round_trip_cost_pct": round(cost, 6),
+            "required_stop_pct": round(required, 6),
+            "multiple_of_cost": round(stop / cost, 4),
+            "reason": "" if not blocked else "stop_distance_below_%gx_round_trip_cost" % multiple}
+
+
 def rollover_window(raw: str | None = None) -> tuple[int, int]:
     """The excluded settlement window in UTC hours, as [start, end)."""
     value = os.getenv(ROLLOVER_ENV) if raw is None else raw
@@ -235,7 +318,8 @@ def rollover_gate(timestamp: int, window: tuple[int, int] | None = None) -> dict
 
 def evaluate(direction: str, candles: Iterable[Any], *, spread_pct: Any = None,
              recent_spreads: Iterable[Any] | None = None,
-             timestamp: int | None = None) -> dict[str, Any]:
+             timestamp: int | None = None,
+             stop_pct: Any = None, round_trip_cost_pct: Any = None) -> dict[str, Any]:
     """Every gate for one candidate, with the blocked reasons gathered.
 
     The caller gets one verdict and the detail behind each gate, so a refusal can be read
@@ -247,6 +331,7 @@ def evaluate(direction: str, candles: Iterable[Any], *, spread_pct: Any = None,
         "volatility_tail": volatility_tail_gate(atr_percent_series(bars)),
         "spread": spread_gate(spread_pct, recent_spreads),
         "rollover": rollover_gate(int(timestamp) if timestamp else _timestamp(bars[-1]) if bars else 0),
+        "stop_distance_floor": stop_distance_floor(stop_pct, round_trip_cost_pct),
     }
     blocked = [name for name, gate in gates.items() if gate.get("blocked")]
     unmeasured = [name for name, gate in gates.items() if not gate.get("measured", True)]

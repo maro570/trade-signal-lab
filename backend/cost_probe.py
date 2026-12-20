@@ -480,6 +480,50 @@ def feed_slot_profile(*, path: Path | None = None,
     return out
 
 
+def round_trip_cost_pct(instrument: str, timeframe: str | None = None, *,
+                        path: Path | None = None) -> dict[str, Any]:
+    """The measured spread of one instrument, as a percent of its price.
+
+    That spread is what a round trip pays in price terms: the entry crosses it once and the
+    exit crosses it back, which is one spread either way. It is read from the app's own
+    store rather than a published table, and the median is taken so a single wide hour
+    cannot move a floor that a stop has to clear.
+
+    A slot with no measurement returns a null cost and says so. A missing reading is not a
+    cheap instrument: it is an instrument whose cost has not been measured yet, and a caller
+    that needs a number has to treat it as absent rather than as zero.
+    """
+    name = str(instrument or "").strip().upper()
+    frame = str(timeframe or "").strip()
+    if not name:
+        return {"instrument": "", "timeframe": frame, "cost_pct": None, "samples": 0,
+                "session_hours": 0, "source": "absent", "reason": "instrument_required"}
+    query = ("SELECT timeframe, utc_hour, spread_pct FROM feed_cost_samples"
+             " WHERE instrument = ? AND spread_pct IS NOT NULL")
+    params: list[Any] = [name]
+    if frame:
+        query += " AND timeframe = ?"
+        params.append(frame)
+    db = _connect(path)
+    try:
+        rows = [dict(row) for row in db.execute(query, params)]
+    finally:
+        db.close()
+    values = [float(row["spread_pct"]) for row in rows
+              if _number(row.get("spread_pct")) is not None]
+    hours = sorted({int(row["utc_hour"]) for row in rows if row.get("utc_hour") is not None})
+    median = _median(values)
+    return {
+        "instrument": name,
+        "timeframe": frame or "all",
+        "cost_pct": None if median is None else round(median, 6),
+        "samples": len(values),
+        "session_hours": len(hours),
+        "source": "feed_cost_samples" if median is not None else "absent",
+        "reason": "" if median is not None else "no_spread_measurement_for_slot",
+    }
+
+
 def seed(rows: list[dict[str, Any]], *, path: Path | None = None) -> dict[str, int]:
     """Load measurements taken outside the sweep, so a completed pass counts as a session hour.
 
