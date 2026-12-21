@@ -387,7 +387,12 @@ def run_system_cycle(pairs: tuple[tuple[str, str], ...] | None = None, *,
         if source == "synthetic" and not record_synthetic:
             no_data.append(symbol + ":" + frame)
             continue
-        want_engines = bool(run_engines and engine_runs_left > 0)
+        # An engine pass is only worth spending on a frame that can feed it: the worker refuses
+        # fewer than 512 closed candles, so asking it for the BTC daily series (about 350 bars)
+        # burns the pass on a guaranteed failure and leaves the frame that could have run one
+        # without an engine. The slice goes to the first target that can use it.
+        want_engines = bool(run_engines and engine_runs_left > 0
+                            and len(candles) >= engine_layer.MIN_CANDLES)
         try:
             results.append(run_cycle(symbol, frame, bars=candles, run_engines=want_engines,
                                      equity=equity, cycle_id=cycle_id, data_source=source))
