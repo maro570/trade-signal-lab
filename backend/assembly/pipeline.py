@@ -527,6 +527,7 @@ def _cycle_diagnostics() -> dict[str, Any]:
     cycle = journal.last_cycle() or {}
     runs = journal.latest_engine_runs(cycle.get("cycle_id")) if cycle else []
     status = {row["engine_id"]: row["status"] for row in runs}
+    skipped = sorted(row["engine_id"] for row in runs if row["status"] == "skipped")
     reasons = [f"{row['engine_id']}: {row['detail']}" for row in runs
                if row["status"] != "running" and row.get("detail")]
     # Per engine as well as joined: one long reason used to fill the whole string and hide the
@@ -541,6 +542,7 @@ def _cycle_diagnostics() -> dict[str, Any]:
         "note": cycle.get("note"),
         "data_sources": last[0].get("data_source") if last else None,
         "engine_status": status,
+        "engines_skipped": skipped,
         "engine_reason": "; ".join(reasons)[:600],
         "engine_reason_by_id": by_engine,
     }

@@ -63,6 +63,13 @@ SINGLE_WORKER = BACKEND_ROOT / "engine_worker.py"
 # real candles - which is exactly what the first live cycles showed.
 MIN_CANDLES = 256
 
+# How many closed bars an engine needs before it can be asked at all. Most read 256. The granite
+# TinyTimeMixer is configured for a 512-bar context and refuses a shorter history inside the
+# model, so on a frame with less history the honest record is "skipped", not "failed": the engine
+# did not break, this frame could not feed it. `granite_ttm_r2` on a 1h frame is the live case -
+# the broker's 1h history comes back under 512 bars because the market is shut at weekends.
+CONTEXT_BARS = {"granite_ttm_r2": 512}
+
 # One row per approved engine. `peak_rss_mb` is the measured peak from the deployed
 # container (2026-12-16 for the ensemble, 2026-12-19 for chronos-3-mini), not an estimate:
 # it is what decides whether a run fits beside the API, and a guessed number there is how a
@@ -434,6 +441,13 @@ def run_panel(candles: list[Any], timeframe: str, *, engine_ids: tuple[str, ...]
             results.append({"engine_id": engine_id, "status": "unavailable",
                             "missing": state["missing"], "execution": "research_only_no_orders_sent"})
             continue
+        needed = int(CONTEXT_BARS.get(engine_id, MIN_CANDLES))
+        if len(candles) < needed:
+            results.append({"engine_id": engine_id, "status": "skipped",
+                            "detail": ("skipped_short_history: needs %d bars, this frame has %d"
+                                       % (needed, len(candles))),
+                            "execution": "research_only_no_orders_sent"})
+            continue
         try:
             results.append(run_engine(engine_id, candles, timeframe,
                                       prediction_length=prediction_length,
@@ -449,6 +463,7 @@ def run_panel(candles: list[Any], timeframe: str, *, engine_ids: tuple[str, ...]
         "running": len(running),
         "unavailable": sum(1 for row in results if row["status"] == "unavailable"),
         "failed": sum(1 for row in results if row["status"] == "failed"),
+        "skipped": sum(1 for row in results if row["status"] == "skipped"),
         "results": results,
         "ran_at": datetime.now(timezone.utc).isoformat(),
         "execution": "research_only_no_orders_sent",
