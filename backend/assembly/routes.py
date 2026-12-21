@@ -7,6 +7,7 @@ able to become an execution surface by accident.
 """
 from __future__ import annotations
 
+import logging
 import threading
 from typing import Any
 
@@ -82,7 +83,9 @@ def start_background_cycle(minutes: int) -> dict[str, Any]:
             try:
                 pipeline.run_system_cycle(run_engines=True)
             except Exception:  # noqa: BLE001 - the loop must outlive any single cycle
-                pass
+                # A silent failure here is how a system looks alive and is not: the cycle is
+                # the only thing that writes decisions, so if it raises, the log says so.
+                logging.getLogger(__name__).exception("system cycle failed")
             finally:
                 _CYCLE_LOCK.release()
 
