@@ -77,7 +77,34 @@ def health():
         "last_reconciliation": _reconciliation_health(),
         "engine_memory_record": _public_memory_record_health(),
         "engine": _engine_health(),
+        "btc_trend_paper": _btc_trend_paper_health(),
     }
+
+
+def _btc_trend_paper_health() -> dict:
+    """Is the demo paper journal reading, and what has it recorded?
+
+    Liveness only: counts, the open direction and which source the daily closes came from.
+    No prices, no paths, no secrets. The journal's whole point is that it reads once a week
+    and records what the account actually charges, so a health read that could not say
+    whether it had read yet would not answer the question anyone asks after deploying it.
+    """
+    try:
+        import btc_trend_bars
+        import btc_trend_paper
+        report = btc_trend_paper.summary()
+        series = btc_trend_bars.sources()
+        return {
+            "enabled": btc_trend_paper.enabled(),
+            "reads": report["reads"],
+            "weekly_reads": report["weekly_reads"],
+            "open_direction": report["open_direction"],
+            "closed_trades": report["closed_trades"],
+            "daily_bars": sum(series.values()),
+            "bar_sources": series,
+        }
+    except Exception as error:  # noqa: BLE001 - health must still answer
+        return {"enabled": False, "error": type(error).__name__}
 
 
 def _engine_health() -> dict:

@@ -3817,6 +3817,44 @@ def _may_execute_without_human(account_mode: str, state: dict) -> bool:
 
 
 
+
+def _btc_trend_paper_cycle(mode: str, *, seed: bool = False) -> dict:
+    """One pass of the demo paper journal: refresh the daily series, read the rule, record.
+
+    This is the study's forward record, not a trading path: it never builds an order, never
+    touches the approval queue and never reads the execution journal. It refuses anything but
+    demo, and every failure is caught here so a paper journal can never stop the sweep.
+    """
+    try:
+        import btc_trend_bars
+        import btc_trend_paper
+        import btc_trend_paper_adapter
+        if not btc_trend_paper.enabled(mode):
+            return {"skipped": "disabled", "account_mode": mode}
+        client = ExnessReadOnlyClient.from_profile("demo")
+        series = btc_trend_bars.ensure(client, seed=seed)
+        bars = btc_trend_bars.daily_bars()
+        rules = {}
+        try:
+            rules = client.read_instrument_conditions("BTCUSD") or {}
+        except Exception as exc:  # noqa: BLE001 - unmeasured swap is the finding, not a crash
+            logging.warning("BTC trend paper: instrument rules unavailable: %s", type(exc).__name__)
+        spread, spread_source = btc_trend_paper_adapter.measured_spread("BTCUSD")
+        swap_long, swap_long_source = btc_trend_paper_adapter.swap_per_day_pct(rules, 1)
+        swap_short, swap_short_source = btc_trend_paper_adapter.swap_per_day_pct(rules, -1)
+        swap_source = "long:" + swap_long_source + ";short:" + swap_short_source
+        result = btc_trend_paper.tick(
+            bars=bars, spread_pct=spread, spread_source=spread_source,
+            swap_pct_per_day=None, swap_source=swap_source, mode=mode,
+            swap_long_pct=swap_long, swap_short_pct=swap_short)
+        result["series"] = {"bars": series.get("bars"), "sources": series.get("sources")}
+        auto_live.set_state(btc_trend_paper_last=json.dumps(result, separators=(",", ":"))[:900])
+        return result
+    except Exception as exc:  # noqa: BLE001 - the sweep must not fail because of the journal
+        logging.warning("BTC trend paper cycle failed: %s: %s", type(exc).__name__, str(exc)[:160])
+        return {"skipped": "error", "error": type(exc).__name__}
+
+
 def _auto_live_cycle() -> dict:
     """Run one serialized account cycle for the active account."""
     with auto_live.active_account_cycle():
@@ -3830,6 +3868,9 @@ def _auto_live_cycle_for_active_account() -> dict:
     if st["armed"] != "1":
         return {"decision": "IDLE"}
     mode, instrument, timeframe = st["account_mode"], st["instrument"], st["timeframe"]
+    # The paper journal reads the daily close once a day and skips anything already read, so
+    # running it every cycle is cheap and cannot double-record. It is demo-only by construction.
+    _btc_trend_paper_cycle(mode)
     cooldown_until = int(st.get("market_data_cooldown_until", "0") or 0)
     if cooldown_until > int(time.time()):
         return {"decision": "WAIT", "reason": "exness_market_data_cooldown_active",
@@ -5150,6 +5191,39 @@ def _exness_live_auto_approve_locked(req: AutoLiveCandidateDecision,
                         orders_sent=int(st["orders_sent"]) + 1, failures=0,
                         last_decision="ORDER_SENT", last_reason=f"user_approved:{candidate['candidate_id']}")
     return {"decision": "ORDER_SENT", "candidate_id": req.candidate_id, "broker": result}
+
+
+@app.get("/demo/btc-trend/summary")
+def btc_trend_summary_endpoint():
+    """What the BTCUSD daily-trend paper journal has recorded so far.
+
+    Read-only and demo-only. The series block says which source each daily close came from,
+    so a reader can tell the broker's own bars from the warm-up seed.
+    """
+    import btc_trend_bars
+    import btc_trend_paper
+    mode = auto_live.get_state().get("account_mode") or "demo"
+    return {"summary": btc_trend_paper.summary(), "series": {"sources": btc_trend_bars.sources()},
+            "enabled": btc_trend_paper.enabled(mode), "account_mode": mode,
+            "execution": "paper_only_no_orders_sent"}
+
+
+@app.post("/demo/btc-trend/backfill")
+def btc_trend_backfill_endpoint(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Seed the daily series once and take the broker's own bars, then read the rule.
+
+    The seed is the only network call in this feature that does not go to the broker, so it
+    is a deliberate one-shot here rather than something the trading cycle can trip over.
+    """
+    _require_supervisor_admin(x_admin_token)
+    return _btc_trend_paper_cycle(auto_live.get_state().get("account_mode") or "demo", seed=True)
+
+
+@app.post("/demo/btc-trend/tick")
+def btc_trend_tick_endpoint(x_admin_token: str = Header(default="", alias="X-Admin-Token")):
+    """Run one pass of the paper journal now. Admin only; refuses any mode but demo."""
+    _require_supervisor_admin(x_admin_token)
+    return _btc_trend_paper_cycle(auto_live.get_state().get("account_mode") or "demo")
 
 
 @app.post("/exness/live/auto/reject")
