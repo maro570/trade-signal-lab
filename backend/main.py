@@ -7640,7 +7640,7 @@ def _assembly_candles(instrument: str, timeframe: str, count: int = 900):
         # the count that is known to work on this account.
         if count <= 700:
             raise
-        logger.warning("candle request of %s bars refused (%s); falling back to 700", count, exc)
+        logging.warning("candle request of %s bars refused (%s); falling back to 700", count, exc)
         count = 700
         raw = client.read_candles(instrument, exness_frame, _start(count), count)
     rows = []
