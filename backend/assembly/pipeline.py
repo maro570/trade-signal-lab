@@ -259,10 +259,13 @@ def run_cycle(instrument: str = "BTCUSD", timeframe: str = "1d", *,
     if run_engines:
         panel = engine_layer.run_panel(candles, timeframe if timeframe in TIMEFRAMES else "1h")
 
-    # Score whatever the engines said last time before asking them again: that is what turns
-    # their history into the weights the meta engine uses, and into the answer to whether any
-    # of them is better than a forecast that never moves.
-    resolution = journal.resolve_forecasts(instrument, timeframe, entry) if entry else None
+    # Score whatever the engines said on an earlier bar before asking them again: that is what
+    # turns their history into the weights the meta engine uses, and into the answer to whether
+    # any of them is better than a forecast that never moves. The bar stamp goes with it so a
+    # forecast made on this same bar is not resolved against the price it was made from.
+    bar_timestamp = int(candles[-1]["timestamp"]) if candles else None
+    resolution = (journal.resolve_forecasts(instrument, timeframe, entry,
+                                            bar_timestamp=bar_timestamp) if entry else None)
     gate = skill_gate.evaluate(journal.resolved_pairs(instrument, timeframe)) if panel else None
     meta = meta_engine.combine(panel, journal.skill_map(), gate=gate,
                                enforce=skill_gate.enforce_requested()) if panel else None
@@ -307,7 +310,8 @@ def run_cycle(instrument: str = "BTCUSD", timeframe: str = "1d", *,
             journal.record_engine_runs(cycle_id, panel, instrument=instrument,
                                        timeframe=timeframe)
             journal.record_forecasts((decision or {}).get("decision_id"), instrument,
-                                     timeframe, panel.get("results") or [])
+                                     timeframe, panel.get("results") or [],
+                                     bar_timestamp=bar_timestamp)
             journal.record_meta((decision or {}).get("decision_id"), instrument, timeframe, meta)
 
     return {
