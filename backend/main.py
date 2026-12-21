@@ -7611,8 +7611,14 @@ def strategy_ensemble_endpoint(req: StrategyEnsembleRequest):
 import assembly.pipeline as assembly_pipeline
 
 
-def _assembly_candles(instrument: str, timeframe: str, count: int = 700):
-    """Real OHLC from the connected Exness account, newest `count` bars."""
+def _assembly_candles(instrument: str, timeframe: str, count: int = 900):
+    """Real OHLC from the connected Exness account, newest `count` bars.
+
+    900 bars, not 700, because a request for N calendar bars does not return N bars: the market
+    is shut at weekends, so a 1h frame loses about a third of its hours. 700 hours came back as
+    fewer than 512 bars, which is the context one of the granite engines requires; asking for
+    more history is the fix, and the floor in the workers stays at what the models accept.
+    """
     from exness_api import ExnessReadOnlyClient
     from timeframe_catalog import EXNESS_CANDLE_TIMEFRAMES, TIMEFRAME_SECONDS
 
@@ -7621,9 +7627,22 @@ def _assembly_candles(instrument: str, timeframe: str, count: int = 700):
         return None
     mode = auto_live.get_state().get("account_mode") or "demo"
     client = ExnessReadOnlyClient.from_profile(mode)
-    start = (datetime.now(timezone.utc)
-             - timedelta(seconds=TIMEFRAME_SECONDS[timeframe] * (int(count) + 5))).isoformat()
-    raw = client.read_candles(instrument, exness_frame, start, int(count))
+
+    def _start(n: int) -> str:
+        return (datetime.now(timezone.utc)
+                - timedelta(seconds=TIMEFRAME_SECONDS[timeframe] * (int(n) + 5))).isoformat()
+
+    try:
+        raw = client.read_candles(instrument, exness_frame, _start(count), int(count))
+    except Exception as exc:
+        # The account caps how many bars one request may ask for. Losing the whole frame over a
+        # bigger history request would be worse than the shorter history, so fall back once to
+        # the count that is known to work on this account.
+        if count <= 700:
+            raise
+        logger.warning("candle request of %s bars refused (%s); falling back to 700", count, exc)
+        count = 700
+        raw = client.read_candles(instrument, exness_frame, _start(count), count)
     rows = []
     for item in raw.get("candles") or []:
         if not isinstance(item, dict):
