@@ -23,26 +23,19 @@ RUN pip install --no-cache-dir --require-hashes -r requirements-ml.lock
 RUN pip install --no-cache-dir --require-hashes -r requirements-vision.lock
 COPY . .
 
-# Best-effort ML layer: the smallest approved engine, installed so that /system reports at
-# least one engine that genuinely runs on this host. A failure here never fails the build -
-# the registry then names the missing piece instead of pretending the engine is present, and
-# that is a better outcome than an image that will not build. Weights land under /app/models,
-# which the registry reads after the data volume.
-RUN (pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu "torch==2.5.1" \
-     && pip install --no-cache-dir "chronos-forecasting" \
-     && python -c "from huggingface_hub import snapshot_download; snapshot_download('amazon/chronos-bolt-tiny', local_dir='/app/models/chronos-bolt-tiny')") \
+# Best-effort ML layer, resolved as one stack. The families do not agree on their own: chronos
+# 3.0 needs transformers 5 and torch 2.7 or newer, granite-tsfm 0.3 needs torch 2.10 or newer
+# and transformers below 6, so torch 2.11 and transformers 5 satisfy both at once. Installing
+# them as separate layers with a torch pin let the second layer upgrade transformers under the
+# first, and the live cycle then showed chronos failing to import its own code while granite
+# ran - a conflict that no per-engine check could see.
+#
+# A failure here never fails the build: the registry then names the missing piece instead of
+# pretending the engine is present.
+RUN (pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu "torch==2.11.0" \
+     && pip install --no-cache-dir "chronos-forecasting==3.0.0" "granite-tsfm==0.3.12" \
+     && python -c "from huggingface_hub import snapshot_download as d; d('amazon/chronos-bolt-tiny', local_dir='/app/models/chronos-bolt-tiny'); d('ibm-granite/granite-timeseries-ttm-r2', local_dir='/app/models/granite-ttm-r2'); d('ibm-granite/granite-timeseries-flowstate-r1', local_dir='/app/models/granite-timeseries-flowstate-v1')") \
     || echo "ML layer skipped; engines will report themselves unavailable with the reason"
-
-# Granite family: flowstate_r1 and granite_ttm_r2, one package, Apache-2.0, ~45 MB of weights.
-# Best-effort for the same reason as above - a family that will not install must not cost the
-# build, and the registry then names the missing piece instead of claiming the engine.
-# torch is constrained to the CPU wheel already installed; without the constraint pip resolves
-# granite-tsfm's torch floor against PyPI and pulls the CUDA build, which is gigabytes of GPU
-# runtime this host can never use.
-RUN (printf 'torch==2.5.1\n' > /tmp/torch-constraint.txt \
-     && pip install --no-cache-dir -c /tmp/torch-constraint.txt "granite-tsfm" \
-     && python -c "from huggingface_hub import snapshot_download; snapshot_download('ibm-granite/granite-timeseries-ttm-r2', local_dir='/app/models/granite-ttm-r2'); snapshot_download('ibm-granite/granite-timeseries-flowstate-r1', local_dir='/app/models/granite-timeseries-flowstate-v1')") \
-    || echo "granite layer skipped; those two engines will report themselves unavailable with the reason"
 
 # The extra engine families are added one per build, not in a batch: the 6.1 GB image that
 # carried the granite pair and Toto together went Live on the platform on 2026-12-21 and never
