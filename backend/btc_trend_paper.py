@@ -227,13 +227,19 @@ def tick(*, bars: Iterable[tuple[int, float]], spread_pct: float | None,
     rows = sorted((int(bar), float(close)) for bar, close in bars)
     if len(rows) < MIN_BARS:
         return {"skipped": "not_enough_bars", "bars": len(rows), "need": MIN_BARS}
-    bar, close = rows[-1]
-    closes = [value for _, value in rows]
+    # The read belongs to the last weekly close in the series, not to whatever the newest bar
+    # happens to be. The host sleeps, so a pass may land on Sunday with Friday's bar already
+    # stored: requiring the newest bar to be the Friday one would silently skip the week.
+    index = next((position for position in range(len(rows) - 1, -1, -1)
+                  if is_weekly_close(rows[position][0])), None)
+    if index is None:
+        return {"skipped": "no_weekly_close_yet", "bars": len(rows)}
+    bar, close = rows[index]
+    closes = [value for _, value in rows[:index + 1]]
     db = _connect(path)
     try:
         if db.execute("SELECT 1 FROM btc_trend_reads WHERE bar=?", (bar,)).fetchone():
             return {"skipped": "already_read", "bar": bar}
-        index = len(closes) - 1
         values = _returns(closes, index)
         mean_return = sum(values) / len(values)
         vol = annualised_vol(closes, index)
@@ -241,9 +247,7 @@ def tick(*, bars: Iterable[tuple[int, float]], spread_pct: float | None,
         open_row = current_position(db)
         current = int(open_row["direction"]) if open_row else FLAT
         action, note = "hold", None
-        if not is_weekly_close(bar):
-            action = "not_a_weekly_close"
-        elif target != current:
+        if target != current:
             if open_row:
                 days_held = max(0, int((bar - int(open_row["opened_bar"])) // 86400))
                 close_position(db, bar=bar, close=close, days_held=days_held,
@@ -264,7 +268,9 @@ def tick(*, bars: Iterable[tuple[int, float]], spread_pct: float | None,
             " vol_annualised, signal, action, note) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (bar, int(now or time.time()), close, values[0], values[1], values[2], mean_return,
              vol, target, action, note))
-        return {"bar": bar, "close": close, "signal": target, "previous": current,
+        return {"bar": bar, "close": close, "weekly_close": True,
+                "bars_behind": len(rows) - 1 - index,
+                "signal": target, "previous": current,
                 "action": action, "vol_annualised": None if vol is None else round(vol, 4),
                 "spread_pct": spread_pct, "spread_source": spread_source,
                 "swap_pct_per_day": swap_pct_per_day, "swap_source": swap_source}

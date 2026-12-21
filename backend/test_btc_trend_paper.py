@@ -50,7 +50,7 @@ def test_tick_opens_once_and_is_idempotent():
     bars = _bars(_rising())
     first = module.tick(bars=bars, spread_pct=0.0136, spread_source="feed_measured",
                         swap_pct_per_day=0.01, swap_source="broker_spec")
-    assert first["action"] in ("flip_0_to_1", "not_a_weekly_close", "hold")
+    assert first["action"] in ("flip_0_to_1", "hold")
     again = module.tick(bars=bars, spread_pct=0.0136, spread_source="feed_measured",
                         swap_pct_per_day=0.01, swap_source="broker_spec")
     assert again["skipped"] == "already_read"
@@ -97,6 +97,19 @@ def test_real_account_refuses():
     out = module.tick(bars=_bars(_rising()), spread_pct=0.05, spread_source="x",
                       swap_pct_per_day=0.01, swap_source="y")
     assert out["skipped"] == "disabled"
+
+
+def test_a_pass_after_the_weekend_still_reads_fridays_close():
+    """The host sleeps: a Sunday pass must record Friday's read, not skip the week."""
+    bars = _bars(_rising())
+    first = module.tick(bars=bars, spread_pct=0.01, spread_source="s", swap_pct_per_day=0.0,
+                        swap_source="s")
+    # Two more daily bars arrive (Saturday, Sunday) before the next pass.
+    weekend = bars + [(bars[-1][0] + DAY, bars[-1][1]), (bars[-1][0] + 2 * DAY, bars[-1][1])]
+    out = module.tick(bars=weekend, spread_pct=0.01, spread_source="s", swap_pct_per_day=0.0,
+                      swap_source="s")
+    assert out["skipped"] == "already_read"
+    assert out["bar"] == first["bar"]
 
 
 def test_not_enough_bars():
