@@ -78,6 +78,73 @@ def weights_for(engine_ids: list[str], skill: dict[str, dict[str, Any]] | None) 
     }
 
 
+def decide(contributions: list[dict[str, Any]]) -> dict[str, Any]:
+    """The decision rule, applied to any set of weighted contributions.
+
+    Factored out so the combined number and the leave-one-out question are answered by the same
+    rule: if the two ever diverged, "would it have changed the call" would be measuring a
+    different decision from the one that was actually taken.
+    """
+    total_weight = sum(float(item["weight"]) for item in contributions) or 1.0
+    expected = sum(float(item["weight"]) * float(item["return_pct"])
+                   for item in contributions) / total_weight
+    dispersion = math.sqrt(sum((float(item["return_pct"]) - expected) ** 2
+                               * (float(item["weight"]) / total_weight)
+                               for item in contributions))
+    if abs(expected) < MIN_EXPECTED_MOVE_PCT:
+        direction, reason = "WAIT", "expected_move_inside_deadband"
+    elif abs(expected) < dispersion:
+        direction, reason = "WAIT", "blend_disagrees_with_itself"
+    else:
+        direction = "BUY" if expected > 0 else "SELL"
+        reason = "weighted_consensus"
+    confidence = 0.0
+    if dispersion > 0:
+        confidence = round(min(1.0, abs(expected) / (abs(expected) + dispersion)), 4)
+    elif expected:
+        confidence = 1.0 if len(contributions) == 1 else 0.5
+    return {"direction": direction, "expected_return_pct": round(expected, 6),
+            "dispersion_pct": round(dispersion, 6), "confidence": confidence, "reason": reason}
+
+
+def without(meta: dict[str, Any] | None, engine_id: str) -> dict[str, Any] | None:
+    """What the combined number would have been if one engine had not been in it.
+
+    "The engine whose absence would have changed the call" is a claim that can be defended;
+    "the largest contribution" is not, because a large contribution in the same direction as
+    the rest changes nothing about the answer. The remaining weights are renormalised, exactly
+    as they would have been had the engine never run.
+    """
+    contributions = list((meta or {}).get("contributions") or [])
+    if len(contributions) < 2:
+        return None
+    reduced = [item for item in contributions if str(item.get("engine_id")) != str(engine_id)]
+    if len(reduced) == len(contributions):
+        return None
+    outcome = decide(reduced)
+    actual = str((meta or {}).get("direction"))
+    return {"engine_id": engine_id,
+            "direction": outcome["direction"],
+            "expected_return_pct": outcome["expected_return_pct"],
+            "dispersion_pct": outcome["dispersion_pct"],
+            "reason": outcome["reason"],
+            "would_change_call": outcome["direction"] != actual,
+            "actual_direction": actual}
+
+
+def attribution(meta: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Leave-one-out for every engine in the decision, the ones that would change it first."""
+    rows = []
+    for item in (meta or {}).get("contributions") or []:
+        result = without(meta, str(item.get("engine_id")))
+        if result is not None:
+            rows.append(result)
+    rows.sort(key=lambda row: (not row["would_change_call"],
+                               -abs(row["expected_return_pct"]
+                                    - float((meta or {}).get("expected_return_pct") or 0.0))))
+    return rows
+
+
 def combine(panel: dict[str, Any] | None,
             skill: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """The meta engine: one expected move, one direction, and who moved it."""
@@ -116,20 +183,10 @@ def combine(panel: dict[str, Any] | None,
         contributions.append({"engine_id": engine_id, "weight": share,
                               "return_pct": round(move, 6),
                               "contribution_pct": round(share * move, 6)})
-    dispersion = math.sqrt(sum((item["return_pct"] - expected) ** 2 * item["weight"]
-                               for item in contributions))
-    if abs(expected) < MIN_EXPECTED_MOVE_PCT:
-        direction, reason = "WAIT", "expected_move_inside_deadband"
-    elif abs(expected) < dispersion:
-        direction, reason = "WAIT", "blend_disagrees_with_itself"
-    else:
-        direction = "BUY" if expected > 0 else "SELL"
-        reason = "weighted_consensus"
-    confidence = 0.0
-    if dispersion > 0:
-        confidence = round(min(1.0, abs(expected) / (abs(expected) + dispersion)), 4)
-    elif expected:
-        confidence = 1.0 if len(usable) == 1 else 0.5
+    decision = decide(contributions)
+    expected, dispersion = decision["expected_return_pct"], decision["dispersion_pct"]
+    direction, reason = decision["direction"], decision["reason"]
+    confidence = decision["confidence"]
     leader = max(contributions, key=lambda item: abs(item["contribution_pct"]))
     return {
         "available": True,

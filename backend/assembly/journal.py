@@ -433,6 +433,35 @@ def record_meta(decision_id: str | None, instrument: str, timeframe: str,
         db.close()
 
 
+def meta_for(decision_id: str, target: Path | None = None) -> dict[str, Any] | None:
+    """One decision's combined number with the per-engine working that produced it.
+
+    The payload is what was written at decision time, so this answers "who moved that number"
+    with the weights and contributions that were actually applied, not with weights recomputed
+    from today's skill table.
+    """
+    db = connect(target)
+    try:
+        row = db.execute("SELECT * FROM meta_decisions WHERE decision_id=?",
+                         (str(decision_id or ""),)).fetchone()
+    finally:
+        db.close()
+    if not row:
+        return None
+    data = dict(row)
+    payload: dict[str, Any] = {}
+    try:
+        payload = json.loads(data.get("payload") or "{}")
+    except (TypeError, ValueError):
+        payload = {}
+    data["payload"] = payload
+    try:
+        data["engines_used"] = json.loads(data.get("engines_used") or "[]")
+    except (TypeError, ValueError):
+        data["engines_used"] = []
+    return data
+
+
 def last_meta(target: Path | None = None) -> dict[str, Any] | None:
     db = connect(target)
     try:

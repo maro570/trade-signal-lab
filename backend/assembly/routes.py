@@ -45,6 +45,41 @@ def system_journal(limit: int = Query(default=20, ge=1, le=200)) -> dict[str, An
             "execution": "analysis_only_no_orders_sent"}
 
 
+@router.get("/system/decision/{decision_id}")
+def system_decision(decision_id: str) -> dict[str, Any]:
+    """One recorded decision with its per-engine working and the leave-one-out.
+
+    Token side, like the rest of the per-engine record: the public screen carries the combined
+    number and its caveat, not the skill table underneath it.
+    """
+    from . import meta as meta_engine
+
+    stored = journal.meta_for(decision_id)
+    if stored is None:
+        return {"found": False, "decision_id": decision_id,
+                "detail": "no combined decision recorded under that id",
+                "execution": "analysis_only_no_orders_sent"}
+    payload = stored.get("payload") or {}
+    return {
+        "found": True,
+        "decision_id": decision_id,
+        "at": stored.get("at"),
+        "instrument": stored.get("instrument"),
+        "timeframe": stored.get("timeframe"),
+        "direction": stored.get("direction"),
+        "expected_return_pct": stored.get("expected_return_pct"),
+        "confidence": stored.get("confidence"),
+        "basis": stored.get("basis"),
+        "engines_used": stored.get("engines_used"),
+        "contributions": payload.get("contributions") or [],
+        "dropped": payload.get("dropped") or [],
+        "largest_influence": stored.get("largest_influence"),
+        "leave_one_out": meta_engine.attribution(payload),
+        "caveat": payload.get("caveat"),
+        "execution": "analysis_only_no_orders_sent",
+    }
+
+
 @router.post("/system/cycle")
 def system_cycle(run_engines: bool = False) -> dict[str, Any]:
     """Run one cycle now and record it. Refuses to stack a second run on top of a live one."""
