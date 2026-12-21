@@ -23,8 +23,40 @@ _CYCLE_LOCK = threading.Lock()
 
 @router.get("/system/overview")
 def system_overview() -> dict[str, Any]:
-    """Every layer's state in one payload: engines, strategies, risk, the BTC rule, the journal."""
-    return pipeline.overview()
+    """Every layer's state in one payload: engines, strategies, risk, the BTC rule, the journal.
+
+    The execution block is here so the freshness and arming state can be checked without the
+    token. It carries counts and timestamps only - no positions, no credentials, nothing that
+    would let a reader act. A guard that nobody outside can verify is a guard taken on trust,
+    and that is the one thing an independent audit cannot supply.
+    """
+    payload = pipeline.overview()
+    payload["execution_state"] = _execution_state()
+    return payload
+
+
+def _execution_state() -> dict[str, Any]:
+    """Freshness and arming, in the open, with no way to act on it."""
+    try:
+        import auto_live
+        state = auto_live.get_state()
+    except Exception:  # noqa: BLE001 - a missing state must not break the overview
+        return {}
+    def _int(value: Any) -> int:
+        try:
+            return int(value or 0)
+        except (TypeError, ValueError):
+            return 0
+    return {
+        "last_candle_ts": _int(state.get("last_candle_ts")),
+        "armed": str(state.get("armed", "0")) == "1",
+        "halted_reason": str(state.get("halted_reason", ""))[:120],
+        "orders_sent": _int(state.get("orders_sent")),
+        "tickets": _int((state.get("exercise_trades") or {}).get("tickets", 0))
+        if isinstance(state.get("exercise_trades"), dict) else 0,
+        "last_reason": str(state.get("last_reason", ""))[:160],
+        "last_run_at": str(state.get("last_run_at", "")),
+    }
 
 
 @router.get("/system/overview/full")
