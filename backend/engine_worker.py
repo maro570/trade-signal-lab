@@ -67,8 +67,11 @@ def run(payload):
         raise ValueError("unknown_engine_id")
     if not supported_timeframe(timeframe) or not 1 <= horizon <= 12:
         raise ValueError("unsupported_timeframe_or_prediction_length")
-    if len(candles) < 256:
-        raise ValueError("engine_requires_256_candles")
+    # 200, matching the runtime and the validator: the shortest history this pipeline will
+    # evaluate, not a limit of the model. The broker's EURUSD 5m history is 238 bars here, so a
+    # 256 floor is a floor the feed can never meet on that frame.
+    if len(candles) < 200:
+        raise ValueError("engine_requires_200_candles")
     timestamps = [int(c.timestamp) for c in candles]
     if any(b <= a for a, b in zip(timestamps, timestamps[1:])):
         raise ValueError("candle_timestamps_not_strictly_increasing")
