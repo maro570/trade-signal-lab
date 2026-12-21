@@ -96,7 +96,9 @@ def test_a_flat_forecast_is_not_actionable():
 def test_an_unapproved_regime_blocks_the_direction():
     result = fusion.fuse_research_decisions(_report(), _context("transition"))
     assert result["direction"] == "WAIT"
-    assert "market_regime_not_approved_for_research_consensus" in result["blockers"]
+    assert any(b.startswith("market_regime_not_approved_for_research_consensus")
+               for b in result["blockers"]), result["blockers"]
+    assert result["blockers"][0].endswith(":transition"), "the regime must travel with the blocker"
 
 
 def test_there_is_no_dispersion_veto_left_to_pass_silently():

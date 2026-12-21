@@ -138,7 +138,10 @@ def fuse_research_decisions(engine_report: dict[str, Any],
     if engine_direction not in DIRECTIONS:
         blockers.append("engine_direction_not_actionable")
     if regime not in APPROVED_REGIMES:
-        blockers.append("market_regime_not_approved_for_research_consensus")
+        # The regime travels with the blocker: "not approved" without the value left no way to
+        # tell a genuine volatility exclusion from a classifier that returned "unknown", and
+        # that answer is the whole difference between a risk rule and a data gap.
+        blockers.append("market_regime_not_approved_for_research_consensus:" + regime[:32])
     consensus = engine_direction if not blockers else "WAIT"
     row = rows[0] if rows else {}
     return {
