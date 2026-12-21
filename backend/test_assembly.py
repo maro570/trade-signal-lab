@@ -342,3 +342,28 @@ def test_the_public_payload_includes_the_combined_engine(monkeypatch, tmp_path):
     assert public["meta_engine"]["engines_total"] == 9
     assert public["meta_engine"]["caveat"] == meta.CAVEAT
     assert "skill" not in public["meta_engine"]
+
+
+def test_a_forecast_resolved_on_a_later_bar_records_the_real_move(tmp_path, monkeypatch):
+    """The realized return must be the move after the forecast, never zero by construction.
+
+    Every resolved pair carried realized_return_pct = 0, so baseline_mae was 0 for every engine
+    and the skill gate could not score anything. A forecast on one bar resolved against a later
+    bar has to record the move between them.
+    """
+    monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
+    panel = [{"engine_id": "e1", "status": "running", "last_close": 100.0,
+              "forecast_close": [101.0], "return_pct": 1.0}]
+    journal.record_forecasts("d1", "EURUSD", "1h", panel, bar_timestamp=1000)
+    assert journal.resolve_forecasts("EURUSD", "1h", 110.0, bar_timestamp=2000)["resolved"] == 1
+    pairs = journal.resolved_pairs("EURUSD", "1h")
+    assert pairs and pairs[0]["realized_return_pct"] == pytest.approx(10.0)
+
+
+def test_a_forecast_is_not_resolved_against_its_own_bar(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
+    panel = [{"engine_id": "e1", "status": "running", "last_close": 100.0,
+              "forecast_close": [101.0], "return_pct": 1.0}]
+    journal.record_forecasts("d1", "EURUSD", "1h", panel, bar_timestamp=1000)
+    assert journal.resolve_forecasts("EURUSD", "1h", 100.0, bar_timestamp=1000)["resolved"] == 0
+    assert journal.resolved_pairs("EURUSD", "1h") == []
