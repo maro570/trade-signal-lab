@@ -4146,7 +4146,14 @@ def _auto_live_cycle_for_active_account() -> dict:
                 reason_detail = re.sub(r"[^A-Za-z0-9_.:-]+", "_", str(exc))[:120]
                 return done("SKIPPED", "invalid_market_candle_payload:"
                             + type(exc).__name__ + ":" + reason_detail)
-            raise
+            # Single-instrument mode has no scan to advance, and re-raising here aborted the
+            # whole cycle on every poll: an armed book that never trades and a stack trace in
+            # the log instead of the reason. The slot still cannot be evaluated, so this is a
+            # WAIT that names the instrument, the frame and the validator's own words.
+            reason_detail = re.sub(r"[^A-Za-z0-9_.:-]+", "_", str(exc))[:120]
+            return done("WAIT", "slot_could_not_be_evaluated:"
+                        + str(instrument) + ":" + str(timeframe) + ":"
+                        + type(exc).__name__ + ":" + reason_detail)
         # What this slot costs, recorded from the feed rather than estimated from a published
         # spread: the newest closed bar, the quote beside it, and which book it came from.
         # It is the same store the cost-per-R rule reads. A failed read leaves the slot
