@@ -2774,8 +2774,19 @@ def _auto_live_flags(account_mode: str) -> Optional[str]:
     from engine_runtime import availability
     engine_state = availability()
     if not engine_state.get("available"):
-        return ("Single engine " + str(engine_state.get("engine_id"))
-                + " is unavailable: " + ",".join(engine_state.get("missing") or []))
+        # The assembled system replaced the single engine, so the book has a decision input
+        # when any assembled engine can run here. The single-engine check stays first and stays
+        # a hard stop: if neither the single engine nor the assembled registry can produce a
+        # forecast, the gate refuses rather than arming a book that would sit there looking alive.
+        try:
+            from assembly import engines as _assembly_engines
+            assembled = _assembly_engines.probe_all()
+        except Exception:  # noqa: BLE001 - a broken registry must not read as "available"
+            assembled = {}
+        if int(assembled.get("available_count") or 0) <= 0:
+            return ("Single engine " + str(engine_state.get("engine_id"))
+                    + " is unavailable: " + ",".join(engine_state.get("missing") or [])
+                    + "; no assembled engine is available either")
     if not on("LIVE_AUTO_ENGINE_READY"):
         return "LIVE_AUTO_ENGINE_READY is not true on the backend"
     if account_mode == "real" and not on("LIVE_AUTO_REAL_ENABLED"):
