@@ -61,6 +61,41 @@ async def _acquire_backend_instance_lock():
     instance_guard.acquire_instance_lock()
 
 
+
+@app.on_event("startup")
+async def _seed_btc_trend_paper_on_start():
+    """Give the demo paper journal its warm-up once, when this deployment first starts.
+
+    The rule needs 312 daily closes and the broker serves about six weeks of hourly bars, so
+    the warm-up comes from a free public daily series exactly once. Doing it here, in a worker
+    thread, keeps it off both the trading cycle and the request path, and it is skipped
+    entirely when no demo profile is configured - which is every test environment.
+    """
+    import os
+    if str(os.getenv("TSL_BTC_TREND_SEED_ON_START", "1")).strip() in ("0", "false", "off"):
+        return
+    try:
+        if not exness_profile_status().get("demo", {}).get("configured"):
+            return
+        import btc_trend_bars
+        if btc_trend_bars.daily_bars():
+            return
+    except Exception as exc:  # noqa: BLE001 - a missing seed is reported, never fatal
+        logging.warning("BTC trend paper seed skipped: %s: %s", type(exc).__name__, str(exc)[:120])
+        return
+
+    def seed():
+        try:
+            client = ExnessReadOnlyClient.from_profile("demo")
+            result = btc_trend_bars.ensure(client, seed=True)
+            logging.info("BTC trend paper warm-up: %s", {k: result.get(k) for k in
+                                                         ("bars", "sources", "enough")})
+        except Exception as exc:  # noqa: BLE001
+            logging.warning("BTC trend paper warm-up failed: %s", type(exc).__name__)
+
+    await asyncio.to_thread(seed)
+
+
 @app.on_event("shutdown")
 async def _release_backend_instance_lock():
     instance_guard.release_instance_lock()
