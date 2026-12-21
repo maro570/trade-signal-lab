@@ -26,6 +26,12 @@ def system_overview() -> dict[str, Any]:
     return pipeline.overview()
 
 
+@router.get("/system/overview/full")
+def system_overview_full() -> dict[str, Any]:
+    """The whole payload: engine paths, missing pieces, the demo paper summary. Token only."""
+    return pipeline.overview(public=False)
+
+
 @router.get("/system")
 def system_page() -> HTMLResponse:
     """The one screen. Refreshes itself; safe to leave open on a phone."""

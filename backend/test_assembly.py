@@ -221,3 +221,18 @@ def test_the_screen_is_public_and_the_journal_is_not(monkeypatch, tmp_path):
     assert client.get("/system/overview").status_code == 200
     assert client.get("/system/journal").status_code == 401
     assert client.get("/health").status_code == 200
+
+
+def test_the_public_payload_carries_no_paths_and_no_pnl(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TSL_SYSTEM_BTC_SEED", "0")
+    public = pipeline.overview(public=True)
+    blob = json.dumps(public, default=str)
+    assert "/app" not in blob
+    assert '"/app' not in blob
+    assert "sqlite3" not in blob
+    assert "system_journal" not in blob
+    assert public["engines"]["count"] == 9
+    assert public["universe"]["count"] > 0
+    full = pipeline.overview(public=False)
+    assert "checkpoint" in json.dumps(full["engines"], default=str)

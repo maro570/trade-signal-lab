@@ -377,12 +377,69 @@ def _btc_state() -> dict[str, Any]:
             "enabled_demo_only": True}
 
 
-def overview() -> dict[str, Any]:
-    """The ten-second view, in one payload."""
+def _public_view(full: dict[str, Any]) -> dict[str, Any]:
+    """The part of the overview that a stranger may read.
+
+    The screen has to open on a phone without the API token, so what it renders is public.
+    That means this function has to answer "what is in here" with nothing that is his: no
+    filesystem paths, no journal path, no per-engine missing-file detail, no demo profit and
+    loss, no per-layer vote detail. Counts, engine ids and their status, the last decision's
+    instrument, direction and price, and the honest line - those are the whole of it.
+    Everything else stays on /system/overview/full, behind the token.
+    """
+    engines = full.get("engines") or {}
+    journal_state = full.get("journal") or {}
+    universe_state = full.get("universe") or {}
+    last = full.get("last_decision") or None
+    return {
+        "generated_at": full.get("generated_at"),
+        "execution": full.get("execution"),
+        "engines": {
+            "count": engines.get("count"),
+            "available_count": engines.get("available_count"),
+            "unavailable_count": engines.get("unavailable_count"),
+            "engines": [{"engine_id": row.get("engine_id"), "status": row.get("status"),
+                         "role": row.get("role"), "license": row.get("license")}
+                        for row in engines.get("engines", [])],
+            "note": engines.get("note"),
+        },
+        "strategies": {"families": (full.get("strategies") or {}).get("families"),
+                       "list": (full.get("strategies") or {}).get("list"),
+                       "note": (full.get("strategies") or {}).get("note")},
+        "risk_layer": full.get("risk_layer"),
+        "universe": {"source": universe_state.get("source"),
+                     "count": universe_state.get("count"),
+                     "open_count": universe_state.get("open_count"),
+                     "shut_count": universe_state.get("shut_count")},
+        "btc_rule": {"rule": (full.get("btc_rule") or {}).get("rule"),
+                     "enabled_demo_only": (full.get("btc_rule") or {}).get("enabled_demo_only")},
+        "journal": {"decisions": journal_state.get("decisions"),
+                    "allowed": journal_state.get("allowed"),
+                    "blocked": journal_state.get("blocked"),
+                    "synthetic_decisions": journal_state.get("synthetic_decisions"),
+                    "mean_cost_pct": journal_state.get("mean_cost_pct"),
+                    "cycles": journal_state.get("cycles"),
+                    "last_at": journal_state.get("last_at")},
+        "last_decision": None if not last else {
+            "at": last.get("at"), "instrument": last.get("instrument"),
+            "timeframe": last.get("timeframe"), "direction": last.get("direction"),
+            "entry": last.get("entry"), "cost_pct": last.get("cost_pct"),
+            "cost_basis": last.get("cost_basis"), "risk_allowed": last.get("risk_allowed"),
+            "risk_blocked": last.get("risk_blocked"), "data_source": last.get("data_source")},
+        "honest": full.get("honest"),
+    }
+
+
+def overview(public: bool = True) -> dict[str, Any]:
+    """The ten-second view, in one payload.
+
+    `public=True` is what /system and /system/overview serve: no paths, no demo profit and
+    loss, no vote detail. `public=False` is the full payload behind the token.
+    """
     engine_state = engine_layer.probe_all()
     journal_state = journal.summary()
     last_decision = journal.recent_decisions(1)
-    return {
+    full = {
         "generated_at": _now(),
         "execution": "analysis_only_no_orders_sent",
         "version": os.getenv("TSL_SYSTEM_VERSION", ""),
@@ -408,3 +465,4 @@ def overview() -> dict[str, Any]:
         "last_decision": last_decision[0] if last_decision else None,
         "honest": HONEST_LINE,
     }
+    return _public_view(full) if public else full
