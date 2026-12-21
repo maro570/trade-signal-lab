@@ -304,7 +304,8 @@ def run_cycle(instrument: str = "BTCUSD", timeframe: str = "1d", *,
             engines={"panel": panel} if panel else {}, data_source=source,
             note=SYNTHETIC_NOTE if source == "synthetic" else "")
         if panel:
-            journal.record_engine_runs(cycle_id, panel)
+            journal.record_engine_runs(cycle_id, panel, instrument=instrument,
+                                       timeframe=timeframe)
             journal.record_forecasts((decision or {}).get("decision_id"), instrument,
                                      timeframe, panel.get("results") or [])
             journal.record_meta((decision or {}).get("decision_id"), instrument, timeframe, meta)
@@ -548,6 +549,11 @@ def _cycle_diagnostics() -> dict[str, Any]:
         "data_sources": last[0].get("data_source") if last else None,
         "engine_status": status,
         "engines_skipped": skipped,
+        # The same engine can run on one frame and be skipped on another in the same cycle, so
+        # the frame is part of the answer, not a detail of it.
+        "engine_frames": [{"instrument": row.get("instrument"), "timeframe": row.get("timeframe"),
+                           "engine_id": row["engine_id"], "status": row["status"]}
+                          for row in runs],
         "engine_reason": "; ".join(reasons)[:600],
         "engine_reason_by_id": by_engine,
     }

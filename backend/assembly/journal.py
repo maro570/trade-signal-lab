@@ -67,7 +67,9 @@ CREATE TABLE IF NOT EXISTS engine_runs (
     detail TEXT,
     latency_seconds REAL,
     return_pct REAL,
-    peak_rss_mb INTEGER
+    peak_rss_mb INTEGER,
+    instrument TEXT,
+    timeframe TEXT
 );
 CREATE TABLE IF NOT EXISTS costs (
     at TEXT NOT NULL,
@@ -134,7 +136,24 @@ def connect(target: Path | None = None) -> sqlite3.Connection:
     db.execute("PRAGMA journal_mode=WAL")
     db.execute("PRAGMA busy_timeout=10000")
     db.executescript(SCHEMA)
+    _migrate(db)
     return db
+
+
+# Columns added after a table shipped. `CREATE TABLE IF NOT EXISTS` never alters an existing
+# table, and the journal on the host is the one that matters: without this, adding a column to
+# the schema works on a fresh machine and breaks every write on the live one.
+_ADDED_COLUMNS = {
+    "engine_runs": (("instrument", "TEXT"), ("timeframe", "TEXT")),
+}
+
+
+def _migrate(db: sqlite3.Connection) -> None:
+    for table, columns in _ADDED_COLUMNS.items():
+        have = {row["name"] for row in db.execute(f"PRAGMA table_info({table})").fetchall()}
+        for name, kind in columns:
+            if name not in have:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
 
 
 def _now() -> str:
@@ -210,7 +229,15 @@ def record_decision(*, cycle_id: str | None, instrument: str, timeframe: str, di
 
 
 def record_engine_runs(cycle_id: str | None, panel: dict[str, Any],
-                       target: Path | None = None) -> int:
+                       target: Path | None = None, instrument: str | None = None,
+                       timeframe: str | None = None) -> int:
+    """One row per engine per decision.
+
+    The instrument and frame belong on the row, not only on the cycle: a cycle records a daily
+    decision and an hourly one, and an engine can run on one and be skipped on the other. Without
+    the frame on the row the journal can only say "granite was skipped", never "granite was
+    skipped on 1h because the frame had 352 bars".
+    """
     rows = []
     at = _now()
     for result in panel.get("results", []):
@@ -219,6 +246,7 @@ def record_engine_runs(cycle_id: str | None, panel: dict[str, Any],
             str(result.get("status", "unknown")),
             str(result.get("detail") or "; ".join(result.get("missing") or []))[:800],
             result.get("latency_seconds"), result.get("return_pct"), result.get("peak_rss_mb"),
+            instrument, timeframe,
         ))
     if not rows:
         return 0
@@ -226,7 +254,8 @@ def record_engine_runs(cycle_id: str | None, panel: dict[str, Any],
     try:
         db.executemany(
             "INSERT INTO engine_runs (run_id, cycle_id, at, engine_id, status, detail,"
-            " latency_seconds, return_pct, peak_rss_mb) VALUES (?,?,?,?,?,?,?,?,?)", rows)
+            " latency_seconds, return_pct, peak_rss_mb, instrument, timeframe)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?)", rows)
     finally:
         db.close()
     return len(rows)
@@ -480,8 +509,9 @@ def latest_engine_runs(cycle_id: str | None = None, target: Path | None = None) 
     db = connect(target)
     try:
         if cycle_id:
-            rows = db.execute("SELECT engine_id, status, detail, at FROM engine_runs"
-                              " WHERE cycle_id=? ORDER BY at DESC", (cycle_id,)).fetchall()
+            rows = db.execute("SELECT engine_id, status, detail, at, instrument, timeframe"
+                              " FROM engine_runs WHERE cycle_id=? ORDER BY at DESC",
+                              (cycle_id,)).fetchall()
         else:
             rows = db.execute("SELECT engine_id, status, detail, at FROM engine_runs"
                               " ORDER BY at DESC LIMIT 20").fetchall()
