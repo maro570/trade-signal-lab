@@ -11,7 +11,7 @@ import json
 
 import pytest
 
-from assembly import engines, journal, page, pipeline, risk
+from assembly import engines, journal, meta, page, pipeline, risk
 
 
 def test_registry_holds_every_approved_engine():
@@ -236,3 +236,96 @@ def test_the_public_payload_carries_no_paths_and_no_pnl(monkeypatch, tmp_path):
     assert public["universe"]["count"] > 0
     full = pipeline.overview(public=False)
     assert "checkpoint" in json.dumps(full["engines"], default=str)
+
+
+def _panel(rows):
+    return {"results": rows}
+
+
+def _run(engine_id, move):
+    return {"engine_id": engine_id, "status": "running", "return_pct": move,
+            "last_close": 100.0, "forecast_close": [100.0 * (1 + move / 100)]}
+
+
+def test_meta_engine_with_no_engine_says_so_and_stays_flat():
+    out = meta.combine(_panel([]))
+    assert out["available"] is False
+    assert out["direction"] == "WAIT"
+    assert out["reason"] == "no_engine_was_asked"
+    assert out["caveat"] == meta.CAVEAT
+
+
+def test_meta_engine_works_with_one_engine_loaded():
+    out = meta.combine(_panel([_run("chronos_bolt_tiny", 0.4)]))
+    assert out["available"] is True
+    assert out["direction"] == "BUY"
+    assert out["engines_used"] == ["chronos_bolt_tiny"]
+    assert out["contributions"][0]["weight"] == 1.0
+    assert out["basis"] == "equal_weight"
+
+
+def test_meta_engine_weights_by_measured_skill():
+    skill = {"a": {"samples": 10, "mae": 0.1}, "b": {"samples": 10, "mae": 0.2}}
+    out = meta.combine(_panel([_run("a", 1.0), _run("b", 1.0)]), skill)
+    weights = {item["engine_id"]: item["weight"] for item in out["contributions"]}
+    assert out["basis"] == "measured_skill"
+    assert weights["a"] == pytest.approx(2 / 3, rel=1e-3)
+    assert weights["b"] == pytest.approx(1 / 3, rel=1e-3)
+
+
+def test_meta_engine_gives_an_unmeasured_engine_the_average_weight():
+    skill = {"a": {"samples": 10, "mae": 0.1}}
+    out = meta.combine(_panel([_run("a", 1.0), _run("b", 1.0)]), skill)
+    weights = {item["engine_id"]: item["weight"] for item in out["contributions"]}
+    assert weights["b"] == pytest.approx(weights["a"])
+    assert out["engines_measured"] == ["a"]
+
+
+def test_meta_engine_drops_unavailable_engines_and_names_them():
+    out = meta.combine(_panel([
+        _run("a", 0.5),
+        {"engine_id": "b", "status": "unavailable", "missing": ["model_venv:/x"]},
+        {"engine_id": "c", "status": "failed", "detail": "RuntimeError: boom"},
+    ]))
+    assert out["engines_used"] == ["a"]
+    dropped = {row["engine_id"]: row["reason"] for row in out["dropped"]}
+    assert "model_venv:/x" in dropped["b"]
+    assert "boom" in dropped["c"]
+
+
+def test_meta_engine_refuses_a_blend_that_disagrees_with_itself():
+    out = meta.combine(_panel([_run("a", 2.0), _run("b", -2.0)]))
+    assert out["direction"] == "WAIT"
+    assert out["reason"] in {"blend_disagrees_with_itself", "expected_move_inside_deadband"}
+
+
+def test_meta_engine_refuses_a_move_inside_the_deadband():
+    out = meta.combine(_panel([_run("a", 0.002)]))
+    assert out["direction"] == "WAIT"
+    assert out["reason"] == "expected_move_inside_deadband"
+
+
+def test_forecasts_are_recorded_and_resolve_into_skill(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
+    journal.record_forecasts("dec1", "EURUSD", "1h", [_run("a", 0.5)])
+    assert journal.skill_map() == {}
+    out = journal.resolve_forecasts("EURUSD", "1h", 100.5)
+    assert out["resolved"] == 1
+    skill = journal.skill_map()
+    assert skill["a"]["samples"] == 1
+    assert skill["a"]["direction_accuracy"] == 1.0
+    again = journal.resolve_forecasts("EURUSD", "1h", 101.0)
+    assert again["resolved"] == 0
+
+
+def test_a_cycle_with_one_engine_records_the_combined_number(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TSL_APP_ROOT", str(tmp_path / "app"))
+    panel = {"results": [_run("chronos_bolt_tiny", 0.6)]}
+    monkeypatch.setattr(pipeline.engine_layer, "run_panel", lambda *a, **k: panel)
+    result = pipeline.run_cycle("EURUSD", "1h", run_engines=True)
+    assert result["meta"]["available"] is True
+    assert result["votes"]["engines"]["direction"] == result["meta"]["direction"]
+    stored = journal.last_meta()
+    assert stored is not None
+    assert stored["engines_used"] == ["chronos_bolt_tiny"]

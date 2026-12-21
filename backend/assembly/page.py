@@ -66,6 +66,8 @@ TEMPLATE = """<!doctype html>
     <div class="n" id="decisions-note"></div></div>
 </div>
 
+<div class="card"><h2>المحرك الواحد (نتيجة الدمج)</h2><div id="meta"></div></div>
+
 <div class="card"><h2>المحركات</h2><div class="chips" id="chips"></div></div>
 
 <div class="card"><h2>آخر قرار</h2><div id="last"></div></div>
@@ -99,6 +101,26 @@ function render(d) {
     return '<span class="chip ' + (on ? 'on' : '') + '" title="' + reason + '">' +
            e.engine_id + (on ? ' ✓' : '') + '</span>';
   }).join('');
+
+  const m = d.meta_engine || {};
+  const lastMeta = m.last || null;
+  if (!lastMeta) {
+    el('meta').innerHTML = '<div class="kv"><span>لسه</span><span>' +
+      ((m.engines_loaded || 0) + ' محرك متاح من ' + (m.engines_total || 0) + '، والدمج بيشتغل أول دورة') +
+      '</span></div>' + '<div class="kv"><span>التحفظ</span><span style="direction:rtl;text-align:right;font-weight:400">' +
+      (m.caveat || '') + '</span></div>';
+  } else {
+    const dir = (lastMeta.direction || '').toLowerCase();
+    el('meta').innerHTML =
+      kv('الاتجاه', lastMeta.direction, dir) +
+      kv('الحركة المتوقعة', fmt(lastMeta.expected_return_pct, 4) + '%') +
+      kv('الثقة', fmt(lastMeta.confidence, 2)) +
+      kv('محركات دخلت', (lastMeta.engines_used || []).join(' + ') || '—') +
+      kv('أكبر تأثير', lastMeta.largest_influence || '—') +
+      kv('الترجيح', lastMeta.basis === 'measured_skill' ? 'بمهارة مقاسة' : 'متساوي') +
+      '<div class="kv"><span>التحفظ</span><span style="direction:rtl;text-align:right;font-weight:400">' +
+      (lastMeta.caveat || m.caveat || '') + '</span></div>';
+  }
 
   const last = d.last_decision;
   if (!last) {

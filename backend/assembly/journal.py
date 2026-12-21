@@ -77,7 +77,42 @@ CREATE TABLE IF NOT EXISTS costs (
     source TEXT NOT NULL,
     PRIMARY KEY (at, instrument)
 );
+CREATE TABLE IF NOT EXISTS engine_forecasts (
+    forecast_id TEXT PRIMARY KEY,
+    decision_id TEXT,
+    at TEXT NOT NULL,
+    instrument TEXT NOT NULL,
+    timeframe TEXT NOT NULL,
+    engine_id TEXT NOT NULL,
+    last_close REAL NOT NULL,
+    forecast_close REAL NOT NULL,
+    predicted_return_pct REAL NOT NULL,
+    realized_return_pct REAL,
+    resolved_at TEXT
+);
+CREATE TABLE IF NOT EXISTS meta_decisions (
+    decision_id TEXT PRIMARY KEY,
+    at TEXT NOT NULL,
+    instrument TEXT NOT NULL,
+    timeframe TEXT NOT NULL,
+    direction TEXT NOT NULL,
+    expected_return_pct REAL,
+    confidence REAL,
+    basis TEXT,
+    engines_used TEXT,
+    largest_influence TEXT,
+    payload TEXT
+);
+CREATE TABLE IF NOT EXISTS engine_skill (
+    engine_id TEXT PRIMARY KEY,
+    samples INTEGER NOT NULL DEFAULT 0,
+    mae REAL,
+    direction_samples INTEGER NOT NULL DEFAULT 0,
+    direction_hits INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_decisions_at ON decisions(at);
+CREATE INDEX IF NOT EXISTS idx_forecasts_open ON engine_forecasts(instrument, timeframe, resolved_at);
 CREATE INDEX IF NOT EXISTS idx_engine_runs_at ON engine_runs(at);
 """
 
@@ -272,3 +307,144 @@ def summary(target: Path | None = None) -> dict[str, Any]:
         "last_cycle_finished": cycles["last_finished"],
         "engines_seen": [dict(row) for row in engines],
     }
+
+
+def record_forecasts(decision_id: str | None, instrument: str, timeframe: str,
+                     results: list[dict[str, Any]], target: Path | None = None) -> int:
+    """One row per engine forecast, so the combined number can be taken apart later."""
+    rows = []
+    at = _now()
+    for result in results:
+        if result.get("status") != "running":
+            continue
+        try:
+            last_close = float(result.get("last_close"))
+            forecast_close = float(result.get("forecast_close")[-1])
+            predicted = float(result.get("return_pct"))
+        except (TypeError, ValueError, IndexError, KeyError):
+            continue
+        rows.append(("fc_" + uuid.uuid4().hex[:16], decision_id, at, instrument, timeframe,
+                     str(result.get("engine_id")), last_close, forecast_close, predicted))
+    if not rows:
+        return 0
+    db = connect(target)
+    try:
+        db.executemany(
+            "INSERT INTO engine_forecasts (forecast_id, decision_id, at, instrument, timeframe,"
+            " engine_id, last_close, forecast_close, predicted_return_pct)"
+            " VALUES (?,?,?,?,?,?,?,?,?)", rows)
+    finally:
+        db.close()
+    return len(rows)
+
+
+def resolve_forecasts(instrument: str, timeframe: str, realized_close: Any,
+                      target: Path | None = None) -> dict[str, Any]:
+    """Score every unresolved forecast for this instrument against the close that has arrived.
+
+    This is what turns "the engines said" into measured skill: each open forecast is compared
+    with the return that actually happened, its absolute error is added to that engine's running
+    mean, and the directional hit is counted. An engine is only weighted once it has enough of
+    these; before that it is weighted equally with the rest.
+    """
+    close = None
+    try:
+        close = float(realized_close)
+    except (TypeError, ValueError):
+        return {"resolved": 0, "reason": "realized_close_unavailable"}
+    db = connect(target)
+    try:
+        rows = db.execute(
+            "SELECT forecast_id, engine_id, last_close, predicted_return_pct FROM engine_forecasts"
+            " WHERE instrument=? AND timeframe=? AND resolved_at IS NULL", (instrument, timeframe)
+        ).fetchall()
+        if not rows:
+            return {"resolved": 0, "reason": "no_open_forecasts"}
+        at = _now()
+        resolved = 0
+        for row in rows:
+            last_close = float(row["last_close"]) or 0.0
+            if last_close <= 0:
+                continue
+            realized = (close / last_close - 1.0) * 100.0
+            predicted = float(row["predicted_return_pct"])
+            error = abs(predicted - realized)
+            db.execute("UPDATE engine_forecasts SET realized_return_pct=?, resolved_at=?"
+                       " WHERE forecast_id=?", (round(realized, 6), at, row["forecast_id"]))
+            skill = db.execute("SELECT samples, mae, direction_samples, direction_hits"
+                               " FROM engine_skill WHERE engine_id=?",
+                               (row["engine_id"],)).fetchone()
+            samples = int(skill["samples"] or 0) if skill else 0
+            mae = skill["mae"] if skill else None
+            new_mae = error if mae is None else (float(mae) * samples + error) / (samples + 1)
+            dir_samples = int(skill["direction_samples"] or 0) if skill else 0
+            dir_hits = int(skill["direction_hits"] or 0) if skill else 0
+            hit = 1 if (predicted > 0) == (realized > 0) else 0
+            db.execute(
+                "INSERT INTO engine_skill (engine_id, samples, mae, direction_samples,"
+                " direction_hits, updated_at) VALUES (?,?,?,?,?,?)"
+                " ON CONFLICT(engine_id) DO UPDATE SET samples=excluded.samples, mae=excluded.mae,"
+                " direction_samples=excluded.direction_samples,"
+                " direction_hits=excluded.direction_hits, updated_at=excluded.updated_at",
+                (row["engine_id"], samples + 1, round(new_mae, 8), dir_samples + 1,
+                 dir_hits + hit, at))
+            resolved += 1
+    finally:
+        db.close()
+    return {"resolved": resolved, "realized_close": close}
+
+
+def skill_map(target: Path | None = None) -> dict[str, dict[str, Any]]:
+    """Each engine's measured skill, as the meta engine weights it."""
+    db = connect(target)
+    try:
+        rows = db.execute("SELECT engine_id, samples, mae, direction_samples, direction_hits"
+                          " FROM engine_skill").fetchall()
+    finally:
+        db.close()
+    out = {}
+    for row in rows:
+        hits = int(row["direction_hits"] or 0)
+        samples = int(row["direction_samples"] or 0)
+        out[row["engine_id"]] = {
+            "samples": int(row["samples"] or 0),
+            "mae": row["mae"],
+            "direction_accuracy": round(hits / samples, 4) if samples else None,
+        }
+    return out
+
+
+def record_meta(decision_id: str | None, instrument: str, timeframe: str,
+                meta: dict[str, Any], target: Path | None = None) -> None:
+    """The combined number beside the per-engine rows it was built from."""
+    if not meta or not meta.get("available"):
+        return
+    db = connect(target)
+    try:
+        db.execute(
+            "INSERT OR REPLACE INTO meta_decisions (decision_id, at, instrument, timeframe,"
+            " direction, expected_return_pct, confidence, basis, engines_used, largest_influence,"
+            " payload) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (decision_id or "", _now(), instrument, timeframe, meta.get("direction"),
+             meta.get("expected_return_pct"), meta.get("confidence"), meta.get("basis"),
+             json.dumps(meta.get("engines_used") or []), meta.get("largest_influence"),
+             json.dumps(meta, separators=(",", ":"), default=str)))
+    finally:
+        db.close()
+
+
+def last_meta(target: Path | None = None) -> dict[str, Any] | None:
+    db = connect(target)
+    try:
+        row = db.execute("SELECT * FROM meta_decisions ORDER BY at DESC LIMIT 1").fetchone()
+    finally:
+        db.close()
+    if not row:
+        return None
+    data = dict(row)
+    try:
+        data["engines_used"] = json.loads(data.get("engines_used") or "[]")
+        data.pop("payload", None)
+    except (TypeError, ValueError):
+        pass
+    return data

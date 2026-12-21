@@ -33,6 +33,7 @@ from timeframe_catalog import TIMEFRAMES
 
 from . import engines as engine_layer
 from . import journal
+from . import meta as meta_engine
 from . import risk
 from . import universe
 
@@ -189,6 +190,19 @@ def _engine_vote(panel: dict[str, Any] | None) -> dict[str, Any]:
                            for row in panel.get("results", []) if row.get("status") == "running"}}
 
 
+def _meta_vote(meta: dict[str, Any] | None) -> dict[str, Any]:
+    """The meta engine's single opinion, shaped like the other layers' votes."""
+    if not meta or not meta.get("available"):
+        return {"direction": "WAIT", "ran": 0,
+                "reason": (meta or {}).get("reason", "meta_unavailable")}
+    return {"direction": meta["direction"],
+            "ran": len(meta.get("engines_used") or []),
+            "expected_return_pct": meta.get("expected_return_pct"),
+            "confidence": meta.get("confidence"),
+            "basis": meta.get("basis"),
+            "reason": meta.get("reason")}
+
+
 def _combine(votes: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """Majority of the layers that have an opinion. A tie is WAIT, never a coin toss."""
     buy = [name for name, vote in votes.items() if vote.get("direction") == "BUY"]
@@ -218,11 +232,16 @@ def run_cycle(instrument: str = "BTCUSD", timeframe: str = "1d", *,
     if run_engines:
         panel = engine_layer.run_panel(candles, timeframe if timeframe in TIMEFRAMES else "1h")
 
+    # Score whatever the engines said last time before asking them again: that is what turns
+    # their history into the weights the meta engine uses.
+    resolution = journal.resolve_forecasts(instrument, timeframe, entry) if entry else None
+    meta = meta_engine.combine(panel, journal.skill_map()) if panel else None
+
     votes = {
         "strategies": _strategy_vote(candles, timeframe, instrument),
         "btc_rule": _btc_vote(closes) if instrument.upper() == "BTCUSD" else
                     {"direction": "WAIT", "signal": 0, "reason": "not_the_btc_rule_instrument"},
-        "engines": _engine_vote(panel),
+        "engines": (_meta_vote(meta) if meta else _engine_vote(panel)),
     }
     combined = _combine(votes)
 
@@ -256,6 +275,9 @@ def run_cycle(instrument: str = "BTCUSD", timeframe: str = "1d", *,
             note=SYNTHETIC_NOTE if source == "synthetic" else "")
         if panel:
             journal.record_engine_runs(cycle_id, panel)
+            journal.record_forecasts((decision or {}).get("decision_id"), instrument,
+                                     timeframe, panel.get("results") or [])
+            journal.record_meta((decision or {}).get("decision_id"), instrument, timeframe, meta)
 
     return {
         "at": _now(),
@@ -269,6 +291,8 @@ def run_cycle(instrument: str = "BTCUSD", timeframe: str = "1d", *,
         "combined": combined,
         "risk": verdict,
         "engines": panel,
+        "meta": meta,
+        "forecast_resolution": resolution,
         "decision_id": (decision or {}).get("decision_id"),
         "execution": "analysis_only_no_orders_sent",
         "note": SYNTHETIC_NOTE if source == "synthetic" else "",
@@ -458,6 +482,15 @@ def overview(public: bool = True) -> dict[str, Any]:
             "stop_floor_k": entry_gates.stop_floor_k(),
             "stop_atr_multiple": risk.STOP_ATR_MULTIPLE,
             "risk_percent": risk.RISK_PERCENT,
+        },
+        "meta_engine": {
+            "engines_loaded": engine_state["available_count"],
+            "engines_total": engine_state["count"],
+            "combination": ("weighted by measured skill where an engine has enough resolved "
+                            "forecasts, equal weight otherwise, unavailable engines dropped"),
+            "skill": journal.skill_map(),
+            "last": journal.last_meta(),
+            "caveat": meta_engine.CAVEAT,
         },
         "universe": universe.plan(),
         "btc_rule": _btc_state(),
