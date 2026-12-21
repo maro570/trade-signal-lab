@@ -529,6 +529,10 @@ def _cycle_diagnostics() -> dict[str, Any]:
     status = {row["engine_id"]: row["status"] for row in runs}
     reasons = [f"{row['engine_id']}: {row['detail']}" for row in runs
                if row["status"] != "running" and row.get("detail")]
+    # Per engine as well as joined: one long reason used to fill the whole string and hide the
+    # rest, which is how a failing engine looked like a single unexplained failure.
+    by_engine = {row["engine_id"]: str(row.get("detail") or "")[:200] for row in runs
+                 if row.get("detail")}
     last = journal.recent_decisions(1)
     return {
         "cycle": cycle.get("cycle_id"),
@@ -538,6 +542,7 @@ def _cycle_diagnostics() -> dict[str, Any]:
         "data_sources": last[0].get("data_source") if last else None,
         "engine_status": status,
         "engine_reason": "; ".join(reasons)[:600],
+        "engine_reason_by_id": by_engine,
     }
 
 

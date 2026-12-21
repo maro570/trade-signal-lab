@@ -58,6 +58,20 @@ def _configure_torch_threads(torch) -> None:
     _TORCH_THREADS_CONFIGURED = True
 
 
+# The context each engine was measured with. chronos-bolt takes at most 512 steps; the granite
+# TinyTimeMixer is configured for 512 in ttm_research; flowstate reads a 512-bar history.
+CONTEXT_LIMIT = {
+    "chronos_bolt_tiny": 512,
+    "granite_ttm_r2": 512,
+    "flowstate_r1": 512,
+    "chronos_2": 512,
+    "kronos_mini": 512,
+    "toto_2_4m": 512,
+    "toto_2_22m": 512,
+    "tirex": 512,
+}
+
+
 def supported_timeframe(timeframe: str) -> bool:
     """Whether this worker will run a frame.
 
@@ -95,6 +109,11 @@ def run(payload):
     _configure_torch_threads(torch)
     os.environ["TOKENIZERS_PARALLELISM"] = "false"
     close_values = [float(c.close) for c in candles]
+    # Each engine reads at most its own context window, and feeding more than that is an error
+    # inside the model, not a longer look-back. The pipeline asks for 900 bars so that the 512
+    # a granite model needs survive a weekend of closed market; the clamp is what keeps that
+    # request from breaking the engines whose window is smaller than the request.
+    close_values = close_values[-int(CONTEXT_LIMIT.get(engine, 512)):]
     if engine == "chronos_bolt_tiny":
         from chronos import BaseChronosPipeline
         pipeline = BaseChronosPipeline.from_pretrained(str(checkpoint), device_map="cpu", local_files_only=True)
