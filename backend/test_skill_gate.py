@@ -158,9 +158,10 @@ def test_no_gate_means_the_old_behaviour_unchanged():
 
 def test_resolved_forecasts_round_trip_from_the_journal(tmp_path, monkeypatch):
     monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
-    journal.record_forecasts("dec1", "EURUSD", "1h", [_run("a", 0.5), _run("b", -0.5)])
+    journal.record_forecasts("dec1", "EURUSD", "1h", [_run("a", 0.5), _run("b", -0.5)],
+                             bar_timestamp=1_000)
     assert journal.resolved_pairs("EURUSD", "1h") == []
-    journal.resolve_forecasts("EURUSD", "1h", 100.5)
+    journal.resolve_forecasts("EURUSD", "1h", 100.5, bar_timestamp=2_000)
     pairs = journal.resolved_pairs("EURUSD", "1h")
     assert len(pairs) == 2
     assert {row["engine_id"] for row in pairs} == {"a", "b"}
@@ -170,6 +171,36 @@ def test_resolved_forecasts_round_trip_from_the_journal(tmp_path, monkeypatch):
     assert set(gate["engines"]) == {"a", "b"}
     assert gate["engines"]["a"]["mae"] == 0
     assert gate["engines"]["b"]["mae"] == pytest.approx(1.0)
+
+
+def test_a_forecast_is_not_resolved_against_the_bar_it_was_made_on(tmp_path, monkeypatch):
+    """The defect this fix exists for: same-bar resolution recorded a realized return of 0."""
+    monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
+    journal.record_forecasts("dec1", "EURUSD", "1h", [_run("a", 0.5)], bar_timestamp=1_000)
+    same_bar = journal.resolve_forecasts("EURUSD", "1h", 100.0, bar_timestamp=1_000)
+    assert same_bar["resolved"] == 0
+    assert same_bar["reason"] == "no_forecast_on_a_closed_bar"
+    assert journal.resolved_pairs("EURUSD", "1h") == []
+    later = journal.resolve_forecasts("EURUSD", "1h", 101.0, bar_timestamp=2_000)
+    assert later["resolved"] == 1
+    pairs = journal.resolved_pairs("EURUSD", "1h")
+    assert pairs[0]["realized_return_pct"] == pytest.approx(1.0)
+
+
+def test_a_forecast_with_no_bar_is_left_unresolved_rather_than_guessed(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
+    journal.record_forecasts("dec1", "EURUSD", "1h", [_run("a", 0.5)])
+    out = journal.resolve_forecasts("EURUSD", "1h", 101.0, bar_timestamp=9_000)
+    assert out["resolved"] == 0
+    assert journal.resolved_pairs("EURUSD", "1h") == []
+
+
+def test_resolving_without_a_bar_timestamp_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
+    journal.record_forecasts("dec1", "EURUSD", "1h", [_run("a", 0.5)], bar_timestamp=1_000)
+    out = journal.resolve_forecasts("EURUSD", "1h", 101.0)
+    assert out["resolved"] == 0
+    assert out["reason"] == "bar_timestamp_required"
 
 
 def test_the_last_decision_carries_its_gate_table(tmp_path, monkeypatch):
