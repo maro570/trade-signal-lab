@@ -307,14 +307,17 @@ def test_meta_engine_refuses_a_move_inside_the_deadband():
 
 def test_forecasts_are_recorded_and_resolve_into_skill(tmp_path, monkeypatch):
     monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
-    journal.record_forecasts("dec1", "EURUSD", "1h", [_run("a", 0.5)])
+    journal.record_forecasts("dec1", "EURUSD", "1h", [_run("a", 0.5)], bar_timestamp=1_000)
     assert journal.skill_map() == {}
-    out = journal.resolve_forecasts("EURUSD", "1h", 100.5)
+    # The bar the forecast was made on is not a resolution: that close is what it was made from.
+    same_bar = journal.resolve_forecasts("EURUSD", "1h", 100.0, bar_timestamp=1_000)
+    assert same_bar["resolved"] == 0
+    out = journal.resolve_forecasts("EURUSD", "1h", 100.5, bar_timestamp=2_000)
     assert out["resolved"] == 1
     skill = journal.skill_map()
     assert skill["a"]["samples"] == 1
     assert skill["a"]["direction_accuracy"] == 1.0
-    again = journal.resolve_forecasts("EURUSD", "1h", 101.0)
+    again = journal.resolve_forecasts("EURUSD", "1h", 101.0, bar_timestamp=3_000)
     assert again["resolved"] == 0
 
 
