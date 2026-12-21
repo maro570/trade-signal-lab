@@ -38,7 +38,12 @@ from . import risk
 from . import universe
 
 EQUITY_DEFAULT = float(os.getenv("TSL_ASSEMBLY_EQUITY", "500"))
-DEFAULT_PAIRS: tuple[tuple[str, str], ...] = (("BTCUSD", "1d"),)
+#: The pairs a cycle covers when nothing else is asked for. BTCUSD on the daily frame is the
+#: one rule that survived out of sample; EURUSD 1h is the frame the strategies and the engines
+#: were measured on and the pair the broker almost always has bars for. The full universe is
+#: walked only when a caller passes `symbols`: a broker call per instrument per frame is a
+#: rate-limit problem before it is anything else.
+DEFAULT_PAIRS: tuple[tuple[str, str], ...] = (("BTCUSD", "1d"), ("EURUSD", "1h"))
 DEFAULT_SCAN_FRAMES: tuple[str, ...] = ("5m", "15m", "1h")
 CYCLE_BUDGET_SECONDS = float(os.getenv("TSL_SYSTEM_CYCLE_BUDGET_SECONDS", "180"))
 ENGINE_SLICE_DEFAULT = int(os.getenv("TSL_SYSTEM_ENGINE_SLICE", "1"))
@@ -50,6 +55,20 @@ SYNTHETIC_NOTE = (
     "synthetic_candles: a deterministic series, used only to prove the pipeline runs end to "
     "end. It is not market data and no result from it is evidence about any market."
 )
+
+
+_CANDLE_PROVIDER: Any = None
+
+
+def set_candle_provider(provider: Any) -> None:
+    """Register the app's own broker reader as the source of real candles.
+
+    The assembly does not own a broker client and should not: the app already has one, with its
+    profiles, rate limiting and error handling. Without a provider the cycle still runs, on the
+    stored BTC daily series and on labelled synthetic candles, and says which it used.
+    """
+    global _CANDLE_PROVIDER
+    _CANDLE_PROVIDER = provider
 
 
 def _now() -> str:
@@ -116,6 +135,13 @@ def load_candles(instrument: str, timeframe: str, *, bars: list[Any] | None = No
     """
     if bars:
         return "caller", list(bars)
+    if _CANDLE_PROVIDER is not None and not (instrument.upper() == "BTCUSD" and timeframe == "1d"):
+        try:
+            fetched = _CANDLE_PROVIDER(instrument, timeframe, count)
+        except Exception:  # noqa: BLE001 - no broker, no quota, no data: fall through
+            fetched = None
+        if fetched:
+            return "exness", list(fetched)
     if instrument.upper() == "BTCUSD" and timeframe == "1d":
         stored = btc_trend_bars.daily_bars()
         if len(stored) < 60:
@@ -341,11 +367,13 @@ def run_system_cycle(pairs: tuple[tuple[str, str], ...] | None = None, *,
 
     if pairs:
         targets = [(symbol, frame) for symbol, frame in pairs]
-    else:
+    elif symbols:
         targets = [(symbol, frame) for symbol in universe_plan["open"]
                    for frame in (frames or DEFAULT_SCAN_FRAMES)]
         if universe.open_now("BTCUSD", moment):
             targets.append(("BTCUSD", "1d"))
+    else:
+        targets = list(DEFAULT_PAIRS)
 
     for symbol, frame in targets:
         if time.monotonic() - started > budget:

@@ -69,11 +69,18 @@ def start_background_cycle(minutes: int) -> dict[str, Any]:
     stop = threading.Event()
 
     def loop() -> None:
-        while not stop.wait(minutes * 60):
+        # One cycle soon after boot, then on the cadence. The first one matters: a deployment
+        # that just restarted should have a decision in the journal within a minute, not an
+        # hour, and that decision is what the owner is waiting to see.
+        first = True
+        while True:
+            if stop.wait(45 if first else minutes * 60):
+                break
+            first = False
             if not _CYCLE_LOCK.acquire(blocking=False):
                 continue
             try:
-                pipeline.run_system_cycle()
+                pipeline.run_system_cycle(run_engines=True)
             except Exception:  # noqa: BLE001 - the loop must outlive any single cycle
                 pass
             finally:

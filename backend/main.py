@@ -7602,3 +7602,44 @@ def strategy_ensemble_endpoint(req: StrategyEnsembleRequest):
         raise HTTPException(422, str(exc))
     return {"symbol": req.symbol, "timeframe": req.timeframe, "market": req.market,
             "execution": "analysis_only", "research": report}
+
+
+# --- Real candles for the assembled system ------------------------------------------------
+# The assembly owns no broker client: this is the app's own reader, registered as the source
+# the cycle uses for anything that is not the stored BTC daily series. A failure here is not a
+# failure of the cycle - the assembly falls back and labels what it used.
+import assembly.pipeline as assembly_pipeline
+
+
+def _assembly_candles(instrument: str, timeframe: str, count: int = 700):
+    """Real OHLC from the connected Exness account, newest `count` bars."""
+    from exness_api import ExnessReadOnlyClient
+    from timeframe_catalog import EXNESS_CANDLE_TIMEFRAMES, TIMEFRAME_SECONDS
+
+    exness_frame = EXNESS_CANDLE_TIMEFRAMES.get(timeframe)
+    if exness_frame is None:
+        return None
+    mode = auto_live.get_state().get("account_mode") or "demo"
+    client = ExnessReadOnlyClient.from_profile(mode)
+    start = (datetime.now(timezone.utc)
+             - timedelta(seconds=TIMEFRAME_SECONDS[timeframe] * (int(count) + 5))).isoformat()
+    raw = client.read_candles(instrument, exness_frame, start, int(count))
+    rows = []
+    for item in raw.get("candles") or []:
+        if not isinstance(item, dict):
+            continue
+        stamp = item.get("timestamp", item.get("time", item.get("datetime")))
+        if isinstance(stamp, str):
+            stamp = int(datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp())
+        try:
+            rows.append({"timestamp": int(stamp),
+                         "open": float(item["open"]), "high": float(item["high"]),
+                         "low": float(item["low"]), "close": float(item["close"]),
+                         "volume": float(item.get("volume") or 0.0)})
+        except (KeyError, TypeError, ValueError):
+            continue
+    rows.sort(key=lambda row: row["timestamp"])
+    return rows[-int(count):] or None
+
+
+assembly_pipeline.set_candle_provider(_assembly_candles)
