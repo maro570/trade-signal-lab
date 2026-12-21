@@ -833,9 +833,11 @@ def test_auto_cycle_still_refuses_a_dead_feed(tmp_path, monkeypatch):
     import candle_cache
     candle_cache.reset_shared()
     main, calls = _patch_auto_pipeline(monkeypatch, tmp_path, strategy_direction="BUY")
-    # The newest closed bar opened four intervals ago: the feed has stopped. The candle
-    # cache can mask a dead feed for at most one interval, so this starts from a cold cache.
-    candles = _cycle_candles(int(time.time()) - 1201, 300)
+    # The newest closed bar opened six intervals ago: past the gate, so the feed has stopped.
+    # The allowance is six intervals because this feed runs about four bars behind on its own
+    # (measured 2026-12-21: a 1191-second-old bar against the old four-interval limit), and a
+    # gate set at four made the book flap between "no new closed candle" and "stale".
+    candles = _cycle_candles(int(time.time()) - 1801, 300)
     monkeypatch.setattr(main, "_auto_live_candles", lambda *a, **k: candles)
     al.select_account("real")
     al.set_state(armed="1", instrument="EURUSD", timeframe="5m")

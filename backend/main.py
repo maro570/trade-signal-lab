@@ -2805,11 +2805,17 @@ def _auto_live_market_data_age_limit(timeframe: str) -> int:
     """How old the newest closed bar's open may be before the cycle calls the feed stale.
 
     The fetch in _auto_live_candles accepts a bar that closed up to three intervals
-    ago, which is four intervals from that bar's open. This gate measures from the
-    open, so it allows four as well: a pair the fetch has just accepted must not be
-    refused one step later. A feed that has stopped still ages past the limit.
+    ago, which is four intervals from that bar's open. The gate allowed four - and four
+    is exactly what this feed delivers, so the book flapped between "no new closed
+    candle" and "stale" every few minutes.
+
+    Measured 2026-12-21: at 21:04:51Z the newest closed 5m bar was 20:45:00Z, 1191
+    seconds old against a 1200-second limit. That is the feed running about four bars
+    behind, not a cache bug: the bar timestamp advances, it just advances late. Six
+    intervals leaves room for that lag and still refuses a feed that has stopped - a
+    dead feed ages past thirty minutes on a five-minute frame within five minutes.
     """
-    return auto_live.INTERVALS[timeframe] * 4
+    return auto_live.INTERVALS[timeframe] * 6
 
 
 # Bars already fetched for a series, so the next cycle can ask for the delta instead of
