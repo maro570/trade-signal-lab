@@ -4892,6 +4892,10 @@ def exness_live_auto_status(account_mode: str | None = None):
             # Demo places its own candidates; the real book never does, whatever is set.
             "demo_auto_approval": _demo_auto_approval(st.get("account_mode", "")),
             "account_mode": st["account_mode"], "instrument": st["instrument"],
+            # The newest closed bar the cycle actually saw. Without it, "no new closed candle"
+            # and "the feed is hours behind" read the same from outside, and that difference
+            # decides whether there is anything to fix in the code at all.
+            "last_candle_ts": st.get("last_candle_ts", "0"),
             "timeframe": st["timeframe"], "scan_all_assets": st.get("scan_all", "0") == "1",
             "scan_cursor": int(st.get("scan_cursor", "0")), "scan_total": int(st.get("scan_total", "0")),
             "scan_progress": {"processed": int(st.get("scan_processed", "0")),
