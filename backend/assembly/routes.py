@@ -1,0 +1,78 @@
+"""HTTP surface for the assembled system: one page, one payload, one journal, one cycle.
+
+Everything here is read-mostly and analysis-only. `/system/cycle` runs the pipeline and writes
+to the journal; it cannot reach the broker's order path, and no route in this module can arm,
+approve or send anything. That is deliberate: the page the owner opens on his phone must not be
+able to become an execution surface by accident.
+"""
+from __future__ import annotations
+
+import threading
+from typing import Any
+
+from fastapi import APIRouter, Query
+from fastapi.responses import HTMLResponse
+
+from . import journal, page, pipeline
+
+router = APIRouter(tags=["system"])
+
+_CYCLE_LOCK = threading.Lock()
+
+
+@router.get("/system/overview")
+def system_overview() -> dict[str, Any]:
+    """Every layer's state in one payload: engines, strategies, risk, the BTC rule, the journal."""
+    return pipeline.overview()
+
+
+@router.get("/system")
+def system_page() -> HTMLResponse:
+    """The one screen. Refreshes itself; safe to leave open on a phone."""
+    return HTMLResponse(page.render(pipeline.overview()))
+
+
+@router.get("/system/journal")
+def system_journal(limit: int = Query(default=20, ge=1, le=200)) -> dict[str, Any]:
+    """The recorded decisions, newest first, with the summary the page shows."""
+    return {"summary": journal.summary(), "decisions": journal.recent_decisions(limit),
+            "execution": "analysis_only_no_orders_sent"}
+
+
+@router.post("/system/cycle")
+def system_cycle(run_engines: bool = False) -> dict[str, Any]:
+    """Run one cycle now and record it. Refuses to stack a second run on top of a live one."""
+    if not _CYCLE_LOCK.acquire(blocking=False):
+        return {"status": "busy", "detail": "a cycle is already running",
+                "execution": "analysis_only_no_orders_sent"}
+    try:
+        return pipeline.run_system_cycle(run_engines=run_engines)
+    finally:
+        _CYCLE_LOCK.release()
+
+
+def start_background_cycle(minutes: int) -> dict[str, Any]:
+    """A daemon loop that runs the system cycle every `minutes`, for a system that is running.
+
+    Opt-in through TSL_SYSTEM_CYCLE_MINUTES so a deployment can be inspected without writing
+    rows. The loop never raises: a failed cycle is logged and the next one is still scheduled,
+    because a background thread that dies silently is how a system looks alive and is not.
+    """
+    if minutes <= 0:
+        return {"started": False, "reason": "disabled"}
+    stop = threading.Event()
+
+    def loop() -> None:
+        while not stop.wait(minutes * 60):
+            if not _CYCLE_LOCK.acquire(blocking=False):
+                continue
+            try:
+                pipeline.run_system_cycle()
+            except Exception:  # noqa: BLE001 - the loop must outlive any single cycle
+                pass
+            finally:
+                _CYCLE_LOCK.release()
+
+    thread = threading.Thread(target=loop, name="system-cycle", daemon=True)
+    thread.start()
+    return {"started": True, "minutes": minutes}

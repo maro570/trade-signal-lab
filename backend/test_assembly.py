@@ -1,0 +1,208 @@
+"""The assembled system: every layer present, every absence named, nothing invented.
+
+These tests are about the two things that make this package worth anything: that a missing
+engine reports the missing piece instead of a forecast, and that a decision is stored with the
+cost that was measured for it - with NULL and a reason when it was not measured. A test that
+only checked the routes return 200 would leave both of those unverified.
+"""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from assembly import engines, journal, page, pipeline, risk
+
+
+def test_registry_holds_every_approved_engine():
+    ids = [entry["engine_id"] for entry in engines.ENGINE_SLOTS]
+    assert len(ids) == 9
+    assert len(set(ids)) == len(ids)
+    assert "chronos_3_mini" in ids
+    for expected in ("chronos_bolt_tiny", "chronos_2", "granite_ttm_r2", "kronos_mini",
+                     "toto_2_22m", "toto_2_4m", "tirex", "flowstate_r1"):
+        assert expected in ids
+    assert engines.slot("tirex")["license"] == "NX-AI Community License"
+
+
+def test_unknown_engine_is_refused_by_name():
+    with pytest.raises(ValueError) as excinfo:
+        engines.slot("sundial_base_128m")
+    assert "unknown_engine_id" in str(excinfo.value)
+
+
+def test_probe_names_the_missing_piece_and_never_claims_a_forecast(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_APP_ROOT", str(tmp_path / "app"))
+    state = engines.probe(engines.slot("chronos_bolt_tiny"), headroom_mb=4096)
+    assert state["status"] == "unavailable"
+    assert any(item.startswith("model_venv:") for item in state["missing"])
+    assert any(item.startswith("model_checkpoint:") for item in state["missing"])
+    assert state["execution"] == "research_only_no_orders_sent"
+
+
+def test_probe_reports_memory_shortage_separately(monkeypatch, tmp_path):
+    root = tmp_path / "app"
+    env = root / "data" / "tsl-ml-runtime" / "model-envs" / "chronos" / "bin"
+    env.mkdir(parents=True)
+    (env / "python").write_text("", encoding="utf-8")
+    checkpoint = root / "data" / "models" / "chronos-bolt-tiny"
+    checkpoint.mkdir(parents=True)
+    (checkpoint / "model.safetensors").write_text("weights", encoding="utf-8")
+    (checkpoint / "config.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("TSL_APP_ROOT", str(root))
+    enough = engines.probe(engines.slot("chronos_bolt_tiny"), headroom_mb=4096)
+    assert enough["status"] == "available"
+    tight = engines.probe(engines.slot("chronos_bolt_tiny"), headroom_mb=200)
+    assert tight["status"] == "unavailable"
+    assert any(item.startswith("memory:") for item in tight["missing"])
+
+
+def test_run_panel_records_the_engines_it_could_not_run(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_APP_ROOT", str(tmp_path / "app"))
+    candles = pipeline.synthetic_candles("EURUSD", "1h", count=520)
+    panel = engines.run_panel(candles, "1h")
+    assert panel["requested"] == 9
+    assert panel["running"] == 0
+    assert panel["unavailable"] == 9
+    assert all(row["status"] == "unavailable" for row in panel["results"])
+
+
+def test_journal_keeps_an_unmeasured_cost_as_null(tmp_path):
+    target = tmp_path / "j.sqlite3"
+    cycle = journal.start_cycle("synthetic", target=target)
+    journal.record_decision(
+        cycle_id=cycle, instrument="EURUSD", timeframe="1h", direction="WAIT",
+        entry=1.1, atr_pct=0.12, stop_pct=0.24,
+        cost={"cost_pct": None, "basis": "unobserved", "source": "unmeasured"},
+        risk={"allowed": False, "blocked": ["no_direction"], "gates": {}},
+        sizing={"units": None, "notional": None}, votes={}, engines={},
+        data_source="synthetic", target=target)
+    journal.finish_cycle(cycle, pairs=1, decisions=1, target=target)
+    summary = journal.summary(target=target)
+    assert summary["decisions"] == 1
+    assert summary["unmeasured_cost"] == 1
+    assert summary["mean_cost_pct"] is None
+    assert summary["cycles"] == 1
+
+
+def test_cost_store_round_trip(tmp_path):
+    target = tmp_path / "j.sqlite3"
+    journal.record_cost("EURUSD", "1h", 0.012, "feed_recorder", target=target)
+    stored = journal.latest_cost("EURUSD", target=target)
+    assert stored is not None
+    assert stored["spread_pct"] == pytest.approx(0.012)
+    assert journal.latest_cost("GBPUSD", target=target) is None
+
+
+def test_stop_floor_refuses_a_stop_inside_the_cost():
+    verdict = risk.assess("BUY", pipeline.synthetic_candles("EURUSD", "1h", count=200),
+                          entry=1.10, atr_pct=0.01, equity=500, spread_pct=0.004)
+    assert verdict["stop_pct"] == pytest.approx(0.02)
+    assert verdict["gates"]["stop_distance_floor"]["blocked"] is True
+    assert verdict["allowed"] is False
+    assert "stop_distance_floor" in verdict["blocked"]
+
+
+def test_stop_floor_abstains_when_cost_is_unmeasured():
+    verdict = risk.assess("BUY", pipeline.synthetic_candles("EURUSD", "1h", count=200),
+                          entry=1.10, atr_pct=0.5, equity=500, spread_pct=None)
+    gate = verdict["gates"]["stop_distance_floor"]
+    assert gate["measured"] is False
+    assert gate["blocked"] is False
+    assert verdict["cost_basis"] == "unobserved"
+    assert verdict["cost_pct"] is None
+
+
+def test_sizing_shrinks_when_volatility_rises():
+    calm = risk.volatility_size(500, 0.5, 1.10, 0.20)
+    wild = risk.volatility_size(500, 0.5, 1.10, 2.00)
+    assert calm["units"] > wild["units"]
+    assert calm["risk_amount"] == pytest.approx(wild["risk_amount"])
+    assert calm["risk_amount"] == pytest.approx(2.5)
+
+
+def test_sizing_refuses_to_invent_lots():
+    empty = risk.volatility_size(None, 0.5, 1.10, 0.2)
+    assert empty["units"] is None
+    assert empty["reason"] == "sizing_inputs_unmeasured"
+
+
+def test_strategy_layer_is_back_with_six_families():
+    import strategy_engine
+    result = strategy_engine.evaluate_strategies(
+        pipeline.synthetic_candles("EURUSD", "1h", count=300), "1h", market="forex")
+    assert set(result["family_votes"]) == set(strategy_engine.STRATEGY_FAMILY_BY_KEY.values())
+    assert len(result["family_votes"]) == 6
+    assert result["execution"] == "research_only"
+    assert result["direction"] in {"BUY", "SELL", "WAIT"}
+
+
+def test_one_cycle_records_a_decision_with_its_source(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
+    result = pipeline.run_cycle("EURUSD", "1h", equity=500)
+    assert result["data_source"] == "synthetic"
+    assert result["decision_id"]
+    assert result["execution"] == "analysis_only_no_orders_sent"
+    assert result["combined"]["direction"] in {"BUY", "SELL", "WAIT"}
+    stored = journal.recent_decisions(1)
+    assert stored[0]["instrument"] == "EURUSD"
+    assert stored[0]["data_source"] == "synthetic"
+    assert "no result from it is evidence" in stored[0]["note"]
+
+
+def test_a_system_cycle_writes_the_cycle_and_its_decisions(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
+    result = pipeline.run_system_cycle(pairs=(("EURUSD", "1h"), ("GBPUSD", "1h")),
+                                       record_synthetic=True)
+    assert result["targets"] == 2
+    assert result["decisions"] == 2
+    summary = journal.summary()
+    assert summary["decisions"] == 2
+    assert summary["cycles"] == 1
+    assert summary["last_cycle_finished"] is not None
+
+
+def test_the_universe_walks_every_open_symbol_and_skips_shut_ones(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TSL_SYSTEM_BTC_SEED", "0")
+    from datetime import datetime, timezone
+    saturday = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
+    plan = pipeline.universe.plan(moment=saturday)
+    assert plan["count"] == len(pipeline.universe.STATIC_UNIVERSE)
+    assert "BTCUSD" in plan["open"]
+    assert "EURUSD" not in plan["open"]
+    result = pipeline.run_system_cycle(frames=("1h",), moment=saturday, budget_seconds=60)
+    assert result["universe"]["open_count"] == len(pipeline.universe.CRYPTO)
+    assert result["no_data"] > 0
+    assert result["decisions"] == 0
+    assert result["execution"] == "analysis_only_no_orders_sent"
+
+
+def test_overview_states_every_layer_and_the_honest_line(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
+    data = pipeline.overview()
+    assert data["engines"]["count"] == 9
+    assert data["strategies"]["families"] == 6
+    assert data["risk_layer"]["gates"] == 5
+    assert data["risk_layer"]["stop_floor_k"] == 8
+    assert data["execution"] == "analysis_only_no_orders_sent"
+    assert data["honest"] == pipeline.HONEST_LINE
+    assert data["journal"]["decisions"] == 0
+
+
+def test_page_carries_the_payload_and_the_honest_line(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
+    html = page.render(pipeline.overview())
+    assert "render(" in html
+    assert "system/overview" in html
+    assert pipeline.HONEST_LINE in html
+    assert "تحليل فقط" in html
+
+
+def test_panel_results_survive_json(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TSL_APP_ROOT", str(tmp_path / "app"))
+    result = pipeline.run_cycle("EURUSD", "1h", run_engines=True)
+    json.dumps(result, default=str)
+    assert result["engines"]["requested"] == 9
+    assert result["votes"]["engines"]["direction"] == "WAIT"

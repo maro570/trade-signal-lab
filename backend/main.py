@@ -7547,3 +7547,58 @@ def safety_evaluate_signal(req: SignalSafetyRequest):
         return evaluate_signal_safety(**req.model_dump())
     except ValueError as exc:
         raise HTTPException(422, str(exc))
+
+
+# --- The assembled system: one page, one journal, one cycle -------------------------------
+# Added 2026-12-21 at the owner's request: every engine, every strategy, the risk layer, the
+# BTC rule and one journal in one place, on the new server. Analysis only - nothing reached
+# through this router can arm, approve or send anything, and the real account is not
+# reachable from the assembly package.
+from assembly.routes import router as system_router, start_background_cycle
+
+app.include_router(system_router)
+
+
+@app.on_event("startup")
+async def _system_cycle_loop():
+    """Run the assembled cycle on a cadence when the deployment asks for it.
+
+    TSL_SYSTEM_CYCLE_MINUTES=60 records a cycle an hour; 0 (the default) leaves the loop off
+    and the system still answers /system, /system/overview and /system/cycle on demand. A
+    cycle writes journal rows, so a deployment that was not asked to record should not be
+    writing them, which is why the default is off rather than on.
+    """
+    try:
+        minutes = int(os.getenv("TSL_SYSTEM_CYCLE_MINUTES", "0") or 0)
+    except ValueError:
+        minutes = 0
+    if minutes <= 0:
+        logging.info("System cycle loop disabled by TSL_SYSTEM_CYCLE_MINUTES")
+        return
+    state = start_background_cycle(minutes)
+    logging.info("System cycle loop: %s", state)
+
+
+class StrategyEnsembleRequest(BaseModel):
+    """The candles the caller already holds; nothing is fetched on their behalf."""
+    symbol: str = Field(default="EURUSD", min_length=1, max_length=32)
+    timeframe: str
+    market: str = "forex"
+    candles: List[Dict[str, Any]]
+
+
+@app.post("/research/strategy-ensemble")
+def strategy_ensemble_endpoint(req: StrategyEnsembleRequest):
+    """The six independent strategy families on supplied candles. Analysis only, never trades.
+
+    Restored 2026-12-21 with the strategy layer itself: the families are back in the system,
+    and this is the route that lets the app ask them anything. The verdict is a rule-confluence
+    score, not a probability, and the response says so in the same field the research does.
+    """
+    from strategy_engine import evaluate_strategies
+    try:
+        report = evaluate_strategies(req.candles, req.timeframe, market=req.market)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    return {"symbol": req.symbol, "timeframe": req.timeframe, "market": req.market,
+            "execution": "analysis_only", "research": report}

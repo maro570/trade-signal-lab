@@ -23,5 +23,18 @@ RUN pip install --no-cache-dir --require-hashes -r requirements-ml.lock
 RUN pip install --no-cache-dir --require-hashes -r requirements-vision.lock
 COPY . .
 
+# Best-effort ML layer: the smallest approved engine, installed so that /system reports at
+# least one engine that genuinely runs on this host. A failure here never fails the build -
+# the registry then names the missing piece instead of pretending the engine is present, and
+# that is a better outcome than an image that will not build. Weights land under /app/models,
+# which the registry reads after the data volume.
+RUN (pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu "torch==2.5.1" \
+     && pip install --no-cache-dir "chronos-forecasting" \
+     && python -c "from huggingface_hub import snapshot_download; snapshot_download('amazon/chronos-bolt-tiny', local_dir='/app/models/chronos-bolt-tiny')") \
+    || echo "ML layer skipped; engines will report themselves unavailable with the reason"
+
+# The assembled system runs one cycle an hour by default: 0 turns it off.
+ENV TSL_SYSTEM_CYCLE_MINUTES=60
+
 EXPOSE 8000
 CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}"]
