@@ -526,7 +526,12 @@ def _cycle_diagnostics() -> dict[str, Any]:
     """
     cycle = journal.last_cycle() or {}
     runs = journal.latest_engine_runs(cycle.get("cycle_id")) if cycle else []
-    status = {row["engine_id"]: row["status"] for row in runs}
+    # Rows come newest first, so the first row for an engine is its latest state. Building the
+    # map in that order and overwriting would keep the oldest instead, which reads as a failure
+    # that was later fixed, or a success that later failed - the opposite of what happened.
+    status: dict[str, Any] = {}
+    for row in runs:
+        status.setdefault(row["engine_id"], row["status"])
     skipped = sorted(row["engine_id"] for row in runs if row["status"] == "skipped")
     reasons = [f"{row['engine_id']}: {row['detail']}" for row in runs
                if row["status"] != "running" and row.get("detail")]
