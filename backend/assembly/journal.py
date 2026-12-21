@@ -90,7 +90,8 @@ CREATE TABLE IF NOT EXISTS engine_forecasts (
     forecast_close REAL NOT NULL,
     predicted_return_pct REAL NOT NULL,
     realized_return_pct REAL,
-    resolved_at TEXT
+    resolved_at TEXT,
+    bar_timestamp INTEGER
 );
 CREATE TABLE IF NOT EXISTS meta_decisions (
     decision_id TEXT PRIMARY KEY,
@@ -145,6 +146,10 @@ def connect(target: Path | None = None) -> sqlite3.Connection:
 # the schema works on a fresh machine and breaks every write on the live one.
 _ADDED_COLUMNS = {
     "engine_runs": (("instrument", "TEXT"), ("timeframe", "TEXT")),
+    # 2026-12-21: a forecast has to remember which bar it was made on. Without it the only price
+    # available at the next cycle is the close of that same bar, and every resolution records a
+    # realized return of exactly zero - a table of zeros that looks like measurement.
+    "engine_forecasts": (("bar_timestamp", "INTEGER"),),
 }
 
 
@@ -339,10 +344,20 @@ def summary(target: Path | None = None) -> dict[str, Any]:
 
 
 def record_forecasts(decision_id: str | None, instrument: str, timeframe: str,
-                     results: list[dict[str, Any]], target: Path | None = None) -> int:
-    """One row per engine forecast, so the combined number can be taken apart later."""
+                     results: list[dict[str, Any]], bar_timestamp: Any = None,
+                     target: Path | None = None) -> int:
+    """One row per engine forecast, so the combined number can be taken apart later.
+
+    `bar_timestamp` is the open time of the candle the forecast was made on, and it is what makes
+    the forecast resolvable later: without it the next cycle can only offer the close of the same
+    bar, and resolving against that records a realized return of exactly zero for every forecast.
+    """
     rows = []
     at = _now()
+    try:
+        stamp = int(bar_timestamp) if bar_timestamp is not None else None
+    except (TypeError, ValueError):
+        stamp = None
     for result in results:
         if result.get("status") != "running":
             continue
@@ -353,42 +368,56 @@ def record_forecasts(decision_id: str | None, instrument: str, timeframe: str,
         except (TypeError, ValueError, IndexError, KeyError):
             continue
         rows.append(("fc_" + uuid.uuid4().hex[:16], decision_id, at, instrument, timeframe,
-                     str(result.get("engine_id")), last_close, forecast_close, predicted))
+                     str(result.get("engine_id")), last_close, forecast_close, predicted, stamp))
     if not rows:
         return 0
     db = connect(target)
     try:
         db.executemany(
             "INSERT INTO engine_forecasts (forecast_id, decision_id, at, instrument, timeframe,"
-            " engine_id, last_close, forecast_close, predicted_return_pct)"
-            " VALUES (?,?,?,?,?,?,?,?,?)", rows)
+            " engine_id, last_close, forecast_close, predicted_return_pct, bar_timestamp)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?)", rows)
     finally:
         db.close()
     return len(rows)
 
 
 def resolve_forecasts(instrument: str, timeframe: str, realized_close: Any,
+                      bar_timestamp: Any = None,
                       target: Path | None = None) -> dict[str, Any]:
-    """Score every unresolved forecast for this instrument against the close that has arrived.
+    """Score every forecast whose bar has closed, against the close of a later bar.
 
-    This is what turns "the engines said" into measured skill: each open forecast is compared
-    with the return that actually happened, its absolute error is added to that engine's running
-    mean, and the directional hit is counted. An engine is only weighted once it has enough of
-    these; before that it is weighted equally with the rest.
+    This is what turns "the engines said" into measured skill, and it is only true when the price
+    used comes from a later bar than the one the forecast was made on. Resolving against whatever
+    the current close happens to be, on every cycle, resolved forecasts against their own bar -
+    the same number they were made from - and recorded a realized return of exactly zero for all
+    of them. A table of zeros is worse than an empty table: it looks like a measurement.
+
+    So a forecast is resolved only when the bar closing now is strictly later than the bar it was
+    made on, and rows with no recorded bar are left open rather than guessed at.
     """
     close = None
     try:
         close = float(realized_close)
     except (TypeError, ValueError):
         return {"resolved": 0, "reason": "realized_close_unavailable"}
+    try:
+        stamp = int(bar_timestamp) if bar_timestamp is not None else None
+    except (TypeError, ValueError):
+        stamp = None
+    if stamp is None:
+        return {"resolved": 0, "reason": "bar_timestamp_required"}
     db = connect(target)
     try:
         rows = db.execute(
-            "SELECT forecast_id, engine_id, last_close, predicted_return_pct FROM engine_forecasts"
-            " WHERE instrument=? AND timeframe=? AND resolved_at IS NULL", (instrument, timeframe)
+            "SELECT forecast_id, engine_id, last_close, predicted_return_pct, bar_timestamp"
+            " FROM engine_forecasts WHERE instrument=? AND timeframe=? AND resolved_at IS NULL"
+            " AND bar_timestamp IS NOT NULL AND bar_timestamp < ?",
+            (instrument, timeframe, stamp)
         ).fetchall()
         if not rows:
-            return {"resolved": 0, "reason": "no_open_forecasts"}
+            return {"resolved": 0, "reason": "no_forecast_on_a_closed_bar",
+                    "bar_timestamp": stamp}
         at = _now()
         resolved = 0
         for row in rows:
