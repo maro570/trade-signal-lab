@@ -414,6 +414,29 @@ def skill_map(target: Path | None = None) -> dict[str, dict[str, Any]]:
     return out
 
 
+def resolved_pairs(instrument: str, timeframe: str, *, limit: int = 2000,
+                   target: Path | None = None) -> list[dict[str, Any]]:
+    """Every forecast that has been scored, as one row per engine per forecast.
+
+    `engine_skill` keeps running averages, which is all the weighting needs. The skill gate
+    needs the individual observations instead: its test is on the paired difference between the
+    engine's error and the error of a forecast that never moves, and an average cannot be
+    un-averaged back into that.
+    """
+    db = connect(target)
+    try:
+        rows = db.execute(
+            "SELECT engine_id, predicted_return_pct, realized_return_pct FROM engine_forecasts"
+            " WHERE instrument=? AND timeframe=? AND resolved_at IS NOT NULL"
+            " AND realized_return_pct IS NOT NULL ORDER BY at DESC LIMIT ?",
+            (instrument, timeframe, int(limit))).fetchall()
+    finally:
+        db.close()
+    return [{"engine_id": row["engine_id"],
+             "predicted_return_pct": row["predicted_return_pct"],
+             "realized_return_pct": row["realized_return_pct"]} for row in rows]
+
+
 def record_meta(decision_id: str | None, instrument: str, timeframe: str,
                 meta: dict[str, Any], target: Path | None = None) -> None:
     """The combined number beside the per-engine rows it was built from."""
@@ -444,7 +467,9 @@ def last_meta(target: Path | None = None) -> dict[str, Any] | None:
     data = dict(row)
     try:
         data["engines_used"] = json.loads(data.get("engines_used") or "[]")
-        data.pop("payload", None)
+        payload = json.loads(data.pop("payload", None) or "{}")
+        if isinstance(payload, dict) and payload.get("skill_gate"):
+            data["skill_gate"] = payload["skill_gate"]
     except (TypeError, ValueError):
         pass
     return data
