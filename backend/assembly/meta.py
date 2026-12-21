@@ -78,31 +78,9 @@ def weights_for(engine_ids: list[str], skill: dict[str, dict[str, Any]] | None) 
     }
 
 
-def combine(panel: dict[str, Any] | None,
-            skill: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
-    """The meta engine: one expected move, one direction, and who moved it."""
-    results = (panel or {}).get("results") or []
-    usable = [row for row in results if _usable(row)]
-    dropped = [
-        {"engine_id": row.get("engine_id"),
-         "status": row.get("status"),
-         "reason": row.get("detail") or "; ".join(row.get("missing") or []) or row.get("status")}
-        for row in results if not _usable(row)
-    ]
-    if not usable:
-        return {
-            "available": False,
-            "direction": "WAIT",
-            "expected_return_pct": None,
-            "confidence": 0.0,
-            "reason": "no_engine_could_run" if results else "no_engine_was_asked",
-            "engines_used": [],
-            "dropped": dropped,
-            "contributions": [],
-            "basis": "none",
-            "caveat": CAVEAT,
-            "execution": "research_only_no_orders_sent",
-        }
+def _decide(usable: list[dict[str, Any]],
+            skill: dict[str, dict[str, Any]] | None) -> dict[str, Any]:
+    """The weighted blend for one non-empty set of engines: the arithmetic, no policy."""
     engine_ids = [str(row["engine_id"]) for row in usable]
     weighted = weights_for(engine_ids, skill)
     weights = weighted["weights"]
@@ -132,7 +110,6 @@ def combine(panel: dict[str, Any] | None,
         confidence = 1.0 if len(usable) == 1 else 0.5
     leader = max(contributions, key=lambda item: abs(item["contribution_pct"]))
     return {
-        "available": True,
         "direction": direction,
         "expected_return_pct": round(expected, 6),
         "confidence": confidence,
@@ -141,10 +118,98 @@ def combine(panel: dict[str, Any] | None,
         "basis": weighted["basis"],
         "engines_used": engine_ids,
         "engines_measured": weighted["measured_engines"],
-        "dropped": dropped,
         "contributions": sorted(contributions, key=lambda item: -abs(item["contribution_pct"])),
         "largest_influence": leader["engine_id"],
+    }
+
+
+def combine(panel: dict[str, Any] | None,
+            skill: dict[str, dict[str, Any]] | None = None,
+            gate: dict[str, Any] | None = None,
+            enforce: bool = False) -> dict[str, Any]:
+    """The meta engine: one expected move, one direction, and who moved it.
+
+    `gate` is a `skill_gate.evaluate` result: the per-engine answer to "is this engine better
+    than a forecast that never moves". When it is given it is recorded beside the decision.
+    When `enforce` is also true it decides whether the engines are allowed to speak at all: an
+    engine that has not beaten the baseline is dropped by name, and a panel where no engine has
+    beaten it returns WAIT with that reason instead of a direction.
+
+    Shadow is the default on purpose. The demo run exists to produce resolved forecasts, and a
+    merge that refuses to speak produces none of them; the shadow record is what collects the
+    evidence that would justify enforcing the gate later.
+    """
+    results = (panel or {}).get("results") or []
+    usable = [row for row in results if _usable(row)]
+    dropped = [
+        {"engine_id": row.get("engine_id"),
+         "status": row.get("status"),
+         "reason": row.get("detail") or "; ".join(row.get("missing") or []) or row.get("status")}
+        for row in results if not _usable(row)
+    ]
+    gate = gate if isinstance(gate, dict) and gate else None
+    beating = [str(item) for item in (gate or {}).get("beating") or []]
+    enforced = bool(enforce and gate is not None)
+    if enforced and beating:
+        kept = []
+        for row in usable:
+            if str(row["engine_id"]) in beating:
+                kept.append(row)
+            else:
+                dropped.append({"engine_id": row.get("engine_id"),
+                                "status": "no_measurable_skill",
+                                "reason": "skill_gate:engine_does_not_beat_driftless_baseline"})
+        usable = kept
+    if not usable:
+        reason = "no_engine_could_run" if results else "no_engine_was_asked"
+        if enforced and gate is not None:
+            reason = "no_engine_beats_driftless_baseline"
+        out = {
+            "available": False,
+            "direction": "WAIT",
+            "expected_return_pct": None,
+            "confidence": 0.0,
+            "reason": reason,
+            "engines_used": [],
+            "dropped": dropped,
+            "contributions": [],
+            "basis": "none",
+            "caveat": CAVEAT,
+            "execution": "research_only_no_orders_sent",
+        }
+        if gate is not None:
+            out["skill_gate"] = _gate_record(gate, enforced, beating, None)
+        return out
+    decided = _decide(usable, skill)
+    if enforced and not beating:
+        decided["direction"] = "WAIT"
+        decided["reason"] = "no_engine_beats_driftless_baseline"
+    decided.update({
+        "available": True,
+        "dropped": dropped,
         "deadband_pct": MIN_EXPECTED_MOVE_PCT,
         "caveat": CAVEAT,
         "execution": "research_only_no_orders_sent",
+    })
+    if gate is not None:
+        beating_rows = [row for row in usable if str(row["engine_id"]) in beating]
+        shadow = _decide(beating_rows, skill) if beating_rows else None
+        decided["skill_gate"] = _gate_record(gate, enforced, beating, shadow)
+    return decided
+
+
+def _gate_record(gate: dict[str, Any], enforced: bool, beating: list[str],
+                 shadow: dict[str, Any] | None) -> dict[str, Any]:
+    """What the gate said, what it was allowed to do, and what it would say if it were."""
+    return {
+        "verdict": gate.get("verdict"),
+        "baseline": gate.get("baseline"),
+        "enforced": enforced,
+        "engines": gate.get("engines") or {},
+        "beating": beating,
+        "measured": gate.get("measured") or [],
+        "unmeasured": gate.get("unmeasured") or [],
+        "thresholds": gate.get("thresholds") or {},
+        "samples_used": gate.get("samples_used"),
+        "would_be_direction": (shadow or {}).get("direction", "WAIT"),
     }
