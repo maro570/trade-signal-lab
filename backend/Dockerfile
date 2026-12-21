@@ -33,19 +33,13 @@ RUN (pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu
      && python -c "from huggingface_hub import snapshot_download; snapshot_download('amazon/chronos-bolt-tiny', local_dir='/app/models/chronos-bolt-tiny')") \
     || echo "ML layer skipped; engines will report themselves unavailable with the reason"
 
-# More approved engines, in value order. Each block is best-effort and guarded: a package that
-# will not install, or weights that will not download, leave the build green and leave that
-# engine reporting itself unavailable with the reason. Largest value first, not largest size:
-# the granite pair is a different model family from chronos (state space, not attention), and
-# Toto is a decoder trained on a different corpus. Together they add roughly 300 MB of weights
-# plus their packages, which keeps the image inside the 15 GB disk with room to spare.
-RUN (pip install --no-cache-dir "granite-tsfm" \
-     && python -c "from huggingface_hub import snapshot_download as s; s('ibm-granite/granite-timeseries-flowstate-r1', local_dir='/app/models/granite-timeseries-flowstate-v1'); s('ibm-granite/granite-timeseries-ttm-r2', local_dir='/app/models/granite-ttm-r2')") \
-    || echo "granite engines skipped; they will report the missing piece"
-RUN (pip install --no-cache-dir "toto-2" \
-     && python -c "from huggingface_hub import snapshot_download as s; s('Datadog/Toto-2.0-22m', local_dir='/app/models/toto-2.0-22m'); s('Datadog/Toto-2.0-4m', local_dir='/app/models/toto-2.0-4m')") \
-    || echo "toto engines skipped; they will report the missing piece"
-
+# The extra engine families are added one per build, not in a batch: the 6.1 GB image that
+# carried the granite pair and Toto together went Live on the platform on 2026-12-21 and never
+# served a request, and the size is the first suspect. Each family gets its own build and its
+# own verification, so a failure is attributable. The order, and what each costs, is in
+# docs/WHOLE_SYSTEM_2026-12-21_AR.md.
+#
+# Next up: granite (flowstate_r1 + granite_ttm_r2, one package, ~45 MB of weights).
 # The assembled system runs one cycle an hour by default: 0 turns it off.
 ENV TSL_SYSTEM_CYCLE_MINUTES=60
 
