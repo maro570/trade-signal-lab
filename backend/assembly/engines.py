@@ -56,9 +56,12 @@ def model_root() -> Path:
 ENSEMBLE_WORKER = BACKEND_ROOT / "eight_engine_worker.py"
 SINGLE_WORKER = BACKEND_ROOT / "engine_worker.py"
 
-# The worker refuses a shorter history; the check is repeated here so a caller gets the
-# reason before a process is spawned.
-MIN_CANDLES = 512
+# The worker refuses a shorter history; the check is repeated here so a caller gets the reason
+# before a process is spawned. 512 was the old ensemble's measurement protocol, not a limit of
+# the model: chronos-bolt's context window is a maximum, and it forecasts on 256 bars. The
+# broker serves fewer than 512 bars on a 1h frame, so a 512 floor meant no engine could run on
+# real candles - which is exactly what the first live cycles showed.
+MIN_CANDLES = 256
 
 # One row per approved engine. `peak_rss_mb` is the measured peak from the deployed
 # container (2026-12-16 for the ensemble, 2026-12-19 for chronos-3-mini), not an estimate:
@@ -313,7 +316,7 @@ def probe_all(*, headroom_mb: int | None = None) -> dict[str, Any]:
 
 def _candle_rows(candles: list[Any]) -> list[dict[str, float]]:
     if len(candles) < MIN_CANDLES:
-        raise ValueError("engine_requires_512_closed_candles")
+        raise ValueError("engine_requires_256_closed_candles")
     rows: list[dict[str, float]] = []
     previous: int | None = None
     for candle in candles[-MIN_CANDLES:]:

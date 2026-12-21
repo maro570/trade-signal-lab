@@ -74,8 +74,8 @@ def run(payload):
     candles = [SimpleNamespace(**row) for row in payload["candles"]]
     if not supported_timeframe(timeframe) or not 1 <= horizon <= 12:
         raise ValueError("unsupported_timeframe_or_prediction_length")
-    if len(candles) < 512:
-        raise ValueError("eight_engine_requires_512_candles")
+    if len(candles) < 256:
+        raise ValueError("engine_requires_256_closed_candles")
     timestamps = [int(c.timestamp) for c in candles]
     if any(b <= a for a, b in zip(timestamps, timestamps[1:])):
         raise ValueError("candle_timestamps_not_strictly_increasing")

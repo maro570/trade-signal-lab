@@ -473,3 +473,18 @@ def last_meta(target: Path | None = None) -> dict[str, Any] | None:
     except (TypeError, ValueError):
         pass
     return data
+
+
+def latest_engine_runs(cycle_id: str | None = None, target: Path | None = None) -> list[dict[str, Any]]:
+    """The newest engine run per engine, optionally for one cycle."""
+    db = connect(target)
+    try:
+        if cycle_id:
+            rows = db.execute("SELECT engine_id, status, detail, at FROM engine_runs"
+                              " WHERE cycle_id=? ORDER BY at DESC", (cycle_id,)).fetchall()
+        else:
+            rows = db.execute("SELECT engine_id, status, detail, at FROM engine_runs"
+                              " ORDER BY at DESC LIMIT 20").fetchall()
+    finally:
+        db.close()
+    return [dict(row) for row in rows]

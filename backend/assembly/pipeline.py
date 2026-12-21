@@ -516,6 +516,30 @@ def _public_view(full: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _cycle_diagnostics() -> dict[str, Any]:
+    """What the last cycle actually did, in a form that can be read without a token.
+
+    The first live cycles could not say why no engine produced a forecast, and that silence cost
+    deploys to diagnose. This block answers it directly: which cycle, how many targets, and what
+    each engine was asked and said.
+    """
+    cycle = journal.last_cycle() or {}
+    runs = journal.latest_engine_runs(cycle.get("cycle_id")) if cycle else []
+    status = {row["engine_id"]: row["status"] for row in runs}
+    reasons = [f"{row['engine_id']}: {row['detail']}" for row in runs
+               if row["status"] != "running" and row.get("detail")]
+    last = journal.recent_decisions(1)
+    return {
+        "cycle": cycle.get("cycle_id"),
+        "targets": cycle.get("pairs"),
+        "at": cycle.get("finished_at") or cycle.get("started_at"),
+        "note": cycle.get("note"),
+        "data_sources": last[0].get("data_source") if last else None,
+        "engine_status": status,
+        "engine_reason": "; ".join(reasons)[:600],
+    }
+
+
 def overview(public: bool = True) -> dict[str, Any]:
     """The ten-second view, in one payload.
 
@@ -546,6 +570,7 @@ def overview(public: bool = True) -> dict[str, Any]:
             "stop_atr_multiple": risk.STOP_ATR_MULTIPLE,
             "risk_percent": risk.RISK_PERCENT,
         },
+        "diagnostics": _cycle_diagnostics(),
         "meta_engine": {
             "engines_loaded": engine_state["available_count"],
             "engines_total": engine_state["count"],
