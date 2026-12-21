@@ -35,6 +35,7 @@ from . import engines as engine_layer
 from . import journal
 from . import meta as meta_engine
 from . import risk
+from . import skill_gate
 from . import universe
 
 EQUITY_DEFAULT = float(os.getenv("TSL_ASSEMBLY_EQUITY", "500"))
@@ -259,9 +260,12 @@ def run_cycle(instrument: str = "BTCUSD", timeframe: str = "1d", *,
         panel = engine_layer.run_panel(candles, timeframe if timeframe in TIMEFRAMES else "1h")
 
     # Score whatever the engines said last time before asking them again: that is what turns
-    # their history into the weights the meta engine uses.
+    # their history into the weights the meta engine uses, and into the answer to whether any
+    # of them is better than a forecast that never moves.
     resolution = journal.resolve_forecasts(instrument, timeframe, entry) if entry else None
-    meta = meta_engine.combine(panel, journal.skill_map()) if panel else None
+    gate = skill_gate.evaluate(journal.resolved_pairs(instrument, timeframe)) if panel else None
+    meta = meta_engine.combine(panel, journal.skill_map(), gate=gate,
+                               enforce=skill_gate.enforce_requested()) if panel else None
 
     votes = {
         "strategies": _strategy_vote(candles, timeframe, instrument),
@@ -447,7 +451,8 @@ def _public_meta(meta: dict[str, Any]) -> dict[str, Any]:
             "expected_return_pct": last.get("expected_return_pct"),
             "confidence": last.get("confidence"), "basis": last.get("basis"),
             "engines_used": last.get("engines_used"),
-            "largest_influence": last.get("largest_influence")},
+            "largest_influence": last.get("largest_influence"),
+            "skill_gate": last.get("skill_gate")},
         "caveat": meta.get("caveat"),
     }
 
@@ -515,6 +520,7 @@ def overview(public: bool = True) -> dict[str, Any]:
     engine_state = engine_layer.probe_all()
     journal_state = journal.summary()
     last_decision = journal.recent_decisions(1)
+    last_meta_row = journal.last_meta()
     full = {
         "generated_at": _now(),
         "execution": "analysis_only_no_orders_sent",
@@ -541,7 +547,8 @@ def overview(public: bool = True) -> dict[str, Any]:
             "combination": ("weighted by measured skill where an engine has enough resolved "
                             "forecasts, equal weight otherwise, unavailable engines dropped"),
             "skill": journal.skill_map(),
-            "last": journal.last_meta(),
+            "last": last_meta_row,
+            "skill_gate": (last_meta_row or {}).get("skill_gate"),
             "caveat": meta_engine.CAVEAT,
         },
         "universe": universe.plan(),
