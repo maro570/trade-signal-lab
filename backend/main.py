@@ -2898,14 +2898,22 @@ def _merge_candle_items(collected: dict[int, Candle], items, *, now_ts: int, sec
     return added
 
 
+# The shortest history this pipeline will evaluate. Below it the look-back is too thin to mean
+# anything; above it, a shorter window than the one requested is the broker's stored history,
+# not a failure.
+MIN_EVALUABLE_BARS = 200
+
+
 def _validate_live_candles(out, client, instrument: str, timeframe: str, count: int,
                            now_ts: int):
     """The guards every returned window must pass, whichever path fetched it."""
     seconds = TIMEFRAME_SECONDS[timeframe]
     _validate_request_candles(out)
-    if len(out) < count:
-        # The numbers travel with the error: "asked for 257, got 180" is a fact the caller can
-        # act on, where the bare name only says something went wrong.
+    # The broker holds what it holds. Asking for 257 and requiring 257 makes the window fail
+    # whenever the stored history is shorter - a weekend, a new listing, a thin frame - even
+    # though the bars that did arrive are perfectly usable. What matters is that the window
+    # clears the shortest history the pipeline will evaluate.
+    if len(out) < min(count, MIN_EVALUABLE_BARS):
         raise ValueError("insufficient_completed_exness_candles:asked_%d_received_%d"
                          % (count, len(out)))
     for previous, current in zip(out, out[1:]):
@@ -4181,7 +4189,7 @@ def _auto_live_cycle_for_active_account() -> dict:
                                      candles=closed_candles, now_epoch=now_epoch)
         except Exception as exc:
             logging.warning("Candidate shadow resolve failed: %s", type(exc).__name__)
-        if len(closed_candles) < 256:
+        if len(closed_candles) < MIN_EVALUABLE_BARS:
             return done("WAIT", "insufficient_closed_candles_for_engine_pipeline",
                         advance=bool(scan_context))
         candles = closed_candles[-512:]
