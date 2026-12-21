@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import local_ai_runtime
+from app_config import MINIMUM_ENGINE_CANDLES
 from timeframe_catalog import TIMEFRAMES
 
 APP_ROOT = Path(os.getenv("TSL_APP_ROOT", "/app"))
@@ -48,11 +49,8 @@ def _validated_candles(candles: list[Any]) -> list[dict[str, Any]]:
     # 32,768 steps, so a shorter history is a shorter look-back, not an invalid input. The
     # broker serves fewer than 512 completed bars on a frame that spans a weekend, and a floor
     # the feed can never meet means the engine never runs.
-    # 200, not 512: the number is the shortest history this pipeline will evaluate, not a limit
-    # of the model. The broker's EURUSD 5m history is 238 completed bars right now, so a higher
-    # floor is a floor the feed can never meet on that frame.
-    if len(candles) < 200:
-        raise ValueError("engine_requires_200_closed_candles")
+    if len(candles) < MINIMUM_ENGINE_CANDLES:
+        raise ValueError("engine_requires_%d_closed_candles" % MINIMUM_ENGINE_CANDLES)
     rows = []
     previous = None
     for candle in candles[-512:]:

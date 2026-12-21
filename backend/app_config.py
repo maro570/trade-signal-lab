@@ -19,8 +19,11 @@ from timeframe_catalog import TIMEFRAME_SECONDS, TIMEFRAMES
 
 SCHEMA_VERSION = 1
 
-# Minimum closed-candle window the engine requires.
-MINIMUM_ENGINE_CANDLES = 512
+# Minimum closed-candle window the engine pipeline will evaluate. This is a request-size floor,
+# not a model requirement: chronos-3-mini's context window is 32,768 steps. It used to exist as
+# 512, 256 and 257 in four different files, so lowering it in one place left the next one
+# refusing - three deploys to find three copies. One constant, overridable, imported everywhere.
+MINIMUM_ENGINE_CANDLES = max(64, int(os.getenv("TSL_MIN_ENGINE_CANDLES", "200") or 200))
 
 # Where each value the app needs comes from. The app renders this block in the
 # settings screen so the answer to "what do I still have to type?" is visible in

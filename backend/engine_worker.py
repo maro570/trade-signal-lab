@@ -9,6 +9,7 @@ import json, math, os, resource, sys, time
 from pathlib import Path
 from types import SimpleNamespace
 from timeframe_catalog import RESEARCH_TIMEFRAMES
+from app_config import MINIMUM_ENGINE_CANDLES
 
 PREFIX = "TSL_ENGINE_RESULT="
 SUPPORTED_ENGINE = "chronos_3_mini"
@@ -67,11 +68,8 @@ def run(payload):
         raise ValueError("unknown_engine_id")
     if not supported_timeframe(timeframe) or not 1 <= horizon <= 12:
         raise ValueError("unsupported_timeframe_or_prediction_length")
-    # 200, matching the runtime and the validator: the shortest history this pipeline will
-    # evaluate, not a limit of the model. The broker's EURUSD 5m history is 238 bars here, so a
-    # 256 floor is a floor the feed can never meet on that frame.
-    if len(candles) < 200:
-        raise ValueError("engine_requires_200_candles")
+    if len(candles) < MINIMUM_ENGINE_CANDLES:
+        raise ValueError("engine_requires_%d_candles" % MINIMUM_ENGINE_CANDLES)
     timestamps = [int(c.timestamp) for c in candles]
     if any(b <= a for a, b in zip(timestamps, timestamps[1:])):
         raise ValueError("candle_timestamps_not_strictly_increasing")

@@ -2901,7 +2901,9 @@ def _merge_candle_items(collected: dict[int, Candle], items, *, now_ts: int, sec
 # The shortest history this pipeline will evaluate. Below it the look-back is too thin to mean
 # anything; above it, a shorter window than the one requested is the broker's stored history,
 # not a failure.
-MIN_EVALUABLE_BARS = 200
+from app_config import MINIMUM_ENGINE_CANDLES  # noqa: E402 - one constant, see app_config
+
+MIN_EVALUABLE_BARS = MINIMUM_ENGINE_CANDLES
 
 
 def _validate_live_candles(out, client, instrument: str, timeframe: str, count: int,
