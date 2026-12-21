@@ -512,6 +512,7 @@ def _public_view(full: dict[str, Any]) -> dict[str, Any]:
             "entry": last.get("entry"), "cost_pct": last.get("cost_pct"),
             "cost_basis": last.get("cost_basis"), "risk_allowed": last.get("risk_allowed"),
             "risk_blocked": last.get("risk_blocked"), "data_source": last.get("data_source")},
+        "diagnostics": full.get("diagnostics"),
         "honest": full.get("honest"),
     }
 
