@@ -175,8 +175,24 @@ def memory_headroom_mb() -> int | None:
 
 
 def _engine_paths() -> tuple[Path, Path]:
+    """The interpreter that can import this engine, and its checkpoint.
+
+    The dedicated virtualenv is the first choice, because that is how the engine was measured.
+    When it is absent the app's own interpreter is used if it can already import the package:
+    the image installs chronos-forecasting for the assembled engines, so refusing it here would
+    be pretending a working engine is missing - which is what kept the demo book armed and idle
+    with `dedicated_model_python_missing`.
+    """
     python = ENV_ROOT / ENGINE_SPEC[1] / "bin" / "python"
     checkpoint = MODEL_ROOT / ENGINE_SPEC[2]
+    if not python.is_file():
+        try:
+            import importlib.util
+            import sys
+            if importlib.util.find_spec("chronos") is not None:
+                python = Path(sys.executable)
+        except (ImportError, ValueError):
+            pass
     return python, checkpoint
 
 
