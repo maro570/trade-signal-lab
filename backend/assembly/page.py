@@ -68,6 +68,8 @@ TEMPLATE = """<!doctype html>
 
 <div class="card"><h2>المحرك الواحد (نتيجة الدمج)</h2><div id="meta"></div></div>
 
+<div class="card"><h2>مين بيفيد ومين ديكور</h2><div id="gate"></div></div>
+
 <div class="card"><h2>المحركات</h2><div class="chips" id="chips"></div></div>
 
 <div class="card"><h2>آخر قرار</h2><div id="last"></div></div>
@@ -123,6 +125,24 @@ function render(d) {
   }
 
   const last = d.last_decision;
+  const gate = lastMeta && lastMeta.skill_gate;
+  if (!gate || !gate.engines || !Object.keys(gate.engines).length) {
+    el('gate').innerHTML = '<div class="kv"><span>لسه</span><span>مفيش توقعات اتحلّت، الجدول بيتكوّن بعد أول إغلاقات</span></div>';
+  } else {
+    const label = { beats_baseline: 'أحسن من مفيش', no_better_than_baseline: 'زي مفيش', unmeasured: 'مش مقاس' };
+    const rows = Object.keys(gate.engines).map(function (k) {
+      const r = gate.engines[k];
+      const skill = (r.skill === null || r.skill === undefined) ? '—' : (r.skill * 100).toFixed(1) + '%';
+      return kv(k + ' · n=' + r.samples,
+        'خطأ ' + fmt(r.mae, 4) + ' / أساس ' + fmt(r.baseline_mae, 4) + ' · مهارة ' + skill + ' · ' +
+        (label[r.verdict] || r.verdict),
+        r.verdict === 'beats_baseline' ? 'buy' : 'wait');
+    }).join('');
+    const won = gate.verdict === 'engine_skill_established';
+    el('gate').innerHTML =
+      kv('الحكم', won ? 'فيه محرك أثبت مهارة' : 'مفيش محرك أحسن من إنك متعملش حاجة', won ? 'buy' : 'wait') +
+      kv('مطبّق؟', gate.enforced ? 'بيغيّر القرار' : 'ظل: بيتسجل ومش بيغيّر القرار') + rows;
+  }
   if (!last) {
     el('last').innerHTML = '<div class="kv"><span>لسه</span><span>مفيش دورة اتسجلت</span></div>';
   } else {
