@@ -1,3 +1,18 @@
+function upstreamUrl(path, search, env) {
+  // The upstream origin is allowlisted by backendOrigin, but that only constrains the base a
+  // relative path is resolved against. A request path that begins with "//" resolves to a
+  // different host entirely - new URL("//evil.example/x", "https://api.example") is
+  // https://evil.example/x - so the resolved target is checked again after it is built. This is
+  // the one place an upstream URL is constructed, so no caller can skip the check.
+  const origin = backendOrigin(env);
+  const built = new URL(String(path || "/") + String(search || ""), origin);
+  if (built.protocol !== "https:" || built.origin !== origin ||
+      built.username || built.password) {
+    throw new Error("upstream_target_not_allowlisted");
+  }
+  return built;
+}
+
 function backendOrigin(env) {
   const configured = String(env?.TSL_BACKEND_ORIGIN || "").trim();
   const allowed = String(env?.TSL_BACKEND_ALLOWED_HOSTS || "").split(",")
@@ -107,7 +122,7 @@ async function fetchControlOrigin(path, env, requestId) {
     "x-tsl-request-id": requestId,
   });
   if (env.TSL_API_TOKEN) headers.set("authorization", `Bearer ${env.TSL_API_TOKEN}`);
-  const response = await fetch(new Request(new URL(path, backendOrigin(env)).toString(), {
+  const response = await fetch(new Request(upstreamUrl(path, "", env).toString(), {
     method: "GET",
     headers,
     redirect: "manual",
@@ -263,7 +278,22 @@ export default {
     if (incoming.pathname === "/blitz-mcp" || incoming.pathname === "/mcp") {
       return handleMcpRequest(request, env, edgeRequestId);
     }
-    const target = new URL(incoming.pathname + incoming.search, backendOrigin(env));
+    let target;
+    try {
+      target = upstreamUrl(incoming.pathname, incoming.search, env);
+    } catch (error) {
+      console.warn(JSON.stringify({
+        event: "upstream_target_rejected",
+        request_id: edgeRequestId,
+        path: incoming.pathname,
+        reason: error instanceof Error ? error.message : "UnknownError",
+      }));
+      return new Response("Bad gateway target", {
+        status: 400,
+        headers: { "cache-control": "no-store", "x-tsl-edge-gateway": "cloudflare",
+                   "x-tsl-request-id": edgeRequestId },
+      });
+    }
     const isWebSocket = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
 
     // Public, read-only edge probe for the local AI supervisor. This route does not
@@ -272,7 +302,7 @@ export default {
       let upstreamStatus = 0;
       let upstreamOk = false;
       try {
-        const healthResponse = await fetch(new URL("/health", backendOrigin(env)).toString(), {
+        const healthResponse = await fetch(upstreamUrl("/health", "", env).toString(), {
           method: "GET",
           headers: { accept: "application/json" },
           redirect: "manual",

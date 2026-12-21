@@ -376,3 +376,53 @@ test("edge health reports an unconfigured backend without throwing", async () =>
     globalThis.fetch = originalFetch;
   }
 });
+
+test("a protocol-relative path cannot redirect the proxy to another host", async () => {
+  let fetched = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    fetched.push(String(input && input.url ? input.url : input));
+    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://worker.test//evil.example/steal", { method: "GET" }), env);
+    assert.equal(response.status, 400);
+    assert.deepEqual(fetched, [], "nothing may be fetched from a host that is not allowlisted");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("a path that resolves inside the allowlisted origin is still proxied", async () => {
+  let fetched = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    fetched.push(String(input && input.url ? input.url : input));
+    return new Response("ok", { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://worker.test/health", { method: "GET" }), env);
+    assert.equal(response.status, 200);
+    assert.equal(fetched.length, 1);
+    assert.ok(fetched[0].startsWith("https://api.example.test/"),
+      `upstream must stay on the allowlisted host, got ${fetched[0]}`);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("an origin outside the allowlist is refused before any fetch", async () => {
+  let fetched = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { fetched += 1; return new Response("{}", { status: 200 }); };
+  const badEnv = { ...env, TSL_BACKEND_ORIGIN: "https://evil.example", TSL_BACKEND_ALLOWED_HOSTS: "api.example.test" };
+  try {
+    const response = await worker.fetch(new Request("https://worker.test/health", { method: "GET" }), badEnv);
+    assert.equal(response.status, 400);
+    assert.equal(fetched, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
