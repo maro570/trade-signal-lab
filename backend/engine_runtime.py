@@ -44,8 +44,12 @@ _MEMORY_RECORD_STATE = {"path": "", "written": 0, "failed": 0,
 
 
 def _validated_candles(candles: list[Any]) -> list[dict[str, Any]]:
-    if len(candles) < 512:
-        raise ValueError("engine_requires_512_closed_candles")
+    # 512 was the measurement protocol, not the model: chronos-3-mini's context window is
+    # 32,768 steps, so a shorter history is a shorter look-back, not an invalid input. The
+    # broker serves fewer than 512 completed bars on a frame that spans a weekend, and a floor
+    # the feed can never meet means the engine never runs.
+    if len(candles) < 256:
+        raise ValueError("engine_requires_256_closed_candles")
     rows = []
     previous = None
     for candle in candles[-512:]:

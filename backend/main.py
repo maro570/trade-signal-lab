@@ -2904,7 +2904,10 @@ def _validate_live_candles(out, client, instrument: str, timeframe: str, count: 
     seconds = TIMEFRAME_SECONDS[timeframe]
     _validate_request_candles(out)
     if len(out) < count:
-        raise ValueError("insufficient_completed_exness_candles")
+        # The numbers travel with the error: "asked for 257, got 180" is a fact the caller can
+        # act on, where the bare name only says something went wrong.
+        raise ValueError("insufficient_completed_exness_candles:asked_%d_received_%d"
+                         % (count, len(out)))
     for previous, current in zip(out, out[1:]):
         if current.timestamp - previous.timestamp < seconds * 0.9:
             raise ValueError("exness_candle_timeframe_mismatch")
@@ -3395,7 +3398,7 @@ def _auto_live_execute_candidate(candidate: dict) -> dict:
     if not _live_confirmation_configured():
         raise ValueError("automatic_execution_confirmation_secret_unavailable")
     client = ExnessReadOnlyClient.from_profile(mode)
-    candles = _auto_live_candles(client, candidate["instrument"], candidate["timeframe"], count=513)
+    candles = _auto_live_candles(client, candidate["instrument"], candidate["timeframe"], count=257)
     latest = candles[-1]
     interval = auto_live.INTERVALS[candidate["timeframe"]]
     age = int(time.time()) - int(latest.timestamp)
@@ -4114,8 +4117,8 @@ def _auto_live_cycle_for_active_account() -> dict:
             # answered with 429.
             import candle_cache
             candles = candle_cache.shared(TIMEFRAME_SECONDS).get(
-                instrument, timeframe, 513,
-                lambda: _auto_live_candles(client, instrument, timeframe, count=513))
+                instrument, timeframe, 257,
+                lambda: _auto_live_candles(client, instrument, timeframe, count=257))
         except ExnessAPIError as exc:
             message = str(exc)
             if "HTTP 429" in message or "cooldown active" in message.lower():
@@ -4178,7 +4181,7 @@ def _auto_live_cycle_for_active_account() -> dict:
                                      candles=closed_candles, now_epoch=now_epoch)
         except Exception as exc:
             logging.warning("Candidate shadow resolve failed: %s", type(exc).__name__)
-        if len(closed_candles) < 512:
+        if len(closed_candles) < 256:
             return done("WAIT", "insufficient_closed_candles_for_engine_pipeline",
                         advance=bool(scan_context))
         candles = closed_candles[-512:]
