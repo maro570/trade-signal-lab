@@ -37,13 +37,24 @@ RUN (pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu
      && python -c "from huggingface_hub import snapshot_download as d; d('amazon/chronos-bolt-tiny', local_dir='/app/models/chronos-bolt-tiny'); d('ibm-granite/granite-timeseries-ttm-r2', local_dir='/app/models/granite-ttm-r2'); d('ibm-granite/granite-timeseries-flowstate-r1', local_dir='/app/models/granite-timeseries-flowstate-v1')") \
     || echo "ML layer skipped; engines will report themselves unavailable with the reason"
 
+# Toto family: toto_2_4m and toto_2_22m, package toto-2, Apache-2.0. Its own layer, and the
+# constraints are read from what is already installed rather than written by hand: the previous
+# attempt at a second family upgraded transformers under the first and broke it, and a family
+# that can move torch or transformers is a family that can take the running engines down with
+# it. If the install or the import check fails, only toto is missing.
+RUN (python -c "import torch, transformers; open('/tmp/installed.txt','w').write('torch==' + torch.__version__.split('+')[0] + '\ntransformers==' + transformers.__version__ + '\n')" \
+     && pip install --no-cache-dir -c /tmp/installed.txt "toto-2==2.0.0" \
+     && python -c "import toto2" \
+     && python -c "from huggingface_hub import snapshot_download as d; d('Datadog/Toto-2.0-4m', local_dir='/app/models/toto-2.0-4m'); d('Datadog/Toto-2.0-22m', local_dir='/app/models/toto-2.0-22m')") \
+    || echo "toto layer skipped; those two engines will report themselves unavailable with the reason"
+
 # The extra engine families are added one per build, not in a batch: the 6.1 GB image that
 # carried the granite pair and Toto together went Live on the platform on 2026-12-21 and never
 # served a request, and the size is the first suspect. Each family gets its own build and its
 # own verification, so a failure is attributable. The order, and what each costs, is in
 # docs/WHOLE_SYSTEM_2026-12-21_AR.md.
 #
-# Next up: toto (toto_2_4m + toto_2_22m, package toto-2, Apache-2.0).
+# Next up: chronos-2 and chronos-3-mini, each with its own runtime.
 # The assembled system runs one cycle an hour by default: 0 turns it off.
 ENV TSL_SYSTEM_CYCLE_MINUTES=60
 
