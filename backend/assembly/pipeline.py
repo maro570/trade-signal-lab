@@ -401,6 +401,29 @@ def _btc_state() -> dict[str, Any]:
             "enabled_demo_only": True}
 
 
+def _public_meta(meta: dict[str, Any]) -> dict[str, Any]:
+    """The combined engine, public: counts, the last combined call, and the caveat.
+
+    Skill is summarised as a count of measured engines, not per-engine numbers: the per-engine
+    skill table belongs with the per-engine record, behind the token.
+    """
+    last = meta.get("last") or None
+    return {
+        "engines_loaded": meta.get("engines_loaded"),
+        "engines_total": meta.get("engines_total"),
+        "combination": meta.get("combination"),
+        "measured_engines": len(meta.get("skill") or {}),
+        "last": None if not last else {
+            "at": last.get("at"), "instrument": last.get("instrument"),
+            "timeframe": last.get("timeframe"), "direction": last.get("direction"),
+            "expected_return_pct": last.get("expected_return_pct"),
+            "confidence": last.get("confidence"), "basis": last.get("basis"),
+            "engines_used": last.get("engines_used"),
+            "largest_influence": last.get("largest_influence")},
+        "caveat": meta.get("caveat"),
+    }
+
+
 def _public_view(full: dict[str, Any]) -> dict[str, Any]:
     """The part of the overview that a stranger may read.
 
@@ -431,6 +454,7 @@ def _public_view(full: dict[str, Any]) -> dict[str, Any]:
                        "list": (full.get("strategies") or {}).get("list"),
                        "note": (full.get("strategies") or {}).get("note")},
         "risk_layer": full.get("risk_layer"),
+        "meta_engine": _public_meta(full.get("meta_engine") or {}),
         "universe": {"source": universe_state.get("source"),
                      "count": universe_state.get("count"),
                      "open_count": universe_state.get("open_count"),

@@ -329,3 +329,13 @@ def test_a_cycle_with_one_engine_records_the_combined_number(tmp_path, monkeypat
     stored = journal.last_meta()
     assert stored is not None
     assert stored["engines_used"] == ["chronos_bolt_tiny"]
+
+
+def test_the_public_payload_includes_the_combined_engine(monkeypatch, tmp_path):
+    monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TSL_SYSTEM_BTC_SEED", "0")
+    public = pipeline.overview(public=True)
+    assert "meta_engine" in public
+    assert public["meta_engine"]["engines_total"] == 9
+    assert public["meta_engine"]["caveat"] == meta.CAVEAT
+    assert "skill" not in public["meta_engine"]
