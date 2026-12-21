@@ -5,8 +5,11 @@
   "compatibility_date": "2026-12-14",
   "workers_dev": true,
   "vars": {
-    "TSL_BACKEND_ORIGIN": "https://bakar.prod.page",
-    "TSL_BACKEND_ALLOWED_HOSTS": "bakar.prod.page"
+    // 2026-12-21: bakar.prod.page was serving a container with no engines and no cycles while the
+    // system that actually runs the engines, the cycles and the journal is on this host. The app
+    // talks to the edge, so the edge has to point at the container that is doing the work.
+    "TSL_BACKEND_ORIGIN": "https://trade-signal-lab.go.altare.global",
+    "TSL_BACKEND_ALLOWED_HOSTS": "trade-signal-lab.go.altare.global"
   },
   "observability": {
     "enabled": true,
