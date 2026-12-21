@@ -2806,10 +2806,16 @@ def _auto_live_market_data_age_limit(timeframe: str) -> int:
 
     The fetch in _auto_live_candles accepts a bar that closed up to three intervals
     ago, which is four intervals from that bar's open. This gate measures from the
-    open, so it allows four as well: a pair the fetch has just accepted must not be
-    refused one step later. A feed that has stopped still ages past the limit.
+    open, so it allowed four - and four is exactly what this feed delivers, so the
+    book flapped between "no new closed candle" and "stale" every few minutes.
+
+    Measured 2026-12-21 21:04Z on the 5m frame: the newest closed bar the cycle saw
+    was 20:45Z, 19.8 minutes old. That is the feed running about four bars behind,
+    not the code: the bar timestamp advances, it just advances late. Six intervals
+    leaves room for that lag and still refuses a feed that has actually stopped -
+    a dead feed ages past thirty minutes on a five-minute frame in five minutes.
     """
-    return auto_live.INTERVALS[timeframe] * 4
+    return auto_live.INTERVALS[timeframe] * 6
 
 
 # Bars already fetched for a series, so the next cycle can ask for the delta instead of
