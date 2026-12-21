@@ -37,6 +37,13 @@ RUN (pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu
      && python -c "from huggingface_hub import snapshot_download as d; d('amazon/chronos-bolt-tiny', local_dir='/app/models/chronos-bolt-tiny'); d('ibm-granite/granite-timeseries-ttm-r2', local_dir='/app/models/granite-ttm-r2'); d('ibm-granite/granite-timeseries-flowstate-r1', local_dir='/app/models/granite-timeseries-flowstate-v1')") \
     || echo "ML layer skipped; engines will report themselves unavailable with the reason"
 
+# Chronos-2 and Chronos-3-mini are not a new runtime at all: chronos-forecasting 3.0.0, already
+# installed for the bolt, ships Chronos2Pipeline and Chronos3Pipeline in the same package. The
+# earlier note that they needed their own runtime was wrong, and the only thing missing is the
+# weights. Downloads only, so nothing in the working stack can move.
+RUN (python -c "from huggingface_hub import snapshot_download as d; d('amazon/chronos-2', local_dir='/app/models/chronos-2'); d('amazon/chronos-3-mini', local_dir='/app/models/chronos-3-mini')") \
+    || echo "chronos-2 and chronos-3 checkpoints skipped; those engines will report the reason"
+
 # Toto family: toto_2_4m and toto_2_22m, package toto-2, Apache-2.0. Its own layer, and the
 # constraints are read from what is already installed rather than written by hand: the previous
 # attempt at a second family upgraded transformers under the first and broke it, and a family
@@ -54,7 +61,6 @@ RUN (python -c "import torch, transformers; open('/tmp/installed.txt','w').write
 # own verification, so a failure is attributable. The order, and what each costs, is in
 # docs/WHOLE_SYSTEM_2026-12-21_AR.md.
 #
-# Next up: chronos-2 and chronos-3-mini, each with its own runtime.
 # The assembled system runs one cycle an hour by default: 0 turns it off.
 ENV TSL_SYSTEM_CYCLE_MINUTES=60
 
