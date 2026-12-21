@@ -184,7 +184,14 @@ def _engine_paths() -> tuple[Path, Path]:
     with `dedicated_model_python_missing`.
     """
     python = ENV_ROOT / ENGINE_SPEC[1] / "bin" / "python"
+    # The data volume first, then the image: weights baked into the image are a real checkpoint,
+    # and the image is where this deployment keeps them. Only checking the volume is what made
+    # the cycle report local_checkpoint_missing while the weights sat at /app/models.
     checkpoint = MODEL_ROOT / ENGINE_SPEC[2]
+    if not checkpoint.is_dir():
+        baked = APP_ROOT / "models" / ENGINE_SPEC[2]
+        if baked.is_dir():
+            checkpoint = baked
     if not python.is_file():
         try:
             import importlib.util
