@@ -206,3 +206,18 @@ def test_panel_results_survive_json(tmp_path, monkeypatch):
     json.dumps(result, default=str)
     assert result["engines"]["requested"] == 9
     assert result["votes"]["engines"]["direction"] == "WAIT"
+
+
+def test_the_screen_is_public_and_the_journal_is_not(monkeypatch, tmp_path):
+    """The one screen opens on his phone; the journal and the cycle stay behind the token."""
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setenv("TSL_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TSL_REQUIRE_AUTH", "true")
+    monkeypatch.setenv("TSL_API_TOKEN", "t" * 40)
+    client = TestClient(main.app)
+    assert client.get("/system").status_code == 200
+    assert client.get("/system/overview").status_code == 200
+    assert client.get("/system/journal").status_code == 401
+    assert client.get("/health").status_code == 200

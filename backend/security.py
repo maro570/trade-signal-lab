@@ -16,6 +16,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 _EXEMPT = {"/health", "/openapi.json", "/docs", "/redoc"}
+# Read-only status surfaces that carry no credential, no account identifier and no order path.
+# /system is the one screen the owner opens on his phone, and /system/overview is the payload
+# it renders; both are analysis only. Everything else, including the journal and the cycle
+# trigger, stays behind the API token.
+_PUBLIC_PATHS = {"/health", "/system", "/system/overview"}
 _BUCKETS: dict[str, Deque[float]] = defaultdict(deque)
 _LOCK = Lock()
 
@@ -164,7 +169,9 @@ def install_security(app: FastAPI) -> None:
         edge_denied = _edge_proxy_gate(request)
         if edge_denied is not None:
             return edge_denied
-        if path != "/health" and (not _truthy(os.getenv("TSL_ALLOW_INSECURE_LOCAL_DEV")) or _truthy(os.getenv("TSL_REQUIRE_AUTH"))):
+        if path.rstrip("/") not in {item.rstrip("/") for item in _PUBLIC_PATHS} and (
+                not _truthy(os.getenv("TSL_ALLOW_INSECURE_LOCAL_DEV"))
+                or _truthy(os.getenv("TSL_REQUIRE_AUTH"))):
             expected = os.getenv("TSL_API_TOKEN", "").strip()
             supplied = request.headers.get("x-api-key", "")
             auth = request.headers.get("authorization", "")
