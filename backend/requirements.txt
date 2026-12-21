@@ -3,7 +3,7 @@ uvicorn[standard]==0.56.0
 pydantic==2.14.4
 httpx==0.29.0
 python-dotenv==1.2.4
-psycopg[binary]>=3.2,<4
+psycopg[binary]>=3.3.10,<4
 cryptography>=44,<47
 
 websockets>=14,<17
