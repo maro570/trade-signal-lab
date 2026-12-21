@@ -56,7 +56,36 @@ def _execution_state() -> dict[str, Any]:
         if isinstance(state.get("exercise_trades"), dict) else 0,
         "last_reason": str(state.get("last_reason", ""))[:160],
         "last_run_at": str(state.get("last_run_at", "")),
+        "forecast_rows": _forecast_rows(),
     }
+
+
+def _forecast_rows() -> dict[str, Any]:
+    """How many forecast rows the journal has written, and how many the tape has resolved.
+
+    Counts only, and only the single-engine rows this pipeline writes. The gate's own count
+    needs a reader, and a number nobody can check from outside is a number taken on trust.
+    """
+    try:
+        import forecast_monitor
+        conn = forecast_monitor._connect()
+        try:
+            row = conn.execute(
+                "SELECT COUNT(*),"
+                " SUM(CASE WHEN actual_close IS NOT NULL THEN 1 ELSE 0 END),"
+                " MAX(created_at), MAX(resolved_at)"
+                " FROM forecast_observations WHERE record_kind='demo_single_engine'").fetchone()
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001 - the overview must not depend on the journal file
+        return {}
+    def _int(value: Any) -> int:
+        try:
+            return int(value or 0)
+        except (TypeError, ValueError):
+            return 0
+    return {"written": _int(row[0]), "resolved": _int(row[1]),
+            "last_written_at": _int(row[2]), "last_resolved_at": _int(row[3])}
 
 
 @router.get("/system/overview/full")
