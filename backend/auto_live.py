@@ -28,7 +28,11 @@ DEFAULTS = {"armed": "0", "account_mode": "demo", "instrument": "EURUSD", "timef
             "position_snapshot_ok_at": "", "position_snapshot_error": "",
             # The last measured net dollar exposure across the book, published so the cap can
             # be read from the running process rather than inferred from configuration.
-            "usd_exposure_net": "", "usd_exposure_at": ""}
+            "usd_exposure_net": "", "usd_exposure_at": "",
+            # The BTC trend paper journal writes its last pass here. Without the key, set_state
+            # raised KeyError and the paper rule recorded nothing at all - a rule that was on the
+            # books as "running" while every cycle died before it wrote a row.
+            "btc_trend_paper_last": ""}
 
 
 _ACCOUNT_SCOPE = __import__("contextvars").ContextVar("tsl_auto_live_account", default=None)

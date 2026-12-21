@@ -12,6 +12,7 @@ import sqlite3
 import time
 from pathlib import Path
 from typing import Any
+from app_config import MINIMUM_ENGINE_CANDLES
 from timeframe_catalog import TIMEFRAME_SECONDS, TIMEFRAMES
 
 # Built from the catalog so a query can never ask for a frame that no longer exists.
@@ -440,8 +441,12 @@ def record_single_engine_forecasts(*, symbol: str, timeframe: str, candles: list
         raise ValueError("single_engine_forecasts_require_explicit_account_mode")
     if timeframe not in _TIMEFRAME_SECONDS:
         raise ValueError("Unsupported timeframe")
-    if len(candles) < 512:
-        raise ValueError("Engine forecast journal requires 512 candles")
+    # The journal used to demand 512 bars, which was the old engine floor, not a property of the
+    # journal: resolution only needs the candles that closed after an origin. With the engine
+    # floor at MINIMUM_ENGINE_CANDLES the frame never reached 512 again, so this raised on every
+    # cycle and the gate's only forecast writer recorded nothing. One constant, imported.
+    if len(candles) < MINIMUM_ENGINE_CANDLES:
+        raise ValueError("Engine forecast journal requires %d candles" % MINIMUM_ENGINE_CANDLES)
     engine_id = str(engine.get("engine_id", "")).strip().lower() if isinstance(engine, dict) else ""
     values = engine.get("forecast_close") if isinstance(engine, dict) else None
     if not engine_id or not isinstance(values, list) or not values:
