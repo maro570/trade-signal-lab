@@ -4,6 +4,11 @@
   "main": "cloudflare/worker.js",
   "compatibility_date": "2026-12-14",
   "workers_dev": true,
+  // The journal backup store. The app writes it through /__tsl/backup behind a token that
+  // lives in the Worker's secrets and in the app's Variables panel, never in this file.
+  "kv_namespaces": [
+    { "binding": "TSL_BACKUPS", "id": "610e998bde754778af2a4afebcdef243" }
+  ],
   "vars": {
     // 2026-12-21: bakar.prod.page was serving a container with no engines and no cycles while the
     // system that actually runs the engines, the cycles and the journal is on this host. The app
