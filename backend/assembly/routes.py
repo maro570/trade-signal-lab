@@ -57,6 +57,30 @@ def _execution_state() -> dict[str, Any]:
         "last_reason": str(state.get("last_reason", ""))[:160],
         "last_run_at": str(state.get("last_run_at", "")),
         "forecast_rows": _forecast_rows(),
+        "offsite_backup": _offsite_backup(),
+    }
+
+
+def _offsite_backup() -> dict[str, Any]:
+    """Whether the journal is being pushed off the host, and when it last landed.
+
+    The configuration booleans are here because "we have a backup" is a claim, and the only
+    way to check a claim from outside is to read the runner's own record of its last pass.
+    """
+    try:
+        import offsite_backup
+        status = offsite_backup.status()
+    except Exception:  # noqa: BLE001 - the overview must not depend on the runner
+        return {}
+    return {
+        "enabled": bool(status.get("enabled")),
+        "url_configured": bool(status.get("url_configured")),
+        "token_configured": bool(status.get("token_configured")),
+        "interval_seconds": int(status.get("interval_seconds") or 0),
+        "last_at": str(status.get("last_at") or ""),
+        "last_ok": str(status.get("last_ok") or ""),
+        "last_rows": str(status.get("last_rows") or ""),
+        "last_error": str(status.get("last_error") or "")[:160],
     }
 
 

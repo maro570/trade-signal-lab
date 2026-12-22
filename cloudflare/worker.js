@@ -255,6 +255,107 @@ async function handleMcpRequest(request, env, requestId) {
 }
 
 
+
+const BACKUP_MAX_BYTES = 24 * 1024 * 1024;
+const BACKUP_KEEP = 12;
+const BACKUP_TABLES = ["cycles", "decisions", "engine_runs", "costs", "engine_forecasts",
+                       "meta_decisions", "engine_skill"];
+
+function backupToken(env) {
+  const token = String(env?.TSL_BACKUP_TOKEN || "");
+  if (token.length < 32 || token.length > 128) return null;
+  return token;
+}
+
+function backupAuthorized(request, env) {
+  const expected = backupToken(env);
+  if (!expected) return false;
+  const supplied = String(request.headers.get("x-tsl-backup-token") || "");
+  if (supplied.length !== expected.length) return false;
+  let mismatch = 0;
+  for (let index = 0; index < expected.length; index += 1) {
+    mismatch |= supplied.charCodeAt(index) ^ expected.charCodeAt(index);
+  }
+  return mismatch === 0;
+}
+
+function backupJson(body, status, edgeRequestId) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json", "cache-control": "no-store",
+               "x-tsl-edge-gateway": "cloudflare", "x-tsl-request-id": edgeRequestId },
+  });
+}
+
+async function handleBackupRequest(request, env, edgeRequestId, incoming) {
+  if (!backupToken(env)) {
+    return backupJson({ status: "not_configured", component: "backup",
+                        reason: "TSL_BACKUP_TOKEN missing or too short" }, 503, edgeRequestId);
+  }
+  if (!backupAuthorized(request, env)) {
+    return backupJson({ status: "forbidden" }, 403, edgeRequestId);
+  }
+  const store = env?.TSL_BACKUPS;
+  if (!store || typeof store.put !== "function") {
+    return backupJson({ status: "not_configured", component: "backup",
+                        reason: "TSL_BACKUPS KV binding missing" }, 503, edgeRequestId);
+  }
+  if (request.method === "POST" && incoming.pathname === "/__tsl/backup") {
+    const declared = Number(request.headers.get("content-length") || 0);
+    if (declared > BACKUP_MAX_BYTES) {
+      return backupJson({ status: "too_large", limit_bytes: BACKUP_MAX_BYTES }, 413, edgeRequestId);
+    }
+    const text = await request.text();
+    if (text.length > BACKUP_MAX_BYTES) {
+      return backupJson({ status: "too_large", limit_bytes: BACKUP_MAX_BYTES }, 413, edgeRequestId);
+    }
+    let payload;
+    try { payload = JSON.parse(text); } catch { return backupJson({ status: "invalid_json" }, 400, edgeRequestId); }
+    if (!payload || payload.kind !== "journal") {
+      return backupJson({ status: "not_a_journal_payload" }, 400, edgeRequestId);
+    }
+    const tables = payload.tables && typeof payload.tables === "object" ? Object.keys(payload.tables) : [];
+    const foreign = tables.filter(name => !BACKUP_TABLES.includes(name));
+    if (foreign.length) {
+      return backupJson({ status: "unknown_tables", tables: foreign }, 400, edgeRequestId);
+    }
+    const created = Number(payload.created_at || 0) || Math.floor(Date.now() / 1000);
+    const key = `journal/${created}-${edgeRequestId.slice(0, 8)}`;
+    const metadata = { created_at: created, total_rows: Number(payload.total_rows || 0),
+                       counts: payload.counts || {}, bytes: text.length,
+                       received_at: new Date().toISOString() };
+    await store.put(key, text, { metadata });
+    await store.put("journal/latest", text, { metadata: { ...metadata, key } });
+    await store.put(`journal/index/${created}-${edgeRequestId.slice(0, 8)}`,
+                    JSON.stringify(metadata), { metadata });
+    const listed = await store.list({ prefix: "journal/", limit: 1000 });
+    const keys = (listed.keys || []).filter(entry => /^journal\/\d/.test(entry.name))
+      .sort((a, b) => (Number(a.metadata?.created_at || 0)) - (Number(b.metadata?.created_at || 0)));
+    const excess = keys.slice(0, Math.max(0, keys.length - BACKUP_KEEP));
+    for (const entry of excess) { await store.delete(entry.name); }
+    return backupJson({ status: "stored", key, bytes: text.length, total_rows: metadata.total_rows,
+                        counts: metadata.counts, kept: Math.min(keys.length, BACKUP_KEEP) },
+                      201, edgeRequestId);
+  }
+  if (request.method === "GET" && incoming.pathname === "/__tsl/backup/latest") {
+    const stored = await store.getWithMetadata("journal/latest");
+    if (!stored || !stored.value) return backupJson({ status: "empty" }, 404, edgeRequestId);
+    return new Response(stored.value, {
+      status: 200,
+      headers: { "content-type": "application/json", "cache-control": "no-store",
+                 "x-tsl-edge-gateway": "cloudflare", "x-tsl-request-id": edgeRequestId,
+                 "x-tsl-backup-created-at": String(stored.metadata?.created_at || "") },
+    });
+  }
+  if (request.method === "GET" && incoming.pathname === "/__tsl/backup/list") {
+    const listed = await store.list({ prefix: "journal/", limit: 1000 });
+    const entries = (listed.keys || []).filter(entry => /^journal\/\d/.test(entry.name))
+      .map(entry => ({ key: entry.name, ...entry.metadata }));
+    return backupJson({ status: "ok", count: entries.length, backups: entries }, 200, edgeRequestId);
+  }
+  return backupJson({ status: "not_found" }, 404, edgeRequestId);
+}
+
 export default {
   async fetch(request, env) {
     const startedAt = Date.now();
@@ -272,6 +373,13 @@ export default {
         "cache-control": "no-store", "x-tsl-edge-gateway": "cloudflare",
         "x-tsl-request-id": edgeRequestId, "x-tsl-upstream-status": "0",
       }});
+    }
+    // The journal backup lands here and goes no further. It is not proxied to the app, it is
+    // not readable without the token, and the app is the only thing that writes it. The
+    // credential lives in the Worker's own secrets and in the app's Variables panel; it is
+    // never in a request log, a query string, or a shell command.
+    if (incoming.pathname === "/__tsl/backup" || incoming.pathname.startsWith("/__tsl/backup/")) {
+      return handleBackupRequest(request, env, edgeRequestId, incoming);
     }
     // Both legacy and canonical paths expose only the dedicated-token read-only MCP allowlist.
     // No arbitrary upstream MCP forwarding is permitted.

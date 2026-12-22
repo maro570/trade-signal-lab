@@ -32,7 +32,12 @@ DEFAULTS = {"armed": "0", "account_mode": "demo", "instrument": "EURUSD", "timef
             # The BTC trend paper journal writes its last pass here. Without the key, set_state
             # raised KeyError and the paper rule recorded nothing at all - a rule that was on the
             # books as "running" while every cycle died before it wrote a row.
-            "btc_trend_paper_last": ""}
+            "btc_trend_paper_last": "",
+            # The off-site backup runner's own record. Registered here on purpose: the BTC
+            # paper journal taught us what happens when a writer's key is not in this dict -
+            # it raises every cycle and nothing is written while the feature reads as on.
+            "backup_last_at": "", "backup_last_ok": "", "backup_last_rows": "",
+            "backup_last_error": ""}
 
 
 _ACCOUNT_SCOPE = __import__("contextvars").ContextVar("tsl_auto_live_account", default=None)

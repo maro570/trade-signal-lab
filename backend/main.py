@@ -6110,6 +6110,56 @@ async def _feed_recorder_start_loop():
     _FEED_RECORDER_TASK = asyncio.create_task(loop())
 
 
+_BACKUP_TASK: Optional[asyncio.Task] = None
+
+
+async def _offsite_backup_start_loop():
+    """Push the journal off the host on the app's own clock.
+
+    The runner lives in the app rather than in a task agent because the alternative was a
+    token in a shell command or a browser download, and neither is a backup. It waits one
+    short interval after boot rather than firing at startup, so a restart loop cannot turn
+    into a push loop, and it says nothing in the log when it is not configured.
+    """
+    global _BACKUP_TASK
+    try:
+        import offsite_backup
+    except Exception:  # noqa: BLE001 - a missing module must not stop the app
+        logging.warning("Off-site backup runner unavailable: module import failed")
+        return
+    if not offsite_backup.enabled():
+        logging.info("Off-site backup runner idle: TSL_BACKUP_PUSH_URL/TSL_BACKUP_PUSH_TOKEN not set")
+        return
+    interval = offsite_backup.interval_seconds()
+
+    async def loop():
+        await asyncio.sleep(min(300, interval))
+        while True:
+            try:
+                result = await asyncio.to_thread(offsite_backup.run_once)
+                if result.get("ok"):
+                    logging.info("Off-site backup pushed: %s journal rows", result.get("total_rows"))
+                else:
+                    logging.warning("Off-site backup failed: %s", result.get("error"))
+            except Exception:
+                logging.exception("Off-site backup pass failed")
+            await asyncio.sleep(interval)
+
+    _BACKUP_TASK = asyncio.create_task(loop())
+
+
+@app.on_event("shutdown")
+async def _offsite_backup_stop_loop():
+    global _BACKUP_TASK
+    if _BACKUP_TASK is not None:
+        _BACKUP_TASK.cancel()
+        try:
+            await _BACKUP_TASK
+        except asyncio.CancelledError:
+            pass
+        _BACKUP_TASK = None
+
+
 @app.on_event("shutdown")
 async def _feed_recorder_stop_loop():
     global _FEED_RECORDER_TASK
@@ -6130,6 +6180,7 @@ async def _auto_live_start_loop():
     _fail_closed_after_backend_restart()
     global _demo_autoresume_task
     _demo_autoresume_task = asyncio.create_task(_demo_autoresume_with_retry())
+    await _offsite_backup_start_loop()
     # Apply additive forecast-journal migrations before any read-only learning
     # status tool can inspect the store. Failure remains fail-closed for learning.
     try:
