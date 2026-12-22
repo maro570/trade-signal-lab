@@ -6180,7 +6180,13 @@ async def _auto_live_start_loop():
     _fail_closed_after_backend_restart()
     global _demo_autoresume_task
     _demo_autoresume_task = asyncio.create_task(_demo_autoresume_with_retry())
-    await _offsite_backup_start_loop()
+    # A backup runner must never be able to stop the app from starting. The 2026-12-22 deploy
+    # that carried it did not come up, and although the log showed no traceback, a startup
+    # handler that can raise is a startup handler that can take the app down with it.
+    try:
+        await _offsite_backup_start_loop()
+    except Exception:  # noqa: BLE001 - startup must survive anything the runner does
+        logging.exception("Off-site backup runner failed to start; the app continues without it")
     # Apply additive forecast-journal migrations before any read-only learning
     # status tool can inspect the store. Failure remains fail-closed for learning.
     try:
