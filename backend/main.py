@@ -7760,3 +7760,38 @@ def _assembly_candles(instrument: str, timeframe: str, count: int = 900):
 
 
 assembly_pipeline.set_candle_provider(_assembly_candles)
+
+@app.get("/exness/feed/census")
+def exness_feed_census(horizon_days: Optional[int] = None, holdout_from: Optional[str] = None,
+                       include_hours: bool = True):
+    """Where the spread is small enough for a directional trade to survive.
+
+    The read side of the cost question the whole project turns on: per instrument, frame, hour
+    and volatility bucket, the measured cost per R beside the favourable excursion the same
+    bars offered. Read-only over the feed store; it places no order and changes no weight.
+    A `holdout_from` timestamp splits the store into the window that chooses and the later
+    window that has to confirm, and returns both.
+    """
+    import cost_census
+    cutoff = None
+    if holdout_from:
+        try:
+            cutoff = int(datetime.fromisoformat(holdout_from).timestamp())
+        except ValueError:
+            raise HTTPException(422, "holdout_from must be an ISO-8601 timestamp") from None
+    def _clean(payload):
+        for cells in (payload.get("levels") or {}).values():
+            for cell in cells:
+                cell.pop("_series", None)
+        return payload
+    if cutoff is None:
+        payload = _clean(cost_census.census(horizon_days=horizon_days))
+        payload["cost_stability"] = cost_census.cost_stability()
+        if include_hours:
+            payload["hour_profile"] = cost_census.hour_profile(horizon_days=horizon_days)
+        return payload
+    first = _clean(cost_census.census(until=cutoff, horizon_days=horizon_days))
+    second = _clean(cost_census.census(since=cutoff, horizon_days=horizon_days))
+    chosen = [cell for cell in first["levels"]["slot"] if cell["pass"]]
+    return {"discovery": first, "holdout": second,
+            "holdout_check": cost_census.holdout(chosen, second["levels"]["slot"])}
