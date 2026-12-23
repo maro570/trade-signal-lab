@@ -89,3 +89,25 @@ def test_a_degenerate_series_does_not_blow_up_the_deflation(tmp_path):
         if cell.get("deflated"):
             assert math.isfinite(cell["deflated"]["deflated_sharpe_probability"])
             assert cell["deflated"]["trial_sr_variance"] <= 4.0
+
+
+def test_a_nearer_target_is_hit_more_often(tmp_path):
+    """The sweep has to move the hit rate with the target, or it is not measuring the target."""
+    bars = _bars(400, step=0.0001)
+    path = _store(tmp_path, bars, live=[(0.001, 1.0), (0.001, 1.0), (0.001, 1.0)])
+    sweep = cost_census.target_sweep(path, targets=(0.5, 2.0), horizons=(1,))
+    near = [row for row in sweep["rows"] if row["target_r"] == 0.5]
+    far = [row for row in sweep["rows"] if row["target_r"] == 2.0]
+    assert near and far
+    assert near[0]["target_rate"] >= far[0]["target_rate"]
+
+
+def test_each_horizon_scores_its_own_entries(tmp_path):
+    """A ten-day horizon must not be scored on the bars a ten-day window leaves over."""
+    bars = _bars(400, step=0.0001)
+    path = _store(tmp_path, bars, live=[(0.001, 1.0), (0.001, 1.0), (0.001, 1.0)])
+    sweep = cost_census.target_sweep(path, targets=(1.0,), horizons=(1, 5))
+    one = [row for row in sweep["rows"] if row["horizon_days"] == 1]
+    five = [row for row in sweep["rows"] if row["horizon_days"] == 5]
+    assert one and five
+    assert one[0]["trades"] > five[0]["trades"]
