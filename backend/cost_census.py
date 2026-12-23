@@ -501,6 +501,27 @@ def main(argv: list[str] | None = None) -> int:
             holdout_from = args[index + 1]
     target = __import__("pathlib").Path(path) if path else None
     store = cost_probe.feed_status(path=target)
+    if "--sweep" in args:
+        sweep = target_sweep(target)
+        if as_json:
+            print(json.dumps({**sweep, "store": store}, indent=1, default=str))
+            return 0
+        rows = [row for row in sweep["rows"] if row["trades"] >= MIN_SWEEP_TRADES]
+        rows.sort(key=lambda row: row["net_r_per_trade"], reverse=True)
+        print(f"store: {store['rows']} rows, {store['measured']} measured spreads;"
+              f" {sweep['combinations']} combinations scored, {len(rows)} with enough trades")
+        print("instrument  tf target  days  cost/R  hit    break-even  net/R   t     trades")
+        for row in rows[:20]:
+            print(f"{row['instrument']:<8}{row['timeframe']:>4} {row['target_r']:5.2f} {row['horizon_days']:5d}"
+                  f" {row['median_cost_r']:7.3f} {row['target_rate']:5.1%} {row['breakeven_hit_rate']:8.1%}"
+                  f" {row['net_r_per_trade']:+7.3f} {row['t_stat']:+5.2f} {row['trades']:5d}")
+        positive = [row for row in rows if row["net_r_per_trade"] > 0]
+        print(f"positive combinations: {len(positive)} of {len(rows)}")
+        for row in positive[:10]:
+            print("  ", row["instrument"], row["timeframe"], row["target_r"], row["horizon_days"],
+                  row["net_r_per_trade"], row["t_stat"], row["trades"],
+                  row.get("deflated", {}).get("verdict", ""))
+        return 0
     result: dict[str, Any] = {"store": store}
     if holdout_from:
         cutoff = int(__import__("datetime").datetime.fromisoformat(
@@ -626,6 +647,177 @@ def hour_profile(path=None, *, horizon_days: int | None = None) -> list[dict[str
             "move_vs_slot_median": _median(move_ratios.get(hour, [])),
         })
     return out
+
+
+# The grid the nearer-target question is asked over. It is written down before the answer is
+# looked at, and every combination in it counts as a trial when the result is deflated: a
+# sweep that only counts its winners is a sweep that finds edges in noise.
+TARGET_GRID = (0.5, 0.75, 1.0, 1.25, 1.33, 1.5, 2.0)
+HORIZON_GRID = (1, 2, 3, 5, 10)
+MIN_SWEEP_TRADES = 30
+
+
+def _walk(bars: list[dict[str, Any]], index: int, stop_pct: float,
+          targets: Iterable[float], horizon_seconds: int) -> dict[str, Any]:
+    """One forward pass per entry, so every target and horizon is read off the same path.
+
+    Walking the bars once per target would answer the same question seven times and cost seven
+    times as much; the path is the same, only the threshold and the deadline move. The pass
+    stops at the last deadline, so nothing beyond the longest horizon is read.
+    """
+    entry = bars[index]["close"]
+    stop = entry * stop_pct / 100.0
+    deadline = bars[index]["bar_ts"] + int(horizon_seconds)
+    out: dict[str, Any] = {"bar_ts": bars[index]["bar_ts"], "entry": entry,
+                           "stop_pct": stop_pct, "sides": {}}
+    for side, sign in (("long", 1.0), ("short", -1.0)):
+        stop_index = None
+        hits: dict[float, int | None] = {float(target): None for target in targets}
+        best = 0.0
+        closes: list[tuple[int, float]] = []
+        for position in range(index + 1, len(bars)):
+            bar = bars[position]
+            if bar["bar_ts"] > deadline:
+                break
+            favourable = (bar["high"] - entry) if sign > 0 else (entry - bar["low"])
+            adverse = (entry - bar["low"]) if sign > 0 else (bar["high"] - entry)
+            best = max(best, favourable)
+            if stop_index is None and adverse >= stop:
+                stop_index = position
+            for target in hits:
+                if hits[target] is None and favourable >= stop * target:
+                    hits[target] = position
+            closes.append((bar["bar_ts"], bar["close"]))
+        out["sides"][side] = {"stop_index": stop_index, "hits": hits, "closes": closes,
+                              "mfe_r": best / stop if stop else 0.0}
+    return out
+
+
+def _sweep_result(walk: dict[str, Any], bars: list[dict[str, Any]], index: int,
+                  target: float, horizon_seconds: int, side: str) -> tuple[float, bool]:
+    """The trade's result in R and whether the target ended it, for one side."""
+    sign = 1.0 if side == "long" else -1.0
+    entry = walk["entry"]
+    stop = entry * walk["stop_pct"] / 100.0
+    deadline = bars[index]["bar_ts"] + int(horizon_seconds)
+    state = walk["sides"][side]
+    hit, stop_index = state["hits"][float(target)], state["stop_index"]
+
+    def at(position: int) -> int:
+        return bars[position]["bar_ts"]
+
+    if hit is not None and at(hit) <= deadline and (stop_index is None or hit < stop_index):
+        return float(target), True
+    if stop_index is not None and at(stop_index) <= deadline:
+        return -1.0, False
+    closes = [item for item in state["closes"] if item[0] <= deadline]
+    if not closes:
+        return 0.0, False
+    return sign * (closes[-1][1] - entry) / stop, False
+
+
+def target_sweep(path=None, *, targets: Iterable[float] = TARGET_GRID,
+                 horizons: Iterable[int] = HORIZON_GRID, max_cost_r: float = 0.25,
+                 since: int | None = None, until: int | None = None,
+                 min_trades: int = MIN_SWEEP_TRADES) -> dict[str, Any]:
+    """Every target against every holding horizon, in the cells whose cost can pay for them.
+
+    Two exits are scored. A time exit closes whatever is open at the horizon and banks its
+    own result, which is what the system does today. A resolved exit waits for the target or
+    the stop and never times out, which is the question "is the horizon cutting the move
+    short" - and its trade count is smaller, because a trade that never resolves before the
+    data ends is not evidence either way.
+    """
+    targets = tuple(float(target) for target in targets)
+    horizons = tuple(int(days) for days in horizons)
+    costs = _cost_rows(path)
+    slot_cost: dict[tuple[str, str], tuple[float, int]] = {}
+    grouped: dict[tuple[str, str], list[float]] = {}
+    for row in costs:
+        grouped.setdefault((row["instrument"], row["timeframe"]), []).append(row["cost_per_r"])
+    for key, values in grouped.items():
+        median = _median(values)
+        if median is not None:
+            slot_cost[key] = (median, len(values))
+    rows: list[dict[str, Any]] = []
+    for (instrument, timeframe), series in sorted(_bars_by_slot(path).items()):
+        if timeframe not in ("1m", "5m", "15m", "1h", "4h"):
+            continue
+        price = slot_cost.get((instrument, timeframe))
+        if price is None or price[0] > max_cost_r or price[1] < MIN_CELL_COST_SAMPLES:
+            continue
+        last_ts = series[-1]["bar_ts"]
+        # One set of entries per horizon, not one set for the longest horizon. A ten-day
+        # horizon reaches back further than the data does, so sharing its entries would score
+        # every shorter horizon on the oldest slice of the series only - a different period,
+        # and a different answer, wearing the same label.
+        for days in horizons:
+            seconds = days * 86400
+            entries = []
+            for index in range(len(series)):
+                bar_ts = series[index]["bar_ts"]
+                if since is not None and bar_ts < since:
+                    continue
+                if until is not None and bar_ts >= until:
+                    continue
+                if bar_ts + seconds > last_ts:
+                    continue
+                stop_pct = atr_pct(series, index)
+                if stop_pct is None:
+                    continue
+                entries.append((index, _walk(series, index, stop_pct, targets, seconds)))
+            if len(entries) < min_trades:
+                continue
+            for target in targets:
+                series_r, wins = [], 0.0
+                for index, walk in entries:
+                    total = 0.0
+                    for side in ("long", "short"):
+                        value, ended = _sweep_result(walk, series, index, target, seconds, side)
+                        total += value
+                        wins += 1.0 if ended else 0.0
+                    series_r.append(total / 2.0 - price[0])
+                n = len(series_r)
+                mean = sum(series_r) / n
+                sd = (sum((value - mean) ** 2 for value in series_r) / (n - 1)) ** 0.5 if n > 1 else 0.0
+                rows.append({
+                    "instrument": instrument, "timeframe": timeframe,
+                    "target_r": target, "horizon_days": days,
+                    "median_cost_r": round(price[0], 6), "cost_samples": price[1],
+                    "trades": n, "target_rate": round(wins / (2.0 * n), 4),
+                    "breakeven_hit_rate": round(_breakeven_hit_rate(price[0], target), 4),
+                    "net_r_per_trade": round(mean, 6),
+                    "t_stat": round(mean / (sd / math.sqrt(n)), 3) if sd > 0 and n > 1 else 0.0,
+                    "_series": series_r,
+                })
+    out = {"targets": list(targets), "horizons": horizons, "max_cost_r": max_cost_r,
+           "combinations": len(rows), "rows": rows}
+    _deflate_rows(out)
+    return out
+
+
+def _deflate_rows(out: dict[str, Any]) -> None:
+    """Deflate every combination against the number of combinations the sweep scored."""
+    rows = out["rows"]
+    sharpes = []
+    for row in rows:
+        sr, _, _ = _sharpe(row["_series"])
+        sharpes.append(sr)
+    sane = [value for value in sharpes if math.isfinite(value) and abs(value) <= 5.0]
+    variance = statistics.pvariance(sane) if len(sane) > 1 else 1.0
+    variance = min(variance, 4.0)
+    trials = max(1, len(rows))
+    for row in rows:
+        sr, skew, kurt = _sharpe(row["_series"])
+        row["sharpe"] = round(sr, 4)
+        if row["net_r_per_trade"] > 0 and row["trades"] >= MIN_SWEEP_TRADES and trials > 1:
+            try:
+                row["deflated"] = deflated_sharpe.deflated_sharpe(
+                    sr, len(row["_series"]), trials=trials, trial_sr_variance=variance or 1.0,
+                    skew=skew, kurtosis=kurt)
+            except ValueError:
+                row["deflated"] = {"verdict": "not_deflatable"}
+
 
 if __name__ == "__main__":
     raise SystemExit(main())
