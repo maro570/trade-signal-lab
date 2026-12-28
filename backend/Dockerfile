@@ -65,4 +65,4 @@ RUN (python -c "import torch, transformers; open('/tmp/installed.txt','w').write
 ENV TSL_SYSTEM_CYCLE_MINUTES=60
 
 EXPOSE 8000
-CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["sh", "-c", "cd /app && uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}"]
