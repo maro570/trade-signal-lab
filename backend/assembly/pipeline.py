@@ -541,6 +541,11 @@ def _data_mode_view() -> dict[str, Any]:
                 "items": state.get("history_sync_items"),
                 "deals_total": state.get("history_sync_deals"),
                 "at": state.get("history_sync_at"),
+                "state": state.get("history_sync_state"),
+                "window": str(state.get("history_sync_window") or "")[:60],
+                "coverage": str(state.get("history_sync_coverage") or "")[:60],
+                "items_total": state.get("history_sync_items_total"),
+                "api_complete": state.get("history_sync_complete"),
             },
         }
     except Exception as exc:  # noqa: BLE001 - the view must not fail the overview
