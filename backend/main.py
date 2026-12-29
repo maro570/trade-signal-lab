@@ -1903,7 +1903,7 @@ def exness_live_status():
             "automatic_execution_blocker": auto_blocker,
             "automatic_execution_blocker_by_account": {"demo": auto_demo_blocker, "real": auto_blocker},
             "required_api_scope": "Trading Full for the selected Exness profile; Demo and Real credentials remain separate",
-            "limits": {"max_daily_loss_pct": _live_daily_loss_limit(),
+            "limits": {"max_daily_loss_pct": _live_daily_loss_limit(auto_live.active_account()),
                        "max_net_usd_exposure_pct": __import__("dollar_exposure").cap_pct()},
             **daily_loss_guard.status(),
             "live_controls": {"max_volume_hard_cap": str(_configured_live_volume_cap("real")),
@@ -1973,7 +1973,7 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
             balance=account_state.get("balance"),
             equity=account_state.get("equity"),
             account_currency=currency,
-            max_loss_pct=_live_daily_loss_limit(),
+            max_loss_pct=_live_daily_loss_limit(account_mode),
         )
         if daily_risk["breached"]:
             raise ValueError("daily_realized_loss_limit_reached")
@@ -2064,7 +2064,7 @@ def exness_live_preflight(instrument: str, account_mode: Optional[str] = None):
                 balance=account_state.get("balance"),
                 equity=account_state.get("equity"),
                 account_currency=currency,
-                max_loss_pct=_live_daily_loss_limit(),
+                max_loss_pct=_live_daily_loss_limit(account_mode or auto_live.active_account()),
             )
             daily_pnl_check = {"available": True, "result": daily_risk}
             if daily_risk["breached"]:
@@ -2718,15 +2718,27 @@ def _open_position_ceiling(account_mode: str | None) -> int:
     return min(1, max(1, int(os.getenv("LIVE_TRADING_MAX_OPEN_POSITIONS", "1"))))
 
 
-def _live_daily_loss_limit() -> float:
-    """The configured daily loss threshold may be lower, never higher than two percent."""
+DEMO_DAILY_LOSS_CEILING_PCT = 5.0
+REAL_DAILY_LOSS_CEILING_PCT = 2.0
+
+
+def _live_daily_loss_limit(account_mode: str) -> float:
+    """The configured daily loss threshold, capped per book: 5% demo, 2% real.
+
+    The demo book exists to produce a sample, and two percent of a $500 account is two
+    stopped trades: an ordinary losing day ended the measurement until midnight. The real
+    book keeps the two percent it has always had, and nothing here can raise it. The mode is
+    a required argument on purpose - a default would let a real check inherit the demo cap.
+    """
+    mode = str(account_mode or "").strip().lower()
+    ceiling = DEMO_DAILY_LOSS_CEILING_PCT if mode == "demo" else REAL_DAILY_LOSS_CEILING_PCT
     try:
-        configured = float(os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", "2"))
+        configured = float(os.getenv("LIVE_AUTO_MAX_DAILY_LOSS_PCT", str(ceiling)))
     except (TypeError, ValueError):
-        configured = 2.0
+        configured = ceiling
     if configured <= 0:
         return 0.0
-    return min(2.0, configured)
+    return min(ceiling, configured)
 
 
 
@@ -3309,7 +3321,7 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
     if len(positions) >= _open_position_ceiling(candidate.get("account_mode")):
         raise ValueError("open_position_limit_reached")
     from daily_loss_guard import verify as verify_daily_loss
-    max_loss = _live_daily_loss_limit()
+    max_loss = _live_daily_loss_limit(candidate.get("account_mode"))
     try:
         daily_risk = verify_daily_loss(
             client,
@@ -3325,8 +3337,27 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
             "daily_realized_pnl_unavailable:" + type(exc).__name__ + ":" + str(exc)[:160]
         ) from None
     if daily_risk["breached"]:
-        auto_live.halt("daily_realized_loss_limit_reached")
-        raise ValueError("daily_realized_loss_limit_reached")
+        # Data mode records the guard's verdict instead of letting it end the day's
+        # measurement (owner's decision, 2026-12-29): the breach is written on the state and
+        # on the candidate, and the trade proceeds. The real book is never in data mode, so
+        # this cannot reach it, and the halt below is unchanged for every other account.
+        if _data_mode_active(client, str(candidate.get("account_mode") or "")):
+            logging.warning(
+                "DATA MODE (demo only, no edge claim): daily loss limit recorded, not enforced "
+                "(%s%% of the day's balance)", daily_risk.get("max_loss_pct"))
+            auto_live.set_state(
+                daily_loss_limit_recorded=int(st.get("daily_loss_limit_recorded", "0")) + 1,
+                daily_loss_limit_detail=json.dumps(
+                    {key: daily_risk.get(key) for key in ("realized_pnl", "loss_pct",
+                                                          "max_loss_pct", "breached")},
+                    separators=(",", ":"))[:300])
+            candidate["daily_loss_limit_override"] = {
+                "recorded": True, "loss_pct": daily_risk.get("loss_pct"),
+                "max_loss_pct": daily_risk.get("max_loss_pct"),
+                "realized_pnl": daily_risk.get("realized_pnl")}
+        else:
+            auto_live.halt("daily_realized_loss_limit_reached")
+            raise ValueError("daily_realized_loss_limit_reached")
 
     conditions = client.read_instrument_conditions(candidate["instrument"])
     from exness_universe import classify_instrument
@@ -3740,7 +3771,7 @@ def _verify_daily_loss_when_due(client, mode: str) -> None:
         account_state = snapshot.get("account_state") if isinstance(snapshot, dict) else None
         if not isinstance(account_state, dict) or not currency:
             raise ValueError("account_snapshot_or_currency_unavailable")
-        verify(client, max_loss_pct=_live_daily_loss_limit(),
+        verify(client, max_loss_pct=_live_daily_loss_limit(mode),
                balance=account_state.get("balance"), equity=account_state.get("equity"),
                account_currency=currency, account_mode=mode, ttl_seconds=20)
     except Exception as exc:
@@ -4127,12 +4158,36 @@ def _auto_live_cycle() -> dict:
         return _auto_live_cycle_for_active_account()
 
 
+def _auto_rearm_after_daily_loss(st: dict) -> dict:
+    """Re-arm a book the daily loss limit halted, once the guard's own day has rolled over.
+
+    The halt used to need a restart or a manual arm, which also stopped the sweep: a book
+    halted for one losing day produced no readings until someone noticed. Nothing else is
+    re-armed here - a halt for any other reason still needs a person.
+    """
+    if str(st.get("armed", "")) == "1":
+        return st
+    if str(st.get("halted_reason", "")) != "daily_realized_loss_limit_reached":
+        return st
+    today = datetime.now(timezone.utc).date().isoformat()
+    guard_day = str(st.get("daily_loss_guard_day", "") or "")
+    if not guard_day or guard_day >= today:
+        return st
+    auto_live.set_state(armed="1", halted_reason="")
+    logging.warning("Re-armed automatically: the daily loss limit that halted the book was "
+                    "%s and the guard's day is now %s", guard_day, today)
+    return auto_live.get_state()
+
+
 def _auto_live_cycle_for_active_account() -> dict:
     """One evaluation pass. Safe to call repeatedly; acts at most once per closed candle."""
     st = auto_live.get_state()
     cycle_started = time.monotonic()
-    if st["armed"] != "1":
-        return {"decision": "IDLE"}
+    st = _auto_rearm_after_daily_loss(st)
+    # A halt stops entries, not measurement. The sweep below keeps recording signals and
+    # readings whether or not this book may open anything, so a halted day still produces
+    # the sample it exists for; `record_only` is what turns the order path off.
+    armed_now = str(st.get("armed", "")) == "1"
     mode, instrument, timeframe = st["account_mode"], st["instrument"], st["timeframe"]
     # The paper journal reads the daily close once a day and skips anything already read, so
     # running it every cycle is cheap and cannot double-record. It is demo-only by construction.
@@ -4225,7 +4280,7 @@ def _auto_live_cycle_for_active_account() -> dict:
     if mode not in {"demo", "real"}:
         auto_live.halt("invalid_account_mode")
         return {"decision": "HALTED", "reason": "invalid_account_mode"}
-    research_only = st.get("research_only", "0") == "1"
+    research_only = st.get("research_only", "0") == "1" or not armed_now
     if not research_only:
         blocked = _auto_live_flags(mode)
         if blocked:
@@ -5251,7 +5306,7 @@ def exness_live_auto_status(account_mode: str | None = None):
                        "max_daily_orders": None,
                        "app_daily_analysis_request_cap": None,
                        "app_daily_order_request_cap": (_live_daily_open_limit(st.get("account_mode")) or None),
-                       "max_daily_loss_pct": _live_daily_loss_limit(),
+                       "max_daily_loss_pct": _live_daily_loss_limit(st.get("account_mode")),
                        "max_net_usd_exposure_pct": __import__("dollar_exposure").cap_pct()},
             # The shadow ledger is the evidence behind the system's own claims, and the
             # sample block is what stops a six-trade tally from reading like a result.
@@ -5353,7 +5408,7 @@ def exness_live_auto_start(req: AutoLiveStartRequest,
             from daily_loss_guard import verify as verify_daily_loss
             daily_risk = verify_daily_loss(
                 profile_client,
-                max_loss_pct=_live_daily_loss_limit(),
+                max_loss_pct=_live_daily_loss_limit(req.account_mode),
                 balance=account_state.get("balance"),
                 equity=account_state.get("equity"),
                 account_currency=currency,
