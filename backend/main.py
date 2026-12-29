@@ -3690,7 +3690,15 @@ def _position_supervisor_pass(client, account_mode: str, timeframe: str) -> dict
     try:
         snapshot = client.read_snapshot()
         positions = snapshot.get("positions") if isinstance(snapshot, dict) else None
-        auto_live.set_state(position_snapshot_ok_at=str(int(time.time())), position_snapshot_error="")
+        # The snapshot's own words, recorded before anything is assumed about its shape: a
+        # supervisor that sees no positions is either talking to an empty account or reading
+        # a key the broker does not use, and only the payload can tell the two apart.
+        auto_live.set_state(
+            position_snapshot_ok_at=str(int(time.time())), position_snapshot_error="",
+            position_snapshot_keys=(",".join(sorted(str(key) for key in snapshot.keys()))[:240]
+                                     if isinstance(snapshot, dict) else ""),
+            position_snapshot_type=type(positions).__name__,
+            position_snapshot_count=str(len(positions)) if isinstance(positions, list) else "-")
     except Exception as exc:
         # The message, not just the type: this is how a local 429 cooldown came to look like
         # a broker fault for a whole night. ExnessAPIError carries the status and the retry
@@ -3768,11 +3776,18 @@ def _position_supervisor_pass(client, account_mode: str, timeframe: str) -> dict
             supervisor_error=(type(exc).__name__ + ":" + str(exc))[:200],
             supervisor_at=str(int(time.time())))
         raise
-    auto_live.set_state(
-        supervisor_error="", supervisor_at=str(int(time.time())),
-        supervisor_registered=str(len(registered)),
-        supervisor_closed=str(len(report.get("closed") or [])),
-        supervisor_errors=str(len(report.get("errors") or {}))[:8])
+    try:
+        auto_live.set_state(
+            supervisor_error="", supervisor_at=str(int(time.time())),
+            supervisor_registered=str(len(registered)),
+            supervisor_closed=str(len(report.get("closed") or [])),
+            supervisor_errors=str(len(report.get("errors") or {}))[:8],
+            supervisor_report_type=type(report).__name__,
+            supervisor_report_keys=(",".join(sorted(str(key) for key in report.keys()))[:200]
+                                    if isinstance(report, dict) else ""))
+    except Exception as state_exc:  # noqa: BLE001 - a status write must not fail the pass
+        auto_live.set_state(supervisor_at=str(int(time.time())),
+                            supervisor_error=(type(state_exc).__name__ + ":state_write")[:200])
     report["registered"] = registered
     if report.get("closed") or report.get("errors"):
         logging.info("Position supervisor (%s): registered=%s closed=%s held=%s errors=%s",
