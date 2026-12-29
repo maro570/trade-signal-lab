@@ -1976,7 +1976,21 @@ def exness_live_open_position(req: ExnessLiveOrderRequest, account_mode: Optiona
             max_loss_pct=_live_daily_loss_limit(account_mode),
         )
         if daily_risk["breached"]:
-            raise ValueError("daily_realized_loss_limit_reached")
+            # Data mode records the guard's verdict instead of letting it end the measurement
+            # (owner's decision, 2026-12-29). This is the submission path, and the pretrade gate
+            # already has the same override: without it here the candidate passed every check
+            # and then the order was refused with 422 after the fact.
+            if _data_mode_active(client, str(account_mode or "")):
+                logging.warning(
+                    "DATA MODE (demo only, no edge claim): daily loss limit recorded at "
+                    "submission, not enforced (%s%% of the day's balance)",
+                    daily_risk.get("max_loss_pct"))
+                auto_live.set_state(
+                    account_mode=account_mode,
+                    daily_loss_limit_recorded=int(
+                        auto_live.get_state(account_mode).get("daily_loss_limit_recorded", "0") or 0) + 1)
+            else:
+                raise ValueError("daily_realized_loss_limit_reached")
         if len(positions) >= max_positions:
             raise ValueError("Open-position safety limit reached; no new position sent")
         if conditions.get("trade_mode") != "enabled":
