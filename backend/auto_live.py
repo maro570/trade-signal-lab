@@ -19,6 +19,10 @@ DEFAULTS = {"armed": "0", "account_mode": "demo", "instrument": "EURUSD", "timef
             # an evaluation, and a slot skipped because the instrument is shut is not.
             "scan_no_signal": "0", "scan_closed_skipped": "0", "scan_wait_forecast_sampled": "0", "conviction_threshold": "0", "scan_below_conviction": "0", "scan_blocked_by_lockout": "0", "scan_lockout_check_failures": "0",
             "candidates_without_cost": "0",
+            # The refusal counter beside it: a cycle that refuses an unmeasured candidate
+            # writes this key, and a key the state dict does not know raises on write, which
+            # took the whole cycle down instead of counting a refusal.
+            "candidates_without_cost_refused": "0",
             "daily_loss_guard_status": "never_run", "daily_loss_guard_day": "",
             "daily_loss_guard_last_attempt_at": "", "daily_loss_guard_last_success_at": "",
             "daily_loss_guard_reason": "", "daily_loss_guard_detail": "{}",
