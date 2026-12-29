@@ -220,6 +220,41 @@ def binding_report(path: Path | None = None) -> dict[str, Any]:
     }
 
 
+def close_from_deal(position_id: str, *, instrument: str, closing_side: str,
+                    exit_price: Any, reason: str, closed_at: float | None = None,
+                    path: Path | None = None) -> dict | None:
+    """Close the ticket a broker deal belongs to, binding it first when it has no broker id.
+
+    A position opened and closed between two supervisor passes never appears in a snapshot, so
+    its ticket never receives a position id and its close could never be matched. The deal is
+    the record of that position: it carries the position id, the instrument, and the side that
+    closed it - the opposite of the position's own side. Without that side there is nothing to
+    match on and nothing is invented.
+    """
+    pid = str(position_id or "").strip()
+    side = str(closing_side or "").strip().lower()
+    if not pid or side not in {"buy", "sell"}:
+        return None
+    direction = "sell" if side == "buy" else "buy"
+    moment = int(closed_at or time.time())
+    db = _connect(path)
+    try:
+        row = db.execute(
+            "SELECT client_request_id FROM exercise_trades WHERE status = 'open'"
+            " AND (position_id IS NULL OR position_id = '')"
+            " AND instrument = ? AND direction = ? AND opened_at <= ?"
+            " ORDER BY opened_at DESC LIMIT 1",
+            (str(instrument or "").upper(), direction, moment)).fetchone()
+        if not row:
+            return None
+        db.execute("UPDATE exercise_trades SET position_id = ? WHERE client_request_id = ?",
+                   (pid, row[0]))
+        db.commit()
+    finally:
+        db.close()
+    return record_close(pid, exit_price=exit_price, reason=reason, now=moment, path=path)
+
+
 def record_close(position_id: str, *, exit_price: Any, reason: str,
                  fallback_level: str | None = None,
                  now: float | None = None, path: Path | None = None) -> dict | None:
