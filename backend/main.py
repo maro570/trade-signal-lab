@@ -3300,6 +3300,41 @@ def _conversion_cross_price(client, symbol: str) -> float | None:
     return price
 
 
+DATA_MODE_BALANCE_FLOOR_PCT = 0.20
+
+
+def _data_mode_balance_floor(client, account_mode, account_state: dict) -> None:
+    """Refuse a new demo entry once the data run has lost 80% of the balance it started with.
+
+    The only brake the data run keeps (owner's decision, 2026-12-29: run without stopping and
+    without a trade count). It refuses entries - it never halts the engine and never stops the
+    sweep or the ledger, so the readings keep coming even when the book can no longer trade.
+    The starting balance is recorded on the first entry this run builds, so the floor is the
+    run's own, not a number someone typed.
+    """
+    if not _data_mode_active(client, str(account_mode or "")):
+        return
+    try:
+        balance = float((account_state or {}).get("balance"))
+    except (TypeError, ValueError):
+        return
+    state = auto_live.get_state(account_mode)
+    baseline = str(state.get("data_mode_baseline_balance", "") or "")
+    if not baseline:
+        auto_live.set_state(account_mode=account_mode,
+                            data_mode_baseline_balance=format(balance, ".2f"))
+        return
+    try:
+        start = float(baseline)
+    except (TypeError, ValueError):
+        return
+    if start > 0 and balance <= start * DATA_MODE_BALANCE_FLOOR_PCT:
+        auto_live.set_state(
+            account_mode=account_mode,
+            data_mode_balance_floor_reached=format(balance, ".2f") + "_of_" + format(start, ".2f"))
+        raise ValueError("data_mode_balance_floor_reached")
+
+
 def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict) -> dict:
     """Build a bounded, broker-rule-compliant order proposal; never submits it."""
     from decimal import Decimal
@@ -3320,6 +3355,7 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
         raise ValueError("account_snapshot_incomplete")
     if len(positions) >= _open_position_ceiling(candidate.get("account_mode")):
         raise ValueError("open_position_limit_reached")
+    _data_mode_balance_floor(client, candidate.get("account_mode"), account_state)
     from daily_loss_guard import verify as verify_daily_loss
     max_loss = _live_daily_loss_limit(candidate.get("account_mode"))
     try:
