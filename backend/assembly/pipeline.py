@@ -511,6 +511,7 @@ def _data_mode_view() -> dict[str, Any]:
             "market_data_cooldown_until": state.get("market_data_cooldown_until"),
             "halted_reason": str(state.get("halted_reason") or "")[:120],
             "position_value": state.get("position_value"),
+            "unprotected_positions": state.get("unprotected_positions_count"),
             # Why a broker close cannot be recorded, in the broker's own terms: what the
             # snapshot calls its fields, and what the history sync last said.
             "position_snapshot": {
