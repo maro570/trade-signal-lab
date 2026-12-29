@@ -4399,6 +4399,12 @@ def _auto_live_cycle_for_active_account() -> dict:
                 logging.warning("Data mode could not enable the universe sweep: %s: %s",
                                 type(exc).__name__, str(exc)[:120])
         _verify_daily_loss_when_due(client, mode)
+        # The broker's own closes are the only settled outcomes a stop or a target produces:
+        # the app's supervisor only sees a close it made itself.
+        try:
+            _record_broker_closes(mode)
+        except Exception as exc:  # noqa: BLE001 - recording must never stop the cycle
+            logging.warning("Broker close reconciliation failed: %s", type(exc).__name__)
         # Watch what is already open before looking for anything new. A failing pass is
         # reported and the cycle carries on: an exit failure raises inside the pass, and that
         # must be visible rather than swallowed, so it is logged at error level here.
@@ -5211,6 +5217,48 @@ def _scan_coverage_meta(account_mode: str) -> dict[str, Any]:
         if key.startswith(f"{account_mode}:"):
             return dict(meta)
     return {}
+
+
+def _record_broker_closes(account_mode: str) -> dict:
+    """Close journal tickets from the broker's own deals, on the demo book only.
+
+    A position the broker closed at its stop or target is never seen by the app's own position
+    supervisor, so the journal kept every ticket open and the book had no settled result at
+    all. The broker's deal history is the account's own record of what closed; matching it by
+    position id is what turns a ticket into a closed trade with a result in R.
+    """
+    if str(account_mode or "").strip().lower() != "demo":
+        return {"recorded": 0, "reason": "demo_only"}
+    try:
+        import account_closes
+        import exercise_trades
+    except Exception as exc:  # noqa: BLE001 - a missing module must not stop the cycle
+        return {"recorded": 0, "reason": "import_" + type(exc).__name__}
+    try:
+        deals = account_closes.deal_rows("demo", limit=400)
+    except Exception as exc:  # noqa: BLE001
+        return {"recorded": 0, "reason": "deals_" + type(exc).__name__}
+    recorded, seen = 0, set()
+    for deal in deals:
+        position_id = str(deal.get("position_id") or "").strip()
+        if not position_id or position_id in seen:
+            continue
+        seen.add(position_id)
+        status = str(deal.get("status") or "close")
+        try:
+            done = exercise_trades.record_close(
+                position_id, exit_price=deal.get("close_price"),
+                reason=("broker_" + status)[:80],
+                fallback_level="stop" if status == "stop" else "target",
+                now=deal.get("closed_at") or None)
+        except Exception as exc:  # noqa: BLE001
+            logging.warning("Broker close record failed: %s", type(exc).__name__)
+            continue
+        if done:
+            recorded += 1
+    if recorded:
+        logging.warning("DATA MODE: recorded %d broker closes into the journal", recorded)
+    return {"recorded": recorded, "deals": len(deals)}
 
 
 def _broker_deal_probe() -> dict:
