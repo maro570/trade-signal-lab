@@ -57,6 +57,10 @@ SYNTHETIC_NOTE = (
     "end. It is not market data and no result from it is evidence about any market."
 )
 
+#: How far back the public per-source numbers look. A week is the window the demo sample is
+#: being read over; a longer one would grow the query with every day the app runs.
+DATA_MODE_WINDOW_DAYS = int(os.getenv("TSL_DATA_MODE_WINDOW_DAYS", "7"))
+
 
 _CANDLE_PROVIDER: Any = None
 
@@ -467,6 +471,38 @@ def _public_meta(meta: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _data_mode_view() -> dict[str, Any]:
+    """The demo sample's own numbers: what each source said, and what it was worth.
+
+    Public on purpose, and bounded on purpose: counts, hit rates and mean R per source, no
+    balance, no account identifier, no path. The screen that shows the project's state is the
+    one screen that opens without a token, and a sample nobody can read is not a sample.
+    """
+    try:
+        import data_mode
+        enabled = data_mode.requested()
+        limits = ({"max_open_positions": data_mode.max_open_positions(),
+                   "max_daily_orders": data_mode.max_daily_orders()} if enabled else None)
+    except Exception as exc:  # noqa: BLE001 - the view must not fail the overview
+        enabled, limits = False, None
+        return {"enabled": enabled, "limits": limits,
+                "error": type(exc).__name__}
+    view: dict[str, Any] = {"enabled": enabled, "limits": limits,
+                            "window_days": DATA_MODE_WINDOW_DAYS}
+    try:
+        import signal_ledger
+        view["performance"] = signal_ledger.performance(
+            since=time.time() - DATA_MODE_WINDOW_DAYS * 86400)
+    except Exception as exc:  # noqa: BLE001
+        view["performance_error"] = type(exc).__name__ + ": " + str(exc)[:120]
+    try:
+        import exercise_trades
+        view["trades_all_time"] = exercise_trades.summary()
+    except Exception as exc:  # noqa: BLE001
+        view["trades_error"] = type(exc).__name__ + ": " + str(exc)[:120]
+    return view
+
+
 def _public_view(full: dict[str, Any]) -> dict[str, Any]:
     """The part of the overview that a stranger may read.
 
@@ -518,6 +554,7 @@ def _public_view(full: dict[str, Any]) -> dict[str, Any]:
             "cost_basis": last.get("cost_basis"), "risk_allowed": last.get("risk_allowed"),
             "risk_blocked": last.get("risk_blocked"), "data_source": last.get("data_source")},
         "diagnostics": full.get("diagnostics"),
+        "data_mode": full.get("data_mode"),
         "honest": full.get("honest"),
     }
 
@@ -608,6 +645,7 @@ def overview(public: bool = True) -> dict[str, Any]:
         "btc_rule": _btc_state(),
         "journal": journal_state,
         "last_decision": last_decision[0] if last_decision else None,
+        "data_mode": _data_mode_view(),
         "honest": HONEST_LINE,
     }
     return _public_view(full) if public else full
