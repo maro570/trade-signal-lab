@@ -194,11 +194,29 @@ def binding_report(path: Path | None = None) -> dict[str, Any]:
     finally:
         db.close()
     opened = [row for row in rows if str(row[0]) == "open"]
+    sample: dict[str, Any] = {}
+    try:
+        db = _connect(path)
+        try:
+            row = db.execute(
+                "SELECT instrument, direction, opened_at FROM exercise_trades"
+                " WHERE status = 'open' AND (position_id IS NULL OR position_id = '')"
+                " ORDER BY opened_at DESC LIMIT 1").fetchone()
+        finally:
+            db.close()
+        if row:
+            # The strings a bind has to match on, so a mismatch with the broker's own words is
+            # visible instead of inferred.
+            sample = {"instrument": str(row[0] or ""), "direction": str(row[1] or ""),
+                      "opened_at": int(row[2] or 0)}
+    except Exception:  # noqa: BLE001 - a sample must not fail the counts
+        sample = {}
     return {
         "tickets": len(rows),
         "open": len(opened),
         "bound": sum(1 for row in rows if str(row[1] or "").strip()),
         "open_bound": sum(1 for row in opened if str(row[1] or "").strip()),
+        "sample_open": sample,
     }
 
 
