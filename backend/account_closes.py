@@ -55,6 +55,20 @@ def _first(payload: dict[str, Any], names: tuple[str, ...]) -> Any:
     return None
 
 
+def _deal_of(payload: Any) -> dict[str, Any]:
+    """The deal itself, from the row this deployment stores.
+
+    The history table keeps the broker's envelope - `{"event_time": ..., "deal": {...}}` - so
+    every field that matters sits one level down. Reading the envelope as if it were the deal
+    found no symbol and no profit on every row, which is why a closed trade never reached the
+    loss brake: the store was full and every row was skipped.
+    """
+    if not isinstance(payload, dict):
+        return {}
+    inner = payload.get("deal")
+    return inner if isinstance(inner, dict) else payload
+
+
 def deal_rows(mode: str, *, limit: int = 50, data_dir: Path | None = None) -> list[dict[str, Any]]:
     """Closed deals the broker reported for this account, newest first."""
     table = DEALS_TABLE_BY_MODE.get(str(mode))
@@ -73,8 +87,7 @@ def deal_rows(mode: str, *, limit: int = 50, data_dir: Path | None = None) -> li
                 payload = json.loads(payload_json or "{}")
             except (TypeError, ValueError):
                 payload = {}
-            if not isinstance(payload, dict):
-                payload = {}
+            payload = _deal_of(payload)
             symbol = str(_first(payload, ("symbol", "instrument")) or "").upper()
             profit = _number(_first(payload, ("profit", "close_profit", "realized_profit",
                                               "net_profit", "gross_profit")))
@@ -85,7 +98,14 @@ def deal_rows(mode: str, *, limit: int = 50, data_dir: Path | None = None) -> li
                          "status": "stop" if profit < 0 else "target",
                          "closed_at": float(closed_at or event_time or 0),
                          "result_pct": None, "net_result_pct": None,
-                         "source": "broker_deal", "deal_id": str(deal_id)})
+                         "source": "broker_deal", "deal_id": str(deal_id),
+                         # What a journal ticket needs to be closed from the broker rather
+                         # than from paper: which position it was, what it paid, and the price
+                         # it left at when the broker reports one.
+                         "position_id": str(payload.get("position_id") or "").strip(),
+                         "profit": float(profit),
+                         "close_price": _number(_first(payload, ("price", "close_price",
+                                                                 "closePrice")))})
             if len(rows) >= max(1, int(limit)):
                 break
     except sqlite3.Error:
@@ -123,6 +143,7 @@ def deal_probe(mode: str, *, limit: int = 3, data_dir: Path | None = None) -> di
             payload = json.loads(payload_json or "{}")
         except (TypeError, ValueError):
             payload = {}
+        payload = _deal_of(payload)
         if isinstance(payload, dict):
             samples.append({
                 "keys": sorted(payload.keys())[:24],
