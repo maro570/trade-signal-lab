@@ -5380,6 +5380,19 @@ def _record_broker_closes(account_mode: str) -> dict:
         except Exception as exc:  # noqa: BLE001
             logging.warning("Broker close record failed: %s", type(exc).__name__)
             continue
+        if not done:
+            # The ticket was opened and closed between two supervisor passes, so no snapshot
+            # ever gave it a position id. The deal carries the instrument and the side that
+            # closed it, which is enough to bind the right ticket and close it.
+            try:
+                done = exercise_trades.close_from_deal(
+                    position_id, instrument=str(deal.get("symbol") or ""),
+                    closing_side=str(deal.get("side") or ""),
+                    exit_price=deal.get("close_price"),
+                    reason=("broker_" + status)[:80],
+                    closed_at=deal.get("closed_at"))
+            except Exception as exc:  # noqa: BLE001
+                logging.warning("Deal-based close failed: %s", type(exc).__name__)
         if done:
             recorded += 1
     if recorded:
