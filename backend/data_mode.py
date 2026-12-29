@@ -20,7 +20,10 @@ What it changes, demo only:
 * the weekday session filter is replaced by the broker's own calendar, which the scan already
   uses to skip shut instruments;
 * the ceilings rise to the data-mode numbers below, which are bounded here and cannot be
-  raised past them by configuration.
+  raised past them by configuration;
+* the daily realised-loss guard records its verdict instead of halting the day (owner's
+  decision, 2026-12-29: the book should open through the day). The breach is written on the
+  state and on the candidate, so the day's loss stays visible rather than disappearing.
 
 What it never touches: the demo/real split, the daily realised-loss guard, the stop/target
 geometry, per-trade risk sizing, the lifecycle-healthy requirement, the confirmation secret,
@@ -34,9 +37,12 @@ import os
 MODE_ENV = "TSL_DEMO_DATA_MODE"
 # Bounds the deployment cannot exceed. Five to ten entries a day is the sample this mode
 # exists for; a hundred would be a different experiment with the same name.
-MAX_OPEN_DEFAULT = 4
+# The defaults are the ceilings, by the owner's decision of 2026-12-29: the book should be
+# able to open through the day rather than spend it at four positions. The ceilings still
+# bound the deployment, and configuration can only lower the numbers, never raise them.
+MAX_OPEN_DEFAULT = 8
 MAX_OPEN_CEILING = 8
-MAX_DAILY_DEFAULT = 10
+MAX_DAILY_DEFAULT = 20
 MAX_DAILY_CEILING = 20
 
 
