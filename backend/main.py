@@ -6114,10 +6114,27 @@ def _reconcile_live_lifecycle_for_account(account_mode: str, force: bool = False
             except (TypeError, ValueError, OverflowError):
                 unprotected.append(position_id)
         if unprotected:
-            if account_armed:
-                auto_live.halt("open_position_missing_broker_side_sl_tp")
-            raise ValueError("open_position_missing_broker_side_sl_tp:" + ",".join(unprotected[:5]))
-        lifecycle_status = "pending" if pending_operations else "healthy"
+            # Counted and named first, so the record exists whatever happens next.
+            try:
+                auto_live.set_state(
+                    unprotected_positions=",".join(str(pid) for pid in unprotected[:5])[:120],
+                    unprotected_positions_count=str(len(unprotected)))
+            except Exception:  # noqa: BLE001
+                pass
+            if _data_mode_env_requested():
+                # Owner decision, 29 Dec: nothing stops the demo book. A position the broker
+                # shows without linked protection is recorded on every pass and reported, but
+                # it does not stop the sweep or the entries - the account is a demo one and the
+                # sample is the point. The real book keeps the halt below.
+                logging.warning(
+                    "DATA MODE (demo only): %d open position(s) without broker-side SL/TP: %s",
+                    len(unprotected), ",".join(str(pid) for pid in unprotected[:5]))
+            else:
+                if account_armed:
+                    auto_live.halt("open_position_missing_broker_side_sl_tp")
+                raise ValueError("open_position_missing_broker_side_sl_tp:" + ",".join(unprotected[:5]))
+        lifecycle_status = ("unprotected_positions" if unprotected
+                            else "pending" if pending_operations else "healthy")
         _LIFECYCLE_FAILURES[account_mode] = 0
         checked_at = datetime.now(timezone.utc).isoformat()
         auto_live.set_state(
