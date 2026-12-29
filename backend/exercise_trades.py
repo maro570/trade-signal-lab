@@ -182,6 +182,26 @@ def bind_position(position_id: str, *, instrument: str, direction: str,
         db.close()
 
 
+def binding_report(path: Path | None = None) -> dict[str, Any]:
+    """How many tickets carry the broker's position id, which a broker close needs to match.
+
+    A ticket with no position id can never be closed from the broker's deal history, so this
+    count is the difference between "no trades closed" and "nothing to close them against".
+    """
+    db = _connect(path)
+    try:
+        rows = db.execute("SELECT status, position_id FROM exercise_trades").fetchall()
+    finally:
+        db.close()
+    opened = [row for row in rows if str(row[0]) == "open"]
+    return {
+        "tickets": len(rows),
+        "open": len(opened),
+        "bound": sum(1 for row in rows if str(row[1] or "").strip()),
+        "open_bound": sum(1 for row in opened if str(row[1] or "").strip()),
+    }
+
+
 def record_close(position_id: str, *, exit_price: Any, reason: str,
                  fallback_level: str | None = None,
                  now: float | None = None, path: Path | None = None) -> dict | None:
