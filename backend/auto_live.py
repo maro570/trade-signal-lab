@@ -46,6 +46,18 @@ DEFAULTS = {"armed": "0", "account_mode": "demo", "instrument": "EURUSD", "timef
             # Whether the position supervisor could read the broker's own snapshot, and when.
             # The book is only known to be flat from a snapshot that actually came back.
             "position_snapshot_ok_at": "", "position_snapshot_error": "",
+            # The snapshot's own shape and the supervisor's verdict. A state key that is not
+            # declared here raises on write, and a write inside the supervisor's try block took
+            # the whole pass down with it: no registration, no binding, no exits.
+            "position_snapshot_keys": "", "position_snapshot_type": "",
+            "position_snapshot_count": "", "position_snapshot_fields": "",
+            "position_snapshot_instrument": "", "position_snapshot_direction": "",
+            "position_snapshot_id": "",
+            "supervisor_at": "", "supervisor_error": "", "supervisor_registered": "",
+            "supervisor_closed": "", "supervisor_errors": "",
+            "supervisor_report_type": "", "supervisor_report_keys": "",
+            "history_sync_status": "", "history_sync_pages": "", "history_sync_items": "",
+            "history_sync_deals": "", "history_sync_at": "",
             # The last measured net dollar exposure across the book, published so the cap can
             # be read from the running process rather than inferred from configuration.
             "usd_exposure_net": "", "usd_exposure_at": "",
