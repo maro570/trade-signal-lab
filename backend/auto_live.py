@@ -45,6 +45,7 @@ DEFAULTS = {"armed": "0", "account_mode": "demo", "instrument": "EURUSD", "timef
             "scan_last_cycle_seconds": "", "lifecycle_last_check_at": "", "lifecycle_status": "not_checked", "lifecycle_positions_count": "0", "lifecycle_last_error": "", "lifecycle_demo_last_check_at": "", "lifecycle_demo_status": "not_checked", "lifecycle_demo_positions_count": "0", "lifecycle_demo_last_error": "", "lifecycle_real_last_check_at": "", "lifecycle_real_status": "not_checked", "lifecycle_real_positions_count": "0", "lifecycle_real_last_error": "",
             # Whether the position supervisor could read the broker's own snapshot, and when.
             # The book is only known to be flat from a snapshot that actually came back.
+            "unprotected_positions": "", "unprotected_positions_count": "",
             "position_snapshot_ok_at": "", "position_snapshot_error": "",
             # The snapshot's own shape and the supervisor's verdict. A state key that is not
             # declared here raises on write, and a write inside the supervisor's try block took
