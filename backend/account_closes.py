@@ -95,6 +95,44 @@ def deal_rows(mode: str, *, limit: int = 50, data_dir: Path | None = None) -> li
     return rows
 
 
+def deal_probe(mode: str, *, limit: int = 3, data_dir: Path | None = None) -> dict[str, Any]:
+    """What the synced broker deals actually contain, for the close-recording fix.
+
+    Read-only and deliberately narrow: the journal records a close only from the broker's own
+    deal, and matching one to a journal ticket needs the deal's position id and close price.
+    This says whether those keys are there, instead of a fix being written on the assumption
+    that they are.
+    """
+    table = DEALS_TABLE_BY_MODE.get(str(mode))
+    if not table:
+        return {"deals": 0, "reason": "no_table_for_mode"}
+    db = _connect((data_dir or _data_dir()) / HISTORY_DB_BY_MODE[str(mode)])
+    if db is None:
+        return {"deals": 0, "reason": "history_db_unreadable"}
+    try:
+        rows = db.execute(
+            f'SELECT payload_json FROM "{table}" ORDER BY event_time DESC LIMIT ?',
+            (max(1, int(limit)),)).fetchall()
+    except sqlite3.Error as exc:
+        return {"deals": 0, "reason": "sqlite_error_" + type(exc).__name__}
+    finally:
+        db.close()
+    samples = []
+    for (payload_json,) in rows:
+        try:
+            payload = json.loads(payload_json or "{}")
+        except (TypeError, ValueError):
+            payload = {}
+        if isinstance(payload, dict):
+            samples.append({
+                "keys": sorted(payload.keys())[:24],
+                "has_position_id": bool(str(payload.get("position_id", "") or "").strip()),
+                "has_price": any(key in payload for key in ("price", "close_price", "closePrice")),
+                "has_profit": any(key in payload for key in ("profit", "close_profit", "realized_profit")),
+            })
+    return {"deals": len(samples), "samples": samples}
+
+
 def managed_rows(*, limit: int = 50, data_dir: Path | None = None) -> list[dict[str, Any]]:
     """Positions this app opened and closed, with the reason the close was recorded."""
     db = _connect((data_dir or _data_dir()) / "managed_positions.sqlite3")
