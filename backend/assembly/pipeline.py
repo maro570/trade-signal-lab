@@ -519,6 +519,8 @@ def _data_mode_view() -> dict[str, Any]:
                 "instrument": state.get("position_snapshot_instrument"),
                 "direction": state.get("position_snapshot_direction"),
                 "position_id": state.get("position_snapshot_id"),
+                "keys": str(state.get("position_snapshot_keys") or "")[:240],
+                "positions_type": state.get("position_snapshot_type"),
             },
             # Whether the position pass ran at all, and what it said: a pass that raises
             # manages no exit and binds nothing, which looks exactly like "nothing to do".
@@ -530,6 +532,8 @@ def _data_mode_view() -> dict[str, Any]:
                 "errors": state.get("supervisor_errors"),
                 "snapshot_ok_at": state.get("position_snapshot_ok_at"),
                 "snapshot_error": str(state.get("position_snapshot_error") or "")[:200],
+                "report_type": state.get("supervisor_report_type"),
+                "report_keys": str(state.get("supervisor_report_keys") or "")[:200],
             },
             "history_sync": {
                 "status": state.get("history_sync_status"),
