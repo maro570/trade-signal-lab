@@ -27,6 +27,9 @@ DEFAULTS = {"armed": "0", "account_mode": "demo", "instrument": "EURUSD", "timef
             # veto instead of enforcing it, and a key the state does not know would take the
             # cycle down rather than count the override.
             "candidates_veto_overridden": "0",
+            # Slots where the engine had a direction no strategy family confirmed. The engine
+            # no longer enters alone, so this counter is the cost of that rule.
+            "scan_engine_unconfirmed": "0",
             "daily_loss_guard_status": "never_run", "daily_loss_guard_day": "",
             "daily_loss_guard_last_attempt_at": "", "daily_loss_guard_last_success_at": "",
             "daily_loss_guard_reason": "", "daily_loss_guard_detail": "{}",
@@ -187,8 +190,13 @@ def atr(candles: list[dict[str, float]], period: int = 14) -> float:
 
 
 def compute_levels(direction: str, candles: list[dict[str, float]], digits: int,
-                   target_ratio: float = 2.0 / 1.5) -> dict[str, str]:
-    """ATR-based SL (1.5x) and TP (target_ratio x that stop), quantized to price digits."""
+                   target_ratio: float = 1.0) -> dict[str, str]:
+    """ATR-based SL (1.5x) and TP (target_ratio x that stop), quantized to price digits.
+
+    The target is 1.0R by default: the 24 December cost study (47k trades) measured the
+    average move the market delivers at 0.96R, so a 1.33R target was a geometry the market
+    rarely reaches and it turned winners into stop-outs on the clock instead.
+    """
     if direction not in {"BUY", "SELL"}:
         raise ValueError("direction must be BUY or SELL")
     if not isinstance(digits, int) or not 0 <= digits <= 12:

@@ -31,10 +31,13 @@ from pathlib import Path
 from typing import Any, Iterable
 
 # The stop and target the order path uses (auto_live.compute_levels): a 1.5 ATR stop and a
-# 2.0 ATR target. Kept here as the same numbers rather than imported, so a change to the
-# execution geometry is a visible change to this record as well.
+# 1.5 ATR target, which is 1.0R. Kept here as the same numbers rather than imported, so a
+# change to the execution geometry is a visible change to this record as well. The target
+# used to be 2.0 ATR (1.33R); the cost study of 24 December (47k trades) measured the
+# average move the market actually delivers at 0.96R, so a 1.33R target was asking for more
+# than the market gives and the winners were being scored as losses by geometry alone.
 STOP_ATR = 1.5
-TARGET_ATR = 2.0
+TARGET_ATR = 1.5
 HORIZON_BARS = 3
 
 ENGINE = "engine"

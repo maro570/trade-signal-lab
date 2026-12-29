@@ -3398,7 +3398,10 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
     risk_reward = abs(float(levels["take_profit"]) - float(levels["entry"])) / abs(float(levels["entry"]) - float(levels["stop_loss"]))
     if not math.isfinite(risk_reward):
         raise ValueError("risk_reward_not_finite")
-    if risk_reward < 1.25:
+    # The floor follows the geometry: a 1.5 ATR stop against a 1.5 ATR target is 1.0R, so the
+    # old 1.25 floor refused every trade the 1.0R target produced. The floor still refuses a
+    # target that is worse than the risk taken, which is the failure it exists to catch.
+    if risk_reward < 0.95:
         raise ValueError("risk_reward_below_minimum")
     return {
         "entry": levels["entry"], "stop_loss": levels["stop_loss"],
@@ -4512,6 +4515,29 @@ def _auto_live_cycle_for_active_account() -> dict:
                 auto_live.set_state(scan_skipped=int(st.get("scan_skipped", "0")) + 1)
                 return done("SKIPPED", "dead_market:" + str(market_window.get("reason", ""))[:80],
                             candle_ts, advance=bool(scan_context))
+            # The engine no longer enters alone. Its direction has to be confirmed by at
+            # least one strategy family on the same candles: the ledger showed the engine
+            # negative on its own while the families were positive, and one forecast with
+            # nothing agreeing with it is the case the sample can do without. A family that
+            # cannot be evaluated refuses the slot rather than passing it.
+            try:
+                import strategy_engine
+                family_eval = strategy_engine.evaluate_strategies(
+                    candles[-512:], timeframe, min_history=60,
+                    market="crypto" if str(instrument).upper().startswith("BTC") else "forex")
+            except Exception as exc:
+                logging.warning("Strategy confirmation unavailable for %s %s: %s",
+                                instrument, timeframe, type(exc).__name__)
+                family_eval = None
+            agreeing = [name for name, vote in ((family_eval or {}).get("family_votes") or {}).items()
+                        if str(vote.get("direction")) == consensus.get("direction")]
+            if not agreeing:
+                auto_live.set_state(
+                    scan_engine_unconfirmed=int(st.get("scan_engine_unconfirmed", "0")) + 1)
+                return done("WAIT", "engine_unconfirmed_by_strategies", candle_ts,
+                            advance=bool(scan_context), worked=True)
+            consensus = dict(consensus, strategy_agreement=agreeing,
+                             strategy_agreement_count=len(agreeing))
             candidate = build_signal_candidate(
                 consensus,
                 instrument=instrument,
