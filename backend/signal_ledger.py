@@ -306,6 +306,60 @@ def _aggregate(db: sqlite3.Connection, where: str, params: tuple) -> list[dict[s
     return out
 
 
+def inverted_outcome(*, since: float | None = None, path: Path | None = None) -> dict[str, Any]:
+    """What the same signals would have scored with the direction reversed.
+
+    Only the rows whose stop and target are the same distance from entry (1.0R) can be
+    inverted from the stored result alone: with symmetric levels the reversed trade meets the
+    level the original did not, so its gross R is exactly minus the original's and the round
+    trip costs the same. A row with a 1.33R target is left out on purpose - reversing it needs
+    the candle path, and reporting an approximation as a measurement is how a screen starts
+    lying. `excluded_asymmetric` says how many rows that is.
+    """
+    since_value = int(since) if since is not None else None
+    where = " WHERE net_r IS NOT NULL AND cost_per_r IS NOT NULL"
+    params: tuple = ()
+    if since_value is not None:
+        where += " AND at >= ?"
+        params = (since_value,)
+    db = connect(path)
+    try:
+        rows = db.execute(
+            "SELECT direction, entry, stop_price, target_price, net_r, cost_per_r, outcome"
+            " FROM signals" + where, params).fetchall()
+    finally:
+        db.close()
+    symmetric = []
+    asymmetric = 0
+    for direction, entry, stop_price, target_price, net_r, cost_per_r, outcome in rows:
+        try:
+            risk = abs(float(entry) - float(stop_price))
+            reward = abs(float(target_price) - float(entry))
+        except (TypeError, ValueError):
+            asymmetric += 1
+            continue
+        if risk <= 0 or abs(reward - risk) > risk * 0.02:
+            asymmetric += 1
+            continue
+        symmetric.append((float(net_r), float(cost_per_r), str(outcome or "")))
+    if not symmetric:
+        return {"signals": 0, "mean_net_r": None, "excluded_asymmetric": asymmetric,
+                "note": "no symmetric rows yet"}
+    inverted_sum = sum(-net - 2 * cost for net, cost, _ in symmetric)
+    wins = sum(1 for net, _, _ in symmetric if net < 0)   # the original lost, the reverse wins
+    return {
+        "signals": len(symmetric),
+        "wins": wins,
+        "losses": len(symmetric) - wins,
+        "win_rate": round(wins / len(symmetric), 4),
+        "mean_net_r": round(inverted_sum / len(symmetric), 4),
+        "sum_net_r": round(inverted_sum, 4),
+        "original_mean_net_r": round(sum(net for net, _, _ in symmetric) / len(symmetric), 4),
+        "excluded_asymmetric": asymmetric,
+        "basis": "symmetric_1r_rows_only",
+    }
+
+
 def _total(rows: list[dict[str, Any]]) -> dict[str, Any]:
     resolved = sum(row["resolved"] for row in rows)
     wins = sum(row["wins"] for row in rows)
@@ -421,5 +475,6 @@ def performance(*, since: float | None = None, path: Path | None = None,
     signals = _total(sources)
     signals["sources"] = sources
     return {"signals": signals,
+            "inverted": inverted_outcome(since=since, path=path),
             "trades": {"tickets": len(trade_rows), "result_source": "broker_close",
                        "by_engine": by_engine}}
