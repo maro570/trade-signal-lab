@@ -4748,8 +4748,28 @@ def _auto_live_cycle_for_active_account() -> dict:
                 except Exception as exc:
                     # An unavailable veto abstains by default: see trade_veto.unavailable.
                     ai_veto = trade_veto.unavailable(error_type=type(exc).__name__)
+                veto_verdict = str(ai_veto.get("verdict", "approve"))
+                if data_on and veto_verdict != "approve":
+                    # Data mode exists to produce a per-engine sample, and the veto's ground
+                    # here is the architecture itself - one engine, no strategy votes, a
+                    # transition regime - which data mode cannot change. Enforced, it would
+                    # refuse every candidate and leave the sample empty, so the verdict is
+                    # recorded on the row and scored against the outcome instead.
+                    logging.warning(
+                        "DATA MODE (demo only, no edge claim): provider veto recorded, not "
+                        "enforced for %s %s (%s)", instrument, timeframe,
+                        str(ai_veto.get("reason", ""))[:120])
+                    auto_live.set_state(
+                        candidates_veto_overridden=int(st.get("candidates_veto_overridden", "0")) + 1)
+                    candidate["ai_veto_data_mode_override"] = {
+                        "verdict": veto_verdict,
+                        "provider": str(ai_veto.get("provider", "")),
+                        "reason": str(ai_veto.get("reason", ""))[:200],
+                        "status": str(ai_veto.get("status", "")),
+                    }
+                    veto_verdict = "approve"
                 candidate["ai_veto"] = {
-                    "verdict": str(ai_veto.get("verdict", "approve")),
+                    "verdict": veto_verdict,
                     "provider": str(ai_veto.get("provider", "")),
                     "reason": str(ai_veto.get("reason", ""))[:200],
                     "status": str(ai_veto.get("status", "")),
@@ -5048,6 +5068,12 @@ def _scan_scope_payload(st: dict[str, Any]) -> dict[str, Any]:
         # look is in each frame, in seconds and in units of that frame's own interval.
         "staleness": staleness,
         "scan_no_signal": int(st.get("scan_no_signal", "0") or 0),
+        # The two gates that can refuse every candidate in a row. Counted rather than
+        # inferred: "no trade" has to say which gate did it.
+        "candidates_veto_overridden": int(st.get("candidates_veto_overridden", "0") or 0),
+        "candidates_without_cost_refused": int(st.get("candidates_without_cost_refused", "0") or 0),
+        "candidates_without_cost": int(st.get("candidates_without_cost", "0") or 0),
+        "loss_brake_basis": st.get("loss_brake_basis", ""),
         "scan_lockout_check_failures": int(st.get("scan_lockout_check_failures", "0") or 0),
         "scan_blocked_by_lockout": int(st.get("scan_blocked_by_lockout", "0") or 0),
         "scan_closed_skipped": int(st.get("scan_closed_skipped", "0") or 0),
