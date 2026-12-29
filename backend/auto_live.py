@@ -31,9 +31,9 @@ DEFAULTS = {"armed": "0", "account_mode": "demo", "instrument": "EURUSD", "timef
             "daily_loss_limit_recorded": "0", "daily_loss_limit_detail": "",
             # The balance the data run started with, and the floor it reached if it did.
             "data_mode_baseline_balance": "", "data_mode_balance_floor_reached": "",
-            # Slots where the engine had a direction no strategy family confirmed. The engine
-            # no longer enters alone, so this counter is the cost of that rule.
-            "scan_engine_unconfirmed": "0",
+            # Slots refused because a strategy family voted the other way. The engine enters
+            # alone, so this is the only thing the strategy layer can still do to it.
+            "scan_engine_opposed": "0",
             "daily_loss_guard_status": "never_run", "daily_loss_guard_day": "",
             "daily_loss_guard_last_attempt_at": "", "daily_loss_guard_last_success_at": "",
             "daily_loss_guard_reason": "", "daily_loss_guard_detail": "{}",
