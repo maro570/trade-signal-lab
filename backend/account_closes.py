@@ -129,6 +129,12 @@ def deal_rows(mode: str, *, limit: int = 50, data_dir: Path | None = None) -> li
                          # it left at when the broker reports one.
                          "position_id": str(payload.get("position_id") or "").strip(),
                          "profit": float(profit),
+                         # The side that closed it, which is the opposite of the position's own
+                         # side, and the deal type. A ticket opened and closed between two
+                         # supervisor passes never gets a position id from a snapshot, so the
+                         # deal is the only record that can bind and close it.
+                         "side": str(_first(payload, ("side", "direction", "order_side")) or "").lower(),
+                         "deal_type": str(payload.get("type", "") or "").lower(),
                          "close_price": _number(_first(payload, ("price", "close_price",
                                                                  "closePrice")))})
             if len(rows) >= max(1, int(limit)):
