@@ -52,9 +52,24 @@ CREATE TABLE IF NOT EXISTS exercise_trades (
     result_r REAL,
     cost_r REAL,
     net_result_r REAL,
-    detail TEXT
+    detail TEXT,
+    engine_id TEXT,
+    engine_return_pct REAL,
+    market_regime TEXT,
+    strategy_votes TEXT,
+    data_mode TEXT
 )
 """
+
+# Columns added after the table shipped. The journal on the host is the one that matters, so
+# an existing database has to gain them rather than fail every insert.
+_ADDED_COLUMNS = (
+    ("engine_id", "TEXT"),
+    ("engine_return_pct", "REAL"),
+    ("market_regime", "TEXT"),
+    ("strategy_votes", "TEXT"),
+    ("data_mode", "TEXT"),
+)
 
 
 def _path() -> Path:
@@ -65,7 +80,22 @@ def _path() -> Path:
 def _connect(path: Path | None = None) -> sqlite3.Connection:
     db = sqlite3.connect(path or _path(), timeout=5.0)
     db.execute(SCHEMA)
+    have = {row[1] for row in db.execute("PRAGMA table_info(exercise_trades)")}
+    for name, kind in _ADDED_COLUMNS:
+        if name not in have:
+            db.execute(f"ALTER TABLE exercise_trades ADD COLUMN {name} {kind}")
     return db
+
+
+def _strategy_votes(votes: Any) -> str | None:
+    """The six family votes as one compact string, or nothing when they were not passed."""
+    if votes is None:
+        return None
+    try:
+        import json
+        return json.dumps(votes, separators=(",", ":"), ensure_ascii=False)[:2000]
+    except (TypeError, ValueError):
+        return None
 
 
 def _number(value: Any) -> float | None:
@@ -104,8 +134,9 @@ def record_open(candidate: dict, prepared: dict, ack: dict, *, spread_pct: Any =
         db.execute(
             "INSERT OR IGNORE INTO exercise_trades (client_request_id, candidate_id, account_mode,"
             " instrument, timeframe, direction, opened_at, entry_price, stop_loss, take_profit,"
-            " volume, spread_pct, cost_pct, cost_per_r, operation_id, idea_key, status)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'open')",
+            " volume, spread_pct, cost_pct, cost_per_r, operation_id, idea_key, status,"
+            " engine_id, engine_return_pct, market_regime, strategy_votes, data_mode)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'open',?,?,?,?,?)",
             (request_id, str(candidate.get("candidate_id", "")), str(candidate.get("account_mode", "")),
              str(candidate.get("instrument", "")).upper(), str(candidate.get("timeframe", "")),
              str(candidate.get("direction", "")).lower(), moment,
@@ -113,7 +144,12 @@ def record_open(candidate: dict, prepared: dict, ack: dict, *, spread_pct: Any =
              _number(prepared.get("take_profit")), _number(prepared.get("volume")),
              _number(spread_pct), _number(spread_pct), _number(cost_per_r),
              str((ack or {}).get("operation_id", "")),
-             idea_key(candidate.get("instrument", ""), candidate.get("direction", ""), moment)))
+             idea_key(candidate.get("instrument", ""), candidate.get("direction", ""), moment),
+             str(candidate.get("engine_id") or "")[:60],
+             _number(candidate.get("engine_return_pct")),
+             str(candidate.get("market_regime") or "")[:60],
+             _strategy_votes(candidate.get("strategy_votes")),
+             str(candidate.get("data_mode") or "")[:60]))
         db.commit()
         return True
     finally:
@@ -206,4 +242,64 @@ def summary(path: Path | None = None) -> dict[str, Any]:
         "average_net_r": round(sum(net) / len(net), 4) if net else None,
         "sample_note": ("tickets are not independent trades; count ideas, not receipts"
                         if len(ideas) != len(closed) else "every closed ticket was its own idea"),
+    }
+
+
+def attribution(*, since: float | None = None, path: Path | None = None) -> dict[str, Any]:
+    """Closed tickets grouped by the engine that produced them, net of the measured cost.
+
+    The stack has more than one engine and more than one strategy family, so a single result
+    for the whole book says nothing about which part of it earned. This splits the settled
+    sample by the engine recorded on the way in, and reports the same three numbers per
+    engine that the whole-book summary reports: how many, how often right, and the average
+    result in R after cost.
+
+    A ticket with no engine recorded is reported as `unattributed` rather than dropped:
+    quietly excluding the rows that cannot be split is how an attribution table ends up
+    describing a different sample than the one it sits next to.
+    """
+    db = _connect(path)
+    try:
+        query = ("SELECT engine_id, status, net_result_r, result_r, cost_r, idea_key"
+                 + (" FROM exercise_trades WHERE opened_at >= ?" if since is not None else
+                    " FROM exercise_trades"))
+        params = (int(since),) if since is not None else ()
+        rows = [dict(zip(("engine_id", "status", "net_result_r", "result_r", "cost_r", "idea_key"),
+                         row)) for row in db.execute(query, params).fetchall()]
+    finally:
+        db.close()
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        groups.setdefault(str(row.get("engine_id") or "unattributed"), []).append(row)
+    engines = []
+    for engine_id in sorted(groups):
+        group = groups[engine_id]
+        closed = [row for row in group if row["status"] == "closed"]
+        net = [row["net_result_r"] for row in closed if row["net_result_r"] is not None]
+        wins = [value for value in net if value > 0]
+        engines.append({
+            "engine_id": engine_id,
+            "tickets": len(group),
+            "closed": len(closed),
+            "open": len(group) - len(closed),
+            "closed_with_cost": len(net),
+            "wins": len(wins),
+            "losses": sum(1 for value in net if value < 0),
+            "win_rate": round(len(wins) / len(net), 4) if net else None,
+            "mean_net_r": round(sum(net) / len(net), 4) if net else None,
+            "sum_net_r": round(sum(net), 4) if net else None,
+        })
+    all_net = [row["net_result_r"] for row in rows
+               if row["status"] == "closed" and row["net_result_r"] is not None]
+    all_wins = [value for value in all_net if value > 0]
+    return {
+        "tickets": len(rows),
+        "closed": sum(1 for row in rows if row["status"] == "closed"),
+        "closed_with_cost": len(all_net),
+        "wins": len(all_wins),
+        "losses": sum(1 for value in all_net if value < 0),
+        "win_rate": round(len(all_wins) / len(all_net), 4) if all_net else None,
+        "mean_net_r": round(sum(all_net) / len(all_net), 4) if all_net else None,
+        "sum_net_r": round(sum(all_net), 4) if all_net else None,
+        "by_engine": engines,
     }

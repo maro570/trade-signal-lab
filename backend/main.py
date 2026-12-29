@@ -2682,6 +2682,12 @@ def _live_daily_open_limit(account_mode: str | None = None) -> int:
     The one exception is a demo exercise run, where the sample is the point: it gets the
     exercise ceiling, and only on the demo book. The real book keeps the three.
     """
+    if str(account_mode or "").strip().lower() == "demo" and _data_mode_env_requested():
+        try:
+            import data_mode
+            return data_mode.max_daily_orders()
+        except Exception:
+            return 3
     if str(account_mode or "").strip().lower() == "demo" and _exercise_env_requested():
         try:
             import exercise_mode
@@ -2697,6 +2703,12 @@ def _live_daily_open_limit(account_mode: str | None = None) -> int:
 
 def _open_position_ceiling(account_mode: str | None) -> int:
     """How many open positions this account may hold. The demo exercise run may hold more."""
+    if str(account_mode or "").strip().lower() == "demo" and _data_mode_env_requested():
+        try:
+            import data_mode
+            return data_mode.max_open_positions()
+        except Exception:
+            return 1
     if str(account_mode or "").strip().lower() == "demo" and _exercise_env_requested():
         try:
             import exercise_mode
@@ -2720,6 +2732,34 @@ def _live_daily_loss_limit() -> float:
 
 
 
+def _calibration_gate_state(account_mode: str, instrument: str, timeframe: str,
+                            engine_report: dict) -> dict:
+    """The calibration gate's verdict as a record, whatever the verdict is.
+
+    Data mode does not get to pretend the gate said yes: it needs the gate's own answer on
+    every signal, so the refusal can be scored later against what the price did. This returns
+    that answer, and `_calibration_gate_block` decides what to do with it.
+    """
+    if account_mode != "demo":
+        return {"state": "not_demo", "allowed": True}
+    engine_id = str((engine_report or {}).get("engine_id") or "").strip()
+    if not engine_id:
+        return {"state": "no_engine_identified", "allowed": False}
+    try:
+        import calibration_gate
+        decision = calibration_gate.evaluate(engine_id, instrument, timeframe)
+    except Exception as exc:  # noqa: BLE001 - a gate that cannot answer must not allow
+        return {"state": "gate_error_" + type(exc).__name__, "allowed": False}
+    return {
+        "state": str(decision.get("state")),
+        "allowed": decision.get("allowed") is True,
+        "engine_id": engine_id,
+        "effective_observations": decision.get("effective_observations"),
+        "minimum_effective_observations": decision.get(
+            "minimum_effective_observations", calibration_gate.MIN_EFFECTIVE_OBSERVATIONS),
+    }
+
+
 def _calibration_gate_block(account_mode: str, instrument: str, timeframe: str,
                             engine_report: dict) -> Optional[str]:
     """The calibration gate's veto as a reason string, or None when the cell may trade.
@@ -2732,20 +2772,12 @@ def _calibration_gate_block(account_mode: str, instrument: str, timeframe: str,
     """
     if account_mode != "demo":
         return None
-    engine_id = str((engine_report or {}).get("engine_id") or "").strip()
-    if not engine_id:
-        return "calibration_gate_blocked:no_engine_identified"
-    try:
-        import calibration_gate
-        decision = calibration_gate.evaluate(engine_id, instrument, timeframe)
-    except Exception as exc:  # noqa: BLE001 - a gate that cannot answer must not allow
-        return "calibration_gate_blocked:gate_error_" + type(exc).__name__
+    decision = _calibration_gate_state(account_mode, instrument, timeframe, engine_report)
     if decision.get("allowed") is True:
         return None
     return ("calibration_gate_blocked:" + str(decision.get("state"))
             + ":effective_" + str(decision.get("effective_observations", 0))
-            + "_of_" + str(decision.get("minimum_effective_observations",
-                                        calibration_gate.MIN_EFFECTIVE_OBSERVATIONS)))
+            + "_of_" + str(decision.get("minimum_effective_observations", 0)))
 
 
 
@@ -3427,7 +3459,7 @@ def _auto_live_execute_candidate(candidate: dict) -> dict:
     # on a stale one. A fresh quote is required here, and an unreadable quote refuses the
     # order instead of sending it blind.
     import trade_cost
-    exercise = _exercise_mode_active(client, mode)
+    exercise = _demo_sample_mode_active(client, mode)
     entry_spread_pct = None
     entry_cost_per_r = None
     try:
@@ -3809,6 +3841,15 @@ def _exercise_env_requested() -> bool:
         return False
 
 
+def _data_mode_env_requested() -> bool:
+    """Whether the deployment switched data mode on, without asking the broker."""
+    try:
+        import data_mode
+        return data_mode.requested()
+    except Exception:
+        return False
+
+
 def _exercise_mode_active(client, account_mode: str) -> bool:
     """Whether this cycle runs the demo exercise mode (see exercise_mode).
 
@@ -3826,6 +3867,140 @@ def _exercise_mode_active(client, account_mode: str) -> bool:
     except Exception as exc:
         logging.warning("Exercise mode check failed; staying off: %s", type(exc).__name__)
         return False
+
+
+def _data_mode_active(client, account_mode: str) -> bool:
+    """Whether this cycle runs the demo data mode (see data_mode).
+
+    Same three conditions as the exercise mode: the deployment asked for it, the book is the
+    demo book, and the broker itself says the profile is a trial account. Any doubt - a failed
+    broker read, an import error - leaves it off, and no environment value can point it at the
+    real book.
+    """
+    if str(account_mode or "").strip().lower() != "demo":
+        return False
+    try:
+        import data_mode
+        if not data_mode.requested():
+            return False
+        import exercise_mode
+        return data_mode.active(account_mode, exercise_mode.verified(client, account_mode))
+    except Exception as exc:
+        logging.warning("Data mode check failed; staying off: %s", type(exc).__name__)
+        return False
+
+
+_FEED_COST_CACHE: dict[str, tuple[float, dict]] = {}
+
+
+def _slot_cost_per_r(instrument: str, timeframe: str) -> float | None:
+    """The measured round-trip cost of this slot in R, from the feed store, when there is one.
+
+    A signal's result is only comparable across slots if it carries the cost that slot pays,
+    and the feed store measures that spread whether or not a candidate appears. A missing
+    measurement returns nothing rather than zero: an unobserved cost recorded as zero is a
+    gross number wearing a net label.
+    """
+    try:
+        import cost_probe
+        cached = _FEED_COST_CACHE.get("profile")
+        if cached and time.time() - cached[0] < 600:
+            profile = cached[1]
+        else:
+            profile = cost_probe.feed_profile()
+            _FEED_COST_CACHE["profile"] = (time.time(), profile)
+        row = profile.get(str(instrument or "").upper()) or {}
+        by_frame = row.get("by_frame") or {}
+        value = by_frame.get(timeframe, row.get("median_cost_per_r"))
+        return float(value) if value is not None else None
+    except Exception:
+        return None
+
+
+def _record_slot_signals(*, instrument: str, timeframe: str, candles: list,
+                         engine_report: dict, market_context: dict, consensus: dict,
+                         gate_state: dict | None, data_on: bool) -> list[int]:
+    """Write every engine and strategy signal on this slot to the ledger, then resolve old ones.
+
+    Recording is not a decision: a signal that a gate will refuse is written first and marked
+    with the gate's verdict, so the gate's own prediction can be scored against what the price
+    did. Failure here is logged and never stops the cycle - a record that can stop trading is
+    worse than no record.
+    """
+    written: list[int] = []
+    try:
+        import signal_ledger
+    except Exception as exc:
+        logging.warning("Signal ledger unavailable: %s", type(exc).__name__)
+        return written
+    try:
+        closed = [row for row in candles]
+        last = closed[-1]
+        bar_timestamp = int(last.timestamp)
+        entry = float(last.close)
+        atr_value = (market_context or {}).get("atr")
+        regime = (market_context or {}).get("market_regime")
+        cost_r = _slot_cost_per_r(instrument, timeframe)
+        # Old rows for this slot are scored first, on the candles that have since closed.
+        try:
+            signal_ledger.resolve_pending(instrument, timeframe, closed)
+        except Exception as exc:
+            logging.warning("Signal resolution failed: %s", type(exc).__name__)
+        for row in (engine_report or {}).get("engines") or []:
+            if not isinstance(row, dict) or row.get("status") not in {None, "running"}:
+                continue
+            return_pct = row.get("return_pct")
+            if return_pct is None:
+                continue
+            direction = "BUY" if float(return_pct) > 0 else "SELL" if float(return_pct) < 0 else "WAIT"
+            signal_id = signal_ledger.record_signal(
+                instrument=instrument, timeframe=timeframe, source=signal_ledger.ENGINE,
+                source_id=str(row.get("engine_id") or (engine_report or {}).get("engine_id") or ""),
+                direction=direction,
+                entry=entry, atr=atr_value, bar_timestamp=bar_timestamp,
+                expected_return_pct=return_pct, cost_per_r=cost_r, market_regime=regime,
+                gate_state=gate_state, decision="not_taken",
+                reason=str(consensus.get("consensus_status") or ""))
+            if signal_id:
+                written.append(signal_id)
+        try:
+            import strategy_engine
+            market = "crypto" if str(instrument).upper().startswith("BTC") else "forex"
+            evaluation = strategy_engine.evaluate_strategies(
+                closed[-512:], timeframe, min_history=60, market=market)
+        except Exception as exc:
+            logging.warning("Strategy votes unavailable for the ledger: %s", type(exc).__name__)
+            evaluation = None
+        for item in (evaluation or {}).get("strategy_signals") or []:
+            signal_id = signal_ledger.record_signal(
+                instrument=instrument, timeframe=timeframe, source=signal_ledger.STRATEGY,
+                source_id=str(item.get("strategy") or ""),
+                direction=str(item.get("direction") or "WAIT"), entry=entry,
+                atr=atr_value, bar_timestamp=bar_timestamp, cost_per_r=cost_r,
+                market_regime=(evaluation or {}).get("market_regime"),
+                gate_state=gate_state, decision="not_taken",
+                reason=str(item.get("reason") or "")[:200])
+            if signal_id:
+                written.append(signal_id)
+        if written:
+            auto_live.set_state(last_decision="SIGNALS_RECORDED",
+                                last_reason=("ledger:" + str(len(written)) + " signals"
+                                             + (" data_mode" if data_on else ""))[:200],
+                                last_run_at=datetime.now(timezone.utc).isoformat())
+    except Exception as exc:
+        logging.warning("Signal ledger write failed: %s: %s", type(exc).__name__, str(exc)[:160])
+    return written
+
+
+def _demo_sample_mode_active(client, account_mode: str) -> bool:
+    """Exercise mode or data mode: the two demo-only widenings of the entry path.
+
+    They share every bypass (cost ceiling, paper loss brake, weekday session filter,
+    same-side exposure) and differ in what they are for: exercise mode proves the machinery
+    places and closes orders, data mode produces the per-source sample. Keeping one predicate
+    for both means a bypass can never exist on one path and be missing on the other.
+    """
+    return _exercise_mode_active(client, account_mode) or _data_mode_active(client, account_mode)
 
 
 def _execution_event(stage: str, account_mode: str, candidate: dict, *,
@@ -3874,6 +4049,10 @@ def _may_execute_without_human(account_mode: str, state: dict) -> bool:
     """
     if str(account_mode or "").strip().lower() != "demo":
         return False
+    if _data_mode_env_requested():
+        # Data mode exists to produce a sample unattended; the account is still the demo
+        # profile, and every execution gate below re-checks that the broker says so.
+        return True
     if _demo_auto_approval(account_mode):
         return True
     return (str(state.get("require_trade_approval", "1")) == "0"
@@ -4044,7 +4223,8 @@ def _auto_live_cycle_for_active_account() -> dict:
             return done("WAIT", f"engine_memory_headroom_low:{available_headroom}MB_below_{minimum_headroom}MB")
 
         client = ExnessReadOnlyClient.from_profile(mode)
-        exercise = _exercise_mode_active(client, mode)
+        exercise = _demo_sample_mode_active(client, mode)
+        data_on = _data_mode_active(client, mode)
         _verify_daily_loss_when_due(client, mode)
         # Watch what is already open before looking for anything new. A failing pass is
         # reported and the cycle carries on: an exit failure raises inside the pass, and that
@@ -4249,6 +4429,14 @@ def _auto_live_cycle_for_active_account() -> dict:
         except Exception as exc:  # noqa: BLE001 - a journal fault must not stop the run
             logging.warning("Single-engine forecast journal failed: %s", type(exc).__name__)
         consensus = fuse_research_decisions(engine_report, market_context)
+        # Every engine and strategy signal on this slot goes into the ledger before any gate
+        # decides what to do with it, with the calibration gate's verdict attached. A signal
+        # that is refused is the only record that shows what the refusal cost or saved.
+        gate_state = _calibration_gate_state(mode, instrument, timeframe, engine_report)
+        slot_signal_ids = _record_slot_signals(
+            instrument=instrument, timeframe=timeframe, candles=candles,
+            engine_report=engine_report, market_context=market_context,
+            consensus=consensus, gate_state=gate_state, data_on=data_on)
         try:
             exit_result = _auto_live_close_opposite_position(
                 client, mode, instrument, timeframe, candle_ts, consensus, research_only
@@ -4284,6 +4472,14 @@ def _auto_live_cycle_for_active_account() -> dict:
             # cannot create or size an entry, only refuse one, and the reason it gives is
             # the state that stopped it rather than a bare WAIT.
             gate_block = _calibration_gate_block(mode, instrument, timeframe, engine_report)
+            if gate_block and data_on:
+                # Data mode trades through the gate on purpose, and says so on the record: the
+                # gate's own verdict is on every signal row written above, so its prediction
+                # can be scored against the outcome instead of being quietly discarded.
+                logging.warning(
+                    "DATA MODE (demo only, no edge claim): calibration gate bypassed for %s %s "
+                    "(%s)", instrument, timeframe, gate_block)
+                gate_block = None
             if gate_block:
                 auto_live.set_state(scan_skipped=int(st.get("scan_skipped", "0")) + 1)
                 return done("WAIT", gate_block, candle_ts, advance=bool(scan_context))
@@ -4312,6 +4508,28 @@ def _auto_live_cycle_for_active_account() -> dict:
             )
             from exness_universe import classify_instrument
             candidate["market_class"] = classify_instrument(instrument, {}).get("market_class", "unverified")
+            # The sample this trade belongs to, and the two inputs the ledger needs to keep it
+            # attributable: which engine produced it, and what the strategy families said on
+            # the same candles. Recorded here rather than looked up later, because the votes
+            # that mattered are the ones the decision saw.
+            if data_on:
+                try:
+                    import data_mode
+                    candidate["data_mode"] = data_mode.label()
+                except Exception:
+                    candidate["data_mode"] = "demo_data_mode"
+                candidate["signal_ids"] = slot_signal_ids
+                try:
+                    import strategy_engine
+                    votes = strategy_engine.evaluate_strategies(
+                        candles[-512:], timeframe, min_history=60,
+                        market="crypto" if str(instrument).upper().startswith("BTC") else "forex")
+                    candidate["strategy_votes"] = {
+                        name: vote.get("direction") for name, vote in
+                        (votes.get("family_votes") or {}).items()}
+                except Exception as exc:
+                    logging.warning("Strategy votes for the trade record failed: %s",
+                                    type(exc).__name__)
             # Preserve the exact saved account profile through approval and
             # execution; otherwise the approval endpoint cannot resolve the
             # real-only profile from the pending candidate.
@@ -4659,6 +4877,17 @@ def _auto_live_cycle_for_active_account() -> dict:
                 _execution_event("accepted", mode, candidate,
                                  reason="broker_acknowledged_request",
                                  extra={"operation_id": str((broker_result or {}).get("operation_id", ""))})
+                # Link the order to the signal that produced it, so the trade and the signal
+                # that caused it are one pair when the sample is scored later.
+                try:
+                    import signal_ledger
+                    signal_ledger.attach_trade(
+                        str(candidate.get("idempotency_key") or ""), instrument=instrument,
+                        timeframe=timeframe, source=signal_ledger.ENGINE,
+                        source_id=str(candidate.get("engine_id") or ""),
+                        bar_timestamp=candidate.get("candle_timestamp"))
+                except Exception as exc:
+                    logging.warning("Signal/trade link failed: %s", type(exc).__name__)
                 auto_live.set_state(
                     orders_sent=int(current.get("orders_sent", "0")) + 1,
                     failures=0, last_decision="ORDER_ACCEPTED",
