@@ -4639,15 +4639,20 @@ def _auto_live_cycle_for_active_account() -> dict:
                 logging.warning("Strategy confirmation unavailable for %s %s: %s",
                                 instrument, timeframe, type(exc).__name__)
                 family_eval = None
-            agreeing = [name for name, vote in ((family_eval or {}).get("family_votes") or {}).items()
-                        if str(vote.get("direction")) == consensus.get("direction")]
-            if not agreeing:
+            # The engine enters alone; a strategy family can only oppose it (owner's decision,
+            # 2026-12-29: keep the book opening). Requiring a family to agree refused every
+            # entry and left the book at zero trades, which is not a filter, it is a stop. A
+            # family that votes the other way still refuses the slot, so this layer keeps its
+            # veto and loses only the ability to stall the run.
+            opposing = [name for name, vote in ((family_eval or {}).get("family_votes") or {}).items()
+                        if str(vote.get("direction")) in {"BUY", "SELL"}
+                        and str(vote.get("direction")) != consensus.get("direction")]
+            if opposing:
                 auto_live.set_state(
-                    scan_engine_unconfirmed=int(st.get("scan_engine_unconfirmed", "0")) + 1)
-                return done("WAIT", "engine_unconfirmed_by_strategies", candle_ts,
-                            advance=bool(scan_context), worked=True)
-            consensus = dict(consensus, strategy_agreement=agreeing,
-                             strategy_agreement_count=len(agreeing))
+                    scan_engine_opposed=int(st.get("scan_engine_opposed", "0")) + 1)
+                return done("WAIT", "engine_opposed_by_strategies:" + ",".join(sorted(opposing))[:120],
+                            candle_ts, advance=bool(scan_context), worked=True)
+            consensus = dict(consensus, strategy_opposition=opposing)
             candidate = build_signal_candidate(
                 consensus,
                 instrument=instrument,
