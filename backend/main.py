@@ -4229,7 +4229,27 @@ def _auto_rearm_after_daily_loss(st: dict) -> dict:
     """
     if str(st.get("armed", "")) == "1":
         return st
-    if str(st.get("halted_reason", "")) != "daily_realized_loss_limit_reached":
+    halt = str(st.get("halted_reason", ""))
+    if halt in {"unresolved_live_request_missing_operation_id",
+                "broker_operation_id_correlation_mismatch"}:
+        # An ambiguous submission halted the book before the journal row could be resolved.
+        # On the demo book the halt is lifted after a cooldown, so one unclear request cannot
+        # end the run; the real book keeps waiting for a person, and the row stays 'unknown'.
+        if str(st.get("account_mode", "")) != "demo" or not _data_mode_env_requested():
+            return st
+        last = str(st.get("last_run_at", "") or "")
+        try:
+            age = (datetime.now(timezone.utc)
+                   - datetime.fromisoformat(last.replace("Z", "+00:00"))).total_seconds()
+        except (TypeError, ValueError):
+            age = 0
+        if last and age < 600:
+            return st
+        auto_live.set_state(armed="1", halted_reason="")
+        logging.warning("Re-armed the demo book after %s: the journal row stays unknown and "
+                        "the next reconciliation pass will resolve it", halt)
+        return auto_live.get_state()
+    if halt != "daily_realized_loss_limit_reached":
         return st
     today = datetime.now(timezone.utc).date().isoformat()
     guard_day = str(st.get("daily_loss_guard_day", "") or "")
@@ -5825,16 +5845,27 @@ def _reconcile_live_lifecycle_for_account(account_mode: str, force: bool = False
             operation_id = str(row.get("operation_id") or "")
             if not re.fullmatch(r"[0-9]{1,20}", operation_id):
                 update_request(row["idempotency_key"], "unknown", detail="restart_recovery_missing_operation_id_manual_reconciliation_required")
-                if account_armed:
+                if account_armed and not _data_mode_active(client, account_mode):
                     auto_live.halt("unresolved_live_request_missing_operation_id")
-                raise ValueError("unresolved_live_request_missing_operation_id")
+                    raise ValueError("unresolved_live_request_missing_operation_id")
+                # Data mode keeps the row marked unknown and reconciles the rest: one ambiguous
+                # submission is a journal entry to resolve, not a reason to stop the whole book
+                # (owner's decision, 2026-12-29: run without stopping). The real path still halts.
+                auto_live.set_state(
+                    account_mode=account_mode,
+                    unresolved_submissions=int(auto_live.get_state(account_mode).get("unresolved_submissions", "0") or 0) + 1)
+                continue
             result = client.read_operation_status(operation_id)
             if str(result.get("operation_id", "")) != operation_id:
                 update_request(row["idempotency_key"], "unknown", operation_id,
                                "broker_operation_id_correlation_mismatch")
-                if account_armed:
+                if account_armed and not _data_mode_active(client, account_mode):
                     auto_live.halt("broker_operation_id_correlation_mismatch")
-                raise ValueError("broker_operation_id_correlation_mismatch")
+                    raise ValueError("broker_operation_id_correlation_mismatch")
+                auto_live.set_state(
+                    account_mode=account_mode,
+                    unresolved_submissions=int(auto_live.get_state(account_mode).get("unresolved_submissions", "0") or 0) + 1)
+                continue
             # The journal key is namespaced locally as real:<client key>;
             # Exness receives and echoes only the original client key.
             expected_request_id = str(row["idempotency_key"]).removeprefix(account_mode + ":")
