@@ -31,6 +31,8 @@ DEFAULTS = {"armed": "0", "account_mode": "demo", "instrument": "EURUSD", "timef
             "daily_loss_limit_recorded": "0", "daily_loss_limit_detail": "",
             # The balance the data run started with, and the floor it reached if it did.
             "data_mode_baseline_balance": "", "data_mode_balance_floor_reached": "",
+            # Submissions the journal could not tie to a broker operation id.
+            "unresolved_submissions": "0",
             # Slots refused because a strategy family voted the other way. The engine enters
             # alone, so this is the only thing the strategy layer can still do to it. The
             # previous key is kept beside it: an image that pairs an older main.py with this
