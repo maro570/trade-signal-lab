@@ -511,6 +511,22 @@ def _data_mode_view() -> dict[str, Any]:
             "market_data_cooldown_until": state.get("market_data_cooldown_until"),
             "halted_reason": str(state.get("halted_reason") or "")[:120],
             "position_value": state.get("position_value"),
+            # Why a broker close cannot be recorded, in the broker's own terms: what the
+            # snapshot calls its fields, and what the history sync last said.
+            "position_snapshot": {
+                "count": state.get("position_snapshot_count"),
+                "fields": str(state.get("position_snapshot_fields") or "")[:240],
+                "instrument": state.get("position_snapshot_instrument"),
+                "direction": state.get("position_snapshot_direction"),
+                "position_id": state.get("position_snapshot_id"),
+            },
+            "history_sync": {
+                "status": state.get("history_sync_status"),
+                "pages": state.get("history_sync_pages"),
+                "items": state.get("history_sync_items"),
+                "deals_total": state.get("history_sync_deals"),
+                "at": state.get("history_sync_at"),
+            },
         }
     except Exception as exc:  # noqa: BLE001 - the view must not fail the overview
         view["book_error"] = type(exc).__name__ + ": " + str(exc)[:100]
