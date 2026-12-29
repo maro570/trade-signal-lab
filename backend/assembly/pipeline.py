@@ -520,6 +520,24 @@ def _data_mode_view() -> dict[str, Any]:
             since=time.time() - DATA_MODE_WINDOW_DAYS * 86400)
     except Exception as exc:  # noqa: BLE001
         view["performance_error"] = type(exc).__name__ + ": " + str(exc)[:120]
+    # Whether a broker close can be matched at all: a ticket without the broker's position id
+    # has nothing to match a deal to, and a deal without one cannot be placed either. Counted
+    # rather than assumed, because "zero closed" has two very different causes.
+    try:
+        import account_closes
+        import exercise_trades
+        journal = exercise_trades.binding_report()
+        deals = account_closes.deal_rows("demo", limit=400)
+        view["broker_closes"] = {
+            "journal_tickets": journal.get("tickets"),
+            "journal_open": journal.get("open"),
+            "journal_open_bound": journal.get("open_bound"),
+            "deals_seen": len(deals),
+            "deals_with_position_id": sum(1 for row in deals if str(row.get("position_id") or "").strip()),
+            "deals_with_close_price": sum(1 for row in deals if row.get("close_price") is not None),
+        }
+    except Exception as exc:  # noqa: BLE001 - a diagnostic must not fail the overview
+        view["broker_closes_error"] = type(exc).__name__ + ": " + str(exc)[:120]
     try:
         import exercise_trades
         view["trades_all_time"] = exercise_trades.summary()
