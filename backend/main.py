@@ -5213,6 +5213,14 @@ def _scan_coverage_meta(account_mode: str) -> dict[str, Any]:
     return {}
 
 
+def _broker_deal_probe() -> dict:
+    try:
+        import account_closes
+        return account_closes.deal_probe("demo")
+    except Exception as exc:  # noqa: BLE001 - a probe must never break the payload
+        return {"error": type(exc).__name__}
+
+
 def _scan_scope_payload(st: dict[str, Any]) -> dict[str, Any]:
     """What the scan walks, how many slots that is, and how long a sweep takes.
 
@@ -5261,6 +5269,9 @@ def _scan_scope_payload(st: dict[str, Any]) -> dict[str, Any]:
         "candidates_without_cost_refused": int(st.get("candidates_without_cost_refused", "0") or 0),
         "candidates_without_cost": int(st.get("candidates_without_cost", "0") or 0),
         "loss_brake_basis": st.get("loss_brake_basis", ""),
+        # Whether the broker's own deals can be matched to a journal ticket: the close price and
+        # the position id are what a broker-side stop or target needs to be recorded at all.
+        "broker_deal_probe": _broker_deal_probe(),
         "scan_lockout_check_failures": int(st.get("scan_lockout_check_failures", "0") or 0),
         "scan_blocked_by_lockout": int(st.get("scan_blocked_by_lockout", "0") or 0),
         "scan_closed_skipped": int(st.get("scan_closed_skipped", "0") or 0),
