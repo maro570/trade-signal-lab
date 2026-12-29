@@ -3556,7 +3556,19 @@ def _auto_live_execute_candidate(candidate: dict) -> dict:
     if age < interval or age > interval * 2:
         raise ValueError("automatic_execution_market_data_stale")
     if int(latest.timestamp) != int(candidate["candle_timestamp"]):
-        raise ValueError("automatic_execution_signal_candle_superseded")
+        # A candidate built on the previous closed candle is one candle old. Data mode accepts
+        # that (owner's decision, 2026-12-29: the book has to keep opening, and the sweep is
+        # slow behind the broker's rate limits) and writes the age on the candidate; the real
+        # path is unchanged, where one candle of drift is still a stale signal.
+        drift = int(latest.timestamp) - int(candidate["candle_timestamp"])
+        if _data_mode_active(client, str(mode)) and 0 < drift <= interval:
+            candidate["signal_candle_age_seconds"] = drift
+            candidate["signal_candle_age_intervals"] = round(drift / interval, 3)
+            logging.warning(
+                "DATA MODE (demo only, no edge claim): signal candle %ss old accepted for %s %s",
+                drift, candidate["instrument"], candidate["timeframe"])
+        else:
+            raise ValueError("automatic_execution_signal_candle_superseded")
     prepared = _auto_live_prepare_order(client, candidate, candles, auto_live.get_state(mode))
     # Second cost stage: the screen may have used an earlier observation, but nothing is sent
     # on a stale one. A fresh quote is required here, and an unreadable quote refuses the
