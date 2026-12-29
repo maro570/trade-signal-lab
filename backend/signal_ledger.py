@@ -384,14 +384,19 @@ def performance(*, since: float | None = None, path: Path | None = None,
     engines: dict[str, dict[str, Any]] = {}
     for client_request_id, engine_id, _status, net_result_r in trade_rows:
         bucket = engines.setdefault(str(engine_id or "unattributed"),
-                                    {"tickets": 0, "net": [], "from_signal": 0})
+                                    {"tickets": 0, "net": [], "from_signal": 0,
+                                     "provisional": []})
         bucket["tickets"] += 1
-        value = net_result_r
-        if value is None and linked.get(client_request_id) is not None:
-            value = linked[client_request_id]
-            bucket["from_signal"] += 1
-        if value is not None:
-            bucket["net"].append(float(value))
+        if net_result_r is None:
+            # The broker's close is the source of a trade's result. A trade the app never saw
+            # close is not a win or a loss yet, and its linked signal's outcome is kept apart
+            # instead of counted: scoring it as the trade turned two gold orders that the
+            # broker stopped out into a 3W-1L book on the dashboard.
+            if linked.get(client_request_id) is not None:
+                bucket["from_signal"] += 1
+                bucket["provisional"].append(float(linked[client_request_id]))
+            continue
+        bucket["net"].append(float(net_result_r))
     by_engine = []
     for engine_id in sorted(engines):
         bucket = engines[engine_id]
@@ -401,7 +406,11 @@ def performance(*, since: float | None = None, path: Path | None = None,
             "engine_id": engine_id,
             "tickets": bucket["tickets"],
             "scored": len(net),
-            "scored_from_linked_signal": bucket["from_signal"],
+            # Kept, labelled, and never added to wins, losses or mean_net_r: a signal's
+            # outcome is not the trade's result.
+            "awaiting_broker_close": bucket["from_signal"],
+            "provisional_mean_net_r": (round(sum(bucket["provisional"]) / len(bucket["provisional"]), 4)
+                                       if bucket["provisional"] else None),
             "wins": wins,
             "losses": sum(1 for value in net if value < 0),
             "win_rate": round(wins / len(net), 4) if net else None,
@@ -411,4 +420,6 @@ def performance(*, since: float | None = None, path: Path | None = None,
 
     signals = _total(sources)
     signals["sources"] = sources
-    return {"signals": signals, "trades": {"tickets": len(trade_rows), "by_engine": by_engine}}
+    return {"signals": signals,
+            "trades": {"tickets": len(trade_rows), "result_source": "broker_close",
+                       "by_engine": by_engine}}

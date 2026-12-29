@@ -189,8 +189,14 @@ def atr(candles: list[dict[str, float]], period: int = 14) -> float:
     return sum(trs[-period:]) / min(period, len(trs))
 
 
+# The geometry the order path places, published from here so the payload and the orders
+# cannot drift apart: a 1.5 ATR stop and a 1.0R target.
+STOP_ATR = 1.5
+TARGET_ATR = 1.5
+
+
 def compute_levels(direction: str, candles: list[dict[str, float]], digits: int,
-                   target_ratio: float = 1.0) -> dict[str, str]:
+                   target_ratio: float = TARGET_ATR / STOP_ATR) -> dict[str, str]:
     """ATR-based SL (1.5x) and TP (target_ratio x that stop), quantized to price digits.
 
     The target is 1.0R by default: the 24 December cost study (47k trades) measured the
@@ -214,7 +220,7 @@ def compute_levels(direction: str, candles: list[dict[str, float]], digits: int,
     ratio = float(target_ratio)
     if not math.isfinite(ratio) or ratio <= 0:
         raise ValueError("invalid_target_ratio")
-    sl, tp = fmt(entry - sign * 1.5 * a), fmt(entry + sign * 1.5 * a * ratio)
+    sl, tp = fmt(entry - sign * STOP_ATR * a), fmt(entry + sign * STOP_ATR * a * ratio)
     if Decimal(sl) <= 0 or Decimal(tp) <= 0 or sl == tp:
         raise ValueError("invalid_levels")
     return {"entry": fmt(entry), "stop_loss": sl, "take_profit": tp}

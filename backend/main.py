@@ -3120,6 +3120,15 @@ def _apply_cost_profile(pairs: list[tuple[str, str]]
 _SCAN_SLOT_PRUNE_META: dict[str, dict[str, Any]] = {}
 
 
+METAL_SYMBOL_PREFIXES = ("XAU", "XAG", "XPT", "XPD")
+
+
+def _is_metal_symbol(symbol: str) -> bool:
+    """Whether this instrument is a precious metal, by the same prefix rule the universe uses."""
+    base = str(symbol or "").upper().split(".", 1)[0].split("-", 1)[0]
+    return base.startswith(METAL_SYMBOL_PREFIXES)
+
+
 def _auto_scan_universe(client, account_mode: str) -> list[str]:
     """Return the instruments this deployment scans, in the configured scope.
 
@@ -3160,6 +3169,16 @@ def _auto_scan_universe(client, account_mode: str) -> list[str]:
                       if is_market_data_scan_candidate(symbol))
     if not universe:
         raise ValueError("Exness returned no supported instrument symbols in recognized market categories for this account")
+    # Metals are out of the sweep until the book can size them (owner's decision, 2026-12-29).
+    # At the 0.01 lot floor one ounce of gold moves $1 per dollar, so a single 1.5 ATR stop
+    # costs about $6: 1.2% of a $500 book against a 0.5% target. The minimum lot is what makes
+    # them unaffordable, not the stop, so the fix is to stop scanning them rather than to
+    # widen the stop or raise the risk.
+    metals = [symbol for symbol in universe if _is_metal_symbol(symbol)]
+    if metals:
+        universe = [symbol for symbol in universe if symbol not in metals]
+        logging.warning("Metals excluded from the sweep (minimum lot risks more than the "
+                        "target on this book): %s", ", ".join(sorted(metals)[:12]))
     excluded: dict[str, list[str]] = {}
     if mode == AVAILABLE:
         # Everything the account offers, minus what this app cannot size, with the reason
