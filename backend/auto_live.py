@@ -46,6 +46,7 @@ DEFAULTS = {"armed": "0", "account_mode": "demo", "instrument": "EURUSD", "timef
             # Whether the position supervisor could read the broker's own snapshot, and when.
             # The book is only known to be flat from a snapshot that actually came back.
             "unprotected_positions": "", "unprotected_positions_count": "",
+            "broker_closed_profit_total": "", "broker_closed_profit_count": "",
             "position_snapshot_ok_at": "", "position_snapshot_error": "",
             # The snapshot's own shape and the supervisor's verdict. A state key that is not
             # declared here raises on write, and a write inside the supervisor's try block took
