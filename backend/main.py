@@ -5347,6 +5347,20 @@ def _record_broker_closes(account_mode: str) -> dict:
     except Exception as exc:  # noqa: BLE001
         return {"recorded": 0, "reason": "deals_" + type(exc).__name__}
     recorded, seen = 0, set()
+    # The broker's own money on the deals it reports, published beside the count: R says how
+    # the book performed, this says what the account actually gained or lost.
+    profit_total = 0.0
+    for deal in deals:
+        try:
+            profit_total += float(deal.get("profit") or 0.0)
+        except (TypeError, ValueError):
+            continue
+    try:
+        auto_live.set_state(
+            broker_closed_profit_total=f"{profit_total:.2f}",
+            broker_closed_profit_count=str(len(deals)))
+    except Exception as exc:  # noqa: BLE001
+        logging.warning("Broker profit total write failed: %s", type(exc).__name__)
     for deal in deals:
         position_id = str(deal.get("position_id") or "").strip()
         if not position_id or position_id in seen:
