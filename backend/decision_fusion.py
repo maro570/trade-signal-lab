@@ -123,21 +123,28 @@ def _engine_inventory(engine_report: dict[str, Any]) -> tuple[list[dict[str, Any
 
 
 def fuse_research_decisions(engine_report: dict[str, Any],
-                            market_context: dict[str, Any]) -> dict[str, Any]:
+                            market_context: dict[str, Any],
+                            allow_transition: bool = False) -> dict[str, Any]:
     """Turn one engine forecast plus the market regime into a research direction.
 
     Fails closed: anything other than one complete chronos_3_mini pass produces WAIT with
     the reason recorded, never a direction built from a partial or foreign report.
+
+    `allow_transition` lets a caller on the demo data run take the engine's direction in a
+    transitional market. It is off by default, so the production rule is unchanged: the
+    regime filter exists because the two regimes it rejects are where the measured hit rate
+    was worst, and a data run that never sees them cannot measure that.
     """
     rows, inventory_error = _engine_inventory(engine_report or {})
     engine_direction = str((engine_report or {}).get("research_direction", "WAIT")).upper()
     regime = str((market_context or {}).get("market_regime", "unknown")).lower()
+    approved = APPROVED_REGIMES | ({"transition"} if allow_transition else set())
     blockers: list[str] = []
     if inventory_error:
         blockers.append(inventory_error)
     if engine_direction not in DIRECTIONS:
         blockers.append("engine_direction_not_actionable")
-    if regime not in APPROVED_REGIMES:
+    if regime not in approved:
         # The regime travels with the blocker: "not approved" without the value left no way to
         # tell a genuine volatility exclusion from a classifier that returned "unknown", and
         # that answer is the whole difference between a risk rule and a data gap.
@@ -147,7 +154,8 @@ def fuse_research_decisions(engine_report: dict[str, Any],
     return {
         "direction": consensus,
         "consensus_status": ("single_engine_signal" if consensus in DIRECTIONS else "blocked_wait"),
-        "policy": "single_engine_direction_with_market_regime",
+        "policy": ("single_engine_direction_with_market_regime"
+                   + ("_and_transition" if allow_transition else "")),
         "engine_direction": engine_direction,
         "engine_id": row.get("engine_id"),
         "engine_count": len(rows),

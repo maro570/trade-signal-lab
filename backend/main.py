@@ -4225,6 +4225,20 @@ def _auto_live_cycle_for_active_account() -> dict:
         client = ExnessReadOnlyClient.from_profile(mode)
         exercise = _demo_sample_mode_active(client, mode)
         data_on = _data_mode_active(client, mode)
+        if data_on and st.get("scan_all", "0") != "1":
+            # One instrument on one frame evaluates about a dozen slots an hour, which is a
+            # sample of nothing. Data mode sweeps the account's universe instead, and says so
+            # in the state so the screen can show which sweep is running.
+            try:
+                universe = _auto_scan_universe(client, mode)
+                auto_live.set_state(scan_all="1", scan_total=len(_auto_scan_pairs(universe)))
+                st = auto_live.get_state()
+                logging.warning(
+                    "DATA MODE (demo only, no edge claim): universe sweep enabled over %d slot(s)",
+                    len(_auto_scan_pairs(universe)))
+            except Exception as exc:  # noqa: BLE001 - a failed sweep must not stop the cycle
+                logging.warning("Data mode could not enable the universe sweep: %s: %s",
+                                type(exc).__name__, str(exc)[:120])
         _verify_daily_loss_when_due(client, mode)
         # Watch what is already open before looking for anything new. A failing pass is
         # reported and the cycle carries on: an exit failure raises inside the pass, and that
@@ -4428,7 +4442,8 @@ def _auto_live_cycle_for_active_account() -> dict:
                 engine=(engine_report.get("engines") or [{}])[0], account_mode=mode)
         except Exception as exc:  # noqa: BLE001 - a journal fault must not stop the run
             logging.warning("Single-engine forecast journal failed: %s", type(exc).__name__)
-        consensus = fuse_research_decisions(engine_report, market_context)
+        consensus = fuse_research_decisions(engine_report, market_context,
+                                            allow_transition=data_on)
         # Every engine and strategy signal on this slot goes into the ledger before any gate
         # decides what to do with it, with the calibration gate's verdict attached. A signal
         # that is refused is the only record that shows what the refusal cost or saved.
