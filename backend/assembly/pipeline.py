@@ -572,6 +572,8 @@ def _data_mode_view() -> dict[str, Any]:
             "deals_seen": len(deals),
             "deals_with_position_id": sum(1 for row in deals if str(row.get("position_id") or "").strip()),
             "deals_with_close_price": sum(1 for row in deals if row.get("close_price") is not None),
+            "broker_profit_total": auto_live.get_state("demo").get("broker_closed_profit_total"),
+            "broker_profit_deals": auto_live.get_state("demo").get("broker_closed_profit_count"),
         }
     except Exception as exc:  # noqa: BLE001 - a diagnostic must not fail the overview
         view["broker_closes_error"] = type(exc).__name__ + ": " + str(exc)[:120]
