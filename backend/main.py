@@ -3382,7 +3382,7 @@ def _auto_live_prepare_order(client, candidate: dict, candles: list, state: dict
                 "DATA MODE (demo only, no edge claim): daily loss limit recorded, not enforced "
                 "(%s%% of the day's balance)", daily_risk.get("max_loss_pct"))
             auto_live.set_state(
-                daily_loss_limit_recorded=int(st.get("daily_loss_limit_recorded", "0")) + 1,
+                daily_loss_limit_recorded=int(state.get("daily_loss_limit_recorded", "0") or 0) + 1,
                 daily_loss_limit_detail=json.dumps(
                     {key: daily_risk.get(key) for key in ("realized_pnl", "loss_pct",
                                                           "max_loss_pct", "breached")},
