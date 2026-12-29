@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +53,24 @@ def _first(payload: dict[str, Any], names: tuple[str, ...]) -> Any:
     for name in names:
         if name in payload and payload[name] not in (None, ""):
             return payload[name]
+    return None
+
+
+def _epoch(value: Any) -> float | None:
+    """A timestamp as a number, from either an epoch or the ISO string the broker sends.
+
+    `float("2026-12-29T22:29:05Z")` raises, and it raised inside the deal reader the moment the
+    rows started getting through: every close deal without a numeric close time took the whole
+    diagnostic down with it.
+    """
+    number = _number(value)
+    if number is not None:
+        return number
+    if isinstance(value, str) and value.strip():
+        try:
+            return datetime.fromisoformat(value.strip().replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return None
     return None
 
 
@@ -97,12 +116,12 @@ def deal_rows(mode: str, *, limit: int = 50, data_dir: Path | None = None) -> li
                 # deal store looked empty while it held 161 rows.
                 raw_profit = _first(raw_profit, ("amount", "value", "net"))
             profit = _number(raw_profit)
-            closed_at = _number(_first(payload, ("close_time", "closed_at", "time", "event_time")))
+            closed_at = _epoch(_first(payload, ("close_time", "closed_at", "time"))) or _epoch(event_time)
             if not symbol or profit is None:
                 continue
             rows.append({"symbol": symbol, "timeframe": str(payload.get("timeframe", "") or ""),
                          "status": "stop" if profit < 0 else "target",
-                         "closed_at": float(closed_at or event_time or 0),
+                         "closed_at": float(closed_at or 0),
                          "result_pct": None, "net_result_pct": None,
                          "source": "broker_deal", "deal_id": str(deal_id),
                          # What a journal ticket needs to be closed from the broker rather
