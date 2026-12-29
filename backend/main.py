@@ -3754,12 +3754,25 @@ def _position_supervisor_pass(client, account_mode: str, timeframe: str) -> dict
             except Exception as exc:
                 logging.warning("Position %s could not be registered: %s", position_id,
                                 type(exc).__name__)
-    report = position_supervisor.run_pass(
-        fetch_candles=lambda symbol, frame: candle_cache.shared(TIMEFRAME_SECONDS).get(
-            symbol, frame, 200,
-            lambda: _auto_live_candles(client, symbol, frame, count=200)),
-        close_position=lambda position, reason: _position_supervisor_close(
-            client, account_mode, position, reason))
+    try:
+        report = position_supervisor.run_pass(
+            fetch_candles=lambda symbol, frame: candle_cache.shared(TIMEFRAME_SECONDS).get(
+                symbol, frame, 200,
+                lambda: _auto_live_candles(client, symbol, frame, count=200)),
+            close_position=lambda position, reason: _position_supervisor_close(
+                client, account_mode, position, reason))
+    except Exception as exc:
+        # A pass that raises manages nothing: no exit is evaluated, nothing binds, and the
+        # cycle carries on looking healthy. The failure is written where it can be read.
+        auto_live.set_state(
+            supervisor_error=(type(exc).__name__ + ":" + str(exc))[:200],
+            supervisor_at=str(int(time.time())))
+        raise
+    auto_live.set_state(
+        supervisor_error="", supervisor_at=str(int(time.time())),
+        supervisor_registered=str(len(registered)),
+        supervisor_closed=str(len(report.get("closed") or [])),
+        supervisor_errors=str(len(report.get("errors") or {}))[:8])
     report["registered"] = registered
     if report.get("closed") or report.get("errors"):
         logging.info("Position supervisor (%s): registered=%s closed=%s held=%s errors=%s",
