@@ -3694,7 +3694,21 @@ def _position_supervisor_pass(client, account_mode: str, timeframe: str) -> dict
             if not isinstance(raw, dict):
                 continue
             position_id = str(raw.get("position_id", "")).strip()
-            if not position_id or position_id in managed:
+            if not position_id:
+                continue
+            if position_id in managed:
+                # A position registered before this deployment bound nothing to it, so the
+                # journal row it belongs to still has no position id and could never be closed
+                # from the broker's own deal. Binding is retried on every pass for that reason,
+                # and the window is the position's whole life rather than the last quarter hour.
+                try:
+                    import exercise_trades
+                    exercise_trades.bind_position(position_id,
+                                                  instrument=str(raw.get("instrument", "")),
+                                                  direction=str(raw.get("direction", raw.get("side", ""))).strip().upper(),
+                                                  window_seconds=86400)
+                except Exception as bind_exc:
+                    logging.warning("Exercise trade rebind failed: %s", type(bind_exc).__name__)
                 continue
             side = str(raw.get("direction", raw.get("side", ""))).strip().upper()
             try:
@@ -3709,7 +3723,7 @@ def _position_supervisor_pass(client, account_mode: str, timeframe: str) -> dict
                     import exercise_trades
                     exercise_trades.bind_position(position_id,
                                                   instrument=str(raw.get("instrument", "")),
-                                                  direction=side)
+                                                  direction=side, window_seconds=86400)
                 except Exception as bind_exc:
                     logging.warning("Exercise trade bind failed: %s", type(bind_exc).__name__)
             except Exception as exc:
