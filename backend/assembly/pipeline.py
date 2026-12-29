@@ -520,6 +520,17 @@ def _data_mode_view() -> dict[str, Any]:
                 "direction": state.get("position_snapshot_direction"),
                 "position_id": state.get("position_snapshot_id"),
             },
+            # Whether the position pass ran at all, and what it said: a pass that raises
+            # manages no exit and binds nothing, which looks exactly like "nothing to do".
+            "supervisor": {
+                "at": state.get("supervisor_at"),
+                "error": str(state.get("supervisor_error") or "")[:200],
+                "registered": state.get("supervisor_registered"),
+                "closed": state.get("supervisor_closed"),
+                "errors": state.get("supervisor_errors"),
+                "snapshot_ok_at": state.get("position_snapshot_ok_at"),
+                "snapshot_error": str(state.get("position_snapshot_error") or "")[:200],
+            },
             "history_sync": {
                 "status": state.get("history_sync_status"),
                 "pages": state.get("history_sync_pages"),
