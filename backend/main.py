@@ -1379,6 +1379,18 @@ def _sync_demo_learning_history() -> dict[str, Any]:
         ingest_closes=_ingest_demo_closed_deals,
         max_pages=10,
     )
+    # The sync's own verdict, published rather than only logged: an empty deal store has two
+    # causes (nothing to read, or a read that failed) and they look identical from outside.
+    try:
+        auto_live.set_state(
+            history_sync_status=str(result.get("status", ""))[:60],
+            history_sync_pages=str(result.get("pages_read", 0))[:12],
+            history_sync_items=str(result.get("items_scanned", 0))[:12],
+            history_sync_deals=str(demo_history_sync.status(client.account_id).get("deals_total", 0))[:12],
+            history_sync_at=str(int(time.time())),
+        )
+    except Exception as exc:  # noqa: BLE001 - a status write must not fail the sync
+        logging.warning("History sync status write failed: %s", type(exc).__name__)
     result["history_ledger"] = demo_history_sync.status(client.account_id)
     try:
         order_result = demo_order_history_sync.sync(
@@ -3689,6 +3701,19 @@ def _position_supervisor_pass(client, account_mode: str, timeframe: str) -> dict
                             position_snapshot_error=(type(exc).__name__ + ":" + str(exc))[:200])
         positions = None
     if isinstance(positions, list):
+        # What the broker's snapshot actually calls its fields. A bind that matches nothing is
+        # either an empty journal or a field name this app guessed wrong, and the two need
+        # different fixes; this publishes the snapshot's own words once per pass.
+        first = next((row for row in positions if isinstance(row, dict)), {})
+        auto_live.set_state(
+            position_snapshot_count=str(len(positions)),
+            position_snapshot_fields=",".join(sorted(str(key) for key in first.keys()))[:240],
+            position_snapshot_instrument=str(
+                first.get("instrument") or first.get("symbol") or "")[:24],
+            position_snapshot_direction=str(
+                first.get("direction") or first.get("side") or "")[:12],
+            position_snapshot_id=str(first.get("position_id") or first.get("id") or "")[:24],
+        )
         managed = {row["position_id"] for row in position_manager.open_positions()}
         for raw in positions:
             if not isinstance(raw, dict):
