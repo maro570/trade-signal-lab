@@ -29,6 +29,8 @@ DEFAULTS = {"armed": "0", "account_mode": "demo", "instrument": "EURUSD", "timef
             "candidates_veto_overridden": "0",
             # Data mode's record of a breached daily loss limit it did not enforce.
             "daily_loss_limit_recorded": "0", "daily_loss_limit_detail": "",
+            # The balance the data run started with, and the floor it reached if it did.
+            "data_mode_baseline_balance": "", "data_mode_balance_floor_reached": "",
             # Slots where the engine had a direction no strategy family confirmed. The engine
             # no longer enters alone, so this counter is the cost of that rule.
             "scan_engine_unconfirmed": "0",
