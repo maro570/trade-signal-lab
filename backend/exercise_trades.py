@@ -183,6 +183,7 @@ def bind_position(position_id: str, *, instrument: str, direction: str,
 
 
 def record_close(position_id: str, *, exit_price: Any, reason: str,
+                 fallback_level: str | None = None,
                  now: float | None = None, path: Path | None = None) -> dict | None:
     """Complete a row: result in R, the cost it paid, and the net after that cost."""
     pid = str(position_id or "").strip()
@@ -192,12 +193,17 @@ def record_close(position_id: str, *, exit_price: Any, reason: str,
     db = _connect(path)
     try:
         row = db.execute(
-            "SELECT client_request_id, entry_price, stop_loss, direction, cost_per_r"
+            "SELECT client_request_id, entry_price, stop_loss, direction, cost_per_r, take_profit"
             " FROM exercise_trades WHERE position_id = ? AND status = 'open'", (pid,)).fetchone()
         if not row:
             return None
-        request_id, entry, stop, direction, cost_per_r = row
+        request_id, entry, stop, direction, cost_per_r, target = row
         entry_v, stop_v, exit_v = _number(entry), _number(stop), _number(exit_price)
+        if exit_v is None and fallback_level in {"stop", "target"}:
+            # The broker closes a position at its protective level and does not always report
+            # the fill price in the deal. The level it was closed at is then the honest exit:
+            # the reason recorded beside it says the price is the level, not a measured fill.
+            exit_v = _number(stop if fallback_level == "stop" else target)
         risk = abs(entry_v - stop_v) if entry_v is not None and stop_v is not None else None
         result_r = None
         if risk and exit_v is not None:
