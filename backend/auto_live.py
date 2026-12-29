@@ -58,6 +58,7 @@ DEFAULTS = {"armed": "0", "account_mode": "demo", "instrument": "EURUSD", "timef
             "supervisor_report_type": "", "supervisor_report_keys": "",
             "history_sync_status": "", "history_sync_pages": "", "history_sync_items": "",
             "history_sync_deals": "", "history_sync_at": "",
+            "history_sync_started": "",
             "history_sync_state": "", "history_sync_window": "", "history_sync_coverage": "",
             "history_sync_items_total": "", "history_sync_complete": "",
             # The last measured net dollar exposure across the book, published so the cap can
