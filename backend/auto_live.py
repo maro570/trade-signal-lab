@@ -27,6 +27,8 @@ DEFAULTS = {"armed": "0", "account_mode": "demo", "instrument": "EURUSD", "timef
             # veto instead of enforcing it, and a key the state does not know would take the
             # cycle down rather than count the override.
             "candidates_veto_overridden": "0",
+            # Data mode's record of a breached daily loss limit it did not enforce.
+            "daily_loss_limit_recorded": "0", "daily_loss_limit_detail": "",
             # Slots where the engine had a direction no strategy family confirmed. The engine
             # no longer enters alone, so this counter is the cost of that rule.
             "scan_engine_unconfirmed": "0",
