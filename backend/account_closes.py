@@ -89,8 +89,14 @@ def deal_rows(mode: str, *, limit: int = 50, data_dir: Path | None = None) -> li
                 payload = {}
             payload = _deal_of(payload)
             symbol = str(_first(payload, ("symbol", "instrument")) or "").upper()
-            profit = _number(_first(payload, ("profit", "close_profit", "realized_profit",
-                                              "net_profit", "gross_profit")))
+            raw_profit = _first(payload, ("profit", "close_profit", "realized_profit",
+                                          "net_profit", "gross_profit"))
+            if isinstance(raw_profit, dict):
+                # The broker reports money as {amount, currency}, not as a bare number. Reading
+                # it as one skipped every close deal this account ever made, which is why the
+                # deal store looked empty while it held 161 rows.
+                raw_profit = _first(raw_profit, ("amount", "value", "net"))
+            profit = _number(raw_profit)
             closed_at = _number(_first(payload, ("close_time", "closed_at", "time", "event_time")))
             if not symbol or profit is None:
                 continue
