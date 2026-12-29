@@ -32,8 +32,11 @@ DEFAULTS = {"armed": "0", "account_mode": "demo", "instrument": "EURUSD", "timef
             # The balance the data run started with, and the floor it reached if it did.
             "data_mode_baseline_balance": "", "data_mode_balance_floor_reached": "",
             # Slots refused because a strategy family voted the other way. The engine enters
-            # alone, so this is the only thing the strategy layer can still do to it.
-            "scan_engine_opposed": "0",
+            # alone, so this is the only thing the strategy layer can still do to it. The
+            # previous key is kept beside it: an image that pairs an older main.py with this
+            # file would otherwise raise KeyError on every slot and kill the cycle, and a
+            # harmless unused key is cheaper than a dead pipeline.
+            "scan_engine_opposed": "0", "scan_engine_unconfirmed": "0",
             "daily_loss_guard_status": "never_run", "daily_loss_guard_day": "",
             "daily_loss_guard_last_attempt_at": "", "daily_loss_guard_last_success_at": "",
             "daily_loss_guard_reason": "", "daily_loss_guard_detail": "{}",
