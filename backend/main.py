@@ -3729,6 +3729,18 @@ def _position_supervisor_pass(client, account_mode: str, timeframe: str) -> dict
             position_id = str(raw.get("position_id", "")).strip()
             if not position_id:
                 continue
+            # The journal ticket is bound first, on its own, because it must not depend on the
+            # position manager accepting the position: a ticket with no broker id can never be
+            # closed from the broker's deals, whatever else the pass manages to do.
+            try:
+                import exercise_trades
+                exercise_trades.bind_position(
+                    position_id,
+                    instrument=str(raw.get("instrument", "") or raw.get("symbol", "")),
+                    direction=str(raw.get("direction", raw.get("side", ""))).strip().upper(),
+                    window_seconds=86400)
+            except Exception as bind_exc:
+                logging.warning("Exercise trade bind failed: %s", type(bind_exc).__name__)
             if position_id in managed:
                 # A position registered before this deployment bound nothing to it, so the
                 # journal row it belongs to still has no position id and could never be closed
