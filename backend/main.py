@@ -1382,12 +1382,24 @@ def _sync_demo_learning_history() -> dict[str, Any]:
     # The sync's own verdict, published rather than only logged: an empty deal store has two
     # causes (nothing to read, or a read that failed) and they look identical from outside.
     try:
+        ledger = demo_history_sync.status(client.account_id)
+        plan = ledger.get("sync_state") or {}
         auto_live.set_state(
             history_sync_status=str(result.get("status", ""))[:60],
             history_sync_pages=str(result.get("pages_read", 0))[:12],
             history_sync_items=str(result.get("items_scanned", 0))[:12],
-            history_sync_deals=str(demo_history_sync.status(client.account_id).get("deals_total", 0))[:12],
+            history_sync_deals=str(ledger.get("deals_stored", 0))[:12],
             history_sync_at=str(int(time.time())),
+            # The window the broker was actually asked about, and whether that window is the
+            # whole published range: "no deals" over a five-minute tail and "no deals" over the
+            # whole history are the same number and different problems.
+            history_sync_state=str(ledger.get("history_state", ""))[:40],
+            history_sync_window=(str(plan.get("window_start", ""))[:24] + ".."
+                                 + str(plan.get("window_end", ""))[:24])[:60],
+            history_sync_coverage=(str(plan.get("coverage_start", ""))[:24] + ".."
+                                   + str(plan.get("coverage_end", ""))[:24])[:60],
+            history_sync_items_total=str(plan.get("items_total", 0))[:12],
+            history_sync_complete=str(bool(ledger.get("api_allowed_window_complete")))[:6],
         )
     except Exception as exc:  # noqa: BLE001 - a status write must not fail the sync
         logging.warning("History sync status write failed: %s", type(exc).__name__)
