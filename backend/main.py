@@ -1372,13 +1372,30 @@ def _sync_demo_learning_history() -> dict[str, Any]:
     if str(account.get("account_id", "")) != str(client.account_id):
         raise ValueError("Exness Demo account identity did not match the saved profile")
     limits = client.read_limits()
-    result = demo_history_sync.sync(
-        account_id=client.account_id,
-        limits_response=limits,
-        read_page=client.read_deals,
-        ingest_closes=_ingest_demo_closed_deals,
-        max_pages=10,
-    )
+    # A sync that never returns leaves the last successful status in place, which reads as
+    # "nothing happened". The start and any failure are written so a slow or refused read is
+    # visible instead of looking like an idle account.
+    try:
+        auto_live.set_state(history_sync_status="running",
+                            history_sync_started=str(int(time.time())))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        result = demo_history_sync.sync(
+            account_id=client.account_id,
+            limits_response=limits,
+            read_page=client.read_deals,
+            ingest_closes=_ingest_demo_closed_deals,
+            max_pages=10,
+        )
+    except Exception as exc:
+        try:
+            auto_live.set_state(
+                history_sync_status=("error:" + type(exc).__name__ + ":" + str(exc))[:120],
+                history_sync_at=str(int(time.time())))
+        except Exception:  # noqa: BLE001
+            pass
+        raise
     # The sync's own verdict, published rather than only logged: an empty deal store has two
     # causes (nothing to read, or a read that failed) and they look identical from outside.
     try:
