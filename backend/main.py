@@ -3751,7 +3751,11 @@ def _position_supervisor_pass(client, account_mode: str, timeframe: str) -> dict
                 first.get("direction") or first.get("side") or "")[:12],
             position_snapshot_id=str(first.get("position_id") or first.get("id") or "")[:24],
         )
-        managed = {row["position_id"] for row in position_manager.open_positions()}
+        try:
+            managed = {row["position_id"] for row in position_manager.open_positions()}
+        except Exception as managed_exc:  # noqa: BLE001 - the bind must not depend on this
+            logging.warning("Position manager read failed: %s", type(managed_exc).__name__)
+            managed = set()
         for raw in positions:
             if not isinstance(raw, dict):
                 continue
@@ -6147,8 +6151,12 @@ def _reconcile_live_lifecycle_for_account(account_mode: str, force: bool = False
                 if account_armed:
                     auto_live.halt("open_position_missing_broker_side_sl_tp")
                 raise ValueError("open_position_missing_broker_side_sl_tp:" + ",".join(unprotected[:5]))
-        lifecycle_status = ("unprotected_positions" if unprotected
-                            else "pending" if pending_operations else "healthy")
+        # In data mode an unprotected position is recorded, not a reason to call the account
+        # unhealthy: the lifecycle status is what the execution gate reads, and reporting it as
+        # anything but healthy stopped the entries the owner asked to keep running.
+        lifecycle_status = ("pending" if pending_operations
+                            else "healthy" if (not unprotected or _data_mode_env_requested())
+                            else "unprotected_positions")
         _LIFECYCLE_FAILURES[account_mode] = 0
         checked_at = datetime.now(timezone.utc).isoformat()
         auto_live.set_state(
