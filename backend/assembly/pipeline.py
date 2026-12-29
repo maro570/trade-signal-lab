@@ -584,6 +584,15 @@ def _public_view(full: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _executed_geometry() -> dict:
+    """The stop and target multiples the order path places, read from its own module."""
+    try:
+        import auto_live
+        return {"stop_atr": float(auto_live.STOP_ATR), "target_atr": float(auto_live.TARGET_ATR)}
+    except Exception:
+        return {"stop_atr": None, "target_atr": None}
+
+
 def _cycle_diagnostics() -> dict[str, Any]:
     """What the last cycle actually did, in a form that can be read without a token.
 
@@ -652,7 +661,11 @@ def overview(public: bool = True) -> dict[str, Any]:
             "gate_names": ["daily_trend", "volatility_tail", "spread", "rollover",
                            "stop_distance_floor"],
             "stop_floor_k": entry_gates.stop_floor_k(),
-            "stop_atr_multiple": risk.STOP_ATR_MULTIPLE,
+            # What the order path actually places, not this layer's own constant: the payload
+            # published 2.0 ATR while every stop was placed at 1.5 ATR, which reads as a
+            # wider stop than the book ever had.
+            "stop_atr_multiple": _executed_geometry()["stop_atr"],
+            "target_atr_multiple": _executed_geometry()["target_atr"],
             "risk_percent": risk.RISK_PERCENT,
         },
         "diagnostics": _cycle_diagnostics(),
