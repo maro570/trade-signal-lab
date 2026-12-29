@@ -23,6 +23,10 @@ DEFAULTS = {"armed": "0", "account_mode": "demo", "instrument": "EURUSD", "timef
             # writes this key, and a key the state dict does not know raises on write, which
             # took the whole cycle down instead of counting a refusal.
             "candidates_without_cost_refused": "0",
+            # The veto override counter, for the same reason: data mode records a provider
+            # veto instead of enforcing it, and a key the state does not know would take the
+            # cycle down rather than count the override.
+            "candidates_veto_overridden": "0",
             "daily_loss_guard_status": "never_run", "daily_loss_guard_day": "",
             "daily_loss_guard_last_attempt_at": "", "daily_loss_guard_last_success_at": "",
             "daily_loss_guard_reason": "", "daily_loss_guard_detail": "{}",
