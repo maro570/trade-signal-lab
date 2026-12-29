@@ -489,6 +489,31 @@ def _data_mode_view() -> dict[str, Any]:
                 "error": type(exc).__name__}
     view: dict[str, Any] = {"enabled": enabled, "limits": limits,
                             "window_days": DATA_MODE_WINDOW_DAYS}
+    # What the book is doing right now, in the same non-secret terms the journal uses. Without
+    # it the screen says "no signals" and cannot say whether the sweep is stopped, waiting on
+    # a closed market, or rate-limited - which are three different problems with one symptom.
+    try:
+        import auto_live
+        state = auto_live.get_state("demo")
+        view["book"] = {
+            "armed": state.get("armed"),
+            "research_only": state.get("research_only"),
+            "require_trade_approval": state.get("require_trade_approval"),
+            "last_decision": state.get("last_decision"),
+            "last_reason": str(state.get("last_reason") or "")[:160],
+            "last_run_at": state.get("last_run_at"),
+            "orders_sent": state.get("orders_sent"),
+            "scan_processed": state.get("scan_processed"),
+            "scan_skipped": state.get("scan_skipped"),
+            "scan_no_signal": state.get("scan_no_signal"),
+            "scan_last_instrument": state.get("scan_last_instrument"),
+            "scan_last_timeframe": state.get("scan_last_timeframe"),
+            "market_data_cooldown_until": state.get("market_data_cooldown_until"),
+            "halted_reason": str(state.get("halted_reason") or "")[:120],
+            "position_value": state.get("position_value"),
+        }
+    except Exception as exc:  # noqa: BLE001 - the view must not fail the overview
+        view["book_error"] = type(exc).__name__ + ": " + str(exc)[:100]
     try:
         import signal_ledger
         view["performance"] = signal_ledger.performance(
