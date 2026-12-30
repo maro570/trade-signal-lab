@@ -139,8 +139,8 @@ accepted only by the read-only snapshot and sanitized-evidence upload routes; it
 not an admin token, API token, live-confirmation token, or broker credential.
 
 ```bash
-export TSL_PUBLIC_EDGE_URL="https://trade-signal-lab.maroahmed570.workers.dev"
-export TSL_PUBLIC_EDGE_ALLOWED_HOSTS="trade-signal-lab.maroahmed570.workers.dev"
+export TSL_PUBLIC_EDGE_URL="https://trade-signal-lab.gaugeworks.workers.dev"
+export TSL_PUBLIC_EDGE_ALLOWED_HOSTS="trade-signal-lab.gaugeworks.workers.dev"
 export TSL_RESEARCH_SNAPSHOT_API_URL="$TSL_PUBLIC_EDGE_URL/ai/supervisor/research-snapshot"
 export TSL_RESEARCH_EVIDENCE_API_URL="$TSL_PUBLIC_EDGE_URL/ai/supervisor/research-evidence"
 export TSL_RESEARCH_WORKER_TOKEN="A_SEPARATE_RANDOM_32_TO_128_CHARACTER_SECRET"
