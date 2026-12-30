@@ -161,13 +161,23 @@ def record_open(candidate: dict, prepared: dict, ack: dict, *, spread_pct: Any =
 def bind_position(position_id: str, *, instrument: str, direction: str,
                   now: float | None = None, window_seconds: int = 900,
                   path: Path | None = None) -> str | None:
-    """Attach the broker's position id to the most recent matching unbound order."""
+    """Attach the broker's position id to the most recent matching unbound order.
+
+    A position id is claimed once and never again. The pass that binds runs on every cycle for
+    every open position, so without this check each cycle handed the same position another
+    unbound ticket of the same instrument and side: 398 tickets ended up pointing at 146 broker
+    positions, and every ticket-based statistic counted one trade two or three times.
+    """
     pid = str(position_id or "").strip()
     if not pid:
         return None
     moment = float(now if now is not None else time.time())
     db = _connect(path)
     try:
+        claimed = db.execute(
+            "SELECT 1 FROM exercise_trades WHERE position_id = ? LIMIT 1", (pid,)).fetchone()
+        if claimed:
+            return None
         row = db.execute(
             "SELECT client_request_id FROM exercise_trades WHERE position_id IS NULL"
             " AND status = 'open' AND instrument = ? AND direction = ?"
@@ -334,6 +344,11 @@ def close_from_deal(position_id: str, *, instrument: str, closing_side: str,
     moment = int(closed_at or time.time())
     db = _connect(path)
     try:
+        # A position this journal already holds is not a second trade. Binding it again is how
+        # one broker close became two closed tickets with two R results.
+        if db.execute("SELECT 1 FROM exercise_trades WHERE position_id = ? LIMIT 1",
+                      (pid,)).fetchone():
+            return None
         row = db.execute(
             "SELECT client_request_id FROM exercise_trades WHERE status = 'open'"
             " AND (position_id IS NULL OR position_id = '')"
