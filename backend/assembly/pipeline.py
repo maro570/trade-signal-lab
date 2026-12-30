@@ -591,6 +591,15 @@ def _data_mode_view() -> dict[str, Any]:
         }
     except Exception as exc:  # noqa: BLE001 - a diagnostic must not fail the overview
         view["broker_closes_error"] = type(exc).__name__ + ": " + str(exc)[:120]
+    # What each instrument costs in R, worst first: the spread is fixed per instrument and the
+    # stop is what turns it into a fraction of the risk, so the ranking decides which slots are
+    # worth sweeping at all.
+    try:
+        import signal_ledger
+        view["cost_by_instrument"] = signal_ledger.cost_by_instrument(
+            since=time.time() - DATA_MODE_WINDOW_DAYS * 86400)
+    except Exception as exc:  # noqa: BLE001
+        view["cost_by_instrument_error"] = type(exc).__name__ + ": " + str(exc)[:120]
     try:
         import exercise_trades
         view["trades_all_time"] = exercise_trades.summary()
