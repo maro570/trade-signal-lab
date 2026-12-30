@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS exercise_trades (
 # Columns added after the table shipped. The journal on the host is the one that matters, so
 # an existing database has to gain them rather than fail every insert.
 _ADDED_COLUMNS = (
+    ("notional", "REAL"),
     ("engine_id", "TEXT"),
     ("engine_return_pct", "REAL"),
     ("market_regime", "TEXT"),
@@ -134,14 +135,15 @@ def record_open(candidate: dict, prepared: dict, ack: dict, *, spread_pct: Any =
         db.execute(
             "INSERT OR IGNORE INTO exercise_trades (client_request_id, candidate_id, account_mode,"
             " instrument, timeframe, direction, opened_at, entry_price, stop_loss, take_profit,"
-            " volume, spread_pct, cost_pct, cost_per_r, operation_id, idea_key, status,"
+            " volume, notional, spread_pct, cost_pct, cost_per_r, operation_id, idea_key, status,"
             " engine_id, engine_return_pct, market_regime, strategy_votes, data_mode)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'open',?,?,?,?,?)",
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'open',?,?,?,?,?)",
             (request_id, str(candidate.get("candidate_id", "")), str(candidate.get("account_mode", "")),
              str(candidate.get("instrument", "")).upper(), str(candidate.get("timeframe", "")),
              str(candidate.get("direction", "")).lower(), moment,
              _number(prepared.get("entry")), _number(prepared.get("stop_loss")),
              _number(prepared.get("take_profit")), _number(prepared.get("volume")),
+             _number(prepared.get("notional")),
              _number(spread_pct), _number(spread_pct), _number(cost_per_r),
              str((ack or {}).get("operation_id", "")),
              idea_key(candidate.get("instrument", ""), candidate.get("direction", ""), moment),
@@ -209,7 +211,8 @@ def closed_samples(limit: int = 5, path: Path | None = None) -> list[dict[str, A
     try:
         rows = db.execute(
             "SELECT instrument, direction, entry_price, stop_loss, exit_price, result_r,"
-            " cost_r, net_result_r, position_id, close_reason, opened_at, closed_at"
+            " cost_r, net_result_r, position_id, close_reason, opened_at, closed_at,"
+            " volume, notional, spread_pct, cost_pct, take_profit, engine_id"
             " FROM exercise_trades WHERE status = 'closed'"
             " ORDER BY closed_at DESC LIMIT ?", (max(1, int(limit)),)).fetchall()
     finally:
@@ -218,7 +221,44 @@ def closed_samples(limit: int = 5, path: Path | None = None) -> list[dict[str, A
              "entry": row[2], "stop": row[3], "exit": row[4], "result_r": row[5],
              "cost_r": row[6], "net_result_r": row[7],
              "position_id": str(row[8] or ""), "reason": str(row[9] or ""),
-             "opened_at": row[10], "closed_at": row[11]} for row in rows]
+             "opened_at": row[10], "closed_at": row[11],
+             "volume": row[12], "notional": row[13],
+             "spread_pct": row[14], "cost_pct": row[15],
+             "take_profit": row[16], "engine_id": str(row[17] or "")} for row in rows]
+
+
+def open_risk(path: Path | None = None) -> dict[str, Any]:
+    """What the open tickets would lose if every one of them hit its stop, in account currency.
+
+    Risk per ticket is the notional it was sized at times the stop distance over the entry, so
+    it is the money at stake rather than a count of positions: the same 0.5% is not what a
+    hundred-dollar FX ticket and a minimum-lot metal ticket actually put on the line. A ticket
+    opened before the notional was journalled cannot be priced and is counted, not assumed.
+    """
+    db = _connect(path)
+    try:
+        rows = db.execute(
+            "SELECT instrument, entry_price, stop_loss, notional FROM exercise_trades"
+            " WHERE status = 'open'").fetchall()
+    finally:
+        db.close()
+    total = 0.0
+    priced = 0
+    unpriced = 0
+    by_instrument: dict[str, float] = {}
+    for instrument, entry, stop, notional in rows:
+        entry_v, stop_v, notional_v = _number(entry), _number(stop), _number(notional)
+        if not entry_v or not stop_v or not notional_v or entry_v == 0:
+            unpriced += 1
+            continue
+        risk = abs(entry_v - stop_v) / entry_v * notional_v
+        total += risk
+        priced += 1
+        key = str(instrument or "")
+        by_instrument[key] = round(by_instrument.get(key, 0.0) + risk, 2)
+    return {"open_tickets": len(rows), "priced": priced, "unpriced": unpriced,
+            "risk_total": round(total, 2),
+            "by_instrument": dict(sorted(by_instrument.items(), key=lambda kv: -kv[1])[:15])}
 
 
 def binding_report(path: Path | None = None) -> dict[str, Any]:
