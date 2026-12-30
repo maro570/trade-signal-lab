@@ -3786,11 +3786,29 @@ def _position_supervisor_pass(client, account_mode: str, timeframe: str) -> dict
             # closed from the broker's deals, whatever else the pass manages to do.
             try:
                 import exercise_trades
-                exercise_trades.bind_position(
+                bound_to = exercise_trades.bind_position(
                     position_id,
                     instrument=str(raw.get("instrument", "") or raw.get("symbol", "")),
                     direction=str(raw.get("direction", raw.get("side", ""))).strip().upper(),
                     window_seconds=86400)
+                if not bound_to and not exercise_trades.has_position(position_id):
+                    # The account holds a position the journal has no ticket for: the order was
+                    # never journalled, so its close could never be matched to anything. The
+                    # snapshot is the only record of it, and a ticket written from the snapshot
+                    # is better than money with no record at all.
+                    adopted = exercise_trades.adopt_position(
+                        position_id,
+                        instrument=str(raw.get("instrument", "") or raw.get("symbol", "")),
+                        direction=str(raw.get("direction", raw.get("side", ""))).strip().lower(),
+                        entry=raw.get("open_price", raw.get("price")),
+                        stop_loss=raw.get("stop_loss_price", raw.get("stop_loss")),
+                        take_profit=raw.get("take_profit_price", raw.get("take_profit")),
+                        volume=raw.get("volume", raw.get("initial_volume")),
+                        opened_at=raw.get("create_time"))
+                    if adopted:
+                        logging.warning(
+                            "Journal adopted broker position %s (%s) that had no ticket",
+                            position_id, str(raw.get("instrument", "") or raw.get("symbol", "")))
             except Exception as bind_exc:
                 logging.warning("Exercise trade bind failed: %s", type(bind_exc).__name__)
             if position_id in managed:
