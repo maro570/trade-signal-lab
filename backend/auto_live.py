@@ -218,8 +218,8 @@ def atr(candles: list[dict[str, float]], period: int = 14) -> float:
 
 # The geometry the order path places, published from here so the payload and the orders
 # cannot drift apart: a 1.5 ATR stop and a 1.0R target.
-STOP_ATR = 1.5
-TARGET_ATR = 1.5
+STOP_ATR = 3.0
+TARGET_ATR = 3.0
 
 
 def compute_levels(direction: str, candles: list[dict[str, float]], digits: int,
