@@ -107,6 +107,12 @@ def deal_rows(mode: str, *, limit: int = 50, data_dir: Path | None = None) -> li
             except (TypeError, ValueError):
                 payload = {}
             payload = _deal_of(payload)
+            # Only a closing deal closes a position. An opening deal reports profit as zero,
+            # which passed the "has a profit" test and was read as a close at the entry price:
+            # that is why four of five sampled closes showed a price move in R and no money.
+            deal_type = str(payload.get("type", "") or "").strip().lower()
+            if deal_type and deal_type != "close":
+                continue
             symbol = str(_first(payload, ("symbol", "instrument")) or "").upper()
             raw_profit = _first(payload, ("profit", "close_profit", "realized_profit",
                                           "net_profit", "gross_profit"))
