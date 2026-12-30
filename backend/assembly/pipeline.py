@@ -21,6 +21,7 @@ from __future__ import annotations
 import math
 import os
 import random
+import shutil
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -471,6 +472,100 @@ def _public_meta(meta: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_RESOURCE_CACHE: dict[str, Any] = {"at": 0.0, "value": {}}
+
+
+def _dir_size(path: str) -> int:
+    total = 0
+    for root, _dirs, files in os.walk(path):
+        for name in files:
+            try:
+                total += os.path.getsize(os.path.join(root, name))
+            except OSError:
+                continue
+    return total
+
+
+def _resource_view() -> dict[str, Any]:
+    """What the container is actually using, read from inside it.
+
+    The hosting panel shows the allocation, not the consumption: its usage fields carry no
+    readings at all. That left "the server is full" as a claim nobody could check from the
+    app's own numbers, so the app reads /proc and the data directory itself. Cached for two
+    minutes because the page is opened on a phone and walking a multi-gigabyte data directory
+    on every request would be the thing that makes the container slow.
+    """
+    now = time.time()
+    if now - float(_RESOURCE_CACHE.get("at") or 0) < 120 and _RESOURCE_CACHE.get("value"):
+        return dict(_RESOURCE_CACHE["value"])
+    out: dict[str, Any] = {}
+    try:
+        mem: dict[str, int] = {}
+        with open("/proc/meminfo") as handle:
+            for line in handle:
+                key, _, rest = line.partition(":")
+                parts = rest.strip().split()
+                if parts and parts[0].isdigit():
+                    mem[key] = int(parts[0])
+        out["mem_total_mb"] = round(mem.get("MemTotal", 0) / 1024)
+        out["mem_available_mb"] = round(mem.get("MemAvailable", 0) / 1024)
+        out["swap_total_mb"] = round(mem.get("SwapTotal", 0) / 1024)
+    except Exception as exc:  # noqa: BLE001 - a reading must not fail the payload
+        out["mem_error"] = type(exc).__name__
+    try:
+        root = "/app" if os.path.isdir("/app") else "/"
+        usage = shutil.disk_usage(root)
+        out["disk_root"] = root
+        out["disk_total_gb"] = round(usage.total / 2**30, 2)
+        out["disk_used_gb"] = round(usage.used / 2**30, 2)
+        out["disk_free_gb"] = round(usage.free / 2**30, 2)
+    except Exception as exc:  # noqa: BLE001
+        out["disk_error"] = type(exc).__name__
+    try:
+        processes = []
+        for entry in os.listdir("/proc"):
+            if not entry.isdigit():
+                continue
+            try:
+                with open(f"/proc/{entry}/status") as handle:
+                    status = handle.read()
+            except OSError:
+                continue
+            name, rss = "", 0
+            for line in status.splitlines():
+                if line.startswith("VmRSS:"):
+                    rss = int(line.split()[1])
+                elif line.startswith("Name:"):
+                    name = line.split(":", 1)[1].strip()
+            if rss:
+                processes.append({"pid": int(entry), "name": name[:40],
+                                  "rss_mb": round(rss / 1024, 1)})
+        processes.sort(key=lambda row: -row["rss_mb"])
+        out["top_rss"] = processes[:5]
+        out["rss_total_mb"] = round(sum(row["rss_mb"] for row in processes))
+    except Exception as exc:  # noqa: BLE001
+        out["proc_error"] = type(exc).__name__
+    try:
+        base = os.getenv("TSL_DATA_DIR", "/app/data")
+        out["data_dir"] = base
+        sizes: dict[str, float] = {}
+        for entry in os.listdir(base):
+            path = os.path.join(base, entry)
+            try:
+                size = _dir_size(path) if os.path.isdir(path) else os.path.getsize(path)
+            except OSError:
+                continue
+            sizes[entry] = round(size / 2**20, 1)
+        out["data_dir_mb"] = dict(sorted(sizes.items(), key=lambda kv: -kv[1])[:20])
+        out["data_dir_total_mb"] = round(sum(sizes.values()))
+    except Exception as exc:  # noqa: BLE001
+        out["data_error"] = type(exc).__name__
+    out["at"] = _now()
+    _RESOURCE_CACHE["at"] = now
+    _RESOURCE_CACHE["value"] = dict(out)
+    return out
+
+
 def _data_mode_view() -> dict[str, Any]:
     """The demo sample's own numbers: what each source said, and what it was worth.
 
@@ -510,6 +605,8 @@ def _data_mode_view() -> dict[str, Any]:
             "scan_last_timeframe": state.get("scan_last_timeframe"),
             "market_data_cooldown_until": state.get("market_data_cooldown_until"),
             "halted_reason": str(state.get("halted_reason") or "")[:120],
+            "engines_enabled": os.getenv("TSL_DEMO_ENGINES_ENABLED", "true").strip().lower()
+            in {"1", "true", "yes", "on"},
             "position_value": state.get("position_value"),
             "unprotected_positions": state.get("unprotected_positions_count"),
             # Why a broker close cannot be recorded, in the broker's own terms: what the
@@ -690,6 +787,7 @@ def _public_view(full: dict[str, Any]) -> dict[str, Any]:
             "cost_basis": last.get("cost_basis"), "risk_allowed": last.get("risk_allowed"),
             "risk_blocked": last.get("risk_blocked"), "data_source": last.get("data_source")},
         "diagnostics": full.get("diagnostics"),
+        "resources": full.get("resources"),
         "data_mode": full.get("data_mode"),
         "honest": full.get("honest"),
     }
@@ -795,6 +893,7 @@ def overview(public: bool = True) -> dict[str, Any]:
         "journal": journal_state,
         "last_decision": last_decision[0] if last_decision else None,
         "data_mode": _data_mode_view(),
+        "resources": _resource_view(),
         "honest": HONEST_LINE,
     }
     return _public_view(full) if public else full
