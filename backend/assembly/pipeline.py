@@ -566,6 +566,7 @@ def _data_mode_view() -> dict[str, Any]:
         import account_closes
         import exercise_trades
         journal = exercise_trades.binding_report()
+        own_ids = exercise_trades.bound_position_ids()
         deals = account_closes.deal_rows("demo", limit=400)
         view["broker_closes"] = {
             "journal_tickets": journal.get("tickets"),
@@ -584,8 +585,21 @@ def _data_mode_view() -> dict[str, Any]:
                 dict(sample, deal_profit=next(
                     (row.get("profit") for row in deals
                      if str(row.get("position_id") or "") == sample.get("position_id")), None))
-                for sample in exercise_trades.closed_samples(limit=5)
+                for sample in exercise_trades.closed_samples(limit=200)
             ],
+            # Every closed deal the broker reports, so the money can be measured per trade and
+            # split by when it closed rather than by differencing two running totals: a total
+            # also moves when an older deal is matched later, and that is not a new close.
+            "recent_deals": [
+                {"closed_at": row.get("closed_at"), "symbol": row.get("symbol"),
+                 "profit": row.get("profit"),
+                 "position_id": str(row.get("position_id") or ""),
+                 "matched": str(row.get("position_id") or "") in own_ids}
+                for row in deals[:200]
+            ],
+            # The book's real risk, in money: the sum over open tickets of what each would
+            # lose at its own stop. The count of positions says nothing about the exposure.
+            "open_risk": exercise_trades.open_risk(),
             "broker_profit_total": auto_live.get_state("demo").get("broker_closed_profit_total"),
             "broker_profit_deals": auto_live.get_state("demo").get("broker_closed_profit_count"),
         }
