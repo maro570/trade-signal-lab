@@ -798,3 +798,7 @@ def overview(public: bool = True) -> dict[str, Any]:
         "honest": HONEST_LINE,
     }
     return _public_view(full) if public else full
+
+# The binding report and the per-symbol split ride beside the money on purpose: the project
+# figure covers only the deals a ticket could be matched to, and a reader has to be able to
+# see how much of the account that is.
