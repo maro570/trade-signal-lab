@@ -182,6 +182,22 @@ def bind_position(position_id: str, *, instrument: str, direction: str,
         db.close()
 
 
+def bound_position_ids(path: Path | None = None) -> set[str]:
+    """Every broker position id this journal has ever claimed.
+
+    It is what separates the project's own realized money from the account's: a deal whose
+    position id is in this set belongs to a ticket the project opened.
+    """
+    db = _connect(path)
+    try:
+        rows = db.execute(
+            "SELECT position_id FROM exercise_trades"
+            " WHERE position_id IS NOT NULL AND position_id != ''").fetchall()
+    finally:
+        db.close()
+    return {str(row[0]).strip() for row in rows if str(row[0] or "").strip()}
+
+
 def binding_report(path: Path | None = None) -> dict[str, Any]:
     """How many tickets carry the broker's position id, which a broker close needs to match.
 
