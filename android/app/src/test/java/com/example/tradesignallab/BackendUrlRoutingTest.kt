@@ -15,10 +15,10 @@ class BackendUrlRoutingTest {
     @Test
     fun configuredEdgeReplacesTheKnownBlitzOrigin() {
         assertEquals(
-            "https://trade-signal-lab.maroahmed570.workers.dev",
+            "https://trade-signal-lab.gaugeworks.workers.dev",
             TradeApiClient.resolveBackendBaseUrl(
                 "https://bakar.prod.page",
-                "https://trade-signal-lab.maroahmed570.workers.dev",
+                "https://trade-signal-lab.gaugeworks.workers.dev",
             ),
         )
     }
@@ -29,7 +29,7 @@ class BackendUrlRoutingTest {
             "https://custom.example.test",
             TradeApiClient.resolveBackendBaseUrl(
                 "https://custom.example.test",
-                "https://trade-signal-lab.maroahmed570.workers.dev",
+                "https://trade-signal-lab.gaugeworks.workers.dev",
             ),
         )
     }
@@ -42,10 +42,10 @@ class BackendUrlRoutingTest {
     @Test
     fun blankSavedUrlUsesTheConfiguredEdge() {
         assertEquals(
-            "https://trade-signal-lab.maroahmed570.workers.dev",
+            "https://trade-signal-lab.gaugeworks.workers.dev",
             TradeApiClient.resolveBackendBaseUrl(
                 "",
-                "https://trade-signal-lab.maroahmed570.workers.dev",
+                "https://trade-signal-lab.gaugeworks.workers.dev",
             ),
         )
     }
