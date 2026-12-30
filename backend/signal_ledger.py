@@ -36,8 +36,8 @@ from typing import Any, Iterable
 # used to be 2.0 ATR (1.33R); the cost study of 24 December (47k trades) measured the
 # average move the market actually delivers at 0.96R, so a 1.33R target was asking for more
 # than the market gives and the winners were being scored as losses by geometry alone.
-STOP_ATR = 1.5
-TARGET_ATR = 1.5
+STOP_ATR = 3.0
+TARGET_ATR = 3.0
 HORIZON_BARS = 3
 
 ENGINE = "engine"
@@ -396,6 +396,40 @@ def trade_attribution(path: Path | None = None) -> dict[str, Any]:
     """Closed demo trades grouped by the engine that produced them."""
     from exercise_trades import attribution
     return attribution(path=path)
+
+
+def cost_by_instrument(*, since: float | None = None,
+                       path: Path | None = None) -> list[dict[str, Any]]:
+    """What each instrument's cost is worth in R, ranked worst first.
+
+    The cost of a trade in R is the spread divided by the stop distance, so the same spread
+    costs a tight-stop instrument several times what it costs a wide one. This ranks the
+    recorded slots by that ratio so the expensive ones can be left out of the sweep instead of
+    being paid for on every trade.
+    """
+    db = _connect(path)
+    try:
+        query = ("SELECT instrument, COUNT(*), AVG(cost_per_r), AVG(atr), AVG(risk_price)"
+                 + (" FROM signals WHERE cost_per_r IS NOT NULL AND at >= ?"
+                    if since is not None else " FROM signals WHERE cost_per_r IS NOT NULL")
+                 + " GROUP BY instrument")
+        params = (int(since),) if since is not None else ()
+        rows = db.execute(query, params).fetchall()
+    finally:
+        db.close()
+    out = []
+    for instrument, count, cost_r, atr, risk in rows:
+        mean_cost = float(cost_r or 0.0)
+        out.append({
+            "instrument": str(instrument),
+            "signals": int(count),
+            "mean_cost_r": round(mean_cost, 4),
+            # spread as a fraction of ATR: cost_per_r x (risk / atr), which is the stop multiple
+            "spread_atr_ratio": round(mean_cost * (float(risk) / float(atr)), 4)
+            if atr and risk else None,
+        })
+    out.sort(key=lambda row: (row["spread_atr_ratio"] is None, -(row["spread_atr_ratio"] or 0)))
+    return out
 
 
 def performance(*, since: float | None = None, path: Path | None = None,
