@@ -27,8 +27,8 @@
 
 عنوان Cloudflare Worker المنشور:
 
-- `https://trade-signal-lab.maroahmed570.workers.dev`
-- MCP: `https://trade-signal-lab.maroahmed570.workers.dev/blitz-mcp` أو `/mcp`
+- `https://trade-signal-lab.gaugeworks.workers.dev`
+- MCP: `https://trade-signal-lab.gaugeworks.workers.dev/blitz-mcp` أو `/mcp`
 
 بعد نشر Worker والتحقق من `/__tsl/edge-health`، يستخدم Android عنوان Worker فقط. لا تغيّر `TSL_PUBLIC_EDGE_URL` في التطبيق قبل نجاح الفحص. أصل Blitz (`https://bakar.prod.page`) وقائمة السماح `bakar.prod.page` يظلان إعدادين في بيئة Worker على الخادم، ولا يوضعان في التطبيق. ويستخدم Backend `TSL_PUBLIC_EDGE_URL` و`TSL_PUBLIC_EDGE_ALLOWED_HOSTS` لفحص الحافة بشكل صادق.
 
@@ -36,8 +36,8 @@
 
 العنوانان يشيران إلى نفس قائمة الأدوات المحدودة:
 
-- `https://trade-signal-lab.maroahmed570.workers.dev/blitz-mcp`
-- `https://trade-signal-lab.maroahmed570.workers.dev/mcp`
+- `https://trade-signal-lab.gaugeworks.workers.dev/blitz-mcp`
+- `https://trade-signal-lab.gaugeworks.workers.dev/mcp`
 
 المصادقة Bearer Token باستخدام قيمة `TSL_CONTROL_TOKEN`.
 
