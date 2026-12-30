@@ -5,7 +5,7 @@ This is the half that turns "the upload succeeded" into "the backup is a backup"
 to the Worker with the same token the app pushes with, and it writes only into the
 directory it is given, so a restore test can never touch the live data folder.
 
-    TSL_BACKUP_PUSH_URL=https://trade-signal-lab.maroahmed570.workers.dev/__tsl/backup \\
+    TSL_BACKUP_PUSH_URL=https://trade-signal-lab.gaugeworks.workers.dev/__tsl/backup \\
     TSL_BACKUP_PUSH_TOKEN=... python3 scripts/restore_journal_backup.py --into /tmp/restore
 
 Prints the counts it restored next to the counts the payload claimed, and exits non-zero if
