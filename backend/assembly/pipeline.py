@@ -557,6 +557,8 @@ def _data_mode_view() -> dict[str, Any]:
             since=time.time() - DATA_MODE_WINDOW_DAYS * 86400)
     except Exception as exc:  # noqa: BLE001
         view["performance_error"] = type(exc).__name__ + ": " + str(exc)[:120]
+    # Published for the R-against-money check: the last five closed tickets carry the entry,
+    # the stop and the exit R is computed from, next to what the broker actually paid.
     # Whether a broker close can be matched at all: a ticket without the broker's position id
     # has nothing to match a deal to, and a deal without one cannot be placed either. Counted
     # rather than assumed, because "zero closed" has two very different causes.
