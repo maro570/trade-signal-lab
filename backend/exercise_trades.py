@@ -194,6 +194,52 @@ def bind_position(position_id: str, *, instrument: str, direction: str,
         db.close()
 
 
+def has_position(position_id: str, path: Path | None = None) -> bool:
+    """Whether any ticket already carries this broker position id."""
+    pid = str(position_id or "").strip()
+    if not pid:
+        return False
+    db = _connect(path)
+    try:
+        return db.execute("SELECT 1 FROM exercise_trades WHERE position_id = ? LIMIT 1",
+                          (pid,)).fetchone() is not None
+    finally:
+        db.close()
+
+
+def adopt_position(position_id: str, *, instrument: str, direction: str,
+                   entry: Any = None, stop_loss: Any = None, take_profit: Any = None,
+                   volume: Any = None, opened_at: Any = None,
+                   path: Path | None = None) -> bool:
+    """Write a ticket for a broker position this journal never recorded.
+
+    A position the account holds and the journal does not know is money with no record: it
+    closes with no deal matched to it, so the project's own figure leaves it out and every
+    statistic built on tickets ignores it. The row is marked `adopted` so a ticket written
+    after the fact is never mistaken for one written at submission, and a missing stop is left
+    missing rather than invented - the money still counts, the R does not pretend.
+    """
+    pid = str(position_id or "").strip()
+    if not pid or has_position(pid, path=path):
+        return False
+    moment = int(opened_at or time.time())
+    db = _connect(path)
+    try:
+        db.execute(
+            "INSERT OR IGNORE INTO exercise_trades (client_request_id, candidate_id, account_mode,"
+            " instrument, timeframe, direction, opened_at, entry_price, stop_loss, take_profit,"
+            " volume, position_id, idea_key, status, data_mode)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'open','adopted')",
+            (f"adopted-{pid}", "adopted", "demo", str(instrument or "").upper(), "",
+             str(direction or "").lower(), moment, _number(entry), _number(stop_loss),
+             _number(take_profit), _number(volume), pid,
+             idea_key(instrument, direction, moment)))
+        db.commit()
+        return True
+    finally:
+        db.close()
+
+
 def bound_position_ids(path: Path | None = None) -> set[str]:
     """Every broker position id this journal has ever claimed.
 
