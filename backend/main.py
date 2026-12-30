@@ -5351,6 +5351,10 @@ def _record_broker_closes(account_mode: str) -> dict:
     except Exception as exc:  # noqa: BLE001
         return {"recorded": 0, "reason": "deals_" + type(exc).__name__}
     recorded, seen = 0, set()
+    # The money the project's own tickets actually made, as opposed to every deal on the
+    # account: only deals that closed a journal ticket count here.
+    project_profit = 0.0
+    project_profit_deals = 0
     # The broker's own money on the deals it reports, published beside the count: R says how
     # the book performed, this says what the account actually gained or lost.
     profit_total = 0.0
@@ -5395,6 +5399,16 @@ def _record_broker_closes(account_mode: str) -> dict:
                 logging.warning("Deal-based close failed: %s", type(exc).__name__)
         if done:
             recorded += 1
+            try:
+                project_profit += float(deal.get("profit") or 0.0)
+                project_profit_deals += 1
+            except (TypeError, ValueError):
+                pass
+    try:
+        auto_live.set_state(project_profit_total=f"{project_profit:.2f}",
+                            project_profit_deals=str(project_profit_deals))
+    except Exception as exc:  # noqa: BLE001
+        logging.warning("Project profit write failed: %s", type(exc).__name__)
     if recorded:
         logging.warning("DATA MODE: recorded %d broker closes into the journal", recorded)
     return {"recorded": recorded, "deals": len(deals)}
