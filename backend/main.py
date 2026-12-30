@@ -6183,14 +6183,16 @@ def _reconcile_live_lifecycle_for_account(account_mode: str, force: bool = False
                     unprotected.append(position_id)
             except (TypeError, ValueError, OverflowError):
                 unprotected.append(position_id)
+        # Written on every pass, the empty case included. A count that is only written when a
+        # position is found never returns to zero, so the number on the screen becomes "the
+        # last time one was seen" rather than what is open now.
+        try:
+            auto_live.set_state(
+                unprotected_positions=",".join(str(pid) for pid in unprotected[:5])[:120],
+                unprotected_positions_count=str(len(unprotected)))
+        except Exception:  # noqa: BLE001
+            pass
         if unprotected:
-            # Counted and named first, so the record exists whatever happens next.
-            try:
-                auto_live.set_state(
-                    unprotected_positions=",".join(str(pid) for pid in unprotected[:5])[:120],
-                    unprotected_positions_count=str(len(unprotected)))
-            except Exception:  # noqa: BLE001
-                pass
             if _data_mode_env_requested():
                 # Owner decision, 29 Dec: nothing stops the demo book. A position the broker
                 # shows without linked protection is recorded on every pass and reported, but

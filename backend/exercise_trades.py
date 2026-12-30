@@ -290,11 +290,27 @@ def binding_report(path: Path | None = None) -> dict[str, Any]:
                       "opened_at": int(row[2] or 0)}
     except Exception:  # noqa: BLE001 - a sample must not fail the counts
         sample = {}
+    bound_ids = {str(row[1]).strip() for row in rows if str(row[1] or "").strip()}
+    try:
+        db = _connect(path)
+        try:
+            oldest = db.execute(
+                "SELECT MIN(opened_at) FROM exercise_trades").fetchone()
+        finally:
+            db.close()
+        oldest_at = int(oldest[0]) if oldest and oldest[0] else None
+    except Exception:  # noqa: BLE001 - a diagnostic must not fail the counts
+        oldest_at = None
     return {
         "tickets": len(rows),
         "open": len(opened),
+        # Tickets and the broker positions behind them are not the same count: two tickets can
+        # carry one position id, and a position can close with no ticket at all. Both numbers
+        # travel together so the difference is visible instead of inferred.
         "bound": sum(1 for row in rows if str(row[1] or "").strip()),
+        "unique_bound": len(bound_ids),
         "open_bound": sum(1 for row in opened if str(row[1] or "").strip()),
+        "oldest_opened_at": oldest_at,
         "sample_open": sample,
     }
 
