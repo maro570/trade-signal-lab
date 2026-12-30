@@ -568,7 +568,24 @@ def _data_mode_view() -> dict[str, Any]:
         journal = exercise_trades.binding_report()
         own_ids = exercise_trades.bound_position_ids()
         deals = account_closes.deal_rows("demo", limit=400)
+        by_symbol: dict[str, dict] = {}
+        for row in deals:
+            key = str(row.get("symbol") or "")
+            slot = by_symbol.setdefault(key, {"deals": 0, "matched": 0, "profit": 0.0,
+                                              "matched_profit": 0.0})
+            slot["deals"] += 1
+            try:
+                profit = float(row.get("profit") or 0.0)
+            except (TypeError, ValueError):
+                profit = 0.0
+            slot["profit"] = round(slot["profit"] + profit, 2)
+            if str(row.get("position_id") or "") in own_ids:
+                slot["matched"] += 1
+                slot["matched_profit"] = round(slot["matched_profit"] + profit, 2)
         view["broker_closes"] = {
+            "binding": journal,
+            "deals_by_symbol": dict(sorted(by_symbol.items(),
+                                           key=lambda kv: kv[1]["deals"], reverse=True)[:25]),
             "journal_tickets": journal.get("tickets"),
             "journal_open": journal.get("open"),
             "journal_open_bound": journal.get("open_bound"),
