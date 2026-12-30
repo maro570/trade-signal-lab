@@ -3210,6 +3210,11 @@ def _is_metal_symbol(symbol: str) -> bool:
     return base.startswith(METAL_SYMBOL_PREFIXES)
 
 
+def _engines_enabled() -> bool:
+    """Whether the engine inference may run at all. Off is the owner's switch, not a limit."""
+    return os.getenv("TSL_DEMO_ENGINES_ENABLED", "true").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def _auto_scan_universe(client, account_mode: str) -> list[str]:
     """Return the instruments this deployment scans, in the configured scope.
 
@@ -4742,6 +4747,14 @@ def _auto_live_cycle_for_active_account() -> dict:
         except ValueError as exc:
             return done("WAIT", "market_regime_unavailable:" + str(exc)[:80],
                         candle_ts, advance=bool(scan_context))
+        if not _engines_enabled():
+            # Owner's decision, 2026-12-30 17:13: the engines and the strategies stop. The book
+            # stays armed and every open position keeps its broker-side stop and target; what
+            # stops is the engine inference that produced the entries, which is also the part
+            # that holds a gigabyte of RAM. The slot advances so the sweep does not stall on it.
+            if scan_context:
+                advance_scan(candle_ts)
+            return done("WAIT", "engines_disabled_by_owner", candle_ts, worked=True)
         try:
             engine_report = run_engine_pass(candles[-512:], timeframe, instrument)
         except (RuntimeError, ValueError) as exc:
