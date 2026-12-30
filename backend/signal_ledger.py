@@ -407,7 +407,7 @@ def cost_by_instrument(*, since: float | None = None,
     recorded slots by that ratio so the expensive ones can be left out of the sweep instead of
     being paid for on every trade.
     """
-    db = _connect(path)
+    db = connect(path)
     try:
         query = ("SELECT instrument, COUNT(*), AVG(cost_per_r), AVG(atr), AVG(risk_price)"
                  + (" FROM signals WHERE cost_per_r IS NOT NULL AND at >= ?"
