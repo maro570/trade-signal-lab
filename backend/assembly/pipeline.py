@@ -576,6 +576,14 @@ def _data_mode_view() -> dict[str, Any]:
             # The project's own realized money: only deals that closed one of its tickets.
             "project_profit_total": auto_live.get_state("demo").get("project_profit_total"),
             "project_profit_deals": auto_live.get_state("demo").get("project_profit_deals"),
+            # R against money, ticket by ticket: the entry the journal assumed, the exit the
+            # broker reported, the R that came out, and what the deal actually paid.
+            "closed_samples": [
+                dict(sample, deal_profit=next(
+                    (row.get("profit") for row in deals
+                     if str(row.get("position_id") or "") == sample.get("position_id")), None))
+                for sample in exercise_trades.closed_samples(limit=5)
+            ],
             "broker_profit_total": auto_live.get_state("demo").get("broker_closed_profit_total"),
             "broker_profit_deals": auto_live.get_state("demo").get("broker_closed_profit_count"),
         }
