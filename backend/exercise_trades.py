@@ -198,6 +198,29 @@ def bound_position_ids(path: Path | None = None) -> set[str]:
     return {str(row[0]).strip() for row in rows if str(row[0] or "").strip()}
 
 
+def closed_samples(limit: int = 5, path: Path | None = None) -> list[dict[str, Any]]:
+    """The most recent closed tickets, with the numbers R is computed from.
+
+    R and the broker's money disagreed by a wide margin, and the only way to settle it is to
+    look at individual tickets: the entry the journal assumed, the stop, the exit the broker
+    reported, and the result that came out of them.
+    """
+    db = _connect(path)
+    try:
+        rows = db.execute(
+            "SELECT instrument, direction, entry_price, stop_loss, exit_price, result_r,"
+            " cost_r, net_result_r, position_id, close_reason, opened_at, closed_at"
+            " FROM exercise_trades WHERE status = 'closed'"
+            " ORDER BY closed_at DESC LIMIT ?", (max(1, int(limit)),)).fetchall()
+    finally:
+        db.close()
+    return [{"instrument": str(row[0] or ""), "direction": str(row[1] or ""),
+             "entry": row[2], "stop": row[3], "exit": row[4], "result_r": row[5],
+             "cost_r": row[6], "net_result_r": row[7],
+             "position_id": str(row[8] or ""), "reason": str(row[9] or ""),
+             "opened_at": row[10], "closed_at": row[11]} for row in rows]
+
+
 def binding_report(path: Path | None = None) -> dict[str, Any]:
     """How many tickets carry the broker's position id, which a broker close needs to match.
 
