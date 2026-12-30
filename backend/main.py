@@ -3190,6 +3190,20 @@ _SCAN_SLOT_PRUNE_META: dict[str, dict[str, Any]] = {}
 METAL_SYMBOL_PREFIXES = ("XAU", "XAG", "XPT", "XPD")
 
 
+# Instruments whose spread is a large fraction of their own ATR, measured from the recorded
+# signals (data_mode.cost_by_instrument). The cost of a trade in R is the spread divided by the
+# stop distance, so a slot at 13x the typical ratio pays more than it can earn: LTCUSD measured
+# 13.4, XRPUSD 3.1, HUFJPY 0.75, against 0.15-0.25 for the liquid majors and 0.03-0.06 for
+# BTCUSD and gold. Anything above 0.5 is left out of the sweep.
+EXPENSIVE_SPREAD_ATR_RATIO = 0.5
+EXPENSIVE_SYMBOLS = {"LTCUSD", "XRPUSD", "HUFJPY"}
+
+
+def _is_expensive_symbol(symbol: str) -> bool:
+    base = str(symbol or "").upper().split(".", 1)[0].split("-", 1)[0]
+    return base in EXPENSIVE_SYMBOLS
+
+
 def _is_metal_symbol(symbol: str) -> bool:
     """Whether this instrument is a precious metal, by the same prefix rule the universe uses."""
     base = str(symbol or "").upper().split(".", 1)[0].split("-", 1)[0]
@@ -3246,6 +3260,11 @@ def _auto_scan_universe(client, account_mode: str) -> list[str]:
         universe = [symbol for symbol in universe if symbol not in metals]
         logging.warning("Metals excluded from the sweep (minimum lot risks more than the "
                         "target on this book): %s", ", ".join(sorted(metals)[:12]))
+    expensive = [symbol for symbol in universe if _is_expensive_symbol(symbol)]
+    if expensive:
+        universe = [symbol for symbol in universe if symbol not in expensive]
+        logging.warning("Instruments excluded for spread/ATR above %.2f: %s",
+                        EXPENSIVE_SPREAD_ATR_RATIO, ", ".join(sorted(expensive)))
     excluded: dict[str, list[str]] = {}
     if mode == AVAILABLE:
         # Everything the account offers, minus what this app cannot size, with the reason
